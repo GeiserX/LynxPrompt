@@ -2,7 +2,7 @@
 
 ![LynxPrompt](<https://geiserx.github.io/LynxPrompt/images/banner.svg>)
 
-[![Release](<https://img.shields.io/docker/v/drumsergio/lynxprompt?sort=semver&amp;style=flat-square&amp;logo=docker&amp;label=release>)](<https://hub.docker.com/r/drumsergio/lynxprompt/tags>) [![Docker pulls](<https://img.shields.io/docker/pulls/drumsergio/lynxprompt?style=flat-square&amp;logo=docker>)](<https://hub.docker.com/r/drumsergio/lynxprompt>) [![GitHub stars](<https://img.shields.io/github/stars/GeiserX/LynxPrompt?style=flat-square&amp;logo=github>)](<https://github.com/GeiserX/LynxPrompt/stargazers>) [![License](<https://img.shields.io/github/license/GeiserX/LynxPrompt?style=flat-square>)](<https://github.com/GeiserX/LynxPrompt/blob/main/LICENSE>)
+[![Release](<https://img.shields.io/docker/v/drumsergio/lynxprompt?sort=semver&style=flat-square&logo=docker&label=release>)](<https://hub.docker.com/r/drumsergio/lynxprompt/tags>) [![Docker pulls](<https://img.shields.io/docker/pulls/drumsergio/lynxprompt?style=flat-square&logo=docker>)](<https://hub.docker.com/r/drumsergio/lynxprompt>) [![GitHub stars](<https://img.shields.io/github/stars/GeiserX/LynxPrompt?style=flat-square&logo=github>)](<https://github.com/GeiserX/LynxPrompt/stargazers>) [![License](<https://img.shields.io/github/license/GeiserX/LynxPrompt?style=flat-square>)](<https://github.com/GeiserX/LynxPrompt/blob/main/LICENSE>)
 
 ---
 
