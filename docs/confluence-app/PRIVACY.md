@@ -23,4 +23,4 @@ Deleting a ruleset in the app removes its revisions, reports, Fleet rows and sav
 
 ## Contact
 
-Questions: https://github.com/GeiserX/LynxPrompt/issues, or lynxprompt@geiser.cloud.
+Questions: https://github.com/GeiserX/LynxPrompt/issues, or privacy@lynxprompt.com.

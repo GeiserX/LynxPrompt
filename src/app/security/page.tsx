@@ -589,10 +589,10 @@ export default function SecurityPage() {
                     If you discover a security vulnerability, please report it
                     responsibly to{" "}
                     <a
-                      href="mailto:lynxprompt@geiser.cloud"
+                      href="mailto:security@lynxprompt.com"
                       className="font-medium text-primary hover:underline"
                     >
-                      lynxprompt@geiser.cloud
+                      security@lynxprompt.com
                     </a>
                     . We take all reports seriously and will investigate
                     promptly. Please do not disclose vulnerabilities publicly
@@ -611,10 +611,10 @@ export default function SecurityPage() {
                   additional information for your compliance requirements,
                   please contact us at{" "}
                   <a
-                    href="mailto:lynxprompt@geiser.cloud"
+                    href="mailto:security@lynxprompt.com"
                     className="text-primary hover:underline"
                   >
-                    lynxprompt@geiser.cloud
+                    security@lynxprompt.com
                   </a>
                   .
                 </p>

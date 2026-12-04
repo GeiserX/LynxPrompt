@@ -113,11 +113,10 @@ jobs:
           echo "✓ Status works"
 
       # Public search is read-only, so it runs against the hosted instance the
-      # CLI ships for. The dev server it used was frozen at a May 2026 build
-      # and lived on lynxprompt.com, which lapses on 2026-12-20.
+      # CLI ships for.
       - name: Test search (public)
         env:
-          LYNXPROMPT_API_URL: https://lynxprompt.geiser.cloud
+          LYNXPROMPT_API_URL: https://lynxprompt.com
         run: |
           lynxp search "nextjs" --limit 3
           echo "✓ Search works"
