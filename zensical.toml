@@ -97,7 +97,7 @@ link = "https://community.chocolatey.org/packages/lynxprompt"
 
 [[project.extra.social]]
 icon = "material/web"
-link = "https://lynxprompt.geiser.cloud"
+link = "https://lynxprompt.com"
 
 [project.plugins.search]
 

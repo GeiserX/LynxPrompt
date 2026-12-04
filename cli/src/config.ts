@@ -24,10 +24,8 @@ interface ConfigSchema {
   user?: User;
 }
 
-// The hosted instance. It moved from lynxprompt.com, which goes away in
-// December 2026; conf saved the old default into every existing config file.
-export const DEFAULT_API_URL = "https://lynxprompt.geiser.cloud";
-const LEGACY_DEFAULT_API_URL = "https://lynxprompt.com";
+export const DEFAULT_API_URL = "https://lynxprompt.com";
+const LEGACY_DEFAULT_API_URL = "https://lynxprompt.geiser.cloud";
 
 const config = new Conf<ConfigSchema>({
   projectName: "lynxprompt",
@@ -103,34 +101,35 @@ for (const key of ["token", "tokenApiUrl", "user"] as const) {
   if (config.has(key)) config.delete(key);
 }
 
-// Point a config still on the old hosted address at the new one, with its
-// login: same server, same accounts. A self-hosted URL is left alone, and so
-// is LYNXPROMPT_API_URL, which is never saved. Nothing moves while the
-// environment still selects the old host (its login must stay findable). When
-// each host holds a different login, the new host's is kept and the user is
-// told once: the old host's token must never be sent to a domain that lapses.
+// Both hosted addresses use the same accounts. Update the saved URL and login
+// together. Keep the old login while an explicit override still uses that host.
 {
+  const savedUrl = config.get("apiUrl");
+  const usesLegacyDefault = normalizeUrl(savedUrl) === LEGACY_DEFAULT_API_URL;
   const logins = getLogins();
   const legacyLogin = logins[LEGACY_DEFAULT_API_URL];
-  const newLogin = logins[DEFAULT_API_URL];
+  const officialLogin = logins[DEFAULT_API_URL];
   const envSelectsLegacy =
     normalizeUrl(process.env.LYNXPROMPT_API_URL ?? "") === LEGACY_DEFAULT_API_URL;
-  if (!envSelectsLegacy) {
-    if (normalizeUrl(config.get("apiUrl")) === LEGACY_DEFAULT_API_URL) {
-      config.set("apiUrl", DEFAULT_API_URL);
-    }
+
+  if (usesLegacyDefault || (legacyLogin && !envSelectsLegacy)) {
     if (legacyLogin) {
-      if (newLogin && newLogin.token !== legacyLogin.token) {
-        const account = (l: StoredLogin) => l.user?.email ?? "another account";
-        process.stderr.write(
-          `LynxPrompt moved to ${DEFAULT_API_URL}. You were logged in to both hosts with different logins; ` +
-            `the CLI now uses the one for ${DEFAULT_API_URL} (${account(newLogin)}) and forgot the one for ` +
-            `${LEGACY_DEFAULT_API_URL} (${account(legacyLogin)}). Run 'lynxp logout', then 'lynxp login', to use the other account.\n`
-        );
-      }
-      delete logins[LEGACY_DEFAULT_API_URL];
-      logins[DEFAULT_API_URL] = newLogin ?? legacyLogin;
-      setLogins(logins);
+      logins[DEFAULT_API_URL] = officialLogin ?? legacyLogin;
+      if (!envSelectsLegacy) delete logins[LEGACY_DEFAULT_API_URL];
+    }
+
+    config.store = {
+      ...config.store,
+      apiUrl: usesLegacyDefault ? DEFAULT_API_URL : savedUrl,
+      ...(legacyLogin ? { tokens: logins } : {}),
+    };
+
+    if (!envSelectsLegacy && officialLogin && legacyLogin && officialLogin.token !== legacyLogin.token) {
+      const officialAccount = officialLogin.user?.email ?? "another account";
+      process.stderr.write(
+        `LynxPrompt kept your login for ${DEFAULT_API_URL} (${officialAccount}). ` +
+          `Run 'lynxp logout', then 'lynxp login', to switch accounts.\n`
+      );
     }
   }
 }

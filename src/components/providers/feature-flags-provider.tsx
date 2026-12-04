@@ -33,7 +33,7 @@ const defaultFlags: FeatureFlags = {
   enableBlog: false,
   enableSupportForum: false,
   enableFederation: false,
-  federationRegistryUrl: "https://lynxprompt.geiser.cloud",
+  federationRegistryUrl: "https://lynxprompt.com",
   appName: "LynxPrompt",
   appUrl: "http://localhost:3000",
   appLogoUrl: "",

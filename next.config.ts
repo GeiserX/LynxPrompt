@@ -35,9 +35,9 @@ const nextConfig: NextConfig = {
       },
       {
         protocol: "https",
-        hostname: "lynxprompt.geiser.cloud",
+        hostname: "lynxprompt.com",
       },
-      ...(getAppUrlHostname() && getAppUrlHostname() !== "lynxprompt.geiser.cloud" && getAppUrlHostname() !== "localhost"
+      ...(getAppUrlHostname() && getAppUrlHostname() !== "lynxprompt.com" && getAppUrlHostname() !== "localhost"
         ? [{ protocol: "https" as const, hostname: getAppUrlHostname()! }]
         : []),
     ],

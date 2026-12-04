@@ -1,7 +1,7 @@
 #!/bin/bash
 # LynxPrompt CLI Integration Tests - Authenticated
 # Requires LYNXPROMPT_TOKEN environment variable
-# Runs against https://lynxprompt.geiser.cloud, or the instance LYNXPROMPT_API_URL names
+# Runs against https://lynxprompt.com, or the instance LYNXPROMPT_API_URL names
 # Usage: LYNXPROMPT_TOKEN=your_token [LYNXPROMPT_API_URL=https://your.instance] ./integration-auth.sh
 
 set -e
@@ -10,11 +10,11 @@ TEST_DIR="/tmp/lynxp-auth-test-$$"
 
 if [ -z "$LYNXPROMPT_TOKEN" ]; then
   echo "Error: LYNXPROMPT_TOKEN environment variable required"
-  echo "Get your token from: https://lynxprompt.geiser.cloud/settings/api"
+  echo "Get your token from: https://lynxprompt.com/settings/api"
   exit 1
 fi
 
-export LYNXPROMPT_API_URL="${LYNXPROMPT_API_URL:-https://lynxprompt.geiser.cloud}"
+export LYNXPROMPT_API_URL="${LYNXPROMPT_API_URL:-https://lynxprompt.com}"
 echo "🧪 Running authenticated tests against $LYNXPROMPT_API_URL"
 
 # Colors
@@ -136,7 +136,7 @@ echo "================================================"
 echo ""
 echo "Note: A test blueprint was created in your account."
 echo "You may want to delete it manually from:"
-echo "  https://lynxprompt.geiser.cloud/dashboard"
+echo "  https://lynxprompt.com/dashboard"
 echo ""
 
 

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 From 3.0.0 the web app and the CLI share one version and one release: the `vX.Y.Z` tag, the Docker image `drumsergio/lynxprompt:X.Y.Z` and `lynxprompt@X.Y.Z` on npm. Each `## [X.Y.Z]` section below covers both and becomes that release's notes. Before 3.0.0 the app and the CLI had their own version lines (`app-v*` and `cli-v*` tags).
 
+## [Unreleased]
+
+### Fixed
+- **Hosted instance:** Restored lynxprompt.com as the default for the app, CLI, and federation registry. The CLI moves saved settings and logins for the previous hosted address to lynxprompt.com.
+
 ## [3.3.1] - 2026-10-29
 
 3.3.1 lets an instance last run on a release before 2.0.49 upgrade. No new migrations.
