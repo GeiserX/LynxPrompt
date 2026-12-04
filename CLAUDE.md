@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-LynxPrompt is a self-hostable web app and CLI (`lynxp`, npm package `lynxprompt`) that generates AI IDE configuration files (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules/*.mdc`, Copilot instructions, Agent Skills, MCP configs) through a wizard and stores them as blueprints. Production is https://lynxprompt.geiser.cloud; the old lynxprompt.com domain redirects there until it lapses on 2026-12-20.
+LynxPrompt is a self-hostable web app and CLI (`lynxp`, npm package `lynxprompt`) that generates AI IDE configuration files (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules/*.mdc`, Copilot instructions, Agent Skills, MCP configs) through a wizard and stores them as blueprints. Production is https://lynxprompt.com.
 
 This repository is public. Secrets live in GitHub Secrets, the private GitOps repo and local gitignored `.env` files; `env.example` holds placeholders only.
 
