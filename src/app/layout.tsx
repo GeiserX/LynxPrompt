@@ -7,7 +7,7 @@ import { SessionProvider } from "@/components/providers/session-provider";
 import { FeatureFlagsProvider } from "@/components/providers/feature-flags-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { CookieBanner } from "@/components/cookie-banner";
-import { APP_NAME, APP_URL, UMAMI_SCRIPT_URL, getPublicFlags, runtimeEnv } from "@/lib/feature-flags";
+import { APP_NAME, APP_URL, UMAMI_SCRIPT_URL, getPublicFlags, getUmamiWebsiteId } from "@/lib/feature-flags";
 import "./globals.css";
 
 // Render per request: the metadata (canonical URL, Open Graph), the feature
@@ -129,7 +129,9 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   // Per-request CSP nonce set by src/proxy.ts; every inline script needs it.
-  const nonce = (await headers()).get("x-nonce") ?? undefined;
+  const requestHeaders = await headers();
+  const nonce = requestHeaders.get("x-nonce") ?? undefined;
+  const umamiWebsiteId = getUmamiWebsiteId(requestHeaders.get("host"));
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
@@ -153,10 +155,10 @@ export default async function RootLayout({
           }}
         />
         {/* Umami Analytics - only when explicitly configured */}
-        {UMAMI_SCRIPT_URL && runtimeEnv("NEXT_PUBLIC_UMAMI_WEBSITE_ID") && (
+        {UMAMI_SCRIPT_URL && umamiWebsiteId && (
           <Script
             src={UMAMI_SCRIPT_URL}
-            data-website-id={runtimeEnv("NEXT_PUBLIC_UMAMI_WEBSITE_ID")}
+            data-website-id={umamiWebsiteId}
             data-do-not-track="false"
             strategy="afterInteractive"
             nonce={nonce}

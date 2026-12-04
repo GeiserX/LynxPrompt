@@ -21,6 +21,16 @@ vi.mock("@/lib/feature-flags", async (importOriginal) => ({
 }));
 
 describe("GET /api/config/public", () => {
+  it("uses a website ID configured for the incoming host", async () => {
+    vi.stubEnv("NEXT_PUBLIC_UMAMI_WEBSITE_ID", "primary-id");
+    vi.stubEnv("UMAMI_WEBSITE_IDS_BY_HOST", '{"api.example":"api-id"}');
+    const { GET } = await import("@/app/api/config/public/route");
+    const request = new Request("https://api.example/api/config/public", {
+      headers: { host: "API.example:443" },
+    });
+    expect((await (await GET(request)).json()).umamiWebsiteId).toBe("api-id");
+  });
+
   beforeEach(() => {
     vi.unstubAllEnvs();
   });
@@ -31,7 +41,7 @@ describe("GET /api/config/public", () => {
 
     vi.resetModules();
     const { GET } = await import("@/app/api/config/public/route");
-    const response = await GET();
+    const response = await GET(new Request("https://lynxprompt.example/api/config/public"));
     const body = await response.json();
 
     expect(response.status).toBe(200);
@@ -44,7 +54,7 @@ describe("GET /api/config/public", () => {
   it("should return null for unset turnstile and umami keys", async () => {
     vi.resetModules();
     const { GET } = await import("@/app/api/config/public/route");
-    const response = await GET();
+    const response = await GET(new Request("https://lynxprompt.example/api/config/public"));
     const body = await response.json();
 
     expect(body.turnstileSiteKey).toBeNull();
@@ -54,7 +64,7 @@ describe("GET /api/config/public", () => {
   it("should include all public flag keys in response", async () => {
     vi.resetModules();
     const { GET } = await import("@/app/api/config/public/route");
-    const response = await GET();
+    const response = await GET(new Request("https://lynxprompt.example/api/config/public"));
     const body = await response.json();
 
     const expectedKeys = [
