@@ -21,7 +21,7 @@
 
 ## The CLI
 
-The CLI tool mirrors the web platform and works against any LynxPrompt instance. By default it connects to `lynxprompt.geiser.cloud`, but you can point it to any self-hosted deployment.
+The CLI tool mirrors the web platform and works against any LynxPrompt instance. By default it connects to `lynxprompt.com`, but you can point it to any self-hosted deployment.
 
 ```
 # Install
@@ -51,7 +51,7 @@ The API URL is stored in the CLI config file (see `lynxp config path`). The `LYN
 
 Also available via Homebrew (`brew install GeiserX/lynxprompt/lynxprompt`) and Chocolatey (`choco install lynxprompt`).
 
-A recording of `lynxp wizard`, `check`, `push`, `diff` and `analyze` against the hosted instance: [demo.gif](<https://geiserx.github.io/LynxPrompt/images/demo.gif>) (6.5 MB). The full command reference is in the [product manual](<https://lynxprompt.geiser.cloud/docs/cli>).
+A recording of `lynxp wizard`, `check`, `push`, `diff` and `analyze` against the hosted instance: [demo.gif](<https://geiserx.github.io/LynxPrompt/images/demo.gif>) (6.5 MB). The full command reference is in the [product manual](<https://lynxprompt.com/docs/cli>).
 
 ## VS Code extension
 
@@ -68,4 +68,4 @@ Install it from the Marketplace or run `ext install LynxPrompt.lynxprompt`.
 
 ## The API
 
-Create a token in Settings \> API Tokens (`/settings?tab=api-tokens`); tokens have a role (full or read-only blueprint access, profile access) and an expiry. Send it as `Authorization: Bearer <token>` to `/api/v1/`: `GET` and `POST /api/v1/blueprints`, `/api/v1/hierarchies`, `/api/v1/user`. The API reference in the [product manual](<https://lynxprompt.geiser.cloud/docs/api>) lists every field.
+Create a token in Settings \> API Tokens (`/settings?tab=api-tokens`); tokens have a role (full or read-only blueprint access, profile access) and an expiry. Send it as `Authorization: Bearer <token>` to `/api/v1/`: `GET` and `POST /api/v1/blueprints`, `/api/v1/hierarchies`, `/api/v1/user`. The API reference in the [product manual](<https://lynxprompt.com/docs/api>) lists every field.
