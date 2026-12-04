@@ -90,4 +90,5 @@ The chart is also on [ArtifactHub](https://artifacthub.io/packages/helm/lynxprom
 
 After installing the CLI: `lynxp config set-url https://lynxprompt.example.com` for your own instance (the
 default, which `lynxp config show` prints, is the hosted instance at `https://lynxprompt.com`), then
-`lynxp login`. See [Usage](usage.md#the-cli).
+`lynxp login`. CLI 3.3.1 and earlier use `https://lynxprompt.geiser.cloud` as the default instead; the
+release after 3.3.1 moves that saved setting and its login to `https://lynxprompt.com`. See [Usage](usage.md#the-cli).

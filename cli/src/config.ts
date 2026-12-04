@@ -128,7 +128,8 @@ for (const key of ["token", "tokenApiUrl", "user"] as const) {
       const officialAccount = officialLogin.user?.email ?? "another account";
       process.stderr.write(
         `LynxPrompt kept your login for ${DEFAULT_API_URL} (${officialAccount}). ` +
-          `Run 'lynxp logout', then 'lynxp login', to switch accounts.\n`
+          `To switch accounts there, run 'LYNXPROMPT_API_URL=${DEFAULT_API_URL} lynxp logout', ` +
+          `then 'LYNXPROMPT_API_URL=${DEFAULT_API_URL} lynxp login'.\n`
       );
     }
   }
