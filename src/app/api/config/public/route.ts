@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
-import { getPublicFlags, runtimeEnv } from "@/lib/feature-flags";
+import { getPublicFlags, getUmamiWebsiteId, runtimeEnv } from "@/lib/feature-flags";
 
-export async function GET() {
+export async function GET(request: Request) {
   return NextResponse.json({
     turnstileSiteKey: runtimeEnv("NEXT_PUBLIC_TURNSTILE_SITE_KEY") || null,
-    umamiWebsiteId: runtimeEnv("NEXT_PUBLIC_UMAMI_WEBSITE_ID") || null,
+    umamiWebsiteId: getUmamiWebsiteId(request.headers.get("host")),
     ...getPublicFlags(),
   });
 }
