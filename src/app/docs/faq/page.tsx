@@ -179,7 +179,7 @@ export default function FAQOverviewPage() {
           <li>
             <strong>Discord:</strong>{" "}
             <a
-              href="https://discord.gg/zxrYwHgtPX"
+              href="https://discord.gg/E2sPwpgp7H"
               target="_blank"
               rel="noopener noreferrer"
               className="text-primary hover:underline"
