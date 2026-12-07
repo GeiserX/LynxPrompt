@@ -109,10 +109,10 @@ export default function FAQOverviewPage() {
             <p className="mt-2 text-muted-foreground">
               Email us at{" "}
               <a
-                href="mailto:lynxprompt@geiser.cloud"
+                href="mailto:support@lynxprompt.com"
                 className="text-primary hover:underline"
               >
-                lynxprompt@geiser.cloud
+                support@lynxprompt.com
               </a>
               . We read every message and prioritize feedback from the
               community.
@@ -122,7 +122,7 @@ export default function FAQOverviewPage() {
           <div className="rounded-lg border bg-card p-4">
             <h3 className="font-semibold">Is my data safe?</h3>
             <p className="mt-2 text-muted-foreground">
-              On lynxprompt.geiser.cloud, data is stored in the EU with GDPR compliance.
+              On lynxprompt.com, data is stored in the EU with GDPR compliance.
               A self-hosted instance keeps everything in its own database. Neither
               stores passwords: sign-in is by mail link, passkey, OAuth or SSO. See our{" "}
               <Link href="/privacy" className="text-primary hover:underline">
@@ -170,16 +170,16 @@ export default function FAQOverviewPage() {
           <li>
             <strong>Email:</strong>{" "}
             <a
-              href="mailto:lynxprompt@geiser.cloud"
+              href="mailto:support@lynxprompt.com"
               className="text-primary hover:underline"
             >
-              lynxprompt@geiser.cloud
+              support@lynxprompt.com
             </a>
           </li>
           <li>
             <strong>Discord:</strong>{" "}
             <a
-              href="https://discord.gg/zxrYwHgtPX"
+              href="https://discord.gg/E2sPwpgp7H"
               target="_blank"
               rel="noopener noreferrer"
               className="text-primary hover:underline"

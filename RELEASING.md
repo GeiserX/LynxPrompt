@@ -109,7 +109,7 @@ Revert the faulty commit in a pull request and merge it; the release that follow
 
 ### GitHub Environments
 
-- **production**: lynxprompt.geiser.cloud, used by the "Verify Production Deployment" workflow (no approval rule)
+- **production**: lynxprompt.com, used by the "Verify Production Deployment" workflow (no approval rule)
 - **development**: the server the `DEV_URL` repository variable names, deployed on every push to `develop`. There is none today: with `DEV_URL` unset, the development deploy, the integration smoke tests and the authenticated CLI tests are skipped
 
 ## Pre-Release Checklist

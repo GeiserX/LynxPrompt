@@ -1,13 +1,13 @@
 #!/bin/bash
 # LynxPrompt CLI Integration Tests
-# Runs against https://lynxprompt.geiser.cloud, or the instance LYNXPROMPT_API_URL names
+# Runs against https://lynxprompt.com, or the instance LYNXPROMPT_API_URL names
 # Usage: [LYNXPROMPT_API_URL=https://your.instance] ./integration.sh
 
 set -e
 
 TEST_DIR="/tmp/lynxp-integration-test-$$"
 
-export LYNXPROMPT_API_URL="${LYNXPROMPT_API_URL:-https://lynxprompt.geiser.cloud}"
+export LYNXPROMPT_API_URL="${LYNXPROMPT_API_URL:-https://lynxprompt.com}"
 echo "🧪 Running tests against $LYNXPROMPT_API_URL"
 
 # Colors

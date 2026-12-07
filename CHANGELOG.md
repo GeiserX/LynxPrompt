@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 From 3.0.0 the web app and the CLI share one version and one release: the `vX.Y.Z` tag, the Docker image `drumsergio/lynxprompt:X.Y.Z` and `lynxprompt@X.Y.Z` on npm. Each `## [X.Y.Z]` section below covers both and becomes that release's notes. Before 3.0.0 the app and the CLI had their own version lines (`app-v*` and `cli-v*` tags).
 
+## [Unreleased]
+
+## [3.3.2] - 2026-12-04
+
+3.3.2 makes lynxprompt.com the official LynxPrompt domain again. No database migrations.
+
+### Upgrade notes
+
+**1. Upgrade the CLI to go back to lynxprompt.com.** CLI 3.3.1 and earlier use https://lynxprompt.geiser.cloud as the default server. CLI 3.3.2 changes a saved https://lynxprompt.geiser.cloud server to https://lynxprompt.com when it starts, and moves the login with it. You do not need to log in again. If you held a different login for each address, the CLI keeps the lynxprompt.com login and tells you once how to switch accounts.
+
+**2. Custom servers stay as they are.** The CLI changes only a saved lynxprompt.geiser.cloud address, so a self-hosted server URL does not change. A saved lynxprompt.geiser.cloud login still moves to lynxprompt.com, even when your saved server is a custom one. The CLI drops that login instead when lynxprompt.com already has one. To use lynxprompt.geiser.cloud again after the upgrade, log in again. The CLI never changes `LYNXPROMPT_API_URL`. While `LYNXPROMPT_API_URL` points to lynxprompt.geiser.cloud, the CLI keeps the login for that address.
+
+### Fixed
+- **Hosted instance:** the app, the CLI and the federation registry use lynxprompt.com as the default again, and the @lynxprompt.com contact addresses are back.
+
 ## [3.3.1] - 2026-10-29
 
 3.3.1 lets an instance last run on a release before 2.0.49 upgrade. No new migrations.

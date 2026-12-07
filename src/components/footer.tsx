@@ -154,7 +154,7 @@ export function Footer() {
                 </svg>
               </a>
               <a
-                href="https://discord.gg/zxrYwHgtPX"
+                href="https://discord.gg/E2sPwpgp7H"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="text-muted-foreground transition-colors hover:text-foreground"

@@ -43,7 +43,7 @@ export default function CookiesPage() {
                 </p>
                 <p className="mt-3 text-sm">
                   <strong className="text-foreground">Note:</strong> This cookie
-                  policy applies to lynxprompt.geiser.cloud. Self-hosted LynxPrompt
+                  policy applies to lynxprompt.com. Self-hosted LynxPrompt
                   instances may have different cookie configurations depending
                   on their setup.
                 </p>
@@ -453,10 +453,10 @@ export default function CookiesPage() {
                   If you have questions about our use of cookies, please contact
                   us at{" "}
                   <a
-                    href="mailto:lynxprompt@geiser.cloud"
+                    href="mailto:privacy@lynxprompt.com"
                     className="text-primary hover:underline"
                   >
-                    lynxprompt@geiser.cloud
+                    privacy@lynxprompt.com
                   </a>
                   .
                 </p>
