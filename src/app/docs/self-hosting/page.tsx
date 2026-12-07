@@ -369,6 +369,11 @@ export default function SelfHostingPage() {
                 <td className="px-4 py-2">Umami analytics script URL. Loaded only when NEXT_PUBLIC_UMAMI_WEBSITE_ID is set too</td>
               </tr>
               <tr>
+                <td className="py-2 pr-4"><code className="rounded bg-muted px-1 py-0.5 text-xs">UMAMI_WEBSITE_IDS_BY_HOST</code></td>
+                <td className="px-4 py-2 text-muted-foreground">—</td>
+                <td className="px-4 py-2">JSON object that maps lowercase hostnames to Umami website ids. Hosts not listed use NEXT_PUBLIC_UMAMI_WEBSITE_ID</td>
+              </tr>
+              <tr>
                 <td className="py-2 pr-4"><code className="rounded bg-muted px-1 py-0.5 text-xs">NEXT_PUBLIC_UMAMI_WEBSITE_ID</code></td>
                 <td className="px-4 py-2 text-muted-foreground">—</td>
                 <td className="px-4 py-2">Umami website id</td>
