@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useSession } from "next-auth/react";
 import { PageHeader } from "@/components/page-header";
 import { Footer } from "@/components/footer";
-import { SupportProjectCard } from "@/components/support-project-card";
+import { UsefulToolsCard } from "@/components/useful-tools-card";
 import { Button } from "@/components/ui/button";
 import {
   MessageSquare,
@@ -732,7 +732,7 @@ function SupportPageContent() {
             </div>
           )}
 
-          <SupportProjectCard />
+          <UsefulToolsCard />
         </div>
       </main>
 

@@ -62,18 +62,17 @@ The product manual for using LynxPrompt (the wizard, blueprints, the CLI and API
 | [homebrew-lynxprompt](https://github.com/GeiserX/homebrew-lynxprompt) | Homebrew tap | `brew install GeiserX/lynxprompt/lynxprompt` on macOS and Linux |
 | [lynxprompt-action](https://github.com/GeiserX/lynxprompt-action) | GitHub Action | Sync, validate, generate and diff AI IDE configuration files in CI |
 
-## Support this project
+## Useful tools & discounts
 
-Some links below are referral links — using them supports this project at no extra cost to you.
+If you are self-hosting LynxPrompt for yourself or your team, these tools and discounts pair well with it:
 
-- Up to 20% off your first 12+ month plan on [Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB) (code `ZETQINFOOMAB`), to self-host LynxPrompt with Docker Compose.
-- $20 credit on [Railway](https://railway.com?referralCode=QfZlHJ) when you upgrade to a paid plan, to run it as a managed service.
+- **[Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB)** — a VPS to run LynxPrompt and its PostgreSQL with Docker Compose; **up to 20% off** your first 12+ month plan with code `ZETQINFOOMAB`.
+- **[Railway](https://railway.com?referralCode=QfZlHJ)** — run the Docker image as a managed service, with no server to look after; **$20 credit** when you upgrade to a paid plan.
+- **[Better Stack](https://betterstack.com/?ref=b-kcns)** — uptime monitoring and alerts for your instance's `/api/health` endpoint.
+- **[CashPilot](https://github.com/GeiserX/CashPilot)** — another project by the same author: a self-hosted dashboard that puts idle homelab hardware to work.
+- More tools and discounts across GeiserX projects: **[geiserx.github.io/referrals](https://geiserx.github.io/referrals/)**.
 
-Every offer and way to support GeiserX is listed at [geiserx.github.io/referrals](https://geiserx.github.io/referrals/).
-
-[CashPilot](https://github.com/GeiserX/CashPilot) is a self-hosted dashboard that runs passive-income apps on hardware you already have. What it earns depends on your country, ISP and hardware. Its sign-up links are referral links that also support these projects.
-
-A star on GitHub helps other people find LynxPrompt. You can also back the work on [GitHub Sponsors](https://github.com/sponsors/geiserx) or [Buy Me a Coffee](https://www.buymeacoffee.com/geiser).
+<sub>Some links above are affiliate links — if you use them, the author may earn a small commission at no extra cost to you, which helps keep LynxPrompt maintained. Direct support: [GitHub Sponsors](https://github.com/sponsors/geiserx) · [Buy Me a Coffee](https://www.buymeacoffee.com/geiser).</sub>
 
 ## License
 

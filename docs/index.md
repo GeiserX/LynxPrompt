@@ -131,9 +131,9 @@ flowchart LR
 - The [releases page](https://github.com/GeiserX/LynxPrompt/releases) lists what changed in each version.
 - To send a fix or a feature, read [Development](development.md) and [CONTRIBUTING.md](https://github.com/GeiserX/LynxPrompt/blob/main/CONTRIBUTING.md).
 
-## Support this project
+## Useful tools & discounts
 
-LynxPrompt is free and built by one developer. [Support this project](support.md) lists hosting offers for your own instance, CashPilot, and the ways to back the work directly.
+Looking for a VPS to self-host LynxPrompt (up to 20% off with code `ZETQINFOOMAB`), a managed host, uptime monitoring for your instance, or companion GeiserX tools? See [Tools & Discounts](tools.md).
 
 ## License
 
