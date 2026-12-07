@@ -131,6 +131,10 @@ flowchart LR
 - The [releases page](https://github.com/GeiserX/LynxPrompt/releases) lists what changed in each version.
 - To send a fix or a feature, read [Development](development.md) and [CONTRIBUTING.md](https://github.com/GeiserX/LynxPrompt/blob/main/CONTRIBUTING.md).
 
+## Support this project
+
+LynxPrompt is free and built by one developer. [Support this project](support.md) lists hosting offers for your own instance, CashPilot, and the ways to back the work directly.
+
 ## License
 
 LynxPrompt is released under the [AGPL-3.0-or-later](https://github.com/GeiserX/LynxPrompt/blob/main/LICENSE) license.

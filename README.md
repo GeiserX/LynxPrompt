@@ -62,6 +62,19 @@ The product manual for using LynxPrompt (the wizard, blueprints, the CLI and API
 | [homebrew-lynxprompt](https://github.com/GeiserX/homebrew-lynxprompt) | Homebrew tap | `brew install GeiserX/lynxprompt/lynxprompt` on macOS and Linux |
 | [lynxprompt-action](https://github.com/GeiserX/lynxprompt-action) | GitHub Action | Sync, validate, generate and diff AI IDE configuration files in CI |
 
+## Support this project
+
+**Disclosure.** The hosting links below are affiliate links: if you sign up through them, the maintainer earns a commission at no extra cost to you.
+
+- 20% off your first plan on [Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB) (code `ZETQINFOOMAB`), to self-host LynxPrompt with Docker Compose.
+- $20 of starter credit on [Railway](https://railway.com?referralCode=QfZlHJ), to run it as a managed service.
+
+Every offer and way to support GeiserX is listed at [geiserx.github.io/referrals](https://geiserx.github.io/referrals/).
+
+[CashPilot](https://github.com/GeiserX/CashPilot) is a self-hosted dashboard that runs passive-income apps on hardware you already have. What it earns depends on your country, ISP and hardware. Its sign-up links are referral links that also support these projects.
+
+A star on GitHub helps other people find LynxPrompt. You can also back the work on [GitHub Sponsors](https://github.com/sponsors/geiserx), [Patreon](https://www.patreon.com/geiser) or [Buy Me a Coffee](https://www.buymeacoffee.com/geiser).
+
 ## License
 
 [AGPL-3.0-or-later](https://github.com/GeiserX/LynxPrompt/blob/main/LICENSE)
