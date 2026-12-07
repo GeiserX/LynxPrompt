@@ -8,14 +8,14 @@ const HOSTING = [
   {
     name: "Hostinger VPS",
     href: "https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB",
-    offer: "20% off your first plan",
-    note: "a VPS to run LynxPrompt with Docker Compose",
+    offer: "Up to 20% off your first plan",
+    note: "a VPS to run LynxPrompt with Docker Compose (new customers, plans of 12 months or more)",
   },
   {
     name: "Railway",
     href: "https://railway.com?referralCode=QfZlHJ",
-    offer: "$20 of starter credit",
-    note: "a managed service, no server to look after",
+    offer: "$20 of credit",
+    note: "a managed service, no server to look after (the credit arrives once you upgrade to a paid plan)",
   },
 ] as const;
 

@@ -17,8 +17,9 @@ describe("SupportProjectCard", () => {
 
   it("leads each hosting link with the user's offer and marks it sponsored", () => {
     render(<SupportProjectCard />);
-    expect(screen.getByText("20% off your first plan")).toBeTruthy();
-    expect(screen.getByText("$20 of starter credit")).toBeTruthy();
+    expect(screen.getByText("Up to 20% off your first plan")).toBeTruthy();
+    expect(screen.getByText("$20 of credit")).toBeTruthy();
+    expect(screen.getByText(/once you upgrade to a paid plan/)).toBeTruthy();
     for (const name of ["Hostinger VPS", "Railway"]) {
       const link = screen.getByRole("link", { name: new RegExp(name) });
       expect(link.getAttribute("rel")).toContain("sponsored");

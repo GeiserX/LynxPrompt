@@ -66,8 +66,8 @@ The product manual for using LynxPrompt (the wizard, blueprints, the CLI and API
 
 **Disclosure.** The hosting links below are affiliate links: if you sign up through them, the maintainer earns a commission at no extra cost to you.
 
-- 20% off your first plan on [Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB) (code `ZETQINFOOMAB`), to self-host LynxPrompt with Docker Compose.
-- $20 of starter credit on [Railway](https://railway.com?referralCode=QfZlHJ), to run it as a managed service.
+- Up to 20% off your first plan of 12 months or more on [Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB) (code `ZETQINFOOMAB`), to self-host LynxPrompt with Docker Compose.
+- $20 of credit on [Railway](https://railway.com?referralCode=QfZlHJ) once you upgrade to a paid plan, to run it as a managed service.
 
 Every offer and way to support GeiserX is listed at [geiserx.github.io/referrals](https://geiserx.github.io/referrals/).
 

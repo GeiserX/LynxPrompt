@@ -8,8 +8,8 @@ LynxPrompt is free and open source, built and maintained by one developer. These
 
 | What you get | Provider | Good for |
 |---|---|---|
-| 20% off your first plan (code `ZETQINFOOMAB`) | [Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB) | a VPS to self-host LynxPrompt with [Docker Compose](getting-started.md) |
-| $20 of starter credit | [Railway](https://railway.com?referralCode=QfZlHJ) | running it as a managed service, no server to look after |
+| Up to 20% off your first plan of 12 months or more (code `ZETQINFOOMAB`) | [Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB) | a VPS to self-host LynxPrompt with [Docker Compose](getting-started.md) |
+| $20 of credit once you upgrade to a paid plan | [Railway](https://railway.com?referralCode=QfZlHJ) | running it as a managed service, no server to look after |
 
 See all affiliate offers and ways to support GeiserX on [geiserx.github.io/referrals](https://geiserx.github.io/referrals/).
 
