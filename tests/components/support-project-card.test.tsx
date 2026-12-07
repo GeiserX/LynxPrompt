@@ -2,24 +2,24 @@ import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { SupportProjectCard } from "@/components/support-project-card";
 
-// The hosting links are affiliate links: the disclosure must come before them,
+// The hosting links are referral links: one short note must come before them,
 // each must say what the user gets, and each must carry rel="sponsored".
 
 describe("SupportProjectCard", () => {
-  it("discloses the affiliate links before the first one", () => {
+  it("says the links are referral links before the first link", () => {
     const { container } = render(<SupportProjectCard />);
     const html = container.innerHTML;
-    const disclosure = html.indexOf("Disclosure.");
-    const firstAffiliate = html.indexOf("REFERRALCODE=");
-    expect(disclosure).toBeGreaterThan(-1);
-    expect(firstAffiliate).toBeGreaterThan(disclosure);
+    const note = html.indexOf("Some links below are referral links");
+    expect(note).toBeGreaterThan(-1);
+    expect(html.indexOf("<a ")).toBeGreaterThan(note);
+    expect(html).not.toContain("Disclosure.");
   });
 
   it("leads each hosting link with the user's offer and marks it sponsored", () => {
     render(<SupportProjectCard />);
-    expect(screen.getByText("Up to 20% off your first plan")).toBeTruthy();
-    expect(screen.getByText("$20 of credit")).toBeTruthy();
-    expect(screen.getByText(/once you upgrade to a paid plan/)).toBeTruthy();
+    expect(screen.getByText("Up to 20% off your first 12+ month plan")).toBeTruthy();
+    expect(screen.getByText("$20 credit")).toBeTruthy();
+    expect(screen.getByText(/when you upgrade to a paid plan/)).toBeTruthy();
     for (const name of ["Hostinger VPS", "Railway"]) {
       const link = screen.getByRole("link", { name: new RegExp(name) });
       expect(link.getAttribute("rel")).toContain("sponsored");
@@ -34,9 +34,9 @@ describe("SupportProjectCard", () => {
         "https://geiserx.github.io/referrals/",
         "https://github.com/GeiserX/CashPilot",
         "https://github.com/sponsors/geiserx",
-        "https://www.patreon.com/geiser",
         "https://www.buymeacoffee.com/geiser",
       ]),
     );
+    expect(hrefs.some((h) => h?.includes("patreon"))).toBe(false);
   });
 });

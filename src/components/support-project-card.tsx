@@ -1,27 +1,26 @@
 import { ExternalLink, Heart, Server } from "lucide-react";
 
 // Ways to host LynxPrompt and to back the project. The hosting links are
-// affiliate links, so the disclosure sits right above them in normal text.
+// referral links, so one short note says so in normal text before any link.
 // Live links and policy: GeiserX/referrals (geiserx.github.io/referrals).
 
 const HOSTING = [
   {
     name: "Hostinger VPS",
     href: "https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB",
-    offer: "Up to 20% off your first plan",
-    note: "a VPS to run LynxPrompt with Docker Compose (new customers, plans of 12 months or more)",
+    offer: "Up to 20% off your first 12+ month plan",
+    note: "a VPS to run LynxPrompt with Docker Compose (code ZETQINFOOMAB)",
   },
   {
     name: "Railway",
     href: "https://railway.com?referralCode=QfZlHJ",
-    offer: "$20 of credit",
-    note: "a managed service, no server to look after (the credit arrives once you upgrade to a paid plan)",
+    offer: "$20 credit",
+    note: "a managed service, no server to look after (when you upgrade to a paid plan)",
   },
 ] as const;
 
 const SPONSORS = [
   { name: "GitHub Sponsors", href: "https://github.com/sponsors/geiserx" },
-  { name: "Patreon", href: "https://www.patreon.com/geiser" },
   { name: "Buy Me a Coffee", href: "https://www.buymeacoffee.com/geiser" },
 ] as const;
 
@@ -43,7 +42,8 @@ export function SupportProjectCard() {
       </h2>
       <p className="mt-2 text-muted-foreground">
         LynxPrompt is free and open source, built and maintained by one
-        developer.
+        developer. Some links below are referral links — using them supports
+        this project at no extra cost to you.
       </p>
 
       <div className="mt-5 grid gap-6 md:grid-cols-2">
@@ -52,11 +52,6 @@ export function SupportProjectCard() {
             <Server className="h-4 w-4" aria-hidden="true" />
             Run your own instance
           </h3>
-          <p className="mt-2 text-muted-foreground">
-            <strong className="text-foreground">Disclosure.</strong> These
-            hosting links are affiliate links: if you sign up through them, the
-            maintainer earns a commission at no extra cost to you.
-          </p>
           <ul className="mt-3 space-y-2">
             {HOSTING.map((h) => (
               <li key={h.name}>
