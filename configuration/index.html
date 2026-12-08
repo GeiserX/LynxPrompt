@@ -70,6 +70,8 @@
 
     
     
+  <script defer src="https://umami.geiser.cloud/script.js" data-website-id="a8721a86-d29b-42ca-b38e-fb0d7c158dc6" data-domains="geiserx.github.io" data-exclude-search="true" data-exclude-hash="true"></script>
+
   </head>
   
   
@@ -1151,7 +1153,12 @@ schema's tables.</p>
 <tr>
 <td><code>UMAMI_SCRIPT_URL</code></td>
 <td>empty</td>
-<td>Umami analytics script. Loaded only when <code>NEXT_PUBLIC_UMAMI_WEBSITE_ID</code> is set too.</td>
+<td>URL of the Umami analytics script. The app loads it when it has a website ID.</td>
+</tr>
+<tr>
+<td><code>UMAMI_WEBSITE_IDS_BY_HOST</code></td>
+<td>empty</td>
+<td>JSON object mapping lowercase hostnames to website IDs. Unlisted hosts use <code>NEXT_PUBLIC_UMAMI_WEBSITE_ID</code>.</td>
 </tr>
 <tr>
 <td><code>NEXT_PUBLIC_UMAMI_WEBSITE_ID</code></td>
