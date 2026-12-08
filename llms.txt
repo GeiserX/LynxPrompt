@@ -10,5 +10,6 @@
 - [Getting started](<https://geiserx.github.io/LynxPrompt/getting-started/index.md>)
 - [How it works](<https://geiserx.github.io/LynxPrompt/how-it-works/index.md>)
 - [Home](<https://geiserx.github.io/LynxPrompt/index.md>)
+- [Tools & Discounts](<https://geiserx.github.io/LynxPrompt/tools/index.md>)
 - [Troubleshooting](<https://geiserx.github.io/LynxPrompt/troubleshooting/index.md>)
 - [Usage](<https://geiserx.github.io/LynxPrompt/usage/index.md>)
