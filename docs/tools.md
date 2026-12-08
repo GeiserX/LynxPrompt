@@ -6,7 +6,7 @@ Tools and discounts that pair well with LynxPrompt when you run your own instanc
 
 | Tool | How it helps | Discount / code |
 |---|---|---|
-| [Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB) | A VPS to self-host LynxPrompt and its PostgreSQL with [Docker Compose](getting-started.md) | **Up to 20% off** your first 12+ month plan with code `ZETQINFOOMAB` |
+| [Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB) | A VPS to self-host LynxPrompt and its PostgreSQL with [Docker Compose](getting-started.md) | **Up to 20% off** your first 12+ month plan for new customers with code `ZETQINFOOMAB` |
 | [Railway](https://railway.com?referralCode=QfZlHJ) | Run the Docker image as a managed service, with no server to look after | **$20 credit** when you upgrade to a paid plan |
 | [Better Stack](https://betterstack.com/?ref=b-kcns) | Uptime monitoring and alerts on your instance's `/api/health` endpoint | — |
 

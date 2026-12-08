@@ -10,7 +10,7 @@ const TOOLS = [
     name: "Hostinger VPS",
     href: "https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB",
     helps: "a VPS to self-host LynxPrompt with Docker Compose",
-    discount: "up to 20% off your first 12+ month plan (code ZETQINFOOMAB)",
+    discount: "up to 20% off your first 12+ month plan for new customers (code ZETQINFOOMAB)",
   },
   {
     name: "Railway",
