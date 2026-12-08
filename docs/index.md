@@ -131,6 +131,10 @@ flowchart LR
 - The [releases page](https://github.com/GeiserX/LynxPrompt/releases) lists what changed in each version.
 - To send a fix or a feature, read [Development](development.md) and [CONTRIBUTING.md](https://github.com/GeiserX/LynxPrompt/blob/main/CONTRIBUTING.md).
 
+## Useful tools & discounts
+
+Looking for a VPS to self-host LynxPrompt (up to 20% off a first 12+ month plan for new customers with code `ZETQINFOOMAB`), a managed host, uptime monitoring for your instance, or companion GeiserX tools? See [Tools & Discounts](tools.md).
+
 ## License
 
 LynxPrompt is released under the [AGPL-3.0-or-later](https://github.com/GeiserX/LynxPrompt/blob/main/LICENSE) license.
