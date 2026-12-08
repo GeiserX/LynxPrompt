@@ -133,7 +133,7 @@ flowchart LR
 
 ## Useful tools & discounts
 
-Looking for a VPS to self-host LynxPrompt (up to 20% off with code `ZETQINFOOMAB`), a managed host, uptime monitoring for your instance, or companion GeiserX tools? See [Tools & Discounts](tools.md).
+Looking for a VPS to self-host LynxPrompt (up to 20% off a first 12+ month plan for new customers with code `ZETQINFOOMAB`), a managed host, uptime monitoring for your instance, or companion GeiserX tools? See [Tools & Discounts](tools.md).
 
 ## License
 

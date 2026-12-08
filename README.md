@@ -66,7 +66,7 @@ The product manual for using LynxPrompt (the wizard, blueprints, the CLI and API
 
 If you are self-hosting LynxPrompt for yourself or your team, these tools and discounts pair well with it:
 
-- **[Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB)** — a VPS to run LynxPrompt and its PostgreSQL with Docker Compose; **up to 20% off** your first 12+ month plan with code `ZETQINFOOMAB`.
+- **[Hostinger VPS](https://www.hostinger.com/vps-hosting?REFERRALCODE=ZETQINFOOMAB)** — a VPS to run LynxPrompt and its PostgreSQL with Docker Compose; **up to 20% off** your first 12+ month plan for new customers with code `ZETQINFOOMAB`.
 - **[Railway](https://railway.com?referralCode=QfZlHJ)** — run the Docker image as a managed service, with no server to look after; **$20 credit** when you upgrade to a paid plan.
 - **[Better Stack](https://betterstack.com/?ref=b-kcns)** — uptime monitoring and alerts for your instance's `/api/health` endpoint.
 - **[CashPilot](https://github.com/GeiserX/CashPilot)** — another project by the same author: a self-hosted dashboard that puts idle homelab hardware to work.
