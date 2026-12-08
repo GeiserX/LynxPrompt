@@ -81,7 +81,8 @@ Rate limits and download counts key on the client's address, so the app needs to
 | `ANTHROPIC_API_KEY` | empty | Your Anthropic key; only read when `ENABLE_AI=true`. |
 | `ENABLE_BLOG` | `false` | The blog module. Its database is migrated only while this is on. |
 | `ENABLE_SUPPORT_FORUM` | `false` | The support forum module. Its database is migrated only while this is on. |
-| `UMAMI_SCRIPT_URL` | empty | Umami analytics script. Loaded only when `NEXT_PUBLIC_UMAMI_WEBSITE_ID` is set too. |
+| `UMAMI_SCRIPT_URL` | empty | URL of the Umami analytics script. The app loads it when it has a website ID. |
+| `UMAMI_WEBSITE_IDS_BY_HOST` | empty | JSON object mapping lowercase hostnames to website IDs. Unlisted hosts use `NEXT_PUBLIC_UMAMI_WEBSITE_ID`. |
 | `NEXT_PUBLIC_UMAMI_WEBSITE_ID` | empty | Umami website id. |
 | `CONTACT_EMAIL` | `info@<host of APP_URL>` | Where the contact form sends. The form needs `SMTP_HOST`, `SMTP_USER` and `SMTP_PASSWORD`, so it does not work against a mail server without a login. |
 | `STATUS_PAGE_URL` | empty | Status page link in the footer. |

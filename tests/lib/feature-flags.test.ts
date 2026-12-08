@@ -134,4 +134,30 @@ describe("feature-flags", () => {
       expect(keys).not.toContain("platformOwnerEmail");
     });
   });
+
+  describe("getUmamiWebsiteId", () => {
+    const ids = async () => (await import("@/lib/feature-flags")).getUmamiWebsiteId;
+
+    it("uses the mapped id for the host, ignoring case, port and a trailing dot", async () => {
+      vi.stubEnv("NEXT_PUBLIC_UMAMI_WEBSITE_ID", "fallback-id");
+      vi.stubEnv("UMAMI_WEBSITE_IDS_BY_HOST", '{"docs.example":" docs-id "}');
+      const get = await ids();
+      expect(get("Docs.Example.:443")).toBe("docs-id");
+      expect(get("other.example")).toBe("fallback-id");
+      expect(get(null)).toBe("fallback-id");
+    });
+
+    it("falls back when the map is invalid, empty or holds no usable id", async () => {
+      vi.stubEnv("NEXT_PUBLIC_UMAMI_WEBSITE_ID", "fallback-id");
+      for (const map of ["not json", "null", '{"a.example":42}', '{"a.example":"  "}']) {
+        vi.stubEnv("UMAMI_WEBSITE_IDS_BY_HOST", map);
+        expect((await ids())("a.example"), map).toBe("fallback-id");
+      }
+    });
+
+    it("returns null with no id configured", async () => {
+      const get = await ids();
+      expect(get("a.example")).toBeNull();
+    });
+  });
 });

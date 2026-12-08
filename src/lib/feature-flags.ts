@@ -52,6 +52,25 @@ export const APP_LOGO_URL = process.env.APP_LOGO_URL || "";
 // Analytics
 export const UMAMI_SCRIPT_URL = process.env.UMAMI_SCRIPT_URL || "";
 
+export function getUmamiWebsiteId(host: string | null): string | null {
+  const fallback = runtimeEnv("NEXT_PUBLIC_UMAMI_WEBSITE_ID") || null;
+  const hostIds = runtimeEnv("UMAMI_WEBSITE_IDS_BY_HOST");
+  if (!host || !hostIds) return fallback;
+
+  try {
+    const hostname = host.split(":")[0].toLowerCase().replace(/\.$/, "");
+    const configured: unknown = JSON.parse(hostIds);
+    if (!configured || typeof configured !== "object" || !Object.hasOwn(configured, hostname)) {
+      return fallback;
+    }
+
+    const websiteId = (configured as Record<string, unknown>)[hostname];
+    return typeof websiteId === "string" && websiteId.trim() ? websiteId.trim() : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 // Contact / Status
 export const CONTACT_EMAIL = process.env.CONTACT_EMAIL || "";
 export const STATUS_PAGE_URL = process.env.STATUS_PAGE_URL || "";
