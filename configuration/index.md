@@ -66,9 +66,6 @@ Rate limits and download counts key on the client's address, so the app needs to
 | --- | --- | --- |
 | `APP_NAME` | `LynxPrompt` | Name shown in the UI and in mail. |
 | `APP_LOGO_URL` | empty | Your own logo in the sign-in mail and in search-engine metadata. The header keeps the LynxPrompt logo. |
-| `ENABLE_AI` | `false` | AI editing of blueprints. Needs `ANTHROPIC_API_KEY`. |
-| `AI_MODEL` | `claude-haiku-5-5` | Model used for AI editing. |
-| `ANTHROPIC_API_KEY` | empty | Your Anthropic key; only read when `ENABLE_AI=true`. |
 | `ENABLE_BLOG` | `false` | The blog module. Its database is migrated only while this is on. |
 | `ENABLE_SUPPORT_FORUM` | `false` | The support forum module. Its database is migrated only while this is on. |
 | `UMAMI_SCRIPT_URL` | empty | URL of the Umami analytics script. The app loads it when it has a website ID. |

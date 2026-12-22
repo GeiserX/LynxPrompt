@@ -58,7 +58,6 @@ One blueprint
 - Manages hierarchical `AGENTS.md` files for monorepos, from the dashboard, the CLI (`lynxp hierarchies`) and the API.
 - Serves the same data to the [CLI](<https://geiserx.github.io/LynxPrompt/usage/index.md#the-cli>), the [VS Code extension](<https://geiserx.github.io/LynxPrompt/usage/index.md#vs-code-extension>) and a REST API with per-token roles.
 - Signs users in with a magic link, passkeys, GitHub or Google OAuth, or OIDC SSO; each is one environment variable.
-- Edits blueprints with Claude when you set your own Anthropic API key; off by default, and everything else works without it.
 
 ## How it runs
 
@@ -72,7 +71,7 @@ flowchart LR
     end
     DB[(PostgreSQL<br/>app, users, blog, support schemas)]
     SMTP[Your SMTP server<br/>sign-in mail]
-    OPT[Optional: GitHub or Google OAuth,<br/>SSO provider, Anthropic API]
+    OPT[Optional: GitHub or Google OAuth,<br/>SSO provider]
     FED[Other instances<br/>public blueprints]
 
     BR <--> WEB
@@ -93,12 +92,12 @@ flowchart LR
 
 - It does not send mail by itself. The default login is a magic link, so a real deployment needs the five `SMTP_*` variables; the [Mailpit file](<https://geiserx.github.io/LynxPrompt/getting-started/index.md#first-sign-in>) is only for trying it out.
 - It does not run your AI tools. It writes the files they read.
-- It does not edit with AI unless you give it an Anthropic API key.
+- It does not call an AI model. You write the rules yourself, in the wizard or the editor.
 
 ## Privacy
 
 - Accounts, blueprints, drafts and teams live in your PostgreSQL; avatars, team logos and blog images live in the `uploads` volume. Back up both volumes and you have everything.
-- Every other outside service is off until you switch it on with an environment variable: SMTP for sign-in mail, GitHub and Google for OAuth, an SSO provider, Anthropic for AI editing, Cloudflare Turnstile, Umami analytics. The exception is Gravatar: an account without a profile picture shows a Gravatar image, so browsers request `gravatar.com` with a hash of that account's email address. See [Configuration](<https://geiserx.github.io/LynxPrompt/configuration/index.md>).
+- Every other outside service is off until you switch it on with an environment variable: SMTP for sign-in mail, GitHub and Google for OAuth, an SSO provider, Cloudflare Turnstile, Umami analytics. The exception is Gravatar: an account without a profile picture shows a Gravatar image, so browsers request `gravatar.com` with a hash of that account's email address. See [Configuration](<https://geiserx.github.io/LynxPrompt/configuration/index.md>).
 - Federation is off by default. With `ENABLE_FEDERATION=true`, at start and every six hours the instance sends its domain (the host of `APP_URL`) to the registry at lynxprompt.com, and `/.well-known/lynxprompt.json` answers with its name, version and number of public blueprints. `/api/v1/federation/blueprints` lists the name, description, tags and author of public blueprints; nothing private is listed, and no blueprint content is sent anywhere. Unless it is turned on, the instance makes no call to the registry.
 - The security policy is in [SECURITY.md](<https://github.com/GeiserX/LynxPrompt/blob/main/SECURITY.md>).
 

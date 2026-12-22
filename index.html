@@ -1049,7 +1049,6 @@
 <li>Manages hierarchical <code>AGENTS.md</code> files for monorepos, from the dashboard, the CLI (<code>lynxp hierarchies</code>) and the API.</li>
 <li>Serves the same data to the <a href="usage/#the-cli">CLI</a>, the <a href="usage/#vs-code-extension">VS Code extension</a> and a REST API with per-token roles.</li>
 <li>Signs users in with a magic link, passkeys, GitHub or Google OAuth, or OIDC SSO; each is one environment variable.</li>
-<li>Edits blueprints with Claude when you set your own Anthropic API key; off by default, and everything else works without it.</li>
 </ul>
 <h2 id="how-it-runs">How it runs<a class="headerlink" href="#how-it-runs" title="Permanent link">&para;</a></h2>
 <pre class="mermaid"><code>flowchart LR
@@ -1061,7 +1060,7 @@
     end
     DB[(PostgreSQL&lt;br/&gt;app, users, blog, support schemas)]
     SMTP[Your SMTP server&lt;br/&gt;sign-in mail]
-    OPT[Optional: GitHub or Google OAuth,&lt;br/&gt;SSO provider, Anthropic API]
+    OPT[Optional: GitHub or Google OAuth,&lt;br/&gt;SSO provider]
     FED[Other instances&lt;br/&gt;public blueprints]
 
     BR &lt;--&gt; WEB
@@ -1081,12 +1080,12 @@
 <ul>
 <li>It does not send mail by itself. The default login is a magic link, so a real deployment needs the five <code>SMTP_*</code> variables; the <a href="getting-started/#first-sign-in">Mailpit file</a> is only for trying it out.</li>
 <li>It does not run your AI tools. It writes the files they read.</li>
-<li>It does not edit with AI unless you give it an Anthropic API key.</li>
+<li>It does not call an AI model. You write the rules yourself, in the wizard or the editor.</li>
 </ul>
 <h2 id="privacy">Privacy<a class="headerlink" href="#privacy" title="Permanent link">&para;</a></h2>
 <ul>
 <li>Accounts, blueprints, drafts and teams live in your PostgreSQL; avatars, team logos and blog images live in the <code>uploads</code> volume. Back up both volumes and you have everything.</li>
-<li>Every other outside service is off until you switch it on with an environment variable: SMTP for sign-in mail, GitHub and Google for OAuth, an SSO provider, Anthropic for AI editing, Cloudflare Turnstile, Umami analytics. The exception is Gravatar: an account without a profile picture shows a Gravatar image, so browsers request <code>gravatar.com</code> with a hash of that account's email address. See <a href="configuration/">Configuration</a>.</li>
+<li>Every other outside service is off until you switch it on with an environment variable: SMTP for sign-in mail, GitHub and Google for OAuth, an SSO provider, Cloudflare Turnstile, Umami analytics. The exception is Gravatar: an account without a profile picture shows a Gravatar image, so browsers request <code>gravatar.com</code> with a hash of that account's email address. See <a href="configuration/">Configuration</a>.</li>
 <li>Federation is off by default. With <code>ENABLE_FEDERATION=true</code>, at start and every six hours the instance sends its domain (the host of <code>APP_URL</code>) to the registry at lynxprompt.com, and <code>/.well-known/lynxprompt.json</code> answers with its name, version and number of public blueprints. <code>/api/v1/federation/blueprints</code> lists the name, description, tags and author of public blueprints; nothing private is listed, and no blueprint content is sent anywhere. Unless it is turned on, the instance makes no call to the registry.</li>
 <li>The security policy is in <a href="https://github.com/GeiserX/LynxPrompt/blob/main/SECURITY.md">SECURITY.md</a>.</li>
 </ul>
