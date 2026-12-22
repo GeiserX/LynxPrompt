@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useSession } from "next-auth/react";
 import { Button } from "@/components/ui/button";
 import {
@@ -138,11 +138,13 @@ export function TemplateDownloadModal({
   // Primitives, so a session refetch (new object, same user) re-runs nothing
   const isLoggedIn = Boolean(session?.user);
   const authorName = session?.user ? session.user.displayName || session.user.name || "" : "";
-  // Variables the user typed into; re-initialisation never overwrites these
-  const editedKeys = useRef<Set<string>>(new Set());
-  const [values, setValues] = useState<Record<string, string>>({});
+  const [edited, setEdited] = useState<Record<string, string>>({});
+  const [previousContent, setPreviousContent] = useState(template.content);
+  if (previousContent !== template.content) {
+    setPreviousContent(template.content);
+    setEdited({});
+  }
   const [userSavedVars, setUserSavedVars] = useState<Record<string, string>>({});
-  const [creatorDefaults, setCreatorDefaults] = useState<Record<string, string>>({});
   const [copied, setCopied] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [savingVar, setSavingVar] = useState<string | null>(null);
@@ -201,17 +203,22 @@ export function TemplateDownloadModal({
   const hasMorePlatforms = !platformSearch && filteredPlatforms.length > DEFAULT_PLATFORM_COUNT;
 
   // Fetch user's saved variable preferences
-  const fetchUserVariables = useCallback(async () => {
+  useEffect(() => {
     if (!isLoggedIn) return;
-    try {
-      const res = await fetch("/api/user/variables");
-      if (res.ok) {
-        const data = await res.json();
-        setUserSavedVars(data.variables || {});
+    let stale = false;
+    async function load() {
+      try {
+        const res = await fetch("/api/user/variables");
+        if (res.ok) {
+          const data = await res.json();
+          if (!stale) setUserSavedVars(data.variables || {});
+        }
+      } catch {
+        // Saved preferences are optional.
       }
-    } catch {
-      // Non-fatal - just won't have saved preferences
     }
+    void load();
+    return () => { stale = true; };
   }, [isLoggedIn]);
 
   // Save a variable to user preferences
@@ -232,29 +239,17 @@ export function TemplateDownloadModal({
     }
   };
 
-  // Fetch user variables on mount
-  useEffect(() => {
-    fetchUserVariables();
-  }, [fetchUserVariables]);
-
   // Detect duplicate variable defaults in the template
   const duplicateVariableDefaults = useMemo<DuplicateVariableDefault[]>(() => {
     if (!template.content?.trim()) return [];
     return detectDuplicateVariableDefaults(template.content);
   }, [template.content]);
 
-  // A different template starts with a clean slate
-  useEffect(() => {
-    editedKeys.current = new Set();
-  }, [template.content]);
-
   const updateValue = (key: string, value: string) => {
-    editedKeys.current.add(key);
-    setValues((v) => ({ ...v, [key]: value }));
+    setEdited((prev) => ({ ...prev, [key]: value }));
   };
 
-  // Initialize values from: 1) User saved, 2) Creator defaults, 3) Template variables
-  useEffect(() => {
+  const { initialValues, creatorDefaults } = useMemo(() => {
     const initialValues: Record<string, string> = {};
     const parsedDefaults: Record<string, string> = {};
 
@@ -281,8 +276,6 @@ export function TemplateDownloadModal({
         }
       }
     }
-
-    setCreatorDefaults(parsedDefaults);
 
     // 3. Apply values in priority order: user saved > creator default > empty
     // First, set all detected variables
@@ -320,16 +313,11 @@ export function TemplateDownloadModal({
       }
     }
 
-    // Keep what the user already typed: saving a variable or a session refresh
-    // re-runs this effect, and must not wipe the other fields
-    setValues((prev) => {
-      const next = { ...initialValues };
-      for (const key of editedKeys.current) {
-        if (key in prev) next[key] = prev[key];
-      }
-      return next;
-    });
+    return { initialValues, creatorDefaults: parsedDefaults };
   }, [template.content, template.variables, userSavedVars, authorName]);
+
+  // Preferences arriving after a keystroke must never overwrite that field.
+  const values = { ...initialValues, ...edited };
 
   if (!isOpen) return null;
 

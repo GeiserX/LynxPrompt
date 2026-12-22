@@ -203,7 +203,7 @@ export async function GET(request: Request) {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let teamBlueprints: any[] = [];
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    let allTeamsBlueprints: Record<string, any[]> = {};
+    const allTeamsBlueprints: Record<string, any[]> = {};
     if (teamInfo) {
       // Fetch blueprints for ALL teams the user belongs to
       const teamsToQuery = teamInfo.allTeams || [teamInfo];

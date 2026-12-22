@@ -71,6 +71,7 @@ export default function TeamManagementPage() {
   const slug = params.slug as string;
 
   const [team, setTeam] = useState<Team | null>(null);
+  const [invitationTime, setInvitationTime] = useState(Date.now);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [userRole, setUserRole] = useState<"ADMIN" | "MEMBER" | null>(null);
@@ -101,7 +102,7 @@ export default function TeamManagementPage() {
     }
   }, [status, slug]);
 
-  const fetchTeam = async () => {
+  async function fetchTeam() {
     try {
       // First get billing status to find team ID
       const billingRes = await fetch("/api/billing/status");
@@ -145,6 +146,7 @@ export default function TeamManagementPage() {
         const invitesRes = await fetch(`/api/teams/${teamId}/invitations`);
         if (invitesRes.ok) {
           const invitesData = await invitesRes.json();
+          setInvitationTime(Date.now());
           setTeam(prev => prev ? { ...prev, invitations: invitesData.invitations } : null);
         }
       }
@@ -153,7 +155,7 @@ export default function TeamManagementPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }
 
   const handleInvite = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -379,8 +381,17 @@ export default function TeamManagementPage() {
   };
 
   const pendingInvitations = (team?.invitations || []).filter(
-    (i) => i.status === "PENDING" && new Date(i.expiresAt).getTime() > Date.now()
+    (i) => i.status === "PENDING" && new Date(i.expiresAt).getTime() > invitationTime
   );
+
+  // Refresh the list when the next pending invitation expires.
+  const nextExpiry = Math.min(...pendingInvitations.map((i) => Date.parse(i.expiresAt)));
+  useEffect(() => {
+    if (!Number.isFinite(nextExpiry)) return;
+    const delay = Math.min(Math.max(0, nextExpiry - Date.now()), 2_147_483_647);
+    const timer = setTimeout(() => setInvitationTime(Date.now()), delay);
+    return () => clearTimeout(timer);
+  }, [nextExpiry, invitationTime]);
 
   if (status === "loading" || loading) {
     return (

@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import { WIZARD_STEP_IDS, createDefaultWizardConfig } from "@/lib/wizard-state";
@@ -19,10 +20,9 @@ vi.mock("next-auth/react", () => ({
 }));
 
 vi.mock("@/components/providers/feature-flags-provider", () => ({
-  useFeatureFlags: () => ({ appUrl: "https://lynxprompt.com", enableAI: false }),
+  useFeatureFlags: () => ({ appUrl: "https://lynxprompt.com" }),
 }));
 vi.mock("@/components/page-header", () => ({ PageHeader: () => null }));
-vi.mock("@/components/ai-edit-panel", () => ({ AiEditPanel: () => null }));
 vi.mock("@/components/code-editor", () => ({ CodeEditor: () => null }));
 vi.mock("@/components/logo", () => ({ Logo: () => null }));
 
@@ -57,6 +57,33 @@ describe("wizard page: resuming a draft", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it("restores guest work once and keeps it when preferences arrive", async () => {
+    searchParams.value = new URLSearchParams();
+    const config = createDefaultWizardConfig();
+    config.projectName = "Guest project";
+    config.languages = ["go"];
+    config.codeStyle.notes = "guest notes";
+    const key = "lynxprompt_wizard_guest_state";
+    localStorage.setItem(key, JSON.stringify({ timestamp: Date.now(), config, currentStep: 5 }));
+    mockApi({
+      "/api/wizard/drafts": { body: { id: "new", name: config.projectName } },
+      "/api/user/wizard-preferences": { body: savedPrefs },
+    });
+
+    render(<StrictMode><WizardPage /></StrictMode>);
+    expect(await screen.findByDisplayValue("guest notes")).toBeInTheDocument();
+    expect(localStorage.getItem(key)).toBeNull();
+    const saves = vi.mocked(fetch).mock.calls.filter(([url, options]) =>
+      url === "/api/wizard/drafts" && options?.method === "POST"
+    );
+    expect(saves).toHaveLength(1);
+    expect(JSON.parse(String(saves[0][1]?.body))).toMatchObject({
+      name: config.projectName,
+      step: 5,
+      config: { codeStyle: { notes: "guest notes" } },
+    });
   });
 
   it("keeps the draft's values when saved preferences arrive after it", async () => {

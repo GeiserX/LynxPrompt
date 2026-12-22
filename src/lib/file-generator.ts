@@ -275,8 +275,7 @@ export async function generateConfigFiles(
 }
 
 // Trigger download - now downloads single file
-export function downloadZip(blob: Blob, projectName: string) {
-  const files = arguments[2] as GeneratedFile[] | undefined;
+export function downloadZip(blob: Blob, _projectName: string, files?: GeneratedFile[]) {
   const fileName = files?.[0]?.fileName || "ai-config.md";
   
   const url = URL.createObjectURL(blob);

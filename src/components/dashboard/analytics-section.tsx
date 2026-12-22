@@ -74,22 +74,21 @@ export function AnalyticsSection() {
   const [activeChart, setActiveChart] = useState<ChartType>("performance");
 
   useEffect(() => {
-    fetchAnalytics();
-  }, []);
-
-  const fetchAnalytics = async () => {
-    try {
-      const res = await fetch("/api/user/analytics");
-      if (res.ok) {
-        const analyticsData = await res.json();
-        setData(analyticsData);
+    async function fetchAnalytics() {
+      try {
+        const res = await fetch("/api/user/analytics");
+        if (res.ok) {
+          const analyticsData = await res.json();
+          setData(analyticsData);
+        }
+      } catch (error) {
+        console.error("Failed to fetch analytics:", error);
+      } finally {
+        setLoading(false);
       }
-    } catch (error) {
-      console.error("Failed to fetch analytics:", error);
-    } finally {
-      setLoading(false);
     }
-  };
+    void fetchAnalytics();
+  }, []);
 
   if (loading) {
     return (
@@ -368,23 +367,22 @@ function PlatformsChart({ data }: { data: PlatformStat[] }) {
   }
 
   const total = data.reduce((sum, p) => sum + p.count, 0);
-  let cumulativePercent = 0;
+  let startAngle = 0;
 
   // Create SVG donut segments
-  const segments = data.map((platform, i) => {
-    const percent = (platform.count / total) * 100;
-    const startAngle = cumulativePercent * 3.6; // 360 / 100 = 3.6
-    cumulativePercent += percent;
-    const endAngle = cumulativePercent * 3.6;
-
-    return {
+  const segments = [];
+  for (const [i, platform] of data.entries()) {
+    const percent = total ? (platform.count / total) * 100 : 0;
+    const endAngle = startAngle + percent * 3.6;
+    segments.push({
       ...platform,
       percent,
       startAngle,
       endAngle,
       color: PLATFORM_COLORS[i % PLATFORM_COLORS.length],
-    };
-  });
+    });
+    startAngle = endAngle;
+  }
 
   return (
     <div className="flex items-center gap-4">

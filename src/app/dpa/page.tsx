@@ -49,7 +49,7 @@ export default function DPAPage() {
               Data Processing Agreement
             </h1>
             <p className="mt-3 text-lg text-muted-foreground">
-              Version 1.2 – Effective October 2026
+              Version 1.3 – Effective December 2026
             </p>
           </div>
         </div>
@@ -359,11 +359,6 @@ export default function DPAPage() {
                         <td className="py-2 pr-4">Google</td>
                         <td className="py-2 pr-4">OAuth authentication</td>
                         <td className="py-2">USA/EU (SCCs)</td>
-                      </tr>
-                      <tr>
-                        <td className="py-2 pr-4">Anthropic</td>
-                        <td className="py-2 pr-4">AI processing (when enabled)</td>
-                        <td className="py-2">USA (SCCs)</td>
                       </tr>
                       <tr>
                         <td className="py-2 pr-4">Cloudflare</td>

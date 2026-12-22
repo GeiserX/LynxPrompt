@@ -64,7 +64,7 @@ describe("Helm chart secrets", () => {
 
   // With auth.existingSecret the values hold no secrets, so gating these on
   // the value meant the keys in the existing Secret were never read.
-  it.each(["turnstile-secret-key", "anthropic-api-key"])(
+  it.each(["turnstile-secret-key"])(
     "reads %s from an existing Secret",
     (key) => {
       expect(gateOf(key)).toContain(".Values.auth.existingSecret");

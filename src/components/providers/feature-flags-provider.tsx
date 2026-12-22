@@ -10,7 +10,6 @@ interface FeatureFlags {
   enableTurnstile: boolean;
   enableSSO: boolean;
   enableUserRegistration: boolean;
-  enableAI: boolean;
   enableBlog: boolean;
   enableSupportForum: boolean;
   enableFederation: boolean;
@@ -29,7 +28,6 @@ const defaultFlags: FeatureFlags = {
   enableTurnstile: false,
   enableSSO: false,
   enableUserRegistration: true,
-  enableAI: false,
   enableBlog: false,
   enableSupportForum: false,
   enableFederation: false,

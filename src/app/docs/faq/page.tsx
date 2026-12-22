@@ -47,8 +47,7 @@ export default function FAQOverviewPage() {
             <h3 className="font-semibold">Is LynxPrompt free to use?</h3>
             <p className="mt-2 text-muted-foreground">
               Yes! LynxPrompt is free and open-source (AGPL v3). All features —
-              the wizard, blueprints, AI editing, teams, API, and CLI — are
-              available at no cost.
+              the wizard, blueprints, teams, API, and CLI — are available at no cost.
             </p>
           </div>
 
@@ -79,8 +78,7 @@ export default function FAQOverviewPage() {
             </h3>
             <p className="mt-2 text-muted-foreground">
               Absolutely! All generated files are plain text. Edit them however
-              you like. When AI features are enabled, you can also use AI-powered editing to
-              modify blueprints with natural language instructions.
+              you like.
             </p>
           </div>
 
@@ -153,8 +151,7 @@ export default function FAQOverviewPage() {
             </h3>
             <p className="mt-2 text-muted-foreground">
               Most blueprints work across multiple platforms. Check the platform
-              tags before downloading. When AI features are enabled, you can also use AI editing to
-              adapt blueprints for different tools.
+              tags before downloading.
             </p>
           </div>
         </div>

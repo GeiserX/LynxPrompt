@@ -159,9 +159,6 @@
         "enableSso": {
           "type": ["string", "boolean"]
         },
-        "enableAi": {
-          "type": ["string", "boolean"]
-        },
         "enableBlog": {
           "type": ["string", "boolean"]
         },
@@ -241,17 +238,6 @@
           "type": "string"
         },
         "from": {
-          "type": "string"
-        }
-      }
-    },
-    "ai": {
-      "type": "object",
-      "properties": {
-        "anthropicApiKey": {
-          "type": "string"
-        },
-        "model": {
           "type": "string"
         }
       }

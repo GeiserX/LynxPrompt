@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect, useMemo } from "react";
+import { useHydrated } from "@/lib/use-hydrated";
 import { useSession } from "next-auth/react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -30,8 +31,6 @@ import { Footer } from "@/components/footer";
 import { UserMenu } from "@/components/user-menu";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { CodeEditor } from "@/components/code-editor";
-import { AiEditPanel } from "@/components/ai-edit-panel";
-import { useFeatureFlags } from "@/components/providers/feature-flags-provider";
 import { Turnstile } from "@/components/turnstile";
 import { detectSensitiveData, type SensitiveMatch } from "@/lib/sensitive-data";
 import { detectVariables, detectDuplicateVariableDefaults, type DuplicateVariableDefault } from "@/lib/file-generator";
@@ -99,16 +98,20 @@ const getCommandPlatformName = (type: string) => {
 };
 
 export default function ShareBlueprintPage() {
+  const hydrated = useHydrated();
+  return hydrated ? <BlueprintForm /> : null;
+}
+
+function BlueprintForm() {
   const { status } = useSession();
-  const { enableAI } = useFeatureFlags();
   const router = useRouter();
   const searchParams = useSearchParams();
   const preselectedTeamId = searchParams.get("teamId");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [content, setContent] = useState("");
+  const [name, setName] = useState(() => sessionStorage.getItem("wizardBlueprintName") || "");
+  const [description, setDescription] = useState(() => sessionStorage.getItem("wizardBlueprintDescription") || "");
+  const [content, setContentValue] = useState(() => sessionStorage.getItem("wizardBlueprintContent") || "");
   const [type, setType] = useState<string>("AGENTS_MD");
   const [tagInput, setTagInput] = useState("");
   const [tags, setTags] = useState<string[]>([]);
@@ -135,8 +138,10 @@ export default function ShareBlueprintPage() {
     null
   );
   const [sensitiveWarningDismissed, setSensitiveWarningDismissed] = useState(false);
-  const [acknowledgedMatchCount, setAcknowledgedMatchCount] = useState<number>(0);
-  const [acknowledgedContentHash, setAcknowledgedContentHash] = useState<string>("");
+  const setContent = (value: string) => {
+    setContentValue(value);
+    setSensitiveWarningDismissed(false);
+  };
   const [loadingPlan, setLoadingPlan] = useState(true);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   
@@ -144,24 +149,11 @@ export default function ShareBlueprintPage() {
   const [serverSensitiveData, setServerSensitiveData] = useState<SensitiveMatch[] | null>(null);
   const [showServerSensitiveModal, setShowServerSensitiveModal] = useState(false);
 
-  // Check for pre-populated content from wizard
+  // Consume the wizard handoff only after the form mounts.
   useEffect(() => {
-    const wizardContent = sessionStorage.getItem("wizardBlueprintContent");
-    const wizardName = sessionStorage.getItem("wizardBlueprintName");
-    const wizardDescription = sessionStorage.getItem("wizardBlueprintDescription");
-    
-    if (wizardContent) {
-      setContent(wizardContent);
-      sessionStorage.removeItem("wizardBlueprintContent");
-    }
-    if (wizardName) {
-      setName(wizardName);
-      sessionStorage.removeItem("wizardBlueprintName");
-    }
-    if (wizardDescription) {
-      setDescription(wizardDescription);
-      sessionStorage.removeItem("wizardBlueprintDescription");
-    }
+    sessionStorage.removeItem("wizardBlueprintContent");
+    sessionStorage.removeItem("wizardBlueprintName");
+    sessionStorage.removeItem("wizardBlueprintDescription");
   }, []);
 
   // Fetch the user's teams
@@ -195,10 +187,8 @@ export default function ShareBlueprintPage() {
     };
     if (status === "authenticated") {
       fetchPlanAndTeam();
-    } else {
-      setLoadingPlan(false);
     }
-  }, [status]);
+  }, [status, preselectedTeamId]);
 
   // Fetch user's blueprints for hierarchy parent selection
   useEffect(() => {
@@ -226,27 +216,6 @@ export default function ShareBlueprintPage() {
     if (!content.trim()) return [];
     return detectSensitiveData(content);
   }, [content]);
-
-  // Simple hash of content for change detection
-  const contentHash = useMemo(() => {
-    return content.length.toString() + ':' + content.slice(0, 100);
-  }, [content]);
-
-  // Reset acknowledgment if content changes after acknowledgment (new sensitive data might be added)
-  useEffect(() => {
-    if (sensitiveWarningDismissed) {
-      // Reset if: more matches found, OR content changed since acknowledgment
-      const shouldReset = 
-        sensitiveMatches.length > acknowledgedMatchCount ||
-        contentHash !== acknowledgedContentHash;
-      
-      if (shouldReset) {
-        setSensitiveWarningDismissed(false);
-        setAcknowledgedMatchCount(0);
-        setAcknowledgedContentHash("");
-      }
-    }
-  }, [sensitiveMatches.length, contentHash, sensitiveWarningDismissed, acknowledgedMatchCount, acknowledgedContentHash]);
 
   // Detect template variables [[VARIABLE_NAME]]
   const detectedVariables = useMemo<string[]>(() => {
@@ -628,22 +597,6 @@ export default function ShareBlueprintPage() {
                     Or paste your content directly below
                   </p>
                 </div>
-
-                {/* AI Edit Panel - shown whenever AI is enabled on this instance */}
-                {enableAI && (
-                  <div className="mb-3 rounded-lg border border-purple-300 bg-purple-100 p-3 dark:border-purple-500/50 dark:bg-purple-900/30">
-                    <div className="mb-2 flex items-center gap-2 text-sm">
-                      <Sparkles className="h-4 w-4 text-purple-600 dark:text-purple-300" />
-                      <span className="font-medium text-purple-800 dark:text-purple-200">AI-Powered Editing</span>
-                    </div>
-                    <AiEditPanel
-                      currentContent={content}
-                      onContentChange={setContent}
-                      mode="blueprint"
-                      placeholder="e.g., change GitHub to GitLab, add testing section..."
-                    />
-                  </div>
-                )}
 
                 {/* Editor with line numbers */}
                 <CodeEditor
@@ -1210,8 +1163,6 @@ export default function ShareBlueprintPage() {
                             size="sm"
                             onClick={() => {
                               setSensitiveWarningDismissed(false);
-                              setAcknowledgedMatchCount(0);
-                              setAcknowledgedContentHash("");
                             }}
                             className="border-green-400 text-green-700 hover:bg-green-100 dark:border-green-600 dark:text-green-300"
                           >
@@ -1229,8 +1180,6 @@ export default function ShareBlueprintPage() {
                             size="sm"
                             onClick={() => {
                               setSensitiveWarningDismissed(true);
-                              setAcknowledgedMatchCount(sensitiveMatches.length);
-                              setAcknowledgedContentHash(contentHash);
                             }}
                             className="border-yellow-400 text-yellow-700 hover:bg-yellow-100 dark:border-yellow-600 dark:text-yellow-300"
                           >
@@ -1247,7 +1196,7 @@ export default function ShareBlueprintPage() {
               )}
 
               {/* Turnstile CAPTCHA for FREE users */}
-              {requiresTurnstile && !loadingPlan && (
+              {requiresTurnstile && (status !== "authenticated" || !loadingPlan) && (
                 <div className="rounded-xl border bg-card p-6">
                   <div className="flex items-center gap-3 mb-4">
                     <Shield className="h-5 w-5 text-primary" />

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { Wand2, ArrowRight, Brain, MessageSquare } from "lucide-react";
+import { Wand2, ArrowRight } from "lucide-react";
 import { AGENT_PLATFORM_COUNT } from "@/lib/platforms";
 
 // The twelve steps of src/app/wizard/page.tsx (WIZARD_STEPS), in order.
@@ -40,10 +40,7 @@ export default function WizardOverviewPage() {
       <div className="rounded-xl border border-green-500/30 bg-green-500/5 p-4">
         <p className="text-sm">
           <strong className="text-green-600 dark:text-green-400">Free for everyone:</strong>{" "}
-          The full wizard is available to all users at no cost. When AI is enabled, you also get{" "}
-          <Link href="#ai-features" className="text-primary hover:underline">
-            AI-powered features
-          </Link>.
+          The full wizard is available to all users at no cost.
         </p>
       </div>
 
@@ -88,44 +85,6 @@ export default function WizardOverviewPage() {
             </li>
           ))}
         </ol>
-      </section>
-
-      {/* AI Features (Teams) */}
-      <section id="ai-features" className="space-y-4">
-        <div className="flex items-center gap-3">
-          <h2 className="text-2xl font-bold">AI Features</h2>
-        </div>
-        <p className="text-muted-foreground">
-          When AI features are enabled on the instance (ENABLE_AI), all users get access to AI-powered enhancements in the wizard:
-        </p>
-        
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div className="rounded-xl border border-teal-500/30 bg-teal-500/5 p-6">
-            <Brain className="mb-3 h-6 w-6 text-teal-500" />
-            <h3 className="font-semibold">AI Rules Customization</h3>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Fine-tune AI behavior with custom code style preferences, testing requirements,
-              security guidelines, and documentation standards.
-            </p>
-          </div>
-          <div className="rounded-xl border border-teal-500/30 bg-teal-500/5 p-6">
-            <MessageSquare className="mb-3 h-6 w-6 text-teal-500" />
-            <h3 className="font-semibold">AI Assistant</h3>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Use natural language to add custom requirements in the &quot;Anything Else&quot; section.
-              The AI formats them properly for your config.
-            </p>
-          </div>
-        </div>
-
-        <div className="rounded-lg border bg-muted/50 p-4">
-          <h4 className="text-sm font-medium">Example AI Assistant inputs:</h4>
-          <ul className="mt-2 space-y-1 text-sm text-muted-foreground">
-            <li>&quot;Always add error handling to async functions&quot;</li>
-            <li>&quot;Prefer functional components over class components&quot;</li>
-            <li>&quot;Use the repository pattern for database access&quot;</li>
-          </ul>
-        </div>
       </section>
 
       {/* CTA */}

@@ -142,10 +142,13 @@ function BlueprintsContent() {
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
-  // Reset page when filters change
-  useEffect(() => {
+  // Reset before fetching so new filters never request an old page.
+  const filterKey = JSON.stringify([debouncedSearch, selectedCategory, selectedTier, selectedType, selectedTags, sortParam]);
+  const [previousFilters, setPreviousFilters] = useState(filterKey);
+  if (previousFilters !== filterKey) {
+    setPreviousFilters(filterKey);
     setPage(1);
-  }, [debouncedSearch, selectedCategory, selectedTier, selectedType, selectedTags, sortParam]);
+  }
 
   // Fetch blueprints
   useEffect(() => {
@@ -182,7 +185,10 @@ function BlueprintsContent() {
       } catch (error) {
         console.error("Failed to fetch blueprints:", error);
       } finally {
-        if (!stale) setLoading(false);
+        if (!stale) {
+          setLoading(false);
+          setIsLoadingMore(false);
+        }
       }
     };
 
@@ -191,6 +197,10 @@ function BlueprintsContent() {
       stale = true;
     };
   }, [sortParam, debouncedSearch, selectedCategory, selectedTier, selectedType, selectedTags, page]);
+
+  if (status !== "authenticated" && favorites.size > 0) {
+    setFavorites(new Set());
+  }
 
   // Fetch user's favorites when logged in
   useEffect(() => {
@@ -213,9 +223,6 @@ function BlueprintsContent() {
         }
       };
       fetchFavorites();
-    } else {
-      // Clear favorites if not authenticated
-      setFavorites(new Set());
     }
   }, [status]);
 
@@ -292,13 +299,6 @@ function BlueprintsContent() {
       setPage(prev => prev + 1);
     }
   }, [isLoadingMore, hasMore, loading]);
-
-  // Reset isLoadingMore when loading completes
-  useEffect(() => {
-    if (!loading) {
-      setIsLoadingMore(false);
-    }
-  }, [loading]);
 
   // Intersection Observer for infinite scroll
   useEffect(() => {

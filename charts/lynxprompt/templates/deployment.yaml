@@ -113,8 +113,6 @@ spec:
               value: {{ .Values.app.enableTurnstile | quote }}
             - name: ENABLE_SSO
               value: {{ .Values.app.enableSso | quote }}
-            - name: ENABLE_AI
-              value: {{ .Values.app.enableAi | quote }}
             - name: ENABLE_BLOG
               value: {{ .Values.app.enableBlog | quote }}
             - name: ENABLE_SUPPORT_FORUM
@@ -210,19 +208,6 @@ spec:
             {{- if .Values.analytics.websiteId }}
             - name: NEXT_PUBLIC_UMAMI_WEBSITE_ID
               value: {{ .Values.analytics.websiteId | quote }}
-            {{- end }}
-            # --- AI (optional) ---
-            {{- if or .Values.ai.anthropicApiKey .Values.auth.existingSecret }}
-            - name: ANTHROPIC_API_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: {{ include "lynxprompt.secretName" . }}
-                  key: anthropic-api-key
-                  optional: true
-            {{- if .Values.ai.model }}
-            - name: AI_MODEL
-              value: {{ .Values.ai.model | quote }}
-            {{- end }}
             {{- end }}
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}

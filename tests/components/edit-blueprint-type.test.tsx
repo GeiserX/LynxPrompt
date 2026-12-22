@@ -10,15 +10,11 @@ vi.mock("next/navigation", () => ({
 vi.mock("next-auth/react", () => ({
   useSession: () => ({ status: "authenticated", data: { user: { id: "user_1" } } }),
 }));
-vi.mock("@/components/providers/feature-flags-provider", () => ({
-  useFeatureFlags: () => ({ enableAI: false }),
-}));
 vi.mock("@/components/logo", () => ({ Logo: () => null }));
 vi.mock("@/components/footer", () => ({ Footer: () => null }));
 vi.mock("@/components/user-menu", () => ({ UserMenu: () => null }));
 vi.mock("@/components/theme-toggle", () => ({ ThemeToggle: () => null }));
 vi.mock("@/components/code-editor", () => ({ CodeEditor: () => null }));
-vi.mock("@/components/ai-edit-panel", () => ({ AiEditPanel: () => null }));
 
 function blueprint(type: string) {
   return {

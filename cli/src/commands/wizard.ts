@@ -120,6 +120,13 @@ async function readMultilineInput(prompt: string): Promise<string> {
   return new Promise((resolve) => {
     const lines: string[] = [];
     let emptyLineCount = 0;
+    let cancelled = false;
+
+    rl.on("SIGINT", () => {
+      cancelled = true;
+      rl.close();
+      void promptConfig.onCancel();
+    });
 
     rl.on("line", (line) => {
       if (line.trim() === "EOF") {
@@ -142,7 +149,9 @@ async function readMultilineInput(prompt: string): Promise<string> {
     });
 
     rl.on("close", () => {
-      resolve(lines.join("\n"));
+      if (!cancelled) {
+        resolve(lines.join("\n"));
+      }
     });
   });
 }
@@ -782,34 +791,6 @@ function sortSelectedFirst<T extends Choice>(choices: T[]): T[] {
   });
 }
 
-// AI assistant for text fields
-async function aiAssist(instruction: string, existingContent?: string): Promise<string | null> {
-  const spinner = createSpinner("AI is thinking...").start();
-  
-  try {
-    const response = await api.aiEditBlueprint({
-      content: existingContent,
-      instruction,
-      mode: existingContent ? "blueprint" : "wizard",
-    });
-    spinner.succeed("AI suggestion ready");
-    return response.content;
-  } catch (error) {
-    if (error instanceof ApiRequestError) {
-      if (error.statusCode === 403) {
-        spinner.fail("AI editing is not available for your account");
-      } else if (error.statusCode === 429) {
-        spinner.fail("Rate limit reached. Please wait a moment.");
-      } else {
-        spinner.fail(`AI error: ${error.message}`);
-      }
-    } else {
-      spinner.fail("Failed to get AI suggestion");
-    }
-    return null;
-  }
-}
-
 // Box drawing helper
 function printBox(lines: string[], color: typeof chalk.cyan = chalk.gray): void {
   const maxLen = Math.max(...lines.map(l => l.replace(/\x1b\[[0-9;]*m/g, "").length));
@@ -861,7 +842,7 @@ function showWizardOverview(): void {
 }
 
 // Global wizard state for saving draft on exit
-let wizardState: {
+const wizardState: {
   inProgress: boolean;
   answers: Record<string, unknown>;
   stepReached: number;
@@ -1800,7 +1781,7 @@ async function runInteractiveWizard(
   const letAiResponse = await prompts({
     type: "toggle",
     name: "letAiDecide",
-    message: chalk.white("Let AI help choose additional technologies?"),
+    message: chalk.white("Add a rule letting your coding assistant suggest additional technologies?"),
     initial: true, // Default to Yes
     active: "Yes",
     inactive: "No",
@@ -3703,9 +3684,6 @@ async function runInteractiveWizard(
       console.log();
       console.log(chalk.cyan("  📝 Customize file contents:"));
       console.log(chalk.gray("  For each file, choose to use existing content, write new, or use defaults."));
-      if (true) {
-        console.log(chalk.magenta(`  ✨ Tip: Type 'ai:' followed by your request to use AI assistance`));
-      }
       console.log();
 
       answers.staticFileContents = {};
@@ -3761,46 +3739,9 @@ async function runInteractiveWizard(
 
           if (actionResponse.action === "new") {
             console.log();
-            if (true) {
-              const aiPromptResponse = await prompts({
-                type: "text",
-                name: "input",
-                message: chalk.white(`Content for ${filePath}:`),
-                hint: chalk.gray("Type 'ai:' + description OR paste content (press Enter twice to skip)"),
-              }, promptConfig);
-              
-              let content = aiPromptResponse.input || "";
-              
-              if (content.toLowerCase().startsWith("ai:")) {
-                const aiInstruction = content.substring(3).trim();
-                if (aiInstruction) {
-                  const aiResult = await aiAssist(`Generate ${filePath} content: ${aiInstruction}`, existingContent);
-                  if (aiResult) {
-                    console.log(chalk.cyan("  AI-generated content preview (first 200 chars):"));
-                    console.log(chalk.gray("  " + aiResult.substring(0, 200) + (aiResult.length > 200 ? "..." : "")));
-                    const acceptAI = await prompts({
-                      type: "confirm",
-                      name: "accept",
-                      message: chalk.white("Use this AI-generated content?"),
-                      initial: true,
-                    }, promptConfig);
-                    if (acceptAI.accept) {
-                      content = aiResult;
-                    } else {
-                      content = "";
-                    }
-                  }
-                }
-              }
-              
-              if (content.trim()) {
-                (answers.staticFileContents as Record<string, string>)[fileKey] = content;
-              }
-            } else {
-              const content = await readMultilineInput(`  Content for ${filePath}:`);
-              if (content.trim()) {
-                (answers.staticFileContents as Record<string, string>)[fileKey] = content;
-              }
+            const content = await readMultilineInput(`  Content for ${filePath}:`);
+            if (content.trim()) {
+              (answers.staticFileContents as Record<string, string>)[fileKey] = content;
             }
           }
         }
@@ -3820,64 +3761,13 @@ async function runInteractiveWizard(
   // (Users can set their persona in the web UI under AI Configuration)
   answers.persona = "";
 
-  // Anything else - with AI assist option for Teams users
-  const hasAIAccess = true;
-  
-  if (hasAIAccess) {
-    console.log();
-    console.log(chalk.magenta("  ✨ AI Assistant available"));
-    console.log(chalk.gray("     Type 'ai:' followed by your request to get AI-generated content."));
-    console.log(chalk.gray("     Example: ai: add guidelines for API error handling"));
-    console.log();
-  }
-
   const extraNotesResponse = await prompts({
     type: "text",
     name: "extraNotes",
     message: chalk.white("Anything else AI should know?"),
-    hint: hasAIAccess 
-      ? chalk.gray("Enter text or type 'ai:' followed by your request")
-      : chalk.gray("Special requirements, gotchas, team conventions..."),
+    hint: chalk.gray("Special requirements, gotchas, team conventions..."),
   }, promptConfig);
-  
-  let extraNotes = extraNotesResponse.extraNotes || "";
-  
-  // Check if user wants AI assistance
-  if (hasAIAccess && extraNotes.toLowerCase().startsWith("ai:")) {
-    const aiInstruction = extraNotes.substring(3).trim();
-    if (aiInstruction) {
-      const aiResult = await aiAssist(aiInstruction);
-      if (aiResult) {
-        console.log();
-        console.log(chalk.cyan("  AI suggestion:"));
-        console.log(chalk.gray("  ─".repeat(30)));
-        console.log(chalk.white("  " + aiResult.split("\n").join("\n  ")));
-        console.log(chalk.gray("  ─".repeat(30)));
-        console.log();
-        
-        const acceptResponse = await prompts({
-          type: "confirm",
-          name: "accept",
-          message: chalk.white("Use this AI-generated content?"),
-          initial: true,
-        }, promptConfig);
-        
-        if (acceptResponse.accept) {
-          extraNotes = aiResult;
-        } else {
-          // Let user write their own
-          const manualResponse = await prompts({
-            type: "text",
-            name: "extraNotes",
-            message: chalk.white("Enter your own notes instead:"),
-          }, promptConfig);
-          extraNotes = manualResponse.extraNotes || "";
-        }
-      }
-    }
-  }
-  
-  answers.extraNotes = extraNotes;
+  answers.extraNotes = extraNotesResponse.extraNotes || "";
 
   // ═══════════════════════════════════════════════════════════════
   // BUILD FINAL CONFIG

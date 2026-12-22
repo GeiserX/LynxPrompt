@@ -52,7 +52,6 @@ app:
   enableGoogleOauth: "false"
   enableTurnstile: "false"
   enableSso: "false"
-  enableAi: "false"
   enableBlog: "false"
   enableSupportForum: "false"
   enableFederation: "false"
@@ -80,11 +79,6 @@ smtp:
   user: ""
   password: ""
   from: "noreply@localhost"
-
-ai:
-  anthropicApiKey: ""
-  # Empty uses the app's built-in default model (claude-haiku-5-5)
-  model: ""
 
 postgresql:
   enabled: true

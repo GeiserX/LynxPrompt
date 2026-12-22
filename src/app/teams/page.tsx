@@ -15,7 +15,6 @@ import {
   Check,
   Building,
   KeyRound,
-  BarChart3,
   ArrowRight,
   Loader2,
 } from "lucide-react";
@@ -50,12 +49,6 @@ const TEAMS_FEATURES = [
     title: "Role-Based Access",
     description:
       "Assign Admin or Member roles. Admins can invite/remove members and manage team settings.",
-  },
-  {
-    icon: BarChart3,
-    title: "AI Features",
-    description:
-      "AI-powered blueprint editing and wizard assistant for your entire team.",
   },
 ];
 
@@ -227,7 +220,6 @@ export default function TeamsPage() {
                     "Team-shared blueprints",
                     "OpenID Connect SSO",
                     "Multiple team admins",
-                    "AI features",
                   ].map((item) => (
                     <li key={item} className="flex items-center gap-2 text-sm">
                       <Check className="h-4 w-4 text-teal-500" />

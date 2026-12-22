@@ -1,25 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-vi.mock("@/lib/feature-flags", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/feature-flags")>()),
-  getPublicFlags: vi.fn(() => ({
-    enableGithubOAuth: false,
-    enableGoogleOAuth: false,
-    enableEmailAuth: true,
-    enablePasskeys: true,
-    enableTurnstile: false,
-    enableSSO: false,
-    enableUserRegistration: true,
-    enableAI: false,
-    enableBlog: false,
-    enableSupportForum: false,
-    appName: "LynxPrompt",
-    appUrl: "http://localhost:3000",
-    appLogoUrl: "",
-    statusPageUrl: "",
-  })),
-}));
-
 describe("GET /api/config/public", () => {
   it("uses a website ID configured for the incoming host", async () => {
     vi.stubEnv("NEXT_PUBLIC_UMAMI_WEBSITE_ID", "primary-id");
@@ -36,6 +16,8 @@ describe("GET /api/config/public", () => {
   });
 
   it("should return feature flags with turnstile and umami keys", async () => {
+    vi.stubEnv("ENABLE_EMAIL_AUTH", "true");
+    vi.stubEnv("APP_NAME", "LynxPrompt");
     vi.stubEnv("NEXT_PUBLIC_TURNSTILE_SITE_KEY", "test-site-key");
     vi.stubEnv("NEXT_PUBLIC_UMAMI_WEBSITE_ID", "test-umami-id");
 
@@ -61,7 +43,7 @@ describe("GET /api/config/public", () => {
     expect(body.umamiWebsiteId).toBeNull();
   });
 
-  it("should include all public flag keys in response", async () => {
+  it("returns exactly the public configuration keys", async () => {
     vi.resetModules();
     const { GET } = await import("@/app/api/config/public/route");
     const response = await GET(new Request("https://lynxprompt.example/api/config/public"));
@@ -77,17 +59,16 @@ describe("GET /api/config/public", () => {
       "enableTurnstile",
       "enableSSO",
       "enableUserRegistration",
-      "enableAI",
       "enableBlog",
       "enableSupportForum",
+      "enableFederation",
+      "federationRegistryUrl",
       "appName",
       "appUrl",
       "appLogoUrl",
       "statusPageUrl",
     ];
 
-    for (const key of expectedKeys) {
-      expect(body).toHaveProperty(key);
-    }
+    expect(Object.keys(body).sort()).toEqual(expectedKeys.sort());
   });
 });

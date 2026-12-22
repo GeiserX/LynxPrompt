@@ -197,7 +197,7 @@ function SettingsContent() {
     }
   }, [status]);
 
-  const fetchAllData = async () => {
+  async function fetchAllData() {
     setLoading(true);
     try {
       const [profileRes, accountsRes, passkeysRes] = await Promise.all([
@@ -241,7 +241,7 @@ function SettingsContent() {
     } finally {
       setLoading(false);
     }
-  };
+  }
 
   // Profile handlers
   const handleSaveProfile = async () => {
@@ -1374,7 +1374,11 @@ function SavedVariablesSection() {
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
 
-  const fetchVariables = async () => {
+  useEffect(() => {
+    fetchVariables();
+  }, []);
+
+  async function fetchVariables() {
     try {
       const res = await fetch("/api/user/variables");
       if (res.ok) {
@@ -1392,11 +1396,7 @@ function SavedVariablesSection() {
     } finally {
       setLoading(false);
     }
-  };
-
-  useEffect(() => {
-    fetchVariables();
-  }, []);
+  }
 
   const handleSave = async (key: string, value: string) => {
     setSaving(true);
@@ -1714,7 +1714,11 @@ function SavedFilesSection() {
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
 
-  const fetchFiles = async () => {
+  useEffect(() => {
+    fetchFiles();
+  }, []);
+
+  async function fetchFiles() {
     try {
       const res = await fetch("/api/user/wizard-preferences");
       if (res.ok) {
@@ -1737,11 +1741,7 @@ function SavedFilesSection() {
     } finally {
       setLoading(false);
     }
-  };
-
-  useEffect(() => {
-    fetchFiles();
-  }, []);
+  }
 
   const handleSave = async (key: string, value: string) => {
     setSaving(true);
@@ -2001,7 +2001,7 @@ function ApiTokensSection({ setError, setSuccess }: ApiTokensSectionProps) {
     fetchTokens();
   }, []);
 
-  const fetchTokens = async () => {
+  async function fetchTokens() {
     setLoading(true);
     try {
       const res = await fetch("/api/user/api-tokens");
@@ -2019,7 +2019,7 @@ function ApiTokensSection({ setError, setSuccess }: ApiTokensSectionProps) {
     } finally {
       setLoading(false);
     }
-  };
+  }
 
   const handleCreate = async () => {
     if (!newTokenName.trim()) {

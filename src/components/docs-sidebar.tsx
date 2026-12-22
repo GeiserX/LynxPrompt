@@ -2,13 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import {
   Zap,
   Wand2,
   FileCode,
   Store,
-  Sparkles,
   Laptop,
   HelpCircle,
   Key,
@@ -25,7 +24,6 @@ const iconMap: Record<string, React.ComponentType<{ className?: string }>> = {
   Wand2,
   FileCode,
   Store,
-  Sparkles,
   Laptop,
   HelpCircle,
   Key,
@@ -37,21 +35,24 @@ interface DocsSidebarProps {
   className?: string;
 }
 
+function activeSections(pathname: string) {
+  const current = docsConfig.find(
+    (section) => pathname === section.href || section.items.some((item) => item.href === pathname)
+  );
+  return current ? [current.href] : [];
+}
+
 export function DocsSidebar({ className }: DocsSidebarProps) {
   const pathname = usePathname();
-  const [expandedSections, setExpandedSections] = useState<string[]>([]);
-
-  // Auto-expand the current section on mount and pathname change
-  useEffect(() => {
-    const currentSection = docsConfig.find(
-      (section) =>
-        pathname === section.href ||
-        section.items.some((item) => item.href === pathname)
-    );
-    if (currentSection && !expandedSections.includes(currentSection.href)) {
-      setExpandedSections((prev) => [...prev, currentSection.href]);
+  const [expandedSections, setExpandedSections] = useState(() => activeSections(pathname));
+  const [previousPath, setPreviousPath] = useState(pathname);
+  if (pathname !== previousPath) {
+    setPreviousPath(pathname);
+    const [current] = activeSections(pathname);
+    if (current && !expandedSections.includes(current)) {
+      setExpandedSections([...expandedSections, current]);
     }
-  }, [pathname]);
+  }
 
   const toggleSection = (href: string) => {
     setExpandedSections((prev) =>
@@ -163,20 +164,12 @@ function SidebarSection({
 // Mobile sidebar with sheet
 export function DocsSidebarMobile() {
   const pathname = usePathname();
-  const [isOpen, setIsOpen] = useState(false);
-  const [expandedSections, setExpandedSections] = useState<string[]>([]);
+  return <MobileMenu key={pathname} pathname={pathname} />;
+}
 
-  useEffect(() => {
-    const currentSection = docsConfig.find(
-      (section) =>
-        pathname === section.href ||
-        section.items.some((item) => item.href === pathname)
-    );
-    if (currentSection) {
-      setExpandedSections([currentSection.href]);
-    }
-    setIsOpen(false);
-  }, [pathname]);
+function MobileMenu({ pathname }: { pathname: string }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [expandedSections, setExpandedSections] = useState(() => activeSections(pathname));
 
   const toggleSection = (href: string) => {
     setExpandedSections((prev) =>

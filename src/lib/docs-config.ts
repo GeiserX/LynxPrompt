@@ -65,7 +65,7 @@ export const docsConfig: DocsSection[] = [
       {
         title: "Full Wizard Guide",
         href: "/docs/wizard",
-        description: "All wizard steps and AI features",
+        description: "Every wizard step, in order",
       },
     ],
   },
@@ -122,29 +122,6 @@ export const docsConfig: DocsSection[] = [
         title: "Overview",
         href: "/docs/marketplace",
         description: "How the marketplace works",
-      },
-    ],
-  },
-  {
-    title: "AI Features",
-    href: "/docs/ai-features",
-    description: "AI-powered editing and enhancement capabilities.",
-    icon: "Sparkles",
-    items: [
-      {
-        title: "Overview",
-        href: "/docs/ai-features",
-        description: "AI features in LynxPrompt",
-      },
-      {
-        title: "AI Blueprint Editing",
-        href: "/docs/ai-features/editing",
-        description: "Modify blueprints with natural language",
-      },
-      {
-        title: "Wizard AI Assistant",
-        href: "/docs/ai-features/wizard-assistant",
-        description: "AI help in the wizard flow",
       },
     ],
   },

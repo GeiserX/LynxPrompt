@@ -49,7 +49,7 @@ export function SSOConfigPanel({ teamId }: SSOConfigPanelProps) {
     fetchSSOConfig();
   }, [teamId]);
 
-  const fetchSSOConfig = async () => {
+  async function fetchSSOConfig() {
     try {
       const res = await fetch(`/api/teams/${teamId}/sso`);
       const data = await res.json();
@@ -72,7 +72,7 @@ export function SSOConfigPanel({ teamId }: SSOConfigPanelProps) {
     } finally {
       setLoading(false);
     }
-  };
+  }
 
   const handleSave = async () => {
     setSaving(true);

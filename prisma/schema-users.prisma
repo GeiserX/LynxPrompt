@@ -85,7 +85,8 @@ model User {
   socialMastodon   String?   // Mastodon handle (e.g., @user@instance.social)
   socialDiscord    String?   // Discord username
 
-  // AI Usage Tracking
+  // Unused since the AI editor was removed. Kept so that rolling back the
+  // image needs no database restore; drop them in a later migration.
   aiTokensUsedThisPeriod Int       @default(0)   // Total tokens used this billing period
   aiUsageResetAt         DateTime? // When to reset token count (aligned with billing period)
   aiLastRequestAt        DateTime? // For rate limiting

@@ -228,9 +228,6 @@ services:
       # Cloudflare Turnstile (configure in .env)
       NEXT_PUBLIC_TURNSTILE_SITE_KEY: ${NEXT_PUBLIC_TURNSTILE_SITE_KEY:-}
       TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
-      # Anthropic API for AI features (configure in .env)
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      AI_MODEL: ${AI_MODEL:-}  # empty = built-in default (claude-haiku-5-5)
       # Analytics
       UMAMI_SCRIPT_URL: ${UMAMI_SCRIPT_URL:-}
       NEXT_PUBLIC_UMAMI_WEBSITE_ID: ${NEXT_PUBLIC_UMAMI_WEBSITE_ID:-}
@@ -243,7 +240,6 @@ services:
       ENABLE_TURNSTILE: ${ENABLE_TURNSTILE:-false}
       ENABLE_SSO: ${ENABLE_SSO:-false}
       ENABLE_USER_REGISTRATION: ${ENABLE_USER_REGISTRATION:-true}
-      ENABLE_AI: ${ENABLE_AI:-false}
       ENABLE_BLOG: ${ENABLE_BLOG:-false}
       ENABLE_SUPPORT_FORUM: ${ENABLE_SUPPORT_FORUM:-false}
       # Branding

@@ -86,6 +86,7 @@ const nextConfig: NextConfig = {
       { source: "/docs/platforms/continue", destination: "/docs/platforms", permanent: true },
       { source: "/docs/integrations", destination: "/docs", permanent: true },
       { source: "/docs/teams", destination: "/docs", permanent: true },
+      { source: "/docs/ai-features/:path*", destination: "/docs", permanent: true },
     ];
   },
 

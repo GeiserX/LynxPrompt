@@ -44,13 +44,6 @@ export default function AccountSetupPage() {
               Create and share your own configurations with the community
             </p>
           </div>
-          <div className="rounded-lg border bg-card p-4">
-            <h3 className="font-medium">AI Features</h3>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Access AI-powered wizard enhancements when ENABLE_AI is configured
-              on the instance
-            </p>
-          </div>
         </div>
       </section>
 

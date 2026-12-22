@@ -114,6 +114,21 @@ function PostDetailPageContent({
   const isAdmin = session?.user?.role === "ADMIN" || session?.user?.role === "SUPERADMIN";
   const isAuthor = session?.user?.id === post?.userId;
 
+  // The same post can acquire ?edit=true without being fetched again.
+  const editRequested = searchParams.get("edit") === "true" && !!post && (isAdmin || isAuthor);
+  const [previousEditRequest, setPreviousEditRequest] = useState(false);
+  if (previousEditRequest !== editRequested) {
+    setPreviousEditRequest(editRequested);
+    if (editRequested && post) {
+      setEditTitle(post.title);
+      setEditContent(post.content);
+      setShowEditModal(true);
+    }
+  }
+  useEffect(() => {
+    if (editRequested) router.replace(`/support/${resolvedParams.id}`, { scroll: false });
+  }, [editRequested, router, resolvedParams.id]);
+
   // Click outside handler for admin menu
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
@@ -127,17 +142,6 @@ function PostDetailPageContent({
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [showAdminMenu]);
-
-  // Check if edit mode was requested from URL
-  useEffect(() => {
-    if (searchParams.get("edit") === "true" && post && (isAdmin || isAuthor)) {
-      setEditTitle(post.title);
-      setEditContent(post.content);
-      setShowEditModal(true);
-      // Remove the query param from URL
-      router.replace(`/support/${resolvedParams.id}`, { scroll: false });
-    }
-  }, [searchParams, post, isAdmin, isAuthor, router, resolvedParams.id]);
 
   useEffect(() => {
     // Load post regardless of auth status - support posts are public

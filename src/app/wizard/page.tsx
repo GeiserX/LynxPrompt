@@ -2,10 +2,10 @@
 
 import { Suspense, useEffect, useMemo, useRef, useState, useCallback } from "react";
 import Link from "next/link";
+import { useHydrated } from "@/lib/use-hydrated";
 import { useSession } from "next-auth/react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { AiEditPanel } from "@/components/ai-edit-panel";
 import { useFeatureFlags } from "@/components/providers/feature-flags-provider";
 import {
   ArrowLeft,
@@ -590,14 +590,34 @@ interface WizardDraftSummary {
 // localStorage key for preserving wizard state across auth flow
 const WIZARD_GUEST_STATE_KEY = "lynxprompt_wizard_guest_state";
 
+function readGuestState() {
+  try {
+    const saved = localStorage.getItem(WIZARD_GUEST_STATE_KEY);
+    if (!saved) return null;
+    const { timestamp, config, currentStep } = JSON.parse(saved);
+    if (!timestamp || Date.now() - timestamp >= 60 * 60 * 1000) {
+      return { raw: saved, expired: true as const };
+    }
+    return {
+      raw: saved,
+      expired: false as const,
+      config: config ? mergeWizardConfig(config) : undefined,
+      currentStep: typeof currentStep === "number" ? currentStep : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
 function WizardPageContent() {
   const { data: session, status } = useSession();
   const searchParams = useSearchParams();
   const router = useRouter();
-  const [currentStep, setCurrentStep] = useState(0);
+  const [guestState] = useState(readGuestState);
+  const restoredGuestState = guestState && !guestState.expired ? guestState : null;
+  const [currentStep, setCurrentStep] = useState<number>(restoredGuestState?.currentStep ?? 0);
   const [isDownloading, setIsDownloading] = useState(false);
-  const [previewFiles, setPreviewFiles] = useState<GeneratedFile[]>([]);
-  const [expandedFile, setExpandedFile] = useState<string | null>(null);
+  const lastDownloadedContentRef = useRef<string | null>(null);
   const [copiedFile, setCopiedFile] = useState<string | null>(null);
   const [preferencesLoaded, setPreferencesLoaded] = useState(false);
   const [showVariableModal, setShowVariableModal] = useState(false);
@@ -611,7 +631,6 @@ function WizardPageContent() {
   const [existingBlueprintId, setExistingBlueprintId] = useState<string | null>(null);
   const [isSavingBlueprint, setIsSavingBlueprint] = useState(false);
   const [savedBlueprintId, setSavedBlueprintId] = useState<string | null>(null);
-  const [guestStateRestored, setGuestStateRestored] = useState(false);
   
   // Draft state
   const [showDraftModal, setShowDraftModal] = useState(false);
@@ -635,10 +654,10 @@ function WizardPageContent() {
   const [detectedFields, setDetectedFields] = useState<Set<string>>(new Set());
   const [detectedData, setDetectedData] = useState<DetectedRepo | null>(null);
 
-  const [config, setConfig] = useState<WizardConfig>(createDefaultWizardConfig);
+  const [config, setConfig] = useState<WizardConfig>(() => restoredGuestState?.config ?? createDefaultWizardConfig());
   // Set once a draft or a saved guest session fills the wizard, so saved
   // preferences arriving later do not overwrite what the user is resuming.
-  const resumedConfigRef = useRef(false);
+  const resumedConfigRef = useRef(Boolean(restoredGuestState?.config));
 
   // Save guest wizard state to localStorage before auth redirect
   const saveGuestState = useCallback(() => {
@@ -665,42 +684,28 @@ function WizardPageContent() {
     return () => window.removeEventListener(PASSKEY_REDIRECT_EVENT, saveGuestState);
   }, [saveGuestState]);
 
-  // Restore guest state from localStorage on mount (runs once)
   useEffect(() => {
-    if (guestStateRestored) return;
-    
+    if (!guestState?.raw) return;
     try {
-      const savedState = localStorage.getItem(WIZARD_GUEST_STATE_KEY);
-      if (savedState) {
-        const parsed = JSON.parse(savedState);
-        // Only restore if saved within the last hour
-        if (parsed.timestamp && Date.now() - parsed.timestamp < 60 * 60 * 1000) {
-          if (parsed.config) {
-            resumedConfigRef.current = true;
-            setConfig(mergeWizardConfig(parsed.config));
-          }
-          if (typeof parsed.currentStep === "number") {
-            setCurrentStep(parsed.currentStep);
-          }
-          console.log("[Wizard] Restored guest state from localStorage");
-        }
-        // Clear the saved state after restoration
+      // Only remove the exact snapshot this tab consumed, so another tab's newer handoff survives.
+      if (localStorage.getItem(WIZARD_GUEST_STATE_KEY) === guestState.raw) {
         localStorage.removeItem(WIZARD_GUEST_STATE_KEY);
       }
-    } catch (e) {
-      console.error("Failed to restore guest wizard state:", e);
-      localStorage.removeItem(WIZARD_GUEST_STATE_KEY);
+    } catch {
+      // Storage may be disabled.
     }
-    setGuestStateRestored(true);
-  }, [guestStateRestored]);
+  }, [guestState]);
 
-  // Auto-save as draft when user becomes authenticated after restoring guest state
+  // Save the restored snapshot once, even if React replays mount effects.
+  const guestSaveStarted = useRef(false);
   useEffect(() => {
     const autoSaveDraft = async () => {
-      if (status !== "authenticated" || !guestStateRestored) return;
+      if (status !== "authenticated" || !restoredGuestState?.config || guestSaveStarted.current) return;
+      const { config, currentStep } = restoredGuestState;
       if (!config.projectName || config.projectName.trim() === "") return;
       // Only auto-save if we actually have meaningful config (not default)
       if (config.languages.length === 0 && config.frameworks.length === 0) return;
+      guestSaveStarted.current = true;
       
       try {
         const res = await fetch("/api/wizard/drafts", {
@@ -724,7 +729,7 @@ function WizardPageContent() {
     };
     
     autoSaveDraft();
-  }, [status, guestStateRestored]);
+  }, [status, guestState]);
 
   // Fetch user's drafts
   const fetchDrafts = useCallback(async () => {
@@ -768,13 +773,6 @@ function WizardPageContent() {
     
     loadDraftFromParam();
   }, [searchParams, status, draftLoaded]);
-
-  // Fetch drafts when modal opens
-  useEffect(() => {
-    if (showLoadDraftModal) {
-      fetchDrafts();
-    }
-  }, [showLoadDraftModal, fetchDrafts]);
 
   // Save draft function (requires login)
   const handleSaveDraft = async () => {
@@ -1039,6 +1037,30 @@ function WizardPageContent() {
     return Array.from(vars.entries()).map(([name, defaultVal]) => ({ name, defaultVal }));
   };
 
+  const previewFiles = useMemo<GeneratedFile[]>(() => {
+    if (currentStep !== WIZARD_STEPS.length - 1) return [];
+    const userProfile = session?.user ? {
+      displayName: session.user.displayName,
+      name: session.user.name,
+      persona: session.user.persona,
+      skillLevel: session.user.skillLevel,
+    } : {
+      displayName: "Developer",
+      name: "Guest",
+      persona: "fullstack",
+      skillLevel: "intermediate",
+    };
+    return generateAllFiles(buildGeneratorConfig(config), userProfile);
+  }, [currentStep, session, config]);
+
+  const firstFile = previewFiles[0]?.fileName ?? null;
+  const [expandedFile, setExpandedFile] = useState<string | null>(firstFile);
+  const [previousFirstFile, setPreviousFirstFile] = useState(firstFile);
+  if (previousFirstFile !== firstFile) {
+    setPreviousFirstFile(firstFile);
+    setExpandedFile(firstFile);
+  }
+
   // Get all variables from all preview files
   const allVariables = useMemo(() => {
     const vars = new Set<string>();
@@ -1094,31 +1116,6 @@ function WizardPageContent() {
   // State for login prompt modal
   const [showLoginPrompt, setShowLoginPrompt] = useState(false);
   const [loginPromptAction, setLoginPromptAction] = useState<"save" | "share" | "draft" | "download">("save");
-
-  // Generate preview when entering the generate step (regardless of how user got there)
-  // Works for both logged-in and guest users
-  useEffect(() => {
-    if (currentStep === WIZARD_STEPS.length - 1) {
-      const userProfile = session?.user ? {
-        displayName: session.user.displayName,
-        name: session.user.name,
-        persona: session.user.persona,
-        skillLevel: session.user.skillLevel,
-      } : {
-        displayName: "Developer",
-        name: "Guest",
-        persona: "fullstack",
-        skillLevel: "intermediate",
-      };
-      const files = generateAllFiles(buildGeneratorConfig(config), userProfile);
-      setPreviewFiles(files);
-      // When files change (e.g., IDE switch), always keep the first file expanded
-      // This ensures the user always sees content, even after switching platforms
-      if (files.length > 0) {
-        setExpandedFile(files[0].fileName);
-      }
-    }
-  }, [currentStep, session?.user, config]);
 
   // Auth/loading gates - only show loading when checking auth status
   if (status === "loading") {
@@ -1356,6 +1353,9 @@ function WizardPageContent() {
         }
       }
       
+      // Preserve pre-substitution blueprint content in case user navigates away during download
+      lastDownloadedContentRef.current = files[0]?.content ?? null;
+
       // NOW replace variables for the download (after blueprint was saved with variables intact)
       files = files.map(file => ({
         ...file,
@@ -1463,8 +1463,8 @@ function WizardPageContent() {
     setShowSaveBlueprintModal(false);
     if (shouldSave) {
       // Navigate to create blueprint page with the content (keep variables intact)
-      if (previewFiles.length > 0) {
-        const content = previewFiles[0].content; // Don't replace variables - blueprints should keep [[VAR|default]] syntax
+      const content = previewFiles[0]?.content ?? lastDownloadedContentRef.current;
+      if (content) {
         sessionStorage.setItem("wizardBlueprintContent", content);
         sessionStorage.setItem("wizardBlueprintName", config.projectName || "My AI Config");
         sessionStorage.setItem("wizardBlueprintDescription", config.projectDescription || "Generated with the LynxPrompt wizard");
@@ -2183,7 +2183,6 @@ function WizardPageContent() {
                 <StepFeedback
                   value={config.additionalFeedback}
                   onChange={(v) => setConfig({ ...config, additionalFeedback: v })}
-                  signedIn={status === "authenticated"}
                 />
               )}
               {currentStep === 11 && (
@@ -2220,7 +2219,10 @@ function WizardPageContent() {
                   {/* Draft buttons */}
                   <Button
                     variant="ghost"
-                    onClick={() => setShowLoadDraftModal(true)}
+                    onClick={() => {
+                      setShowLoadDraftModal(true);
+                      void fetchDrafts();
+                    }}
                     title="Load Draft"
                   >
                     <FolderOpen className="h-4 w-4" />
@@ -2294,6 +2296,8 @@ function WizardPageContent() {
 
 // Default export with Suspense boundary for useSearchParams
 export default function WizardPage() {
+  const hydrated = useHydrated();
+  if (!hydrated) return <WizardLoadingFallback />;
   return (
     <Suspense fallback={<WizardLoadingFallback />}>
       <WizardPageContent />
@@ -2799,10 +2803,9 @@ function StepTechStack({
     <div>
       <h2 className="text-2xl font-bold">Select Your Tech Stack</h2>
       <p className="mt-2 text-muted-foreground">
-        Choose the languages and frameworks you&apos;ll be using. You can also let AI help with additional choices.
+        Choose the languages and frameworks you&apos;ll be using.
       </p>
 
-      {/* Let AI Decide - Now works WITH selections */}
       <div className="mt-6">
         <button
           onClick={() => onLetAiDecide(!letAiDecide)}
@@ -2814,16 +2817,13 @@ function StepTechStack({
         >
           <Brain className="h-5 w-5" />
           <span className="font-medium">
-            Let AI help with additional technologies
+            Let my coding assistant suggest technologies
           </span>
           {letAiDecide && <Check className="h-4 w-4 text-primary" />}
         </button>
         <p className="mt-2 text-center text-sm text-muted-foreground">
-          {letAiDecide 
-            ? selectedLanguages.length > 0 || selectedFrameworks.length > 0
-              ? "AI will analyze your codebase and suggest additional technologies beyond your selections"
-              : "AI will analyze your codebase and suggest the best technologies for your project"
-            : "Enable this to let AI suggest technologies based on your codebase"}
+          This adds a rule to the generated files allowing your coding assistant to
+          suggest technologies you haven&apos;t selected.
         </p>
       </div>
 
@@ -5640,8 +5640,7 @@ function StepCodeStyle({
       {selectedLanguages.length === 0 && (
         <div className="mt-4 rounded-lg border-2 border-amber-500 bg-white p-3 shadow-sm dark:border-yellow-500/50 dark:bg-yellow-900/20">
           <p className="text-sm font-medium text-amber-800 dark:text-yellow-200">
-            ⚠️ No languages selected. Go back to the Tech Stack step to select at least one language, 
-            or enable "Let AI decide" for best results.
+            ⚠️ No languages selected. To see language-specific conventions, select a language in the Tech Stack step.
           </p>
         </div>
       )}
@@ -6629,14 +6628,10 @@ dist/`}
 function StepFeedback({
   value,
   onChange,
-  signedIn,
 }: {
   value: string;
   onChange: (v: string) => void;
-  signedIn: boolean;
 }) {
-  const { enableAI, appUrl } = useFeatureFlags();
-  
   return (
     <div>
       <h2 className="text-2xl font-bold">Anything we&apos;ve missed?</h2>
@@ -6644,23 +6639,6 @@ function StepFeedback({
         Is there something specific you&apos;d like the AI to know about your
         project that we haven&apos;t asked? Add any additional context.
       </p>
-
-      {/* AI Assist Panel - when AI is enabled; the AI endpoint needs a signed-in user */}
-      {enableAI && signedIn && (
-        <div className="mt-6 rounded-lg border border-purple-200 bg-white p-4 shadow-sm dark:border-purple-800 dark:bg-purple-900/20">
-          <div className="mb-3 flex items-center gap-2 text-sm font-medium text-purple-700 dark:text-purple-300">
-            <Sparkles className="h-4 w-4" />
-            AI Assistant
-          </div>
-          <AiEditPanel
-            currentContent={value}
-            onContentChange={onChange}
-            mode="wizard"
-            placeholder="Describe what you need, e.g., 'I want strict TypeScript, no any types'"
-            showReplaceWarning={!!value.trim()}
-          />
-        </div>
-      )}
 
       <div className="mt-6">
         <textarea

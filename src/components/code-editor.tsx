@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useEffect, useState, useCallback } from "react";
+import { useRef, useMemo, useState, useCallback } from "react";
 import { GripHorizontal } from "lucide-react";
 
 interface CodeEditorProps {
@@ -45,15 +45,9 @@ export function CodeEditor({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const lineNumbersRef = useRef<HTMLDivElement>(null);
   const highlightRef = useRef<HTMLDivElement>(null);
-  const [lineCount, setLineCount] = useState(1);
+  const lineCount = useMemo(() => value.split("\n").length, [value]);
   const [height, setHeight] = useState(minHeight);
   const [isResizing, setIsResizing] = useState(false);
-
-  // Update line count when content changes
-  useEffect(() => {
-    const lines = value.split("\n").length;
-    setLineCount(Math.max(lines, 1));
-  }, [value]);
 
   // Sync scroll between textarea, line numbers, and highlight layer
   const handleScroll = useCallback(() => {
