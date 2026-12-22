@@ -9,6 +9,22 @@ From 3.0.0 the web app and the CLI share one version and one release: the `vX.Y.
 
 ## [Unreleased]
 
+## [3.4.0] - 2026-12-22
+
+3.4.0 adds per-host Umami analytics, closes the `mysql2` and `unzipper` security advisories, and updates the Discord link and self-hosting docs. No database migrations and no new required environment variables.
+
+### Added
+- **Analytics:** `UMAMI_WEBSITE_IDS_BY_HOST` maps lowercase hostnames to separate Umami website IDs, falling back to `NEXT_PUBLIC_UMAMI_WEBSITE_ID` for unlisted hosts. The documentation site now also loads self-hosted Umami analytics.
+- **Self-hosting resources:** added a Tools & Discounts guide (`docs/tools.md`), a README section, and a tools card on `/support` pointing self-hosters to hosting and monitoring options.
+
+### Fixed
+- **Discord invite:** updated the footer and FAQ Discord links to the OwnDataClub server.
+
+### Security
+- **Web image (`mysql2`):** raised the `mysql2` override from `^3.24.3` to `^3.25.0` (resolving to `3.27.0`) to close GHSA-f763-mv98-7rv9 / CVE-2026-139877 (SQL injection under MySQL's `NO_BACKSLASH_ESCAPES` mode). LynxPrompt uses PostgreSQL, so the vulnerable path is not reachable, though the `3.3.2` image shipped `mysql2` `3.24.3` via Prisma.
+- **CLI (`unzipper`):** updated `unzipper` to `0.12.5` to close a Zip Slip arbitrary file-write advisory.
+- **Dependencies:** bumped `semver` in the CLI to `7.8.6`, applied security dependency updates, and rolled up minor and patch dependency bumps (including `zensical` `0.1.7`).
+
 ## [3.3.2] - 2026-12-04
 
 3.3.2 makes lynxprompt.com the official LynxPrompt domain again. No database migrations.
