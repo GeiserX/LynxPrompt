@@ -595,8 +595,12 @@ function readGuestState() {
     const saved = localStorage.getItem(WIZARD_GUEST_STATE_KEY);
     if (!saved) return null;
     const { timestamp, config, currentStep } = JSON.parse(saved);
-    if (!timestamp || Date.now() - timestamp >= 60 * 60 * 1000) return null;
+    if (!timestamp || Date.now() - timestamp >= 60 * 60 * 1000) {
+      return { raw: saved, expired: true as const };
+    }
     return {
+      raw: saved,
+      expired: false as const,
       config: config ? mergeWizardConfig(config) : undefined,
       currentStep: typeof currentStep === "number" ? currentStep : 0,
     };
@@ -610,8 +614,10 @@ function WizardPageContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const [guestState] = useState(readGuestState);
-  const [currentStep, setCurrentStep] = useState<number>(guestState?.currentStep ?? 0);
+  const restoredGuestState = guestState && !guestState.expired ? guestState : null;
+  const [currentStep, setCurrentStep] = useState<number>(restoredGuestState?.currentStep ?? 0);
   const [isDownloading, setIsDownloading] = useState(false);
+  const lastDownloadedContentRef = useRef<string | null>(null);
   const [copiedFile, setCopiedFile] = useState<string | null>(null);
   const [preferencesLoaded, setPreferencesLoaded] = useState(false);
   const [showVariableModal, setShowVariableModal] = useState(false);
@@ -648,10 +654,10 @@ function WizardPageContent() {
   const [detectedFields, setDetectedFields] = useState<Set<string>>(new Set());
   const [detectedData, setDetectedData] = useState<DetectedRepo | null>(null);
 
-  const [config, setConfig] = useState<WizardConfig>(() => guestState?.config ?? createDefaultWizardConfig());
+  const [config, setConfig] = useState<WizardConfig>(() => restoredGuestState?.config ?? createDefaultWizardConfig());
   // Set once a draft or a saved guest session fills the wizard, so saved
   // preferences arriving later do not overwrite what the user is resuming.
-  const resumedConfigRef = useRef(Boolean(guestState?.config));
+  const resumedConfigRef = useRef(Boolean(restoredGuestState?.config));
 
   // Save guest wizard state to localStorage before auth redirect
   const saveGuestState = useCallback(() => {
@@ -679,19 +685,23 @@ function WizardPageContent() {
   }, [saveGuestState]);
 
   useEffect(() => {
+    if (!guestState?.raw) return;
     try {
-      localStorage.removeItem(WIZARD_GUEST_STATE_KEY);
+      // Only remove the exact snapshot this tab consumed, so another tab's newer handoff survives.
+      if (localStorage.getItem(WIZARD_GUEST_STATE_KEY) === guestState.raw) {
+        localStorage.removeItem(WIZARD_GUEST_STATE_KEY);
+      }
     } catch {
       // Storage may be disabled.
     }
-  }, []);
+  }, [guestState]);
 
   // Save the restored snapshot once, even if React replays mount effects.
   const guestSaveStarted = useRef(false);
   useEffect(() => {
     const autoSaveDraft = async () => {
-      if (status !== "authenticated" || !guestState?.config || guestSaveStarted.current) return;
-      const { config, currentStep } = guestState;
+      if (status !== "authenticated" || !restoredGuestState?.config || guestSaveStarted.current) return;
+      const { config, currentStep } = restoredGuestState;
       if (!config.projectName || config.projectName.trim() === "") return;
       // Only auto-save if we actually have meaningful config (not default)
       if (config.languages.length === 0 && config.frameworks.length === 0) return;
@@ -1343,6 +1353,9 @@ function WizardPageContent() {
         }
       }
       
+      // Preserve pre-substitution blueprint content in case user navigates away during download
+      lastDownloadedContentRef.current = files[0]?.content ?? null;
+
       // NOW replace variables for the download (after blueprint was saved with variables intact)
       files = files.map(file => ({
         ...file,
@@ -1450,8 +1463,8 @@ function WizardPageContent() {
     setShowSaveBlueprintModal(false);
     if (shouldSave) {
       // Navigate to create blueprint page with the content (keep variables intact)
-      if (previewFiles.length > 0) {
-        const content = previewFiles[0].content; // Don't replace variables - blueprints should keep [[VAR|default]] syntax
+      const content = previewFiles[0]?.content ?? lastDownloadedContentRef.current;
+      if (content) {
         sessionStorage.setItem("wizardBlueprintContent", content);
         sessionStorage.setItem("wizardBlueprintName", config.projectName || "My AI Config");
         sessionStorage.setItem("wizardBlueprintDescription", config.projectDescription || "Generated with the LynxPrompt wizard");

@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect } from "react";
 import { useFeatureFlags } from "@/components/providers/feature-flags-provider";
 
@@ -55,12 +54,14 @@ export default function Error({
           >
             Try Again
           </button>
-          <Link
+          {/* Hard navigation ensures the error boundary clears even when already on "/" */}
+          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+          <a
             href="/"
             className="px-6 py-3 bg-slate-700/50 text-white font-semibold rounded-lg hover:bg-slate-700 transition-all duration-200 border border-slate-600"
           >
             Go Home
-          </Link>
+          </a>
         </div>
 
         {/* Status Link */}

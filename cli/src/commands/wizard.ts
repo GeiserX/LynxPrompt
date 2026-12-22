@@ -120,6 +120,13 @@ async function readMultilineInput(prompt: string): Promise<string> {
   return new Promise((resolve) => {
     const lines: string[] = [];
     let emptyLineCount = 0;
+    let cancelled = false;
+
+    rl.on("SIGINT", () => {
+      cancelled = true;
+      rl.close();
+      void promptConfig.onCancel();
+    });
 
     rl.on("line", (line) => {
       if (line.trim() === "EOF") {
@@ -142,7 +149,9 @@ async function readMultilineInput(prompt: string): Promise<string> {
     });
 
     rl.on("close", () => {
-      resolve(lines.join("\n"));
+      if (!cancelled) {
+        resolve(lines.join("\n"));
+      }
     });
   });
 }
