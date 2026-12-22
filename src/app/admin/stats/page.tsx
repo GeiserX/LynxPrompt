@@ -172,7 +172,7 @@ export default function AdminStatsPage() {
     }
   }, [isSuperadmin, timeRange]);
 
-  const fetchStats = async () => {
+  async function fetchStats() {
     setLoading(true);
     setError(null);
     try {
@@ -184,7 +184,7 @@ export default function AdminStatsPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }
 
   if (status === "loading" || (isSuperadmin && loading)) {
     return (

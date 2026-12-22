@@ -44,24 +44,20 @@ function JoinTeamContent() {
   const [joinedTeam, setJoinedTeam] = useState<{ name: string; slug: string } | null>(null);
 
   useEffect(() => {
-    if (token) {
-      fetchInvitationDetails();
-    } else {
-      setLoading(false);
+    if (!token) return;
+    async function fetchInvitationDetails() {
+      try {
+        const response = await fetch(`/api/teams/invite/accept?token=${token}`);
+        const data = await response.json();
+        setInvitation(data);
+      } catch (err) {
+        setError("Failed to load invitation details");
+      } finally {
+        setLoading(false);
+      }
     }
+    void fetchInvitationDetails();
   }, [token]);
-
-  const fetchInvitationDetails = async () => {
-    try {
-      const response = await fetch(`/api/teams/invite/accept?token=${token}`);
-      const data = await response.json();
-      setInvitation(data);
-    } catch (err) {
-      setError("Failed to load invitation details");
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const handleAcceptInvitation = async () => {
     if (!token) return;

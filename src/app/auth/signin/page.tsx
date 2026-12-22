@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, Suspense, useEffect } from "react";
+import { useState, Suspense } from "react";
 import { signIn, useSession } from "next-auth/react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
@@ -47,11 +47,9 @@ function SignInContent() {
     message?: string;
   } | null>(null);
 
-  // CLI auth requires explicit user consent — no auto-submit
-  const [cliAuthConsented, setCliAuthConsented] = useState(false);
-
-  useEffect(() => {
-    if (cliSession && cliAuthConsented && status === "authenticated" && session?.user && !cliAuthComplete && !cliAuthError && !cliAuthProcessing) {
+  // Only the explicit consent click may authorize the CLI.
+  const authorizeCli = () => {
+    if (cliSession && status === "authenticated" && session?.user && !cliAuthProcessing) {
       setCliAuthProcessing(true);
       fetch("/api/cli-auth/callback", {
         method: "POST",
@@ -81,10 +79,10 @@ function SignInContent() {
           setCliAuthProcessing(false);
         });
     }
-  }, [cliSession, cliAuthConsented, status, session, cliAuthComplete, cliAuthError, cliAuthProcessing]);
+  };
 
   // Show CLI consent screen — user must explicitly authorize
-  if (cliSession && status === "authenticated" && session?.user && !cliAuthConsented && !cliAuthComplete && !cliAuthError) {
+  if (cliSession && status === "authenticated" && session?.user && !cliAuthProcessing && !cliAuthComplete && !cliAuthError) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-purple-600/10 to-pink-600/10 p-8">
         <div className="w-full max-w-sm text-center">
@@ -100,7 +98,7 @@ function SignInContent() {
             This will create an API token for the LynxPrompt CLI. Only proceed if you initiated this from your terminal.
           </p>
           <div className="mt-8 flex flex-col gap-3">
-            <Button onClick={() => setCliAuthConsented(true)}>
+            <Button onClick={authorizeCli}>
               <Terminal className="mr-2 h-4 w-4" />
               Authorize CLI
             </Button>

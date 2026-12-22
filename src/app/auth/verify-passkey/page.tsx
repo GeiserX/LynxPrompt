@@ -22,7 +22,6 @@ function VerifyPasskeyContent() {
   // Auto-start verification on mount
   useEffect(() => {
     if (status === "authenticated" && session?.user?.email && !autoStarted) {
-      setAutoStarted(true);
       // Small delay to let the page render before prompting
       const timer = setTimeout(() => {
         handleVerify();
@@ -31,9 +30,10 @@ function VerifyPasskeyContent() {
     }
   }, [status, session?.user?.email, autoStarted]);
 
-  const handleVerify = async () => {
+  async function handleVerify() {
     if (!session?.user?.email) return;
 
+    setAutoStarted(true);
     setVerifying(true);
     setError(null);
 
@@ -80,7 +80,7 @@ function VerifyPasskeyContent() {
     } finally {
       setVerifying(false);
     }
-  };
+  }
 
   if (status === "loading") {
     return (

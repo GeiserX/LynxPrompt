@@ -171,7 +171,8 @@ export default function DashboardPage() {
     null
   );
   const [loading, setLoading] = useState(true);
-  const [showWelcome, setShowWelcome] = useState(false);
+  const [welcomeDismissed, setWelcomeDismissed] = useState(false);
+  const showWelcome = session?.user && !session.user.profileCompleted && !welcomeDismissed;
   const [preferences, setPreferences] = useState<Record<string, Record<string, { value: string; isDefault: boolean }>>>({});
   const [preferencesLoading, setPreferencesLoading] = useState(true);
   const [showPreferences, setShowPreferences] = useState(false);
@@ -222,14 +223,10 @@ export default function DashboardPage() {
       fetchVariables();
       fetchBillingStatus();
       fetchDrafts();
-      // Show welcome modal if profile not completed
-      if (session?.user && !session.user.profileCompleted) {
-        setShowWelcome(true);
-      }
     }
   }, [status, session?.user?.profileCompleted]);
 
-  const fetchDashboardData = async () => {
+  async function fetchDashboardData() {
     try {
       const res = await fetch("/api/user/dashboard");
       if (res.ok) {
@@ -241,9 +238,9 @@ export default function DashboardPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }
 
-  const fetchPreferences = async () => {
+  async function fetchPreferences() {
     try {
       const res = await fetch("/api/user/wizard-preferences");
       if (res.ok) {
@@ -255,9 +252,9 @@ export default function DashboardPage() {
     } finally {
       setPreferencesLoading(false);
     }
-  };
+  }
 
-  const fetchVariables = async () => {
+  async function fetchVariables() {
     try {
       const res = await fetch("/api/user/variables");
       if (res.ok) {
@@ -269,9 +266,9 @@ export default function DashboardPage() {
     } finally {
       setVariablesLoading(false);
     }
-  };
+  }
 
-  const fetchBillingStatus = async () => {
+  async function fetchBillingStatus() {
     try {
       const res = await fetch("/api/billing/status");
       if (res.ok) {
@@ -281,9 +278,9 @@ export default function DashboardPage() {
     } catch (error) {
       console.error("Failed to fetch billing status:", error);
     }
-  };
+  }
 
-  const fetchDrafts = async () => {
+  async function fetchDrafts() {
     try {
       const res = await fetch("/api/wizard/drafts");
       if (res.ok) {
@@ -295,7 +292,7 @@ export default function DashboardPage() {
     } finally {
       setDraftsLoading(false);
     }
-  };
+  }
 
   const handleDeleteDraft = async (draftId: string) => {
     if (!confirm("Are you sure you want to delete this draft?")) return;
@@ -359,7 +356,7 @@ export default function DashboardPage() {
   };
 
   const handleWelcomeComplete = async () => {
-    setShowWelcome(false);
+    setWelcomeDismissed(true);
     // Refresh the session to get updated profileCompleted
     await updateSession();
     // Refresh dashboard data

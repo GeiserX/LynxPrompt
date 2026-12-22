@@ -833,7 +833,7 @@ function showWizardOverview(): void {
 }
 
 // Global wizard state for saving draft on exit
-let wizardState: {
+const wizardState: {
   inProgress: boolean;
   answers: Record<string, unknown>;
   stepReached: number;

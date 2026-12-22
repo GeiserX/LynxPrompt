@@ -2,6 +2,7 @@
 
 import { Suspense, useEffect, useMemo, useRef, useState, useCallback } from "react";
 import Link from "next/link";
+import { useHydrated } from "@/lib/use-hydrated";
 import { useSession } from "next-auth/react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -589,14 +590,28 @@ interface WizardDraftSummary {
 // localStorage key for preserving wizard state across auth flow
 const WIZARD_GUEST_STATE_KEY = "lynxprompt_wizard_guest_state";
 
+function readGuestState() {
+  try {
+    const saved = localStorage.getItem(WIZARD_GUEST_STATE_KEY);
+    if (!saved) return null;
+    const { timestamp, config, currentStep } = JSON.parse(saved);
+    if (!timestamp || Date.now() - timestamp >= 60 * 60 * 1000) return null;
+    return {
+      config: config ? mergeWizardConfig(config) : undefined,
+      currentStep: typeof currentStep === "number" ? currentStep : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
 function WizardPageContent() {
   const { data: session, status } = useSession();
   const searchParams = useSearchParams();
   const router = useRouter();
-  const [currentStep, setCurrentStep] = useState(0);
+  const [guestState] = useState(readGuestState);
+  const [currentStep, setCurrentStep] = useState<number>(guestState?.currentStep ?? 0);
   const [isDownloading, setIsDownloading] = useState(false);
-  const [previewFiles, setPreviewFiles] = useState<GeneratedFile[]>([]);
-  const [expandedFile, setExpandedFile] = useState<string | null>(null);
   const [copiedFile, setCopiedFile] = useState<string | null>(null);
   const [preferencesLoaded, setPreferencesLoaded] = useState(false);
   const [showVariableModal, setShowVariableModal] = useState(false);
@@ -610,7 +625,6 @@ function WizardPageContent() {
   const [existingBlueprintId, setExistingBlueprintId] = useState<string | null>(null);
   const [isSavingBlueprint, setIsSavingBlueprint] = useState(false);
   const [savedBlueprintId, setSavedBlueprintId] = useState<string | null>(null);
-  const [guestStateRestored, setGuestStateRestored] = useState(false);
   
   // Draft state
   const [showDraftModal, setShowDraftModal] = useState(false);
@@ -634,10 +648,10 @@ function WizardPageContent() {
   const [detectedFields, setDetectedFields] = useState<Set<string>>(new Set());
   const [detectedData, setDetectedData] = useState<DetectedRepo | null>(null);
 
-  const [config, setConfig] = useState<WizardConfig>(createDefaultWizardConfig);
+  const [config, setConfig] = useState<WizardConfig>(() => guestState?.config ?? createDefaultWizardConfig());
   // Set once a draft or a saved guest session fills the wizard, so saved
   // preferences arriving later do not overwrite what the user is resuming.
-  const resumedConfigRef = useRef(false);
+  const resumedConfigRef = useRef(Boolean(guestState?.config));
 
   // Save guest wizard state to localStorage before auth redirect
   const saveGuestState = useCallback(() => {
@@ -664,42 +678,24 @@ function WizardPageContent() {
     return () => window.removeEventListener(PASSKEY_REDIRECT_EVENT, saveGuestState);
   }, [saveGuestState]);
 
-  // Restore guest state from localStorage on mount (runs once)
   useEffect(() => {
-    if (guestStateRestored) return;
-    
     try {
-      const savedState = localStorage.getItem(WIZARD_GUEST_STATE_KEY);
-      if (savedState) {
-        const parsed = JSON.parse(savedState);
-        // Only restore if saved within the last hour
-        if (parsed.timestamp && Date.now() - parsed.timestamp < 60 * 60 * 1000) {
-          if (parsed.config) {
-            resumedConfigRef.current = true;
-            setConfig(mergeWizardConfig(parsed.config));
-          }
-          if (typeof parsed.currentStep === "number") {
-            setCurrentStep(parsed.currentStep);
-          }
-          console.log("[Wizard] Restored guest state from localStorage");
-        }
-        // Clear the saved state after restoration
-        localStorage.removeItem(WIZARD_GUEST_STATE_KEY);
-      }
-    } catch (e) {
-      console.error("Failed to restore guest wizard state:", e);
       localStorage.removeItem(WIZARD_GUEST_STATE_KEY);
+    } catch {
+      // Storage may be disabled.
     }
-    setGuestStateRestored(true);
-  }, [guestStateRestored]);
+  }, []);
 
-  // Auto-save as draft when user becomes authenticated after restoring guest state
+  // Save the restored snapshot once, even if React replays mount effects.
+  const guestSaveStarted = useRef(false);
   useEffect(() => {
     const autoSaveDraft = async () => {
-      if (status !== "authenticated" || !guestStateRestored) return;
+      if (status !== "authenticated" || !guestState?.config || guestSaveStarted.current) return;
+      const { config, currentStep } = guestState;
       if (!config.projectName || config.projectName.trim() === "") return;
       // Only auto-save if we actually have meaningful config (not default)
       if (config.languages.length === 0 && config.frameworks.length === 0) return;
+      guestSaveStarted.current = true;
       
       try {
         const res = await fetch("/api/wizard/drafts", {
@@ -723,7 +719,7 @@ function WizardPageContent() {
     };
     
     autoSaveDraft();
-  }, [status, guestStateRestored]);
+  }, [status, guestState]);
 
   // Fetch user's drafts
   const fetchDrafts = useCallback(async () => {
@@ -767,13 +763,6 @@ function WizardPageContent() {
     
     loadDraftFromParam();
   }, [searchParams, status, draftLoaded]);
-
-  // Fetch drafts when modal opens
-  useEffect(() => {
-    if (showLoadDraftModal) {
-      fetchDrafts();
-    }
-  }, [showLoadDraftModal, fetchDrafts]);
 
   // Save draft function (requires login)
   const handleSaveDraft = async () => {
@@ -1038,6 +1027,30 @@ function WizardPageContent() {
     return Array.from(vars.entries()).map(([name, defaultVal]) => ({ name, defaultVal }));
   };
 
+  const previewFiles = useMemo<GeneratedFile[]>(() => {
+    if (currentStep !== WIZARD_STEPS.length - 1) return [];
+    const userProfile = session?.user ? {
+      displayName: session.user.displayName,
+      name: session.user.name,
+      persona: session.user.persona,
+      skillLevel: session.user.skillLevel,
+    } : {
+      displayName: "Developer",
+      name: "Guest",
+      persona: "fullstack",
+      skillLevel: "intermediate",
+    };
+    return generateAllFiles(buildGeneratorConfig(config), userProfile);
+  }, [currentStep, session, config]);
+
+  const firstFile = previewFiles[0]?.fileName ?? null;
+  const [expandedFile, setExpandedFile] = useState<string | null>(firstFile);
+  const [previousFirstFile, setPreviousFirstFile] = useState(firstFile);
+  if (previousFirstFile !== firstFile) {
+    setPreviousFirstFile(firstFile);
+    setExpandedFile(firstFile);
+  }
+
   // Get all variables from all preview files
   const allVariables = useMemo(() => {
     const vars = new Set<string>();
@@ -1093,31 +1106,6 @@ function WizardPageContent() {
   // State for login prompt modal
   const [showLoginPrompt, setShowLoginPrompt] = useState(false);
   const [loginPromptAction, setLoginPromptAction] = useState<"save" | "share" | "draft" | "download">("save");
-
-  // Generate preview when entering the generate step (regardless of how user got there)
-  // Works for both logged-in and guest users
-  useEffect(() => {
-    if (currentStep === WIZARD_STEPS.length - 1) {
-      const userProfile = session?.user ? {
-        displayName: session.user.displayName,
-        name: session.user.name,
-        persona: session.user.persona,
-        skillLevel: session.user.skillLevel,
-      } : {
-        displayName: "Developer",
-        name: "Guest",
-        persona: "fullstack",
-        skillLevel: "intermediate",
-      };
-      const files = generateAllFiles(buildGeneratorConfig(config), userProfile);
-      setPreviewFiles(files);
-      // When files change (e.g., IDE switch), always keep the first file expanded
-      // This ensures the user always sees content, even after switching platforms
-      if (files.length > 0) {
-        setExpandedFile(files[0].fileName);
-      }
-    }
-  }, [currentStep, session?.user, config]);
 
   // Auth/loading gates - only show loading when checking auth status
   if (status === "loading") {
@@ -2218,7 +2206,10 @@ function WizardPageContent() {
                   {/* Draft buttons */}
                   <Button
                     variant="ghost"
-                    onClick={() => setShowLoadDraftModal(true)}
+                    onClick={() => {
+                      setShowLoadDraftModal(true);
+                      void fetchDrafts();
+                    }}
                     title="Load Draft"
                   >
                     <FolderOpen className="h-4 w-4" />
@@ -2292,6 +2283,8 @@ function WizardPageContent() {
 
 // Default export with Suspense boundary for useSearchParams
 export default function WizardPage() {
+  const hydrated = useHydrated();
+  if (!hydrated) return <WizardLoadingFallback />;
   return (
     <Suspense fallback={<WizardLoadingFallback />}>
       <WizardPageContent />
