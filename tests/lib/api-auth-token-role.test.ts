@@ -4,7 +4,6 @@ const h = vi.hoisted(() => ({
   getServerSession: vi.fn(),
   validateApiToken: vi.fn(),
   db: {
-    user: { findUnique: vi.fn(), update: vi.fn() },
     preference: { upsert: vi.fn() },
   },
 }));
@@ -16,17 +15,13 @@ vi.mock("@/lib/api-tokens", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api-tokens")>();
   return { ...actual, validateApiToken: h.validateApiToken };
 });
-vi.mock("@/lib/feature-flags", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/feature-flags")>();
-  return { ...actual, ENABLE_AI: true };
-});
 
 function tokenOf(role: string) {
   h.validateApiToken.mockResolvedValue({
     userId: "user_1",
     tokenId: "tok_1",
     role,
-    user: { id: "user_1", email: "a@b.c", name: "A", subscriptionPlan: "TEAMS" },
+    user: { id: "user_1", email: "a@b.c", name: "A" },
   });
 }
 
@@ -74,16 +69,5 @@ describe("POST /api/user/wizard-preferences with a token", () => {
 
     expect(res.status).toBe(200);
     expect(h.db.preference.upsert).toHaveBeenCalled();
-  });
-});
-
-describe("POST /api/ai/edit-blueprint with a token", () => {
-  it.each(["BLUEPRINTS_READONLY", "PROFILE_FULL"])("refuses a %s token before any AI work", async (role) => {
-    tokenOf(role);
-    const { POST } = await import("@/app/api/ai/edit-blueprint/route");
-    const res = await POST(bearer("/api/ai/edit-blueprint", { instruction: "x", mode: "wizard" }));
-
-    expect(res.status).toBe(403);
-    expect(h.db.user.findUnique).not.toHaveBeenCalled();
   });
 });

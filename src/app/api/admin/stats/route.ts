@@ -6,7 +6,6 @@ import { prismaBlog } from "@/lib/db-blog";
 import {
   ENABLE_SUPPORT_FORUM,
   ENABLE_BLOG,
-  ENABLE_AI,
 } from "@/lib/feature-flags";
 import { requireSession } from "@/lib/api-auth";
 
@@ -318,7 +317,6 @@ export async function GET(req: NextRequest) {
       featureFlags: {
         supportEnabled: ENABLE_SUPPORT_FORUM,
         blogEnabled: ENABLE_BLOG,
-        aiEnabled: ENABLE_AI,
       },
       users: {
         total: totalUsers,

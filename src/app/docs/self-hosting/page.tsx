@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Server, Database, Shield, Sparkles, Paintbrush, Terminal, HeartPulse, Globe } from "lucide-react";
+import { Server, Database, Shield, Paintbrush, Terminal, HeartPulse, Globe } from "lucide-react";
 
 export default function SelfHostingPage() {
   return (
@@ -259,37 +259,6 @@ export default function SelfHostingPage() {
           </table>
         </div>
 
-        {/* AI */}
-        <h3 className="text-lg font-semibold mt-6">AI Features</h3>
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-sm">
-            <thead>
-              <tr className="border-b">
-                <th className="py-2 pr-4 text-left font-medium">Variable</th>
-                <th className="px-4 py-2 text-left font-medium">Default</th>
-                <th className="px-4 py-2 text-left font-medium">Description</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
-              <tr>
-                <td className="py-2 pr-4"><code className="rounded bg-muted px-1 py-0.5 text-xs">ENABLE_AI</code></td>
-                <td className="px-4 py-2 text-muted-foreground">false</td>
-                <td className="px-4 py-2">Enable AI editing &amp; wizard assistant</td>
-              </tr>
-              <tr>
-                <td className="py-2 pr-4"><code className="rounded bg-muted px-1 py-0.5 text-xs">ANTHROPIC_API_KEY</code></td>
-                <td className="px-4 py-2 text-muted-foreground">—</td>
-                <td className="px-4 py-2">Anthropic API key (required when ENABLE_AI is true)</td>
-              </tr>
-              <tr>
-                <td className="py-2 pr-4"><code className="rounded bg-muted px-1 py-0.5 text-xs">AI_MODEL</code></td>
-                <td className="px-4 py-2 text-muted-foreground">claude-haiku-5-5</td>
-                <td className="px-4 py-2">Anthropic model to use for AI features</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
         {/* Federation */}
         <h3 className="text-lg font-semibold mt-6">Federation</h3>
         <div className="overflow-x-auto">
@@ -444,70 +413,6 @@ export default function SelfHostingPage() {
               admin can bring someone new in by inviting their address to a team.
             </p>
           </div>
-        </div>
-      </section>
-
-      {/* AI Features */}
-      <section className="space-y-4" id="ai-features">
-        <div className="flex items-center gap-3">
-          <Sparkles className="h-6 w-6 text-purple-500" />
-          <h2 className="text-2xl font-bold">AI Features Setup</h2>
-        </div>
-        <p className="text-muted-foreground">
-          AI-powered blueprint editing and wizard assistance are opt-in.
-        </p>
-        <div className="rounded-xl border bg-card p-6 space-y-3">
-          <div className="flex items-start gap-4">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-purple-500 text-sm font-bold text-white">
-              1
-            </div>
-            <div>
-              <h3 className="font-semibold">Get an Anthropic API Key</h3>
-              <p className="mt-1 text-muted-foreground">
-                Sign up at{" "}
-                <a
-                  href="https://console.anthropic.com"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-primary hover:underline"
-                >
-                  console.anthropic.com
-                </a>{" "}
-                and create an API key.
-              </p>
-            </div>
-          </div>
-          <div className="flex items-start gap-4">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-purple-500 text-sm font-bold text-white">
-              2
-            </div>
-            <div>
-              <h3 className="font-semibold">Set environment variables</h3>
-              <pre className="mt-2 overflow-x-auto rounded-lg bg-muted p-3 text-sm">
-                <code>{`ENABLE_AI=true
-ANTHROPIC_API_KEY=sk-ant-...
-AI_MODEL=claude-haiku-5-5  # optional`}</code>
-              </pre>
-            </div>
-          </div>
-          <div className="flex items-start gap-4">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-purple-500 text-sm font-bold text-white">
-              3
-            </div>
-            <div>
-              <h3 className="font-semibold">Restart the container</h3>
-              <p className="mt-1 text-muted-foreground">
-                AI buttons will appear automatically in the UI for all users.
-              </p>
-            </div>
-          </div>
-        </div>
-        <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-4">
-          <p className="text-sm">
-            <strong>Cost note:</strong> AI requests are billed by Anthropic to your
-            API key. LynxPrompt does not add any surcharge. Monitor usage at the
-            Anthropic dashboard.
-          </p>
         </div>
       </section>
 
@@ -790,18 +695,6 @@ healthcheck:
               <p className="font-medium">Install the CLI</p>
               <p className="text-sm text-muted-foreground">
                 npm, Homebrew, Chocolatey, or Snap
-              </p>
-            </div>
-          </Link>
-          <Link
-            href="/docs/ai-features"
-            className="flex items-center gap-3 rounded-lg border bg-card p-4 transition-colors hover:bg-muted"
-          >
-            <Sparkles className="h-5 w-5 text-purple-500" />
-            <div>
-              <p className="font-medium">AI Features</p>
-              <p className="text-sm text-muted-foreground">
-                Learn what AI can do
               </p>
             </div>
           </Link>

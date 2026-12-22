@@ -16,7 +16,6 @@ describe("feature-flags", () => {
       expect(flags.ENABLE_GOOGLE_OAUTH).toBe(false);
       expect(flags.ENABLE_TURNSTILE).toBe(false);
       expect(flags.ENABLE_SSO).toBe(false);
-      expect(flags.ENABLE_AI).toBe(false);
       expect(flags.ENABLE_BLOG).toBe(false);
       expect(flags.ENABLE_SUPPORT_FORUM).toBe(false);
       expect(flags.ENABLE_FEDERATION).toBe(false);
@@ -72,23 +71,6 @@ describe("feature-flags", () => {
       const flags = await import("@/lib/feature-flags");
       expect(flags.APP_NAME).toBe("MyInstance");
     });
-
-    it("should use custom AI_MODEL", async () => {
-      vi.stubEnv("AI_MODEL", "gpt-4o");
-      const flags = await import("@/lib/feature-flags");
-      expect(flags.AI_MODEL).toBe("gpt-4o");
-    });
-
-    it("should default AI_MODEL to a current model, claude-haiku-5-5", async () => {
-      const flags = await import("@/lib/feature-flags");
-      expect(flags.AI_MODEL).toBe("claude-haiku-5-5");
-    });
-
-    it("should fall back to the default when AI_MODEL is set but empty", async () => {
-      vi.stubEnv("AI_MODEL", "");
-      const flags = await import("@/lib/feature-flags");
-      expect(flags.AI_MODEL).toBe("claude-haiku-5-5");
-    });
   });
 
   describe("getPublicFlags", () => {
@@ -103,7 +85,6 @@ describe("feature-flags", () => {
       expect(flags).toHaveProperty("enableTurnstile");
       expect(flags).toHaveProperty("enableSSO");
       expect(flags).toHaveProperty("enableUserRegistration");
-      expect(flags).toHaveProperty("enableAI");
       expect(flags).toHaveProperty("enableBlog");
       expect(flags).toHaveProperty("enableSupportForum");
       expect(flags).toHaveProperty("enableFederation");
@@ -115,12 +96,12 @@ describe("feature-flags", () => {
     });
 
     it("should reflect env var overrides", async () => {
-      vi.stubEnv("ENABLE_AI", "true");
+      vi.stubEnv("ENABLE_BLOG", "true");
       vi.stubEnv("APP_NAME", "TestInstance");
       const { getPublicFlags } = await import("@/lib/feature-flags");
       const flags = getPublicFlags();
 
-      expect(flags.enableAI).toBe(true);
+      expect(flags.enableBlog).toBe(true);
       expect(flags.appName).toBe("TestInstance");
     });
 

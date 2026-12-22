@@ -40,7 +40,7 @@ describe("legal pages match the code", () => {
   it("DPA and privacy name the same outside services", () => {
     const dpa = text(<DpaPage />);
     const privacy = text(<PrivacyPage />);
-    for (const name of ["GitHub", "Google", "Anthropic", "Cloudflare", "Gravatar"]) {
+    for (const name of ["GitHub", "Google", "Cloudflare", "Gravatar"]) {
       expect(dpa).toContain(name);
       expect(privacy).toContain(name);
     }

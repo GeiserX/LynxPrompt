@@ -227,15 +227,6 @@ export default function QuickStartPage() {
               See all compatible AI IDEs and tools
             </p>
           </Link>
-          <Link
-            href="/docs/ai-features/wizard-assistant"
-            className="rounded-lg border bg-card p-4 transition-colors hover:bg-muted"
-          >
-            <h3 className="font-medium">AI Features</h3>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Learn about AI-powered wizard enhancements
-            </p>
-          </Link>
         </div>
       </section>
     </div>

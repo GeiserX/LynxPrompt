@@ -34,7 +34,6 @@ Expected keys in the Secret:
 - optional: `github-client-secret`
 - optional: `google-client-secret`
 - optional: `smtp-password`
-- optional: `anthropic-api-key`
 - optional: `turnstile-secret-key`
 
 With `app.enableSso: "true"` the app also needs `SSO_ENCRYPTION_KEY` (64 hex characters, `openssl rand -hex 32`), which encrypts SSO secrets at rest. Pass it from a Secret through `extraEnv`:

@@ -10,7 +10,7 @@ function FlagConsumer() {
   return (
     <div>
       <span data-testid="appName">{flags.appName}</span>
-      <span data-testid="enableAI">{String(flags.enableAI)}</span>
+      <span data-testid="enableBlog">{String(flags.enableBlog)}</span>
       <span data-testid="enableEmailAuth">{String(flags.enableEmailAuth)}</span>
     </div>
   );
@@ -47,7 +47,7 @@ describe("FeatureFlagsProvider", () => {
       );
     });
     expect(screen.getByTestId("appName")).toHaveTextContent("LynxPrompt");
-    expect(screen.getByTestId("enableAI")).toHaveTextContent("false");
+    expect(screen.getByTestId("enableBlog")).toHaveTextContent("false");
     expect(screen.getByTestId("enableEmailAuth")).toHaveTextContent("true");
   });
 
@@ -55,21 +55,21 @@ describe("FeatureFlagsProvider", () => {
     await act(async () => {
       render(
         <FeatureFlagsProvider
-          initialFlags={{ appName: "CustomApp", enableAI: true }}
+          initialFlags={{ appName: "CustomApp", enableBlog: true }}
         >
           <FlagConsumer />
         </FeatureFlagsProvider>,
       );
     });
     expect(screen.getByTestId("appName")).toHaveTextContent("CustomApp");
-    expect(screen.getByTestId("enableAI")).toHaveTextContent("true");
+    expect(screen.getByTestId("enableBlog")).toHaveTextContent("true");
     expect(screen.getByTestId("enableEmailAuth")).toHaveTextContent("true");
   });
 
   it("should fetch flags from /api/config/public and update", async () => {
     vi.spyOn(global, "fetch").mockResolvedValue(
       new Response(
-        JSON.stringify({ appName: "FetchedApp", enableAI: true }),
+        JSON.stringify({ appName: "FetchedApp", enableBlog: true }),
         { status: 200 },
       ),
     );
@@ -83,7 +83,7 @@ describe("FeatureFlagsProvider", () => {
     await waitFor(() => {
       expect(screen.getByTestId("appName")).toHaveTextContent("FetchedApp");
     });
-    expect(screen.getByTestId("enableAI")).toHaveTextContent("true");
+    expect(screen.getByTestId("enableBlog")).toHaveTextContent("true");
   });
 
   it("should call /api/config/public on mount", async () => {

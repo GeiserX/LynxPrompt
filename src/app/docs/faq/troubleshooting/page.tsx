@@ -93,22 +93,6 @@ export default function TroubleshootingPage() {
           </div>
         </div>
 
-        <div className="rounded-lg border bg-card p-4">
-          <h3 className="font-semibold">AI editing not available</h3>
-          <div className="mt-2 space-y-2 text-muted-foreground">
-            <ul className="list-inside list-disc space-y-1">
-              <li>AI editing requires the instance to have ENABLE_AI=true and a valid ANTHROPIC_API_KEY</li>
-              <li>
-                On self-hosted instances, check with your administrator that AI is configured
-              </li>
-              <li>
-                If AI is enabled and you still can&apos;t access it,
-                try signing out and back in
-              </li>
-            </ul>
-          </div>
-        </div>
-
       </section>
 
       {/* Still need help */}

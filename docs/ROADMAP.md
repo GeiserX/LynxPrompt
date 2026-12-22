@@ -40,11 +40,6 @@ All features configurable via env vars for maximum deployment flexibility:
 - `ENABLE_SSO=false` — OpenID Connect (promoted from Teams-only to first-class)
 - `ENABLE_USER_REGISTRATION=true` — set false for invite-only instances
 
-**AI:**
-- `ENABLE_AI=false` — master toggle for all AI features (editing, wizard assistant)
-- `ANTHROPIC_API_KEY` — required when AI enabled
-- `AI_MODEL=claude-haiku-5-5` — configurable model
-
 **Content:**
 - `ENABLE_BLOG=false` — blog nav item and routes
 - `ENABLE_SUPPORT_FORUM=false` — support forum nav item and routes
@@ -118,7 +113,6 @@ A decentralized blueprint sharing network across LynxPrompt instances.
 
 ### Documentation Changes for v2.0
 
-- Rewrite: AI features docs (remove "Teams-only" language)
 - Add: self-hosting guide with env var reference
 - Add: `docker-compose.selfhost.yml` quick start
 - Rewrite: README.md (self-hostable platform positioning)
@@ -148,7 +142,7 @@ A decentralized blueprint sharing network across LynxPrompt instances.
 - [x] GDPR Article 6 legal basis (Contract + Legitimate Interest)
 - [x] Physical address disclosure
 - [x] "No DPO appointed" statement
-- [x] Third-party processors detailed (GitHub, Google, Umami, Anthropic, ~~GlitchTip~~ removed in v2.0)
+- [x] Third-party processors detailed (GitHub, Google, Umami, ~~GlitchTip~~ removed in v2.0)
 - [x] Umami: self-hosted in EU, cookieless, legitimate interest basis
 - [x] International transfers + SCCs
 - [x] No automated decision-making statement

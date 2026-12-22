@@ -39,7 +39,6 @@
     "prepare": "husky"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.137.0",
     "@auth/prisma-adapter": "^2.11.3",
     "@hookform/resolvers": "^3.9.1",
     "@marsidev/react-turnstile": "^1.7.0",

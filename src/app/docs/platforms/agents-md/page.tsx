@@ -322,7 +322,6 @@ E-commerce platform with React frontend and Go backend.
             tool gets only the file it needs to reach it
           </li>
           <li>Create blueprints that include AGENTS.md</li>
-          <li>Use AI editing to customize your AGENTS.md</li>
           <li>
             Generate separate configurations for each package in your monorepo
           </li>

@@ -36,10 +36,6 @@ Flexible auth to fit your environment:
 - **Passkeys** — WebAuthn biometric/hardware key authentication
 - **SSO** — OpenID Connect for enterprise identity providers
 
-## Optional AI-Powered Editing
-
-Enable AI-assisted blueprint creation and editing with your own Anthropic API key. Entirely optional — works fully without it.
-
 ## Full REST API + CLI Tool
 
 Programmatic access for automation and CI/CD integration. Generate API tokens, fetch blueprints, search, and download via REST. The CLI (`lynxp`) mirrors the full web platform feature set.

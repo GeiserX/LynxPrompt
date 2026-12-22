@@ -91,7 +91,6 @@ Use [[VARIABLE]] or [[VARIABLE|default]] placeholders for dynamic inputs. Variab
 Collaborate on AI configurations within your organization.
 - Team Blueprints: Share blueprints only with team members (Private, Team, or Public visibility)
 - Centralized Management: Single dashboard for the entire team
-- AI Editing: AI-assisted blueprint creation and editing
 - SSO Support: OpenID Connect (Okta, Entra ID, Google Workspace, Auth0)
 
 ### Monorepo Support
@@ -144,7 +143,7 @@ Multiple sign-in methods:
   sections.push(`## Plans
 
 - Users (Free): Full wizard access, browse & download blueprints, share blueprints, API access
-- Teams (Free): Everything in Users + AI editing, team blueprints, SSO, centralized management
+- Teams (Free): Everything in Users + team blueprints, SSO, centralized management
 `);
 
   // Documentation Structure - Auto-generated from docs-config.ts

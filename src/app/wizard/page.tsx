@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useSession } from "next-auth/react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { AiEditPanel } from "@/components/ai-edit-panel";
 import { useFeatureFlags } from "@/components/providers/feature-flags-provider";
 import {
   ArrowLeft,
@@ -2183,7 +2182,6 @@ function WizardPageContent() {
                 <StepFeedback
                   value={config.additionalFeedback}
                   onChange={(v) => setConfig({ ...config, additionalFeedback: v })}
-                  signedIn={status === "authenticated"}
                 />
               )}
               {currentStep === 11 && (
@@ -2799,10 +2797,9 @@ function StepTechStack({
     <div>
       <h2 className="text-2xl font-bold">Select Your Tech Stack</h2>
       <p className="mt-2 text-muted-foreground">
-        Choose the languages and frameworks you&apos;ll be using. You can also let AI help with additional choices.
+        Choose the languages and frameworks you&apos;ll be using.
       </p>
 
-      {/* Let AI Decide - Now works WITH selections */}
       <div className="mt-6">
         <button
           onClick={() => onLetAiDecide(!letAiDecide)}
@@ -2814,16 +2811,13 @@ function StepTechStack({
         >
           <Brain className="h-5 w-5" />
           <span className="font-medium">
-            Let AI help with additional technologies
+            Let my coding assistant suggest technologies
           </span>
           {letAiDecide && <Check className="h-4 w-4 text-primary" />}
         </button>
         <p className="mt-2 text-center text-sm text-muted-foreground">
-          {letAiDecide 
-            ? selectedLanguages.length > 0 || selectedFrameworks.length > 0
-              ? "AI will analyze your codebase and suggest additional technologies beyond your selections"
-              : "AI will analyze your codebase and suggest the best technologies for your project"
-            : "Enable this to let AI suggest technologies based on your codebase"}
+          This adds a rule to the generated files allowing your coding assistant to
+          suggest technologies you haven&apos;t selected.
         </p>
       </div>
 
@@ -5640,8 +5634,7 @@ function StepCodeStyle({
       {selectedLanguages.length === 0 && (
         <div className="mt-4 rounded-lg border-2 border-amber-500 bg-white p-3 shadow-sm dark:border-yellow-500/50 dark:bg-yellow-900/20">
           <p className="text-sm font-medium text-amber-800 dark:text-yellow-200">
-            ⚠️ No languages selected. Go back to the Tech Stack step to select at least one language, 
-            or enable "Let AI decide" for best results.
+            ⚠️ No languages selected. To see language-specific conventions, select a language in the Tech Stack step.
           </p>
         </div>
       )}
@@ -6629,14 +6622,10 @@ dist/`}
 function StepFeedback({
   value,
   onChange,
-  signedIn,
 }: {
   value: string;
   onChange: (v: string) => void;
-  signedIn: boolean;
 }) {
-  const { enableAI, appUrl } = useFeatureFlags();
-  
   return (
     <div>
       <h2 className="text-2xl font-bold">Anything we&apos;ve missed?</h2>
@@ -6644,23 +6633,6 @@ function StepFeedback({
         Is there something specific you&apos;d like the AI to know about your
         project that we haven&apos;t asked? Add any additional context.
       </p>
-
-      {/* AI Assist Panel - when AI is enabled; the AI endpoint needs a signed-in user */}
-      {enableAI && signedIn && (
-        <div className="mt-6 rounded-lg border border-purple-200 bg-white p-4 shadow-sm dark:border-purple-800 dark:bg-purple-900/20">
-          <div className="mb-3 flex items-center gap-2 text-sm font-medium text-purple-700 dark:text-purple-300">
-            <Sparkles className="h-4 w-4" />
-            AI Assistant
-          </div>
-          <AiEditPanel
-            currentContent={value}
-            onContentChange={onChange}
-            mode="wizard"
-            placeholder="Describe what you need, e.g., 'I want strict TypeScript, no any types'"
-            showReplaceWarning={!!value.trim()}
-          />
-        </div>
-      )}
 
       <div className="mt-6">
         <textarea

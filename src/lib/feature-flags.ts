@@ -29,13 +29,6 @@ export const ENABLE_TURNSTILE = envBool("ENABLE_TURNSTILE", false);
 export const ENABLE_SSO = envBool("ENABLE_SSO", false);
 export const ENABLE_USER_REGISTRATION = envBool("ENABLE_USER_REGISTRATION", true);
 
-// AI
-// The one place the default model is named. docker-compose, the Helm chart and
-// env.example leave AI_MODEL empty so this default applies.
-export const DEFAULT_AI_MODEL = "claude-haiku-5-5";
-export const ENABLE_AI = envBool("ENABLE_AI", false);
-export const AI_MODEL = process.env.AI_MODEL || DEFAULT_AI_MODEL;
-
 // Content
 export const ENABLE_BLOG = envBool("ENABLE_BLOG", false);
 export const ENABLE_SUPPORT_FORUM = envBool("ENABLE_SUPPORT_FORUM", false);
@@ -88,7 +81,6 @@ export function getPublicFlags() {
     enableTurnstile: envBool("ENABLE_TURNSTILE", false),
     enableSSO: envBool("ENABLE_SSO", false),
     enableUserRegistration: envBool("ENABLE_USER_REGISTRATION", true),
-    enableAI: envBool("ENABLE_AI", false),
     enableBlog: envBool("ENABLE_BLOG", false),
     enableSupportForum: envBool("ENABLE_SUPPORT_FORUM", false),
     enableFederation: envBool("ENABLE_FEDERATION", false),

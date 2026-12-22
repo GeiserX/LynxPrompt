@@ -74,7 +74,6 @@ interface StatsData {
   featureFlags: {
     supportEnabled: boolean;
     blogEnabled: boolean;
-    aiEnabled: boolean;
   };
   users: {
     total: number;

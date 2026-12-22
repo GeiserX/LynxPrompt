@@ -387,18 +387,6 @@ class ApiClient {
     });
   }
 
-  // AI endpoints
-  async aiEditBlueprint(data: {
-    content?: string;
-    instruction: string;
-    mode: "blueprint" | "wizard";
-  }): Promise<{ content: string; usage?: object }> {
-    return this.request<{ content: string; usage?: object }>("/api/ai/edit-blueprint", {
-      method: "POST",
-      body: JSON.stringify(data),
-    });
-  }
-
   // User preferences endpoints
   async saveWizardPreferences(data: {
     commands?: Record<string, string | string[]>;

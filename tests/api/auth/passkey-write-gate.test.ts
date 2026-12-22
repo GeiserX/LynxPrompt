@@ -82,7 +82,6 @@ vi.mock("@/lib/feature-flags", async (importOriginal) => {
   return {
     ...actual,
     ENABLE_PASSKEYS: true,
-    ENABLE_AI: true,
     ENABLE_BLOG: true,
     ENABLE_SUPPORT_FORUM: true,
     ENABLE_SSO: true,
@@ -94,7 +93,6 @@ process.env.ENABLE_SUPPORT_FORUM = "true";
 process.env.ENABLE_BLOG = "true";
 
 const WRITES: [string, string][] = [
-  ["ai/edit-blueprint", "POST"],
   ["auth/passkey/list", "DELETE"],
   ["auth/passkey/register/options", "POST"],
   ["auth/passkey/register/verify", "POST"],

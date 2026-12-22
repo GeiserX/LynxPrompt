@@ -19,10 +19,9 @@ vi.mock("next-auth/react", () => ({
 }));
 
 vi.mock("@/components/providers/feature-flags-provider", () => ({
-  useFeatureFlags: () => ({ appUrl: "https://lynxprompt.com", enableAI: false }),
+  useFeatureFlags: () => ({ appUrl: "https://lynxprompt.com" }),
 }));
 vi.mock("@/components/page-header", () => ({ PageHeader: () => null }));
-vi.mock("@/components/ai-edit-panel", () => ({ AiEditPanel: () => null }));
 vi.mock("@/components/code-editor", () => ({ CodeEditor: () => null }));
 vi.mock("@/components/logo", () => ({ Logo: () => null }));
 
