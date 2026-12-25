@@ -19,7 +19,7 @@
     <releaseNotes>https://github.com/GeiserX/LynxPrompt/releases</releaseNotes>
     <tags>ai agents skills agents-md claude-code codex cursor copilot mcp cli developer-tools</tags>
     <dependencies>
-      <dependency id="nodejs-lts" version="[22.0,)" />
+      <dependency id="nodejs-lts" version="[22.21,)" />
     </dependencies>
   </metadata>
   <files>

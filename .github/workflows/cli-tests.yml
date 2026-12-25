@@ -110,9 +110,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-latest, node: 22 }
+          # The oldest versions that package.json allows, and the newest one
+          - { os: ubuntu-latest, node: 22.21.0 }
           - { os: ubuntu-latest, node: 26 }
-          - { os: macos-latest, node: 22 }
+          - { os: macos-latest, node: 24.5.0 }
           - { os: windows-latest, node: 22 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25

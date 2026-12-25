@@ -8,7 +8,7 @@ pkgdesc='Keep, version and share the files that steer coding agents'
 arch=('any')
 url='https://lynxprompt.com'
 license=('AGPL-3.0-or-later')
-depends=('nodejs>=22')
+depends=('nodejs>=22.21')
 makedepends=('npm')
 source=("https://registry.npmjs.org/${pkgname}/-/${pkgname}-${pkgver}.tgz")
 sha256sums=('27b655100023c6108c93f5dc9a0f86ee7bb22b19c42081f08690b58e05706162')

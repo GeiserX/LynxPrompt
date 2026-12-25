@@ -119,7 +119,11 @@ describe("the required check of the CLI tests", () => {
 
   it("tests on Linux, macOS and Windows", () => {
     const systems = job(read("cli-tests.yml"), "systems");
-    for (const os of ["ubuntu-latest", "macos-latest", "windows-latest"]) expect(systems).toContain(`os: ${os}, node: 22`);
+    for (const os of ["ubuntu-latest", "macos-latest", "windows-latest"]) expect(systems).toContain(`os: ${os}, node: 2`);
+    // The oldest versions that the package allows
+    const { engines } = JSON.parse(readFileSync("cli/package.json", "utf8"));
+    expect(engines.node).toBe(">=22.21.0 <23 || >=24.5.0");
+    for (const oldest of ["22.21.0", "24.5.0"]) expect(systems).toContain(`node: ${oldest} }`);
     expect(systems).toContain("run: npx vitest run tests/client\n");
   });
 });

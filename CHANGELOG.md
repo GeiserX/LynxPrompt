@@ -30,7 +30,7 @@ Remove `ENABLE_AI`, `AI_MODEL` and `ANTHROPIC_API_KEY` from your environment and
 - The server no longer resizes images, and `/_next/image` answers 404. So it fetches nothing from other servers for a page.
 - The Docker image holds the server only. It starts with `node server.js`, checks the database and the key, and ends with a message when they do not fit. The tables are made before, with `npm run db:migrate`.
 - The API of 4.x (`/api/v1`, the old CLI login) answers 410 and names the upgrade. An old client can still revoke its own token, and old item addresses lead to the item.
-- **`lynxp` needs Node 22 or newer** and a server of version 5. The package has no dependencies any more: it takes 0.6 MB on disk, where 4.1.0 took 9.4 MB with 41 packages.
+- **`lynxp` needs Node 22 from 22.21 on, or Node 24.5 or newer**, and a server of version 5. The package has no dependencies any more: it takes 0.6 MB on disk, where 4.1.0 took 9.4 MB with 41 packages.
 - `lynxp` uses the login of 4.x until you run `lynxp login`. Links in `.lynxprompt/blueprints.yml` move to `.lynxprompt/items.json` with the next `pull` or `push`, after a comparison and one question. The old file does not change.
 - `LYNXPROMPT_TOKEN` needs `LYNXPROMPT_API_URL` next to it.
 - The address of a server starts with `https://`. Plain `http://` works for this computer, and for a private network after one yes.
