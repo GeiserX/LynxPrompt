@@ -110,6 +110,20 @@
       "from": "contract",
       "note": "A credential that cannot save gets no more than one of them, and only while no other upload of the account runs."
     },
+    "jsonRequestSeconds": {
+      "value": 30,
+      "unit": "seconds",
+      "from": "contract",
+      "note": "How long the body of a request may take to arrive, when it is no upload."
+    },
+    "uploadSeconds": { "value": 120, "unit": "seconds", "from": "contract", "note": "How long the body of an upload may take to arrive." },
+    "exportStallSeconds": {
+      "value": 30,
+      "unit": "seconds",
+      "from": "contract",
+      "note": "How long the server waits for a client that takes nothing of its export."
+    },
+    "exportMinutes": { "value": 15, "unit": "minutes", "from": "contract", "note": "How long one export may take as a whole." },
     "signInsPerMinute": {
       "value": 20,
       "unit": "requests",

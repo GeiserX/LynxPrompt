@@ -9,7 +9,7 @@ import tables from "../../spec/migration/tables.json";
 import type { ImportSettings } from "@/server/import/settings";
 import { connect } from "@/server/import/source";
 import { SEALED_COLUMNS, open, type Keys, type SealedColumn } from "@/server/sealing";
-import { database, dropDatabases, migrated } from "../server/databases";
+import { database, dropDatabases, migrated, withSchema } from "../server/databases";
 
 // Made-up 4.x installations in databases that the migrations of 4.x built.
 
@@ -29,8 +29,7 @@ export async function prepare(): Promise<void> {
 
 /** A copy of a prepared database. */
 export async function copy(of: Store | "new" | string, label: string): Promise<string> {
-  const schema = SCHEMA[of.split("_")[0] as Store];
-  return `${await database(label, of)}${schema ? `?schema=${schema}` : ""}`;
+  return withSchema(await database(label, of), SCHEMA[of.split("_")[0] as Store]);
 }
 
 /** Runs once per store. What a row does not say gets a value of its own, so that no two columns can be mixed up unseen. */

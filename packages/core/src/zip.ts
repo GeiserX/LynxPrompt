@@ -286,7 +286,7 @@ export class ZipWriter {
     return local;
   }
 
-  /** The same for a file that comes in pieces, of less than 4 GB. Take all of it before the next file. */
+  /** The same for a file that comes in pieces, of less than 4 GB, and never an executable one. Take all of it before the next file. */
   async *stream(path: string, pieces: AsyncIterable<Uint8Array>): AsyncGenerator<Buffer> {
     const [name, start] = [Buffer.from(path, "utf8"), this.at];
     let [crc, packed, size] = [0, 0, 0];
@@ -317,7 +317,8 @@ export class ZipWriter {
   }
   /** `end` in several buffers. */
   endPieces(): Uint8Array[] {
-    const wide = this.count >= 0xffff || this.at >= ONES || this.length >= ONES;
+    // A number that reads like the mark of the end record would hide the real one
+    const wide = this.count >= 0xffff || [this.at, this.length].some((n) => n >= ONES || n === END);
     const end64 = wide
       ? [
           u32(END64), u64(44), u16(45), u16(45), u32(0), u32(0), u64(this.count), u64(this.count), u64(this.length), u64(this.at),

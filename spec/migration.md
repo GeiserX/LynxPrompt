@@ -36,7 +36,7 @@ A missing, extra, repeated or misplaced record is `comparison_failed`. Equal tot
 
 ## Run it again
 
-An interrupted run leaves `readyAt` empty. The operator throws the target away and starts again. The export folder of that run goes too: it can be incomplete, and it holds private data. The next run takes a new one, and stops with `export_folder` when the folder exists already. A second run gives the same records when it has the same copy, data key, cutover time and sign-in configuration. So none of the four changes between a rehearsal and its repetition. With another data key it is a different run, with other ids for the rows that 4.x did not have. A later `rewrap` changes no id and no date.
+An interrupted run leaves `readyAt` empty. The operator checks that first, because a run can also break off after it has set the date and before it has printed its report: such a target is complete and stays. Without a date the operator throws the target away and starts again. The export folder of that run goes too: it can be incomplete, and it holds private data. The next run takes a new one, and stops with `export_folder` when the folder exists already. A second run gives the same records when it has the same copy, data key, cutover time and sign-in configuration. So none of the four changes between a rehearsal and its repetition. With another data key it is a different run, with other ids for the rows that 4.x did not have. A later `rewrap` changes no id and no date.
 
 Expiry is judged at the cutover time in the report, and at the real time by the server.
 

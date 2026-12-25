@@ -36,9 +36,14 @@ export async function connect(address: string): Promise<pg.Client> {
   // A connection that breaks between two queries: the next query says so
   client.on("error", () => {});
   await client.connect();
-  await selectSchema(client, schema);
-  await seeAllOrFail(client);
-  return client;
+  try {
+    await selectSchema(client, schema);
+    await seeAllOrFail(client);
+    return client;
+  } catch (error) {
+    await client.end().catch(() => {});
+    throw error;
+  }
 }
 
 const listed = (columns: { table: string; column: string }[]) => columns.map((c) => `${c.table}.${c.column}`);
