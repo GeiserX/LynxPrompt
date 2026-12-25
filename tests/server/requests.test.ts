@@ -3,10 +3,12 @@ import { createServer, request as httpRequest, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Readable } from "node:stream";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { buildZip } from "../../spec/archive-build.mjs";
 import archive from "../../spec/archive.json";
 import { LIMITS, manifestOf, readZip, writeZip, type Limit } from "../../packages/core/src";
 import { handle } from "@/server/api/handler";
+import { readQuery } from "@/server/api/input";
 import { OPERATIONS } from "@/server/api/operations";
 import { forgetRates } from "@/server/rate";
 import { useRuntime, type Runtime } from "@/server/runtime";
@@ -175,6 +177,15 @@ describe.runIf(base)("the form of a request", () => {
     expect(fieldsOf(await call(who.session, "GET", "/items", { query: { cursor: nextCursor, sort: "name" } }))).toEqual([{ field: "cursor", reason: "value" }]);
   });
 
+  it("reads many query keys in one go", () => {
+    const [none, many] = [z.strictObject({}), Array.from({ length: 30_000 }, (_, i) => `k${i}`)];
+    const from = performance.now();
+    expect(() => readQuery(none, new URLSearchParams(many.join("&")))).toThrow("invalid_request");
+    expect(() => readQuery(none, new URLSearchParams("a&".repeat(30_000)))).toThrow("invalid_request");
+    // About 0.1 s. To look for every key in all the others takes 100 times as long
+    expect(performance.now() - from).toBeLessThan(3000);
+  }, 120_000);
+
   it.each(named)("%s asks for a sign-in before it looks at the request", async (_id, op) => {
     const answer = await call({}, op.method, pathOf(op), { headers: { origin: null } });
     const anonymous = op.security.some((s: object) => !Object.keys(s).length);
@@ -257,10 +268,21 @@ describe.runIf(base)("the form of a request", () => {
       expect(saved.status, names[1]).toBe(201);
     }
     const good = wire({ collectionId: who.personal, kind: "skill" }, skill(), ['name="meta"', 'name="archive"']);
+    // What stands before the first boundary is skipped, also when it names one inside a line
+    for (const before of ["\r\n", "for old programs\r\n", "a --boundary\r\n--boundar\r\n"]) {
+      expect((await send("/items", Buffer.concat([Buffer.from(before), good]))).status, before).toBe(201);
+    }
+    expect((await send("/items", Buffer.concat([Buffer.from("no line end"), good]))).status).toBe(422);
+    // No boundary is longer than 70 characters
+    for (const [length, status] of [[70, 201], [71, 422]]) {
+      const name = "b".repeat(length);
+      const body = Buffer.from(good.toString("latin1").replaceAll("--boundary", `--${name}`), "latin1");
+      expect((await send("/items", body, `multipart/form-data; boundary=${name}`)).status, `${length}`).toBe(status);
+    }
     const broken = [good.subarray(2), good.subarray(0, good.length - 6), Buffer.from("--boundary--"), Buffer.from("--boundary\r\n\r\nx\r\n--boundary--"), Buffer.from(good.toString("latin1").replace("form-data", "attachment"), "latin1")];
     for (const body of broken) expect((await send("/items", body)).status).toBe(422);
     for (const type of ["multipart/form-data", "multipart/form-data; boundary=", "multipart/form-data; boundary=other"]) expect((await send("/items", good, type)).status).toBe(422);
-  });
+  }, 30_000);
 
   describe("a body that does not end", () => {
     /** A body in pieces of 100 kB. It stops after `bytes`, without an end. Above 60 MB it ends: nobody should have read so far. */
