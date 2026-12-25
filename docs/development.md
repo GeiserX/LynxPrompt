@@ -1,50 +1,59 @@
 # Development
 
-## Architecture
+LynxPrompt is one Next.js app on one PostgreSQL. The contract of the API, the files and the import is in [`spec/`](https://github.com/GeiserX/LynxPrompt/tree/main/spec): when the code and the contract differ, the code is wrong. [`src/server/README.md`](https://github.com/GeiserX/LynxPrompt/blob/main/src/server/README.md) describes the server.
 
-- **Frontend + API**: Next.js 16 with App Router
-- **Database**: PostgreSQL with Prisma ORM
-- **Deployment**: Docker Compose with auto-migration on startup
-- **Auth**: NextAuth.js with configurable providers
-- **Search**: Full-text search via PostgreSQL
+## Start
 
-Four Prisma schemas (app, users, blog, support), each in its own database. One PostgreSQL server can hold all
-four; two schemas must never share a database, because `prisma db push` drops the tables it does not know.
-
-## Development
+You need Node.js 26 and Docker.
 
 ```bash
 git clone https://github.com/GeiserX/LynxPrompt.git
 cd LynxPrompt
-docker run -d --name lynxprompt-db -p 5432:5432 -e POSTGRES_USER=lynxprompt -e POSTGRES_PASSWORD=changeme postgres:18-alpine
-for db in app users blog support; do docker exec lynxprompt-db createdb -U lynxprompt lynxprompt_$db; done
-cp env.example .env   # uncomment the four DATABASE_URL_* lines (Option A)
 npm install
-set -a; . ./.env; set +a   # Prisma 7 does not read .env by itself
 npm run db:generate
-npm run db:push
+docker run -d --name lynxprompt-dev -p 127.0.0.1:5432:5432 -e POSTGRES_PASSWORD=postgres postgres:18.6-alpine3.23
+docker run -d --name lynxprompt-mail -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 axllent/mailpit:v1.31.3
+
+export DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/postgres
+export DATA_ENCRYPTION_KEY=$(openssl rand -hex 32)
+export NEXTAUTH_SECRET=$(openssl rand -hex 32)
+export NEXTAUTH_URL=http://localhost:3000 TRUSTED_PROXY=0
+export SMTP_HOST=127.0.0.1 SMTP_PORT=1025
+npm run instance -- fresh
 npm run dev
 ```
 
-A schema change needs a migration, because the image applies migrations, not the schema. Write it from the
-difference to the schema on `main`, which needs no database (here for the users schema):
+The sign-in links arrive at <http://localhost:8025>.
+
+## Test
 
 ```bash
-git show origin/main:prisma/schema-users.prisma > /tmp/old.prisma
-dir=prisma/migrations-users/$(date -u +%Y%m%d%H%M%S)_add_something
-mkdir -p "$dir"
-npx prisma migrate diff --config=prisma/prisma.config-users.ts \
-  --from-schema /tmp/old.prisma --to-schema prisma/schema-users.prisma --script -o "$dir/migration.sql"
+export MIGRATE_TEST_DATABASE_URL=$DATABASE_URL   # without it, the tests that need a database are skipped
+npx vitest run
+npm run typecheck
 ```
 
-`docker compose up -d` with the root `docker-compose.yml` starts the full stack, app included, on port 3000;
-its databases publish no port, so `npm run dev` cannot reach them. Use it to run the image, not to develop.
+Every test makes a database of its own on that server and removes it again. CI also builds the image and runs `tests/image` and `tests/selfhost` with it. `tests/selfhost` runs the commands of the [install](getting-started.md), [backup](backup.md), [Kubernetes](kubernetes.md) and upgrade pages as they are written. So change a page and its test together.
 
-See [CONTRIBUTING.md](https://github.com/GeiserX/LynxPrompt/blob/main/CONTRIBUTING.md) for contribution guidelines.
+## Change a table
+
+Change `prisma/schema.prisma` and `spec/database.json`, and write the migration from the difference:
+
+```bash
+git show origin/main:prisma/schema.prisma > /tmp/old.prisma
+dir=prisma/migrations/$(date -u +%Y%m%d%H%M%S)_add_something
+mkdir -p "$dir"
+npx prisma migrate diff --from-schema /tmp/old.prisma --to-schema prisma/schema.prisma --script -o "$dir/migration.sql"
+npm run instance -- migrate
+```
+
+Never change a migration that was released. The commands in the image apply the same files, in the order of their names.
+
+The schemas and migrations of 4.x (`prisma/schema-*.prisma`, `prisma/migrations-*`) stay for the tests of the import. Nothing in the image uses them.
 
 ## Docs
 
-The site is built with Zensical, strictly, then checked, the same two commands CI runs:
+The site is built with Zensical, strictly, and then checked. CI runs the same commands:
 
 ```bash
 pip install -r docs/requirements-docs.txt
@@ -53,5 +62,4 @@ python -I .github/scripts/site-check.py site   # a page outside the nav, a missi
 python -m zensical serve
 ```
 
-`docs.yml` builds every pull request and deploys `main` into the `gh-pages` branch next to the Helm
-repository's `index.yaml`, which it never touches.
+See [CONTRIBUTING.md](https://github.com/GeiserX/LynxPrompt/blob/main/CONTRIBUTING.md) for how to send a change.

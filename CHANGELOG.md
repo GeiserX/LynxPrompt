@@ -11,21 +11,30 @@ From 3.0.0 the web app and the CLI share one version and one release: the `vX.Y.
 
 ### Upgrade notes
 
+**Version 5 is a new installation next to 4.x.** Do not raise the version in your compose file or Helm release. [UPGRADING.md](https://github.com/GeiserX/LynxPrompt/blob/main/UPGRADING.md#50) has the steps, and your 4.x databases do not change.
+
 Remove `ENABLE_AI`, `AI_MODEL` and `ANTHROPIC_API_KEY` from your environment and `app.enableAi`, `ai.anthropicApiKey` and `ai.model` from your Helm values. Revoke the Anthropic key if nothing else uses it. Existing blueprints need no migration. Upgrade the CLI alongside the server because older clients still offer the `ai:` shortcut and receive a 404 when they use it.
 
 ### Added
-- **The server of version 5:** API v2 for collections, items, versions, tokens and accounts, as `spec/openapi.yaml` describes it, on the one new database. Sign-in is by mail link, GitHub or Google. A mail link opens a page with a button, and only the button signs in. The CLI signs in with a code and PKCE. `npm run instance -- admin <user id>` gives the admin role, and `src/server/README.md` lists every setting. The pages of version 5 are not built yet, and the pages of 4.x are no longer served.
-- **Groundwork for version 5:** one database instead of four, with file contents, paths and notes encrypted before they are stored. `npm run instance -- import` moves a 4.x installation into it in one offline run, and compares every record before the new database opens. `src/server/README.md` has the steps. The four databases of 4.x and their migrations do not change.
+- **The server of version 5:** API v2 for collections, items, versions, tokens and accounts, as `spec/openapi.yaml` describes it, on the one new database. Sign-in is by mail link, GitHub or Google. A mail link opens a page with a button, and only the button signs in. The CLI signs in with a code and PKCE. The command `admin <user id>` gives the admin role, and `docs/configuration.md` lists every setting. The pages of version 5 are not built yet, and the pages of 4.x are no longer served.
+- **Groundwork for version 5:** one database instead of four, with file contents, paths and notes encrypted before they are stored. The command `import` moves a 4.x installation into it in one offline run, and compares every record before the new database opens. `UPGRADING.md` has the steps. The four databases of 4.x and their migrations do not change.
+- **Commands in the image:** `fresh`, `import`, `migrate`, `rewrap` and `admin` run from the same image as the server, so nobody needs a checkout or a build tool. `migrate` makes and updates the tables in one step under a lock, and refuses a database that is not one of version 5.
+- **A compose file for the upgrade:** `docker-compose.upgrade.yml` loads dumps of a 4.x installation into a throwaway PostgreSQL and imports them. It never opens the databases of 4.x.
+- **Backup, Kubernetes and new messages in the docs.** CI runs the documented commands as they are written, with a real 4.1.0 installation as the start of the upgrade.
+- `CONTACT_EMAIL`, `TERMS_FILE` and `PRIVACY_FILE` have their place in `env.example`, which now lists every setting once.
 
 ### Removed
+- The start script of the image and its automatic migration, `npm run db:push`, the seed and baseline scripts, and the build argument `APP_URL`.
 - Sign-in with passkeys, SSO and passwords, and federation between instances.
 - The built-in AI editor in the blueprint editor and wizard, the CLI wizard’s `ai:` shortcut, `POST /api/ai/edit-blueprint`, the public `enableAI` flag and `@anthropic-ai/sdk`. LynxPrompt no longer sends blueprint content to Anthropic. The privacy policy and DPA reflect this change. You can still generate configuration files for Claude Code and all other supported platforms.
 
 ### Changed
 - **`TRUSTED_PROXY` is empty by default, not `1`.** Behind a reverse proxy, set it to the number of proxies or to `cloudflare`. Without it, rate limits count by the address of the connection, and the start writes a warning.
 - The server no longer resizes images, and `/_next/image` answers 404. So it fetches nothing from other servers for a page.
-- The Docker image holds the server only. It starts with `node server.js`, checks the database and the key, and ends with a message when they do not fit. The tables are made before, with `npm run db:migrate`.
+- The Docker image holds the server only. It starts with `node server.js`, checks the database and the key, and ends with a message when they do not fit. The tables are made before, with the command `fresh` or `import`, and updated with `migrate`. A server that finds a migration missing does not start.
 - The API of 4.x (`/api/v1`, the old CLI login) answers 410 and names the upgrade. An old client can still revoke its own token, and old item addresses lead to the item.
+- **The compose file** has the name `lynxprompt5`, one database, a database network without a way out, and containers with a read-only root file system and no capabilities. It listens on `127.0.0.1:3000`. `LISTEN` changes that. No secret has a default, and a missing setting stops the start with what to do.
+- **Helm chart 1.0.0:** all secrets come from one Secret of yours (`existingSecret`), and all other settings stand under `settings`. It refuses values of chart 0.x, unknown values, secrets under `settings`, and an upgrade of a chart 0.x release.
 - In `lynxp wizard`, “Write custom content” now accepts multiple lines for new files, just as it does for existing files. Type `EOF` on a line by itself to finish.
 
 ## [3.4.0] - 2026-12-22

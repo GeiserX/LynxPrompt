@@ -1,89 +1,22 @@
-# LynxPrompt Helm Chart
+# LynxPrompt Helm chart
 
-This chart deploys the LynxPrompt web application and an optional bundled PostgreSQL instance.
+Installs [LynxPrompt](https://github.com/GeiserX/LynxPrompt) 5 and, unless you bring your own, one PostgreSQL. The guide with all commands is [Kubernetes](https://geiserx.github.io/LynxPrompt/kubernetes/).
 
-## What It Supports
+**Coming from chart 0.x?** `helm upgrade` stops before it changes anything. Version 5 is a second release next to the old one: see [From chart 0.x](https://geiserx.github.io/LynxPrompt/kubernetes/#from-chart-0x).
 
-- LynxPrompt web app on a single Deployment
-- Optional bundled PostgreSQL StatefulSet
-- Ingress for browser access
-- Reusable or chart-managed Secret for auth and database credentials
-- Uploads PVC for blog/media assets
+## What it needs
 
-## Important Operational Notes
+| Value | What it is |
+|---|---|
+| `url` | The address that people open |
+| `trustedProxy` | How many reverse proxies stand in front, the ingress included. `0` for none, or `cloudflare` |
+| `existingSecret` | A Secret that you made, with `DATA_ENCRYPTION_KEY`, `NEXTAUTH_SECRET`, and `DB_PASSWORD` or `DATABASE_URL` |
 
-- The container entrypoint runs `prisma migrate deploy` for all four LynxPrompt databases on startup. A database an earlier release built with `prisma db push` is brought to the first migration (`0_init`) by one last `db push` of the schema as that migration created it, which refuses any change that would lose data. Only `0_init` is then recorded as applied, so every later migration runs as written.
-- The Deployment uses the `Recreate` strategy by default, so an upgrade stops the old pod before the new one starts. A rolling update would leave the new pod Pending on the `ReadWriteOnce` uploads volume when it lands on another node. Set `strategy.type: RollingUpdate` only with a `ReadWriteMany` volume.
-- The liveness probe uses `/api/health/live`, which does not touch the database. Readiness and startup use `/api/health`, which checks the app and users databases.
-- The default chart uses `replicaCount: 1` because:
-  - uploads default to a `ReadWriteOnce` PVC
-  - concurrent pod starts all run the migrations
-- If you want multiple replicas, use shared/object storage for uploads and move schema management outside normal pod startup.
-- If `postgresql.enabled=false`, set the external database coordinates in `externalDatabase.*` and provide `db-password` via `auth.existingSecret` or `externalDatabase.password`.
-- Each of the four schemas gets its own database on the one PostgreSQL server: the configured name for the app, plus `<name>_users`, `<name>_blog` and `<name>_support`. The first start creates the last three. On an external server whose user cannot create databases, create all four beforehand. Charts before 0.1.3 pointed all four at one database, where each start dropped the other schemas' tables.
-- The chart uses Helm `lookup` to preserve generated secrets on upgrade. For GitOps or `helm template` workflows, prefer `auth.existingSecret` so renders stay deterministic.
+None of them has a default. Keep a copy of `DATA_ENCRYPTION_KEY` outside the cluster: without it, the data is lost.
 
-## Secrets
+- Every key of the Secret is the name of a [setting](https://geiserx.github.io/LynxPrompt/configuration/). Settings that are no secret stand under `settings`. The chart refuses a secret there.
+- `task` runs one command as a Job: `fresh` once for a new database, `migrate` after an update, `rewrap` to change the key, or `admin <account id>`. While `fresh` or `migrate` runs, there is no server.
+- `database.bundled: false` uses your own PostgreSQL, from `DATABASE_URL` in the Secret.
+- A value that the chart does not know stops the command. All of them are in [values.yaml](https://github.com/GeiserX/LynxPrompt/blob/main/charts/lynxprompt/values.yaml).
 
-Set `auth.existingSecret` to reuse a pre-created Secret, or let the chart manage one.
-
-Expected keys in the Secret:
-
-- `nextauth-secret`
-- `db-password`
-- optional: `github-client-secret`
-- optional: `google-client-secret`
-- optional: `smtp-password`
-- optional: `turnstile-secret-key`
-
-With `app.enableSso: "true"` the app also needs `SSO_ENCRYPTION_KEY` (64 hex characters, `openssl rand -hex 32`), which encrypts SSO secrets at rest. Pass it from a Secret through `extraEnv`:
-
-```yaml
-extraEnv:
-  - name: SSO_ENCRYPTION_KEY
-    valueFrom:
-      secretKeyRef:
-        name: lynxprompt-sso
-        key: encryption-key
-```
-
-## Minimal Example
-
-```yaml
-auth:
-  superadminEmail: admin@example.com
-
-app:
-  url: https://lynxprompt.example.com
-  enableGithubOauth: "true"
-
-oauth:
-  github:
-    clientId: your-client-id
-    clientSecret: your-client-secret
-
-ingress:
-  enabled: true
-  className: nginx
-  hosts:
-    - host: lynxprompt.example.com
-      paths:
-        - path: /
-          pathType: Prefix
-```
-
-Install with:
-
-```bash
-helm upgrade --install lynxprompt ./charts/lynxprompt -f my-values.yaml
-```
-
-## Useful Values
-
-- `auth.existingSecret`: reuse credentials from an External Secret or Sealed Secret
-- `waitForDatabase.enabled`: block app startup until PostgreSQL accepts TCP connections
-- `waitForDatabase.timeoutSeconds`: fail startup if the database never becomes reachable instead of looping forever
-- `externalDatabase.*`: required when you disable the bundled PostgreSQL
-- `persistence.uploads.existingClaim`: reuse an uploads PVC instead of creating one
-- `app.enableFederation` and `app.federationRegistryUrl`: configure instance federation
-- `extraEnv` / `extraEnvFrom`: inject less common runtime options without forking templates
+The containers run as users without rights, with a read-only root file system and without capabilities. A NetworkPolicy lets only the server and the Job reach the bundled database.

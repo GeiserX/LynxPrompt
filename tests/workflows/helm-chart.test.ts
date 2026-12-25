@@ -1,9 +1,10 @@
 // @vitest-environment node
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { parseAllDocuments } from "yaml";
+import { parse, parseAllDocuments } from "yaml";
 
 const CHART = resolve(process.cwd(), "charts/lynxprompt");
 const GOOD = ["-f", `${CHART}/ci/test-values.yaml`];
@@ -129,5 +130,32 @@ describe("what the chart makes", () => {
     const own = rendered(...set("database.bundled=false"));
     expect(own.filter((k) => ["StatefulSet", "NetworkPolicy"].includes(k.kind))).toEqual([]);
     expect(JSON.stringify(own)).not.toContain("PGPASSWORD");
+  });
+});
+
+describe("the release of the chart", () => {
+  const { steps } = parse(readFileSync(resolve(process.cwd(), ".github/workflows/release-chart.yml"), "utf8")).jobs.release;
+  const look = steps.findIndex((s: any) => s.id === "image");
+
+  it.each([["200", 0, "published=true\n", ""], ["404", 0, "", /::notice::drumsergio\/lynxprompt:\d+\.\d+\.\d+ is not on Docker Hub yet/], ["500", 1, "", /::error::Docker Hub answered 500/]] as const)(
+    "goes by whether the image exists: %s", (code, status, output, said) => {
+      const folder = mkdtempSync(join(tmpdir(), "chart-"));
+      try {
+        writeFileSync(join(folder, "output"), "");
+        writeFileSync(join(folder, "curl"), `#!/bin/sh\necho "$@" > ${folder}/asked\nprintf ${code}\n`);
+        chmodSync(join(folder, "curl"), 0o755);
+        const ran = spawnSync("bash", ["-e", "-c", steps[look].run], { encoding: "utf8", env: { PATH: `${folder}:${process.env.PATH}`, GITHUB_OUTPUT: join(folder, "output") } as unknown as NodeJS.ProcessEnv });
+        expect(ran.status).toBe(status);
+        expect(readFileSync(join(folder, "output"), "utf8")).toBe(output);
+        expect(ran.stdout).toMatch(said);
+        expect(readFileSync(join(folder, "asked"), "utf8")).toMatch(/lynxprompt\/tags\/\d+\.\d+\.\d+$/m);
+      } finally {
+        rmSync(folder, { recursive: true });
+      }
+    });
+
+  it("publishes nothing without it", () => {
+    const after = steps.slice(look + 1).filter((s: any) => /chart-releaser|installable/.test(s.name));
+    expect(after.map((s: any) => s.if)).toEqual(Array(2).fill("steps.image.outputs.published == 'true'"));
   });
 });

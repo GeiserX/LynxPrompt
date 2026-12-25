@@ -18,6 +18,7 @@ const ready = (out: string) => JSON.parse(out.slice(out.indexOf("{"))) as { read
 describe.runIf(process.env.IMAGE)("a fresh installation with Docker Compose", () => {
   const start = new Page("docs/getting-started.md");
   const backup = new Page("docs/backup.md");
+  const trouble = new Page("docs/troubleshooting.md");
   const operator = new Operator();
   const up = "docker compose up -d --wait";
   let me: As;
@@ -30,11 +31,11 @@ describe.runIf(process.env.IMAGE)("a fresh installation with Docker Compose", ()
     operator.do(folder, mailbox);
     // Without the tables the server ends, and says which command makes them
     expect(operator.try(up).status).not.toBe(0);
-    expect(operator.do("docker compose logs lynxprompt")).toMatch(/run the command `fresh`/);
+    expect(operator.do(...trouble.take("Troubleshooting", 1))).toMatch(/run the command `fresh`/);
     operator.do(begin);
   });
   afterAll(() => {
-    expect([...start.left, ...backup.left]).toEqual([]);
+    expect([...start.left, ...backup.left, ...trouble.left]).toEqual([]);
     operator.try("docker compose --profile instance down --volumes --remove-orphans");
   });
 
@@ -95,6 +96,13 @@ describe.runIf(process.env.IMAGE)("a fresh installation with Docker Compose", ()
     expect(await health()).not.toBe(200);
     operator.set("DATA_ENCRYPTION_KEY", key);
     operator.do(up);
+    await isThere();
+  });
+
+  it("takes a new password of the database with the commands of the page", async () => {
+    operator.set("DB_PASSWORD", "it's a/new@password:5");
+    expect(operator.try(up).status).not.toBe(0);
+    operator.do(...trouble.take("`password authentication failed`", 1));
     await isThere();
   });
 

@@ -96,7 +96,8 @@ When it stops, it says why, and the new server does not start on that database:
 - **`sign_in_lost`** lists accounts that cannot sign in any more, such as people who only had a passkey and no address. Offer another way in `IMPORT_NEW_SIGN_IN`, or accept it: set `IMPORT_ACCEPT_LOST` to exactly that number. Then run the command again.
 - **`upgrade_first`**: 4.x is not on 4.1.0. Start 4.x again, update it, and begin again at step 2.
 - **A message about a file in `copy`**: make that copy again, and run the command again.
-- **Anything else, or an interrupted run**: throw the new installation away and run the command again. This removes only what version 5 has made. **Never do this after you opened version 5 in step 5**:
+- **Another reason**: [Import from 4.x](src/server/README.md#import-from-4x) explains the others.
+- **An interrupted run, `comparison_failed`, or `This database has rows`**: throw the new installation away and run the command again. This removes only what version 5 has made. **Never do this after you opened version 5 in step 5**:
 
     ```sh
     docker compose -f compose.yml -f compose.upgrade.yml --profile instance down --volumes

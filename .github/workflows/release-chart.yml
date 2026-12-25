@@ -7,6 +7,9 @@ on:
     paths:
       - 'charts/lynxprompt/**'
       - '.github/workflows/release-chart.yml'
+  # A chart that waited for its image goes out once the image is there
+  repository_dispatch:
+    types: [app-image-published]
   workflow_dispatch:
 
 # One chart release at a time per ref. GitHub keeps only one pending job per
@@ -36,12 +39,25 @@ jobs:
         with:
           fetch-depth: 0
 
+      # The chart of a new major version names an image that is not released yet
+      - name: Look for the image that the chart installs
+        id: image
+        run: |
+          TAG=$(sed -n 's/^appVersion: *"\(.*\)"$/\1/p' charts/lynxprompt/Chart.yaml)
+          STATUS=$(curl -sS -o /dev/null -w '%{http_code}' --retry 5 "https://hub.docker.com/v2/repositories/drumsergio/lynxprompt/tags/$TAG")
+          case "$STATUS" in
+            200) echo "published=true" >> "$GITHUB_OUTPUT" ;;
+            404) echo "::notice::drumsergio/lynxprompt:$TAG is not on Docker Hub yet, so this chart waits for it" ;;
+            *) echo "::error::Docker Hub answered $STATUS for drumsergio/lynxprompt:$TAG"; exit 1 ;;
+          esac
+
       - name: Configure Git
         run: |
           git config user.name "$GITHUB_ACTOR"
           git config user.email "$GITHUB_ACTOR@users.noreply.github.com"
 
       - name: Run chart-releaser
+        if: steps.image.outputs.published == 'true'
         uses: helm/chart-releaser-action@92c6b97fa9f664492a2592e0d1d80bc6bf378957 # v1.9.0
         with:
           charts_dir: charts
@@ -57,6 +73,7 @@ jobs:
       # lives on GitHub Pages, which deploys after the push). Wait until a plain
       # `helm pull` of this chart version works, as a user's would.
       - name: Check the chart is installable
+        if: steps.image.outputs.published == 'true'
         env:
           REPO_URL: https://geiserx.github.io/LynxPrompt
         run: |

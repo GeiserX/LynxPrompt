@@ -1,29 +1,17 @@
 # The server of version 5
 
-## Settings
+## Settings and commands
 
-The server reads these at its start. It ends with a message when one is wrong or missing, when the database was never made ready, or when the key is another one.
+[docs/configuration.md](../../docs/configuration.md) lists every setting and every command, and [env.example](../../env.example) has a line for each setting. `tests/workflows/selfhost-docs.test.ts` compares both with this folder, so a new `env.NAME` needs its line there.
 
-| Variable | Needed | What it does |
-|---|---|---|
-| `DATABASE_URL` | yes | The one database. With `?schema=name` the server and the commands use that schema of it |
-| `DB_SSL`, `DB_SSL_REJECT_UNAUTHORIZED` | no | `DB_SSL=true` uses TLS to the database. With `DB_SSL_REJECT_UNAUTHORIZED=false` any certificate is taken |
-| `DATA_ENCRYPTION_KEY` | yes | Seals the contents. Keep a copy apart from the backups of the database |
-| `DATA_ENCRYPTION_KEY_PREVIOUS` | no | The old key, only while the key changes |
-| `NEXTAUTH_SECRET` | yes | Signs the steps of a sign-in: `openssl rand -hex 32` |
-| `NEXTAUTH_URL` | yes, or `APP_URL` | The address that people open. Only its pages may write, and links in mails start with it |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | for mail links | Without `SMTP_HOST` there is no sign-in by mail. `SMTP_PORT` is a whole number from 1 to 65535, and 587 without it |
-| `ENABLE_EMAIL_AUTH` | no | `false` turns the sign-in by mail off |
-| `ENABLE_GITHUB_OAUTH`, `ENABLE_GOOGLE_OAUTH` | no | `true` needs `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`, or `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` |
-| `ENABLE_TURNSTILE` | no | `true` needs `TURNSTILE_SECRET_KEY`, and checks every request for a mail link |
-| `ALLOW_SIGNUP` | no | `false` closes sign-up, and no admin can open it. Otherwise an admin decides |
-| `SUPERADMIN_EMAIL` | no | The account with this verified address becomes admin at the next start |
-| `INSTANCE_STORAGE_BYTES` | no | How much all accounts may store together. The usual number is in [limits.json](../../spec/limits.json) |
-| `TERMS_VERSION`, `PRIVACY_VERSION` | no | What a new sign-in agrees to, noted with the account |
-| `TMPDIR` | no | The folder for temporary files, `/tmp` without it. An export writes there what does not fit in memory: nothing for most accounts, and up to about 3 GB for the largest one that the limits allow. Use a disk, not a file system in memory. The files are sealed, have no name, and are gone when the export or the server ends |
-| `TRUSTED_PROXY` | behind a proxy | The number of proxies in front, or `cloudflare`. Rate limits count by the address that the outermost one wrote. Without it they count by the connection, so behind a proxy all people would share one count, and the start writes a warning. `0` says that there is no proxy, without the warning |
+The server reads the settings at its start. It ends with a message when one is wrong or missing, when a migration is missing, when the database was never made ready, or when the key is another one. It never changes a table itself. `GET /api/health` answers 200 when the server is ready.
 
-`GET /api/health` answers 200 when the server is ready. The image holds the server only, so the commands below run from a checkout of the same version.
+`command.ts` holds the commands. `npm run build:instance` bundles it into one file, which the image runs as `node instance.cjs <command>`. From a checkout it is `npm run instance -- <command>`. A command prints counts and ids as JSON, never content, an address of a person or a key. A command that stops exits with 1, and the reason goes to standard error.
+
+- `fresh`, `import`, `migrate` and `rewrap` hold one lock on the database, so two of them cannot run at once. The lock does not work through a pooler that shares connections between transactions.
+- `migrate.ts` applies `prisma/migrations` in one transaction, and writes the same history as Prisma. So `prisma migrate deploy` finds nothing left to do. It refuses a database with other tables, with a migration that this version does not know, or with one that was changed after it ran.
+- `fresh` and `import` begin with `migrate`.
+- `rewrap` works while servers run that have both keys. The steps are in [spec/sealing.md](../../spec/sealing.md).
 
 ## Sign-in by mail
 
@@ -59,48 +47,9 @@ What a new version of the page has to keep:
 
 `GET /api/v2/me/export` holds one connection to the database until it ends. So the server runs three at once, and one for an account. It ends an export when the client reads nothing for 30 seconds, and after 15 minutes at most. The log says why.
 
-## Commands
-
-`npm run instance -- <command>` runs one command and prints counts and ids as JSON. It never prints content, an address of a person or a key. A command that stops exits with 1, and the reason goes to standard error.
-
-Every command needs `DATABASE_URL`, and all but `admin` need `DATA_ENCRYPTION_KEY` (`openssl rand -hex 32`). Connect to PostgreSQL directly: the lock does not work through a pooler that shares connections between transactions.
-
-Use the owner of the new database: these commands write to it. For a 4.x database, a role that may read every row is enough. A command stops when a row policy or a missing right would hide something from it.
-
-| Command | What it does |
-|---|---|
-| `fresh` | Makes an empty database ready for a new installation. Sign-up starts open, or closed with `ALLOW_SIGNUP=false` |
-| `import` | Moves a 4.x installation into an empty database, as [spec/migration.md](../../spec/migration.md) says |
-| `rewrap` | Seals every value with a new key. It holds the same lock as the other two, and refuses a database whose import did not finish. The steps are in [spec/sealing.md](../../spec/sealing.md) |
-
-`DATABASE_URL=... npm run db:migrate` makes the tables first.
-
-`npm run instance -- admin <user id>` makes an account an admin, and may run while the server does. `GET /api/v2/me` gives the id of the own account. The other way is `SUPERADMIN_EMAIL`.
-
 ## Import from 4.x
 
-Work on a copy of all four databases and of the upload folder. All writers are stopped when the copy is made.
-
-```sh
-npm ci && npm run db:generate
-
-createdb lynxprompt_v5
-export DATABASE_URL=postgresql://user:password@localhost:5432/lynxprompt_v5
-npm run db:migrate
-
-export DATA_ENCRYPTION_KEY=...                  # keep it: the new server needs the same one
-export IMPORT_USERS_URL=postgresql://...        # a copy of each 4.x database, `?schema=` works
-export IMPORT_APP_URL=postgresql://...          # or: absent
-export IMPORT_BLOG_URL=absent
-export IMPORT_SUPPORT_URL=absent
-export IMPORT_UPLOADS=uploads=/copy/uploads     # name=folder, several with commas, or: absent
-export IMPORT_CUTOVER_AT=2026-01-31T12:00:00Z
-export IMPORT_OLD_SIGN_IN=mail,github,google    # what 4.x offered: mail, github, google, sso, or: none
-export IMPORT_NEW_SIGN_IN=mail,github           # what version 5 will offer: mail, github, google, or: none
-export IMPORT_OLD_SIGN_UP=closed                # ENABLE_USER_REGISTRATION of 4.x: open or closed
-export IMPORT_EXPORT_FOLDER=/private/export-1   # must not exist yet, and lies outside the upload folders
-npm run instance -- import
-```
+[UPGRADING.md](../../UPGRADING.md) has the steps for an operator, and [spec/migration.md](../../spec/migration.md) the rules. The job reads copies of the four databases and of the upload folder. For a 4.x database, a role that may read every row is enough. A command stops when a row policy or a missing right would hide something from it.
 
 - **It stops before it writes** when something is not as expected. The reasons are under `stops` in [rules.json](../../spec/migration/rules.json). Only `comparison_failed` comes later: the server refuses that database, so throw it and the export folder away. For the comparison the job reads the copy and the uploads a second time, so leave both in place until it ends.
 - **`date_out_of_range`** names dates that are infinite, before the year 1 or after the year 9999. Correct them in the copy, and note what you changed.
