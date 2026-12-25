@@ -4,7 +4,7 @@ import { AGENTS, asText, checkKind, editFiles, isJunk, type FileContent, type Ki
 import type { Context } from "./login";
 import { diffLines, type Hunk } from "./lines";
 import { skillName, type Outcome } from "./old";
-import { samePlace, Workspace } from "./places";
+import { overlap, samePlace, Workspace } from "./places";
 import { Problem, ruled } from "./problem";
 import type { Env } from "./settings";
 import { line, listed, type Line } from "./text";
@@ -129,12 +129,15 @@ export function check(options: Where & { what?: string[] }, env: Env = process.e
   const entries = tracking ? readTracking(Buffer.from(tracking.data).toString("utf8"), null, ws.tracking).items : [];
   const places = new Map<string, Kind>();
   for (const { kind, targets } of entries) for (const target of targets) places.set(target, kind);
-  for (const [target, kind] of find(ws)) if (!places.has(target)) places.set(target, kind);
+  const named = options.what?.map((typed) => {
+    const target = ws.target(typed);
+    if (target === null) throw new Problem("no_place", line`${typed} lies outside of ${ws.folder}.`);
+    return { typed, target };
+  }) ?? [];
+  for (const [target, kind] of find(ws, named.map((n) => n.target))) if (!places.has(target)) places.set(target, kind);
   let wanted = [...places];
-  if (options.what?.length) {
-    wanted = options.what.flatMap((typed) => {
-      const target = ws.target(typed);
-      if (target === null) throw new Problem("no_place", line`${typed} lies outside of ${ws.folder}.`);
+  if (named.length) {
+    wanted = named.flatMap(({ typed, target }) => {
       const below = [...places].filter(([p]) => samePlace(p, target) || p.startsWith(`${target}/`) || target.startsWith(`${p}/`));
       if (below.length) return below;
       if (!ws.root.exists(target)) throw new Problem("missing", line`${typed} does not exist.`);
@@ -189,11 +192,12 @@ const KINDS: Kind[] = ["skill", "agent", "mcp", "instructions"];
 /**
  * The places in a project or a home folder where something lies. A folder of an agent is walked as far as a pattern leads, below
  * any folder when the pattern says so. Other folders with a dot hold copies, caches and tools: who wants one checked names it.
+ * With `only`, the way to these places and what lies below them.
  */
-function find(ws: Workspace): [string, Kind][] {
-  return [...ws.root.bases].flatMap(([prefix, base]) => findBelow(ws, prefix, base));
+function find(ws: Workspace, only: string[]): [string, Kind][] {
+  return [...ws.root.bases].flatMap(([prefix, base]) => findBelow(ws, prefix, base, only));
 }
-function findBelow(ws: Workspace, prefix: string, base: string): [string, Kind][] {
+function findBelow(ws: Workspace, prefix: string, base: string, only: string[]): [string, Kind][] {
   const patterns = [...new Set([...AGENTS.values()].flatMap((a) => KINDS.flatMap((kind) => a.patterns(ws.place, kind).map((p) => p.pattern))))]
     .filter((p) => p.startsWith(prefix)).map((p) => p.slice(prefix.length));
   const anywhere = patterns.filter((p) => p.startsWith("**/")).map((p) => p.slice(3));
@@ -210,6 +214,7 @@ function findBelow(ws: Workspace, prefix: string, base: string): [string, Kind][
     const holdsSkills = known.includes(`${tool}<name>/**`);
     for (const e of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
       const path = folder + e.name;
+      if (only.length && !only.some((target) => overlap(prefix + path, target))) continue;
       if (holdsSkills) {
         if ((e.isDirectory() || e.isSymbolicLink()) && fs.existsSync(join(base, path, "SKILL.md"))) out.push([prefix + path, "skill"]);
       } else if (e.isDirectory()) {

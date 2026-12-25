@@ -115,7 +115,7 @@ export class Connection {
         const why = error.code ?? "";
         if (isCertificate(why)) return stop(line`The certificate of ${this.origin} is not trusted here (${why}). When your company uses its own certificates, set NODE_EXTRA_CA_CERTS to their file.`, "certificate");
         const proxy = this.proxy(url);
-        stop(line`${this.origin} was not reached: ${NETWORK[why] ?? visible(error.message || why)}${proxy ? `. The proxy ${proxy} is in use` : ""}. Check the network and the address.`, "network", { sent: request.reusedSocket || request.socket?.bytesWritten !== 0 });
+        stop(line`${this.origin} was not reached: ${NETWORK[why] ?? visible(error.message || why)}${proxy ? `. The environment names the proxy ${proxy}` : ""}. Check the network and the address.`, "network", { sent: request.reusedSocket || request.socket?.bytesWritten !== 0 });
       };
       const request = (url.protocol === "https:" ? https : http).request(url, { method: ask.method ?? "GET", headers, agent: this.agent(url) }, (response) => {
         const parts: Buffer[] = [];
