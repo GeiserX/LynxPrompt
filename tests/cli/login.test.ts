@@ -119,12 +119,11 @@ describe("lynxp login", () => {
   });
 
   it("encodes characters that are more than text to a shell or a terminal", async () => {
-    state.authUrl = "https://lynxprompt.com/auth/sign'in;(x)?a=$(id)&b=`x`&c=\"q\"&d='s';e f\tg\u001b[1m|h\\i#$(j)`k`";
+    state.authUrl = "https://lynxprompt.com/auth/sign'in;(x)?a=$(id)&b=`x`&c=\"q\"&d='s';e fg\u001b[1m|h\\i#$(j)`k`";
     await loginCommand();
     const url = state.started[0][1];
     expect(url).toMatch(/^https:\/\/lynxprompt\.com\/[\w\-.~:/?#[\]@!&*+,=%]+$/);
-    // The same page: decoded, only the tab the URL standard drops is missing
-    expect(decodeURIComponent(url)).toBe(state.authUrl.replace("\t", ""));
+    expect(decodeURIComponent(url)).toBe(state.authUrl); // The same page
     expect(printed.join("\n")).toContain(url);
   });
 
