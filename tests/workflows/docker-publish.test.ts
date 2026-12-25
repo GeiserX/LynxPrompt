@@ -100,11 +100,20 @@ describe("Docker publish workflow", () => {
     expect(build).toMatch(/^\s+provenance: mode=max$/m);
   });
 
-  it("checks the tag serves both platforms before announcing it", () => {
+  it("attaches the release tag last, to the digest that it checked and signed", () => {
     const steps = job(publish, "publish");
-    const check = steps.indexOf("check-image-platforms.sh \"${DOCKER_IMAGE}:${VERSION}\" linux/amd64 linux/arm64");
-    expect(check).toBeGreaterThan(steps.indexOf("imagetools create"));
-    expect(steps.indexOf("event-type: app-image-published")).toBeGreaterThan(check);
+    const order = [
+      'imagetools create -t "${DOCKER_IMAGE}@${DIGEST}" $SOURCES',
+      'check-image-platforms.sh "${DOCKER_IMAGE}@${{ steps.index.outputs.digest }}" linux/amd64 linux/arm64',
+      'cosign sign --yes "$IMAGE"',
+      'cosign verify "$IMAGE"',
+      'imagetools create -t "$TAG" "${DOCKER_IMAGE}@${DIGEST}"',
+      "event-type: app-image-published",
+    ].map((text) => steps.indexOf(text));
+    expect(order).not.toContain(-1);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    // Nothing else names the tag
+    expect(steps.match(/imagetools create -t/g)).toHaveLength(2);
   });
 
   it("signs the published digest without a key and verifies the signature", () => {
@@ -113,7 +122,7 @@ describe("Docker publish workflow", () => {
     expect(steps).toContain('cosign sign --yes "$IMAGE"');
     expect(steps).toContain('cosign verify "$IMAGE"');
     expect(steps).toContain("--certificate-oidc-issuer https://token.actions.githubusercontent.com");
-    expect(steps).toContain("IMAGE: ${{ env.DOCKER_IMAGE }}@${{ steps.verify.outputs.digest }}");
+    expect(steps).toContain("IMAGE: ${{ env.DOCKER_IMAGE }}@${{ steps.index.outputs.digest }}");
   });
 
   // Docker Hub shows a new signature a few seconds after the push; one verify

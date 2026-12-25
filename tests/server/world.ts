@@ -11,11 +11,12 @@ import { handle } from "@/server/api/handler";
 import { newId } from "@/server/change";
 import { connect } from "@/server/import/source";
 import { freshStart } from "@/server/instance";
+import { migrate } from "@/server/migrate";
 import { forgetRates } from "@/server/rate";
 import { makeRuntime, useRuntime, type Runtime } from "@/server/runtime";
 import { readKeys } from "@/server/sealing";
 import { insertToken } from "@/server/tokens";
-import { migrated } from "./databases";
+import { migrated, serverOf } from "./databases";
 
 // Accounts, requests and answers for the tests of the API. Every answer is
 // compared with spec/openapi.yaml.
@@ -41,13 +42,20 @@ export const env = (url: string, more: Record<string, string> = {}): Record<stri
   DATABASE_URL: url, NEXTAUTH_URL: ORIGIN, NEXTAUTH_SECRET: "a-secret-of-the-tests", DATA_ENCRYPTION_KEY: randomBytes(32).toString("hex"), ...more,
 });
 
-/** A server on its own new database. */
+/** A server on its own new database, with the login that `migrate` gives it. */
 export async function world(label: string, more: Record<string, string> = {}, schema?: string): Promise<Runtime> {
   process.env.NEXTAUTH_URL = ORIGIN;
   process.env.TRUSTED_PROXY = "1";
-  const settings = env(await migrated(label, undefined, schema), more);
-  const db = await connect(settings.DATABASE_URL);
-  await freshStart(db, readKeys(settings), true).finally(() => db.end());
+  const owner = await migrated(label, undefined, schema);
+  const { login, url } = serverOf(owner);
+  const settings = env(url, more);
+  const db = await connect(owner);
+  try {
+    await migrate(db, schema ?? "public", login);
+    await freshStart(db, readKeys(settings), true);
+  } finally {
+    await db.end();
+  }
   const rt = await makeRuntime(settings);
   useRuntime(rt);
   return rt;

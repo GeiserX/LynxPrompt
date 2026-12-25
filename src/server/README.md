@@ -6,7 +6,8 @@ The server reads these at its start. It ends with a message when one is wrong or
 
 | Variable | Needed | What it does |
 |---|---|---|
-| `DATABASE_URL` | yes | The one database. With `?schema=name` the server and the commands use that schema of it |
+| `DATABASE_URL` | yes | The one database, with the login of the server. This login reads and writes rows and owns nothing, and the server does not start with another one. Its password has printable ASCII characters only: `openssl rand -hex 32` makes one. With `?schema=name` the server uses that schema of it |
+| `DATABASE_OWNER_URL` | for the commands | The same database and the same schema, with the login of its owner. Never give it to the server |
 | `DB_SSL`, `DB_SSL_REJECT_UNAUTHORIZED` | no | `DB_SSL=true` uses TLS to the database. With `DB_SSL_REJECT_UNAUTHORIZED=false` any certificate is taken |
 | `DATA_ENCRYPTION_KEY` | yes | Seals the contents. Keep a copy apart from the backups of the database |
 | `DATA_ENCRYPTION_KEY_PREVIOUS` | no | The old key, only while the key changes |
@@ -20,10 +21,10 @@ The server reads these at its start. It ends with a message when one is wrong or
 | `SUPERADMIN_EMAIL` | no | The account with this verified address becomes admin at the next start |
 | `INSTANCE_STORAGE_BYTES` | no | How much all accounts may store together. The usual number is in [limits.json](../../spec/limits.json) |
 | `TERMS_VERSION`, `PRIVACY_VERSION` | no | What a new sign-in agrees to, noted with the account |
-| `TMPDIR` | no | The folder for temporary files, `/tmp` without it. An export writes there what does not fit in memory: nothing for most accounts, and up to about 3 GB for the largest one that the limits allow. Use a disk, not a file system in memory. The files are sealed, have no name, and are gone when the export or the server ends |
+| `TMPDIR` | no | The folder for temporary files, `/tmp` without it. The image sets `/data/tmp`, so a container with a read-only file system needs a writable `/data/tmp`, or a `TMPDIR` of its own. An export writes there what does not fit in memory: nothing for most accounts, and up to about 3 GB for the largest one that the limits allow. Use a disk, not a file system in memory. The files are sealed, have no name, and are gone when the export or the server ends |
 | `TRUSTED_PROXY` | behind a proxy | The number of proxies in front, or `cloudflare`. Rate limits count by the address that the outermost one wrote. Without it they count by the connection, so behind a proxy all people would share one count, and the start writes a warning. `0` says that there is no proxy, without the warning |
 
-`GET /api/health` answers 200 when the server is ready. The image holds the server only, so the commands below run from a checkout of the same version.
+`GET /api/health` answers 200 when the server is ready. The image holds the server and the commands below.
 
 ## Sign-in by mail
 
@@ -61,9 +62,9 @@ What a new version of the page has to keep:
 
 ## Commands
 
-`npm run instance -- <command>` runs one command and prints counts and ids as JSON. It never prints content, an address of a person or a key. A command that stops exits with 1, and the reason goes to standard error.
+`node instance.cjs <command>` in the image, or `npm run instance -- <command>` in a checkout, runs one command and prints counts and ids as JSON. It never prints content, an address of a person or a key. A command that stops exits with 1, and the reason goes to standard error.
 
-Every command needs `DATABASE_URL`, and all but `admin` need `DATA_ENCRYPTION_KEY` (`openssl rand -hex 32`). Connect to PostgreSQL directly: the lock does not work through a pooler that shares connections between transactions.
+Every command needs `DATABASE_OWNER_URL`. `fresh`, `import` and `migrate` need `DATABASE_URL` too, because they make the login of the server and give it its rights. `fresh`, `import` and `rewrap` need `DATA_ENCRYPTION_KEY` (`openssl rand -hex 32`). Connect to PostgreSQL directly: the lock does not work through a pooler that shares connections between transactions.
 
 Use the owner of the new database: these commands write to it. For a 4.x database, a role that may read every row is enough. A command stops when a row policy or a missing right would hide something from it.
 
@@ -71,9 +72,20 @@ Use the owner of the new database: these commands write to it. For a 4.x databas
 |---|---|
 | `fresh` | Makes an empty database ready for a new installation. Sign-up starts open, or closed with `ALLOW_SIGNUP=false` |
 | `import` | Moves a 4.x installation into an empty database, as [spec/migration.md](../../spec/migration.md) says |
-| `rewrap` | Seals every value with a new key. It holds the same lock as the other two, and refuses a database whose import did not finish. The steps are in [spec/sealing.md](../../spec/sealing.md) |
+| `migrate` | Makes the tables of this version, the login of the server and its rights. Run it after an update, a restore or a new password |
+| `rewrap` | Seals every value with a new key. It holds the same lock as `fresh` and `import`, and refuses a database whose import did not finish. The steps are in [spec/sealing.md](../../spec/sealing.md) |
 
-`DATABASE_URL=... npm run db:migrate` makes the tables first.
+`fresh` and `import` make the tables and the login themselves. When they refuse the database, the export folder or the 4.x data, they have changed nothing.
+
+When the owner may not make logins, make the one of the server by hand first, and run the command again:
+
+```sql
+CREATE ROLE lynxprompt_server LOGIN PASSWORD 'the password in DATABASE_URL';
+```
+
+Give it nothing else, and make it a member of no other role. The commands and the server refuse a login that may do more, also when it is through `PUBLIC`. On PostgreSQL 14 and older they can refuse it because everyone may make tables in `public`. Then a superuser has to run `REVOKE CREATE ON SCHEMA public FROM PUBLIC;` in this database.
+
+One login can serve two databases of the same PostgreSQL, for example after a restore into a second one. It has one password for both, so the commands never change it then. They stop when `DATABASE_URL` has another password. Name another login, or change the password yourself with `ALTER ROLE`.
 
 `npm run instance -- admin <user id>` makes an account an admin, and may run while the server does. `GET /api/v2/me` gives the id of the own account. The other way is `SUPERADMIN_EMAIL`.
 
@@ -85,8 +97,8 @@ Work on a copy of all four databases and of the upload folder. All writers are s
 npm ci && npm run db:generate
 
 createdb lynxprompt_v5
-export DATABASE_URL=postgresql://user:password@localhost:5432/lynxprompt_v5
-npm run db:migrate
+export DATABASE_OWNER_URL=postgresql://...      # the new database, with the login of its owner
+export DATABASE_URL=postgresql://...            # the same one, with the login that the server will use
 
 export DATA_ENCRYPTION_KEY=...                  # keep it: the new server needs the same one
 export IMPORT_USERS_URL=postgresql://...        # a copy of each 4.x database, `?schema=` works

@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
 import pg from "pg";
+import type { Login } from "@/server/login";
 
 /** The server of the migration tests. CI provides it, elsewhere the tests that need it are skipped. */
 export const base = process.env.MIGRATE_TEST_DATABASE_URL;
@@ -58,8 +59,23 @@ export async function database(label: string, copyOf?: string): Promise<string> 
   return urlOf(label);
 }
 
+/** The login of the server for one of these databases, and its address. The owner is the login of the tests. */
+export function serverOf(address: string): { login: Login; url: string } {
+  const url = new URL(address);
+  const login = { name: `${url.pathname.slice(1)}_server`, password: "it's a/made-up@password:5" };
+  [url.username, url.password] = [login.name, encodeURIComponent(login.password)];
+  return { login, url: url.toString() };
+}
+
+/** Both addresses of a database, as the commands of the operator take them. */
+export const logins = (address: string) => ({ DATABASE_OWNER_URL: address, DATABASE_URL: serverOf(address).url });
+
 export async function dropDatabases(): Promise<void> {
-  if (made.size) await withClient(base!, async (c) => { for (const l of made) await c.query(`DROP DATABASE IF EXISTS "${nameOf(l)}" WITH (FORCE)`); });
+  if (made.size) await withClient(base!, async (c) => {
+    for (const l of made) await c.query(`DROP DATABASE IF EXISTS "${nameOf(l)}" WITH (FORCE)`);
+    // Afterwards, because a login can have rights in the database of another one
+    for (const l of made) await c.query(`DROP ROLE IF EXISTS "${serverOf(urlOf(l)).login.name}"`);
+  });
 }
 
 /** Runs the Prisma command line, as an operator does. */
