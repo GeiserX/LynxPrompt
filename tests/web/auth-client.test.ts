@@ -87,8 +87,25 @@ describe("the end of a session", () => {
     await expect(ann.out()).rejects.toMatchObject({ code: "drafts_left" });
     await page("bob");
     document.body.innerHTML = '<main data-account="ann"></main>';
+    await expect(ann.out()).rejects.toMatchObject({ code: "other_account" });
+    expect([server.signedIn, await kept(), ann.went(), told]).toEqual(["bob", ["bob"], [], []]);
+  });
+
+  it("ends the session of a person who signed in again after a clean-up that failed", async () => {
+    const ann = await page("ann");
+    failsOnce();
+    await expect(ann.out()).rejects.toMatchObject({ code: "drafts_left" });
+    server.signedIn = "ann";
     await ann.out();
-    expect([server.signedIn, await kept(), ann.went(), told]).toEqual(["bob", ["bob"], ["/"], []]);
+    expect([server.signedIn, await rows(), ann.went()]).toEqual([null, { account: "" }, ["/"]]);
+  });
+
+  it("ends a new session too when the browser brings the old page back", async () => {
+    const ann = await page("ann");
+    await ann.out();
+    server.signedIn = "ann";
+    await ann.out();
+    expect([server.signedIn, ann.went()]).toEqual([null, ["/", "/"]]);
   });
 
   it("says that the drafts may still be here, and tries only that again", async () => {
@@ -98,7 +115,7 @@ describe("the end of a session", () => {
     expect([server.signedIn, await kept(), ann.went(), told]).toEqual([null, ["ann"], [], []]);
     server.asked.length = 0;
     await ann.out();
-    expect([server.asked, await rows(), ann.went(), told]).toEqual([[], { account: "" }, ["/"], ["*"]]);
+    expect([server.asked, await rows(), ann.went(), told]).toEqual([[`GET ${SESSION}`], { account: "" }, ["/"], ["*"]]);
   });
 
   it("is not taken for another step: an account is deleted only when the server did it", async () => {

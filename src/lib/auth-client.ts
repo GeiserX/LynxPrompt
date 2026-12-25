@@ -44,7 +44,9 @@ async function endSession(name: "out" | "everywhere" | "delete", end: () => Prom
   // Before the first request: the drafts are those of this account, whoever signs in meanwhile
   const account = pageAccount() ?? NOBODY;
   const step = `${name} ${account}`;
-  if (over !== step) {
+  // Somebody can have signed in again since, and that session has to end too
+  if (over !== step || !(await sessionIsOver().catch(() => true))) {
+    over = "";
     let why: unknown = null;
     try {
       await end();
