@@ -120,7 +120,14 @@ function compareFiles(kind: Kind, before: FileContent[], after: FileContent[]): 
 
 // ---- check: without the network
 
-export type Checked = { target: string; kind: Kind; problems: Line[]; notes: Line[] };
+export type Checked = {
+  target: string; kind: Kind;
+  /** What an agent or the server would not take. */
+  problems: Line[];
+  /** What differs from the linked version. An edited file is no broken one, so this is apart from the problems. */
+  changes: { files: { path: string; state: FileState["state"] }[]; note: Line } | null;
+  notes: Line[];
+};
 
 /** Every item that lies at a place of install-paths.json, or at the named ones: the rules, the limits and the links. */
 export function check(options: Where & { what?: string[] }, env: Env = process.env, platform: NodeJS.Platform = process.platform): Checked[] {
@@ -152,6 +159,7 @@ export function check(options: Where & { what?: string[] }, env: Env = process.e
 function checkOne(ws: Workspace, target: string, kind: Kind, entry: Entry | undefined): Checked {
   const problems: Line[] = [];
   const notes: Line[] = [];
+  let changes: Checked["changes"] = null;
   const attempt = (work: () => void) => {
     try {
       work();
@@ -179,13 +187,16 @@ function checkOne(ws: Workspace, target: string, kind: Kind, entry: Entry | unde
     // The name on disk may differ from the one in the version, when the person chose another place for a single file
     const here = kind === "skill" ? files : files.map((f) => ({ ...f, path: entry.files[0].path }));
     const states = compare(entry.files, seen(here)).filter((s) => s.state !== "unchanged");
-    if (states.length) problems.push(line`Differs from the linked version: ${states.map((s) => `${s.path} (${s.state})`).join(", ")}. Push it, or take the files of the server with ${takeAll(ws, entry)}.`);
+    if (states.length) changes = {
+      files: states.map(({ path, state }) => ({ path, state })),
+      note: line`Differs from the linked version: ${states.map((s) => `${s.path} (${s.state})`).join(", ")}. Push it, or take the files of the server with ${takeAll(ws, entry)}.`,
+    };
   }
   if (files.length) {
     const { lines, findings } = describe(kind, files);
     if (findings.length) notes.push(...lines.filter((_, i) => findings.some((f) => f.path === files[i].path)));
   }
-  return { target, kind, problems, notes };
+  return { target, kind, problems, changes, notes };
 }
 
 const KINDS: Kind[] = ["skill", "agent", "mcp", "instructions"];

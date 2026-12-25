@@ -2,7 +2,7 @@
 
 `lynxp` keeps the files that steer coding agents on a LynxPrompt server: skills, instructions such as `AGENTS.md`, agents and MCP configurations. It sends them, brings them to other projects and machines, and shows what changed.
 
-It needs Node 22 or newer, or one of the ready-made programs of a [release](https://github.com/GeiserX/LynxPrompt/releases). The package installs nothing else. It sends no usage data and calls no AI service.
+It needs Node 22 from 22.21 on, or Node 24.5 or newer. Without Node, take one of the ready-made programs of a [release](https://github.com/GeiserX/LynxPrompt/releases). The package installs nothing else. It sends no usage data and calls no AI service.
 
 ```bash
 npm install -g lynxprompt                     # macOS, Linux and Windows
@@ -128,14 +128,14 @@ Secrets of tokens and read links never appear in the output. They show as `lp_â€
 | `pull` | `items` with `result`, `version`, `targets`, `written` and `removed` |
 | `status` | `clean`, `server`, `signedIn`, `items`, and `old` for links of 4.x. Each item has `local` (`unchanged`, `changed`, `missing` or `copies differ`) and `server` (`same`, `newer`, `older` or `gone`) |
 | `diff` | `items` with `files`, and `hunks` for text. A line with `noNewline` is the last one of a file without a line end. An item with `unavailable` was not compared, because the server does not show it |
-| `check` | `clean` and `places` with `problems` and `notes` |
+| `check` | `clean` and `places` with `problems`, `changes` and `notes`. `changes` has the `files` that differ from the linked version, and is `null` without one. A place with problems or changes is not clean |
 
 | Variable | What it does |
 |---|---|
 | `LYNXPROMPT_TOKEN` | A token to use in place of the saved login. It needs `LYNXPROMPT_API_URL`, so it never goes to another server |
 | `LYNXPROMPT_API_URL` | The server of this command, for example `https://lynxprompt.example` |
 | `LYNXPROMPT_CONFIG_DIR` | The folder for the login and your answers |
-| `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` | The proxy. It needs Node 22.21 or newer, or 24.5 or newer |
+| `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` | The proxy |
 | `NO_COLOR` | No colours |
 
 ```yaml

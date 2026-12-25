@@ -178,8 +178,8 @@ const COMMANDS: Record<string, Command> = {
     about: "Check files here without the network", usage: "check [<place> ...]", flags: { ...USER },
     async run(what, flags, out) {
       const places = check({ ...whereOf(flags), what });
-      const bad = places.filter((p) => p.problems.length);
-      places.filter((p) => p.problems.length || p.notes.length).forEach((place) => sayChecked(place, out));
+      const bad = places.filter(isBad);
+      places.filter((p) => isBad(p) || p.notes.length).forEach((place) => sayChecked(place, out));
       out.say(places.length ? line`${count(places.length, "place", "places")} checked, ${count(bad.length, "problem place", "places with problems")}.` : line`No agent reads anything here.`);
       out.result({ clean: !bad.length, places });
       return bad.length ? EXIT.differences : EXIT.clean;
@@ -232,9 +232,12 @@ function sayDiff({ name, version, target, files, unavailable }: ItemDiff, out: O
     }
   }
 }
-function sayChecked({ target, kind, problems, notes }: Checked, out: Out): void {
-  out.say(line`${problems.length ? "!" : "="} ${target} (${kind})`);
+const isBad = ({ problems, changes }: Checked) => problems.length > 0 || changes !== null;
+function sayChecked(place: Checked, out: Out): void {
+  const { target, kind, problems, changes, notes } = place;
+  out.say(line`${isBad(place) ? "!" : "="} ${target} (${kind})`);
   problems.forEach((text) => out.say(line`    ${text}`));
+  if (changes) out.say(line`    ${changes.note}`);
   notes.forEach((text) => out.say(line`    ${text.trim()}`));
 }
 
