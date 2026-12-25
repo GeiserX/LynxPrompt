@@ -1,4 +1,4 @@
-import { ZipWriter } from "../../packages/core/src";
+import { LIMITS, ZipWriter } from "../../packages/core/src";
 import { need, ownId, type Who } from "./access";
 import { ApiError } from "./api/errors";
 import { exportedCollections } from "./collections";
@@ -11,8 +11,8 @@ import { Spool } from "./spool";
 // So an account has one at a time, the server a few, none lasts for ever, and
 // one that nobody reads ends soon.
 const MOST = 3;
-const LONGEST_MS = 15 * 60_000;
-const STALLED_MS = 30_000;
+const LONGEST_MS = LIMITS.exportMinutes * 60_000;
+const STALLED_MS = LIMITS.exportStallSeconds * 1000;
 /** What a client takes in one go, so a slow line is not one that stands still. */
 const PIECE = 64 * 1024;
 const running = new Set<string>();

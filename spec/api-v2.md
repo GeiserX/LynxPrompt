@@ -149,7 +149,7 @@ items/<item id>/versions/<number>/…   the files, with their execute bit
 
 The names on the right are schemas in [openapi.yaml](openapi.yaml). Everything comes from one snapshot, so a save during the export is in it completely or not at all. The server holds one version in memory at a time. With `versions=current` only the current version of each item is in it, files and entry alike.
 
-When something fails on the way, the server breaks the stream off before the end record. It does the same when the client stops reading, or when the export takes too long. A client that finds no end record, or files that differ from a manifest, says that the export is incomplete. Tokens, sessions, linked sign-ins and hashes of credentials are never in it.
+When something fails on the way, the server breaks the stream off before the end record. It does the same when the client takes nothing for `limits.exportStallSeconds`, or when the export takes longer than `limits.exportMinutes`. A client that finds no end record, or files that differ from a manifest, says that the export is incomplete. Tokens, sessions, linked sign-ins and hashes of credentials are never in it.
 
 ## Limits
 
@@ -158,7 +158,7 @@ When something fails on the way, the server breaks the stream off before the end
 - A name, description, note, search text, page size or token life over its limit gives `invalid_request` with the field.
 - Files, stored bytes, items, collections and tokens over their limit give `limit_exceeded`, with the file when one file is the reason.
 - Too many requests give 429 `rate_limited`. `limits.requestsPerMinute` counts per account, apart for its browsers, for its tokens and for each read link, so none of them can keep the owner from revoking it. Without a live credential it counts per network address. `limits.cliLoginsPerMinute` counts per network address too. An IPv6 address counts by its /64. The server works on `limits.uploadsAtOncePerUser` uploads of an account at once, and on `limits.uploadsAtOnce` of all accounts. One more gets the same answer. A client sends one after the other, or waits as `Retry-After` says.
-- `limits.requestBytes` for an upload and `limits.jsonRequestBytes` for every other body give 413 `request_too_large`. A body that takes too long to arrive gives `invalid_request` with the field `body`. So does a body on an operation that has none. A full instance gives 507 `instance_full`.
+- `limits.requestBytes` for an upload and `limits.jsonRequestBytes` for every other body give 413 `request_too_large`. A body that takes longer than `limits.uploadSeconds` or `limits.jsonRequestSeconds` to arrive gives `invalid_request` with the field `body`. So does a body on an operation that has none. A full instance gives 507 `instance_full`.
 
 How they are counted:
 

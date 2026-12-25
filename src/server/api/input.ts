@@ -89,7 +89,7 @@ export function readQuery<T extends z.ZodType>(schema: T, query: URLSearchParams
 // ---- bodies
 
 /** How long a body may take to arrive. */
-const LONGEST_MS = { jsonRequestBytes: 30_000, requestBytes: 120_000 };
+const LONGEST = { jsonRequestBytes: LIMITS.jsonRequestSeconds, requestBytes: LIMITS.uploadSeconds };
 const unreadable = () => invalid({ field: "body", reason: "value" });
 
 /** The whole body, or `request_too_large` as soon as one byte is too many. Nothing more is kept in memory then. */
@@ -99,7 +99,7 @@ export async function readBody(request: Request, limit: "jsonRequestBytes" | "re
   if (!request.body) return Buffer.alloc(0);
   const reader = request.body.getReader();
   let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<never>((_, fail) => (timer = setTimeout(() => fail(unreadable()), LONGEST_MS[limit])));
+  const late = new Promise<never>((_, fail) => (timer = setTimeout(() => fail(unreadable()), LONGEST[limit] * 1000)));
   try {
     if (Number(request.headers.get("content-length")) > max) throw tooLarge;
     const chunks: Uint8Array[] = [];
