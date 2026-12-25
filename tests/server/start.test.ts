@@ -58,9 +58,15 @@ describe.runIf(base)("npm run instance -- admin <user id>", () => {
   it("gives the role to that account alone, while the server runs", async () => {
     const [chosen, other] = [await person(rt), await person(rt)];
     expect((await call(chosen.session, "GET", "/admin/settings")).status).toBe(404);
+    const before = await rt.db.user.update({ where: { id: chosen.id }, data: { updatedAt: new Date(Date.now() + 60_000) } });
     expect(command(chosen.id)).toMatchObject({ status: 0, stderr: "", stdout: `${JSON.stringify({ admin: chosen.id }, null, 2)}\n` });
     expect((await call(chosen.session, "GET", "/admin/settings")).status).toBe(200);
     expect((await call(other.session, "GET", "/admin/settings")).status).toBe(404);
+    // `updatedAt` grows with the change, and a second call changes nothing
+    const updatedAt = async () => (await rt.db.user.findUniqueOrThrow({ where: { id: chosen.id } })).updatedAt.getTime();
+    expect(await updatedAt()).toBe(before.updatedAt.getTime() + 1);
+    expect(command(chosen.id)).toMatchObject({ status: 0, stderr: "" });
+    expect(await updatedAt()).toBe(before.updatedAt.getTime() + 1);
   });
 
   it("changes nothing without the id of an account", async () => {

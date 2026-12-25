@@ -104,3 +104,6 @@ async function sealAgain(db: Queryable, keys: Keys): Promise<Record<SealedColumn
   }
   return done;
 }
+
+/** Changes nothing on an account that is one already. */
+export const MAKE_ADMIN = `UPDATE "User" SET "role" = 'admin', "updatedAt" = GREATEST(now(), "updatedAt" + interval '1 millisecond') WHERE "role" <> 'admin'`;

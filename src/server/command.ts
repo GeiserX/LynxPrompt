@@ -1,4 +1,4 @@
-import { freshStart, InstanceError, rewrap } from "./instance";
+import { freshStart, InstanceError, MAKE_ADMIN, rewrap } from "./instance";
 import { ImportStop } from "./import/rules";
 import { runImport } from "./import/run";
 import { readSettings, SettingsError } from "./import/settings";
@@ -38,7 +38,10 @@ const COMMANDS: Record<string, (id?: string) => Promise<unknown>> = {
   // Works while the server runs: every request reads the role again
   admin: async (id) => {
     if (!id) throw new SettingsError("Give the id of the account: admin <user id>");
-    const { rowCount } = await withTarget((db) => db.query(`UPDATE "User" SET "role" = 'admin' WHERE "id" = $1`, [id]));
+    const { rowCount } = await withTarget(async (db) => {
+      await db.query(`${MAKE_ADMIN} AND "id" = $1`, [id]);
+      return db.query(`SELECT 1 FROM "User" WHERE "id" = $1`, [id]);
+    });
     if (!rowCount) throw new SettingsError("There is no account with this id");
     return { admin: id };
   },

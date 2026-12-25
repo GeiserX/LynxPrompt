@@ -8,6 +8,8 @@ import type { Db, Runtime } from "./runtime";
 export const newId = () => randomBytes(16).toString("hex");
 /** A new `updatedAt`. It grows with every change, also within one millisecond. */
 export const later = (before: Date) => new Date(Math.max(Date.now(), before.getTime() + 1));
+/** The same in SQL, for a row that is not read before. */
+export const laterInSql = (now: Date) => Prisma.sql`GREATEST(${now}::timestamptz, "updatedAt" + interval '1 millisecond')`;
 
 /**
  * One transaction behind the lock of an account. `bytes` is for a change of the

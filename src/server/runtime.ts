@@ -1,7 +1,7 @@
 import pg from "pg";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Prisma, PrismaClient } from "@/generated/prisma/client";
-import { checkInstance } from "./instance";
+import { checkInstance, MAKE_ADMIN } from "./instance";
 import { logError } from "./log";
 import { readKeys, type Keys } from "./sealing";
 import { readSettings, SettingError, type Settings } from "./settings";
@@ -39,7 +39,7 @@ export async function makeRuntime(env: Record<string, string | undefined> = proc
 /** The verified owner of the configured address becomes admin. No sign-in and no request does this. */
 export async function grantFirstAdmin(db: Pick<pg.Pool, "query">, address: string | undefined): Promise<void> {
   const email = address?.trim().toLowerCase();
-  if (email) await db.query(`UPDATE "User" SET "role" = 'admin' WHERE "email" = $1 AND "emailVerified" IS NOT NULL AND "role" <> 'admin'`, [email]);
+  if (email) await db.query(`${MAKE_ADMIN} AND "email" = $1 AND "emailVerified" IS NOT NULL`, [email]);
 }
 
 // Next bundles the start hook and the routes apart, so the one runtime hangs on the process

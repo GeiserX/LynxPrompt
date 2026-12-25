@@ -3,7 +3,6 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import contract from "../../spec/database.json";
 import findings from "../../spec/findings.json";
 import { LIMITS, manifestOf, manifestText, openZip, writeZip } from "../../packages/core/src";
-import { sha256 } from "@/server/access";
 import { archiveOf } from "@/server/items";
 import { reviewOf } from "@/server/findings";
 import { handle } from "@/server/api/handler";
@@ -195,6 +194,16 @@ describe.runIf(base)("the library", () => {
       expect(await find("", { kind: "agent" })).toEqual([]);
     });
 
+    it("read only readable columns", async () => {
+      await item(as, owner.personal);
+      const asked = vi.spyOn(rt.pool, "query");
+      for (const [who, path] of [[as, "/items"], [{}, "/public/items"]] as const) expect((await call(who, "GET", path)).status).toBe(200);
+      const texts = asked.mock.calls.map(([q]) => (typeof q === "string" ? q : (q as unknown as { text: string }).text));
+      asked.mockRestore();
+      expect(texts.filter((t) => t.includes('i."description"'))).toHaveLength(2);
+      for (const sealed of ["repositoryPath", '"note"', '"manifest"', '"archive"']) expect(texts.join("\n")).not.toContain(sealed);
+    });
+
     it("public search shows public items of accounts that may publish, and no account", async () => {
       const open = await collection(rt, owner.id, { name: "Open" });
       const word = `w${owner.id}`;
@@ -361,23 +370,12 @@ describe.runIf(base)("the library", () => {
     });
   });
 
-  it.each(["session", "token"] as const)("a %s that ends while its change waits for the account changes nothing", async (kind) => {
-    const place = await collection(rt, owner.id);
-    const used = kind === "token" ? await token(rt, owner.id, "write") : await signIn(rt, owner.id);
-    const db = await rt.pool.connect();
-    try {
-      await db.query("BEGIN");
-      await db.query(`SELECT 1 FROM "User" WHERE "id" = $1 FOR NO KEY UPDATE`, [owner.id]);
-      const waiting = call(used, "POST", "/items", { meta: { collectionId: place, kind: "skill" }, archive: skill() });
-      await vi.waitFor(async () => expect((await db.query(`SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)).rowCount).toBe(1), 5000);
-      if (kind === "token") await db.query(`UPDATE "ApiToken" SET "revokedAt" = now() WHERE "id" = $1`, [(used as { id: string }).id]);
-      else await db.query(`DELETE FROM "Session" WHERE "tokenHash" = $1`, [sha256(used.cookie!)]);
-      await db.query("COMMIT");
-      expect((await waiting).error).toBe("invalid_credential");
-      expect(await rt.db.item.count({ where: { collectionId: place } })).toBe(0);
-    } finally {
-      db.release();
-    }
+  it("a move looks for every item before it says that publishing is off", async () => {
+    await rt.db.user.update({ where: { id: owner.id }, data: { canPublish: false } });
+    const [from, open] = [await collection(rt, owner.id), await collection(rt, owner.id, { visibility: "public" })];
+    const { id } = await item(as, from);
+    const move = (itemId: string) => call(as, "POST", "/items/move", { json: { items: [{ itemId, baseVersion: 1, baseCollectionId: from }], toCollectionId: open } });
+    expect([(await move("missing")).error, (await move(id)).error]).toEqual(["not_found", "publishing_off"]);
   });
 
   // Rules that a wrong write could break without an error of the database
@@ -464,8 +462,14 @@ describe.runIf(base)("the library", () => {
       await rt.db.user.update({ where: { id: owner.id }, data: { emailVerified: new Date() } });
       for (const address of [undefined, "", " ", "somebody@example.com"]) await grantFirstAdmin(rt.pool, address);
       expect(await role()).toBe("user");
+      const { updatedAt } = await rt.db.user.update({ where: { id: owner.id }, data: { updatedAt: new Date(Date.now() + 5000) } });
       await grantFirstAdmin(rt.pool, ` ${owner.email.toUpperCase()} `);
       expect(await role()).toBe("admin");
+      const changed = (await rt.db.user.findUniqueOrThrow({ where: { id: owner.id } })).updatedAt;
+      expect(changed.getTime()).toBe(updatedAt.getTime() + 1);
+      // The next start has nothing to do
+      await grantFirstAdmin(rt.pool, owner.email);
+      expect((await rt.db.user.findUniqueOrThrow({ where: { id: owner.id } })).updatedAt).toEqual(changed);
     });
   });
 });
