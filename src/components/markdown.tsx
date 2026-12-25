@@ -1,6 +1,6 @@
 import { Fragment } from "react";
 import type { Token, Tokens } from "marked";
-import { frontmatter } from "../../packages/core/src/kinds";
+import { readFrontmatter } from "../../packages/core/src/kinds";
 import { manyHidden } from "@/lib/hidden";
 import { tokensOf } from "@/lib/markdown-tokens";
 import { Lines } from "./lines";
@@ -106,11 +106,12 @@ function block(token: Token): React.ReactNode {
   }
 }
 
-const HEAD = /^---\r?\n([^]*?)\n---(?:\r?\n|$)/;
+const HEAD = /^---\r?\n(?:[^]*?\n)?---(?:\r?\n|$)/;
 
 export function Markdown({ children }: { children: string }) {
   const head = HEAD.exec(children);
-  const values = head && frontmatter(children);
+  const read = head && readFrontmatter(children);
+  const values = read?.value;
   const tokens = manyHidden(children, 5_000) ? null : tokensOf(head ? children.slice(head[0].length) : children);
   if (!tokens) {
     return (
@@ -122,7 +123,7 @@ export function Markdown({ children }: { children: string }) {
   }
   return (
     <div className="markdown">
-      {head && (typeof values === "object" && values !== null ? (
+      {head && !(read && values === null) && (typeof values === "object" && values !== null ? (
         <div className="table" tabIndex={0} role="region" aria-label="Frontmatter">
           <table><tbody>{Object.entries(values).map(([key, value]) => (
             <tr key={key}><th scope="row"><Shown>{key}</Shown></th><td className="plain-text"><Shown>{typeof value === "string" ? value : JSON.stringify(value, null, 2)}</Shown></td></tr>

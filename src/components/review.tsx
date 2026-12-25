@@ -4,15 +4,19 @@ import { Name, Size } from "./text";
 
 // Facts about files, as spec/findings.json names them. The most important ones stand first.
 const FACTS: [string, string][] = [
+  ["secret_file_name", "Files whose names mostly stand for passwords or keys"],
   ["secret_like_text", "Text that looks like a password or key"],
   ["hidden_character", "Characters that are not visible"],
   ["hook", "Hooks, which run commands by themselves"],
   ["mcp_command", "MCP servers that start a program"],
+  ["unclear_frontmatter", "Files whose header cannot be read for sure, so an agent may find hooks or programs in it that are not listed here"],
   ["shell_line", "Lines that an agent may run while it loads the file"],
   ["script", "Scripts"],
   ["executable", "Files marked as executable"],
   ["binary", "Files that are not text"],
 ];
+/** What a client asks about before it sends it. */
+export const looksSecret = ({ fact }: { fact: string }) => fact === "secret_like_text" || fact === "secret_file_name";
 export const factText = (fact: string) => FACTS.find(([key]) => key === fact)?.[1] ?? fact;
 
 export function Findings({ findings }: { findings: Review["findings"] }) {

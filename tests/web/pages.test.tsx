@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Changes } from "@/components/changes";
 import { Markdown, realPlace, webAddress } from "@/components/markdown";
 import { tokensOf } from "@/lib/markdown-tokens";
+import { Lines } from "@/components/lines";
+import { Findings } from "@/components/review";
 import { Reviewed } from "@/components/reviewed";
 import { Name } from "@/components/text";
 import { api, Refusal, textOf } from "@/lib/api";
@@ -17,8 +19,10 @@ import { analytics } from "@/lib/env";
 import { asSkill, headOf, problemsOf } from "@/lib/files";
 import { treeOf } from "@/lib/tree";
 import { readSettings } from "@/server/settings";
+import { reviewOf } from "../../packages/core/src/findings";
 import { asText } from "../../packages/core/src/kinds";
 import type { FileContent } from "../../packages/core/src/paths";
+import facts from "../../spec/findings.json";
 
 const file = (path: string, text = "", executable = false): FileContent => ({ path, data: new TextEncoder().encode(text), executable });
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
@@ -50,6 +54,10 @@ describe("the preview of Markdown", () => {
     for (const text of ["a\u202eb", "`a\u200bb`", "```\na\u202eb\n```", "[x](a\u200bb)", "---\nname: a\u200bb\n---\n"]) expect(html(text).querySelector(".hidden-character"), JSON.stringify(text)).not.toBeNull();
   });
 
+  it("shows a header that sets nothing as nothing, and one that is broken as it is", () => {
+    expect(html("---\n---\nText\n").textContent!.trim()).toBe("Text");
+    expect(html("---\na: 1\na: 2\n---\nText\n").querySelector("pre")!.textContent).toContain("a: 2");
+  });
   it("survives a text that is made to go deep", () => {
     for (const text of [">".repeat(5_000), `${"- ".repeat(3_000)}x`, "[".repeat(5_000), "*".repeat(20_000)]) expect(() => html(text)).not.toThrow();
   });
@@ -107,6 +115,21 @@ describe("names", () => {
   });
 });
 
+describe("facts about files", () => {
+  it.each(Object.keys(facts.facts))("%s has words of its own", (fact) => {
+    const { container } = render(<Findings findings={[{ path: "a.md", line: null, fact }]} />);
+    expect(container.querySelectorAll("li")).toHaveLength(1);
+    expect(container.querySelector("strong")!.textContent).toMatch(/^[A-Z][^_]+$/);
+  });
+  it("count the lines as the page numbers them, also behind a lone carriage return", () => {
+    const text = "one\r\ntwo\rthree\n!`ls`\n";
+    const { findings } = reviewOf("skill", [file("a.md", text)], { itemId: null, version: null });
+    expect(findings.map((f) => [f.fact, f.line])).toEqual([["hidden_character", 2], ["shell_line", 4]]);
+    const { container } = render(<Lines text={text} label="a.md" />);
+    expect([...container.querySelectorAll("pre > span")].map((line) => line.textContent)).toEqual(["one\n", "twoU+000D\n", "three\n", "!`ls`\n"]);
+  });
+});
+
 describe("what is new in a version", () => {
   const before = [file("a.md", "one\ntwo\n"), file("run.sh", "x"), file("gone.md")];
   it("tells the changes apart", () => {
@@ -132,6 +155,7 @@ describe("what is new in a version", () => {
     const line = "!`ls`\n";
     expect(newFacts("skill", [file("a.md", line)], [file("a.md", `\n\n${line}`)])).toEqual([]);
     expect(newFacts("skill", [file("a.md", line)], [file("a.md", line + line)])).toHaveLength(1);
+    expect(newFacts("skill", [file("a.md", `a\n${line}b\n`)], [file("a.md", `a\rb\n${line}c\n`)]).map((f) => f.fact)).toEqual(["hidden_character"]);
   });
 });
 

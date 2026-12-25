@@ -12,11 +12,12 @@ import { count } from "@/lib/format";
 import { visible } from "@/lib/hidden";
 import { KIND, KINDS, starter, type Kind } from "@/lib/kinds";
 import type { CollectionDetail, CollectionSummary, ItemDetail, Listed } from "@/lib/types";
-import { reviewOf } from "../../packages/core/src/findings";
+import { holdsSecret, reviewOf } from "../../packages/core/src/findings";
 import { Command, Confirm, Waiting, usePatience, useStarted } from "./controls";
 import { DropZone } from "./drop-zone";
 import { Fold, Lines } from "./lines";
-import { Findings } from "./review";
+import { Findings, looksSecret } from "./review";
+import { SecretsAsk } from "./secrets";
 import { KindMark, Name, Notice, Outside, Shown, Size } from "./text";
 
 type Place = { id: string; name: string; public: boolean };
@@ -45,6 +46,9 @@ type Props = {
 const NEW_PLACE = "+";
 /** Once per list of files, not once per key. */
 const findingsOf = once((kind, files) => reviewOf(kind, files, { itemId: null, version: null }).findings);
+const secretsIn = (e: Entry) => findingsOf(e.kind, e.files).filter(looksSecret);
+const secretTexts = (e: Entry) => [...(holdsSecret(e.name) ? ["A name"] : []), ...(holdsSecret(e.description) ? ["A description"] : [])];
+const sameContent = (a: Entry | undefined, b: Entry) => a?.files === b.files && a.name === b.name && a.description === b.description;
 const problemsIn = (e: Entry) => [...problemsOf(e.kind, e.files), ...(e.kind !== "skill" && !e.name.trim() ? [{ text: "The name is missing." }] : [])];
 
 /** From a drop to saved items: sorted, named, checked, and only then sent. */
@@ -57,6 +61,9 @@ export function NewItems({ origin, signedIn, places: first, place, ready, home, 
   const [newPlace, setNewPlace] = useState("");
   /** What the person agreed to show to everyone: this list of entries, in this collection. Any change makes another list. */
   const [agreed, setAgreed] = useState<{ entries: Entry[]; to: string } | null>(null);
+  /** What the person was asked about because it looks like a password, and what they said is none. */
+  const [asked, setAsked] = useState<Entry[] | null>(null);
+  const noSecret = useRef(new Map<number, Entry>());
   const [state, setState] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [over, setOver] = useState(false);
@@ -124,6 +131,15 @@ export function NewItems({ origin, signedIn, places: first, place, ready, home, 
     running.current = false;
     setState(null);
   };
+
+  /** Asks first about what looks like a password. In a public collection the person has just looked at the same list. */
+  function trySave() {
+    const open = seen ? [] : waiting.filter((e) => !sameContent(noSecret.current.get(e.key), e) && (secretsIn(e).length > 0 || secretTexts(e).length > 0));
+    if (open.length) return setAsked(entries);
+    setAsked(null);
+    void alone(save);
+  }
+  const question = asked === entries && !busy ? waiting : null;
 
   async function toSignIn() {
     setState("Keeping your files in this browser…");
@@ -251,7 +267,7 @@ export function NewItems({ origin, signedIn, places: first, place, ready, home, 
 
       {waiting.length > 0 && (
         <>
-          <form id={`${ids}save`} onSubmit={(event) => { event.preventDefault(); void alone(signedIn ? save : toSignIn); }}>
+          <form id={`${ids}save`} onSubmit={(event) => { event.preventDefault(); if (signedIn) trySave(); else void alone(toSignIn); }}>
             {left.junk.length > 0 && (
               <Notice title={`${count(left.junk.length, "file or folder", "files and folders")} left out`}>
                 <p>The operating system, git or a package manager made them: <span className="mono small">{left.junk.slice(0, 20).map(visible).join(", ")}{left.junk.length > 20 && ` and ${left.junk.length - 20} more`}</span></p>
@@ -293,6 +309,12 @@ export function NewItems({ origin, signedIn, places: first, place, ready, home, 
               <p className="muted">Sign in to save. The files wait in this browser for {NEW_MINUTES} minutes until you are back.</p>
             )}
           </form>
+          {question && (
+            <SecretsAsk
+              findings={question.flatMap(secretsIn)} texts={[...new Set(question.flatMap(secretTexts))]} disabled={busy}
+              save={() => { for (const e of question) noSecret.current.set(e.key, e); setAsked(null); void alone(save); }}
+            />
+          )}
           {/* Outside of the form, because one of these asks with a form of its own */}
           <div className="actions">
             <button type="submit" form={`${ids}save`} className="primary" disabled={busy || !started || blocked > 0 || unclear > 0 || (signedIn && toPublic && !seen)}>

@@ -27,7 +27,8 @@ function endOf(text: string): number {
 /** The lines of a text file, with numbers. As text, never as markup. */
 export function Lines({ text, label }: { text: string; label: string }) {
   const end = endOf(text);
-  const lines = text.slice(0, end).replace(/\r?\n$/, "").split(/\r?\n/);
+  // Numbered as a finding counts them: a lone carriage return ends a line too, and stays visible
+  const lines = text.slice(0, end).replace(/\r?\n$/, "").split(/\r?\n|(?<=\r)/);
   return (
     <>
       <pre className="lines" tabIndex={0} aria-label={label}>{lines.map((line, i) => <span key={i}><Shown>{line}</Shown>{"\n"}</span>)}</pre>

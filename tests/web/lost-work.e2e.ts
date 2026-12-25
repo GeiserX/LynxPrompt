@@ -1,6 +1,6 @@
 import type { Page, Route } from "@playwright/test";
 import { writeZip } from "../../packages/core/src";
-import { database, draftKeys, expect, file, openMail, ORIGIN, skill, test, write } from "./journey";
+import { accessible, database, draftKeys, expect, file, openMail, ORIGIN, skill, test, write } from "./journey";
 
 // The site never loses, changes or publishes something that the person did not see.
 
@@ -56,6 +56,60 @@ test("a change after the look asks again, and an example shows its findings", as
   await expect(consent).not.toBeChecked();
   await expect(save).toBeDisabled();
   await expect(page.getByText("Text that looks like a password or key")).toBeVisible();
+});
+
+test("what looks like a password is asked about before it is sent, by its text and by its file name", async ({ person }) => {
+  const { page, collection, files } = await person();
+  const place = await collection("Mine");
+  const key = `key: ${"AKIA" + "A".repeat(16)}`;
+  const sent: string[] = [];
+  page.on("request", (request) => { if (request.method() === "POST" && new URL(request.url()).pathname.startsWith("/api/v2/items")) sent.push(request.url()); });
+  const ask = page.getByRole("alert").filter({ hasText: "This may hold a password or a key" });
+  await page.goto(`/new?collection=${place.id}`);
+  await page.getByRole("button", { name: "Start with an instructions file" }).click();
+  await page.getByLabel("Text of AGENTS.md").fill(`${key}\n`);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(ask).toContainText("AGENTS.md:1");
+  // A change takes the question away, and the next save asks about what is there then
+  await page.getByLabel("Text of AGENTS.md").fill(`# Rules\n${key}\n`);
+  await expect(ask).toHaveCount(0);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(ask).toContainText("AGENTS.md:2");
+  expect(sent).toEqual([]);
+  await page.getByLabel("Text of AGENTS.md").fill("# Rules\n");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page).toHaveURL(/saved=1/);
+  expect(sent).toHaveLength(1);
+
+  // A skill with a file whose name says enough
+  await page.goto(`/new?collection=${place.id}`);
+  const zip = Buffer.from(writeZip([...skill("deploy"), file(".env", "A=1\n")]));
+  await page.getByTestId("files").setInputFiles({ name: "deploy.zip", mimeType: "application/zip", buffer: zip });
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(ask).toContainText("Files whose names mostly stand for passwords or keys .env");
+  expect(sent).toHaveLength(1);
+  await accessible(page);
+  await ask.getByRole("button", { name: "It is no secret, save it" }).click();
+  await expect(page).toHaveURL(/saved=1/);
+  expect(sent).toHaveLength(2);
+
+  // The editor asks only about what is new, and about the note
+  const [, , id] = new URL(page.url()).pathname.split("/").slice(1);
+  await page.goto(`${new URL(page.url()).pathname}/edit`);
+  await write(page, "One more line\n");
+  const save = page.getByRole("button", { name: "Save as version 2" });
+  await page.getByLabel("What did you change?").fill(key);
+  await save.click();
+  await expect(ask).toContainText("The note looks like one.");
+  await page.getByLabel("What did you change?").fill("");
+  await write(page, `${key}\n`);
+  await save.click();
+  await expect(ask).toContainText("SKILL.md:");
+  await expect(ask).not.toContainText(".env");
+  expect(sent).toHaveLength(2);
+  await ask.getByRole("button", { name: "It is no secret, save it" }).click();
+  await expect(page).toHaveURL(/saved=2/);
+  expect((await files({ id }))["SKILL.md"]).toContain("AKIA");
 });
 
 test("nothing that is typed during a slow save gets lost", async ({ person }) => {

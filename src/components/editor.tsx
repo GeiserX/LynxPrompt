@@ -4,9 +4,11 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { flushSync } from "react-dom";
 import { asText } from "../../packages/core/src/kinds";
 import { LIMITS } from "../../packages/core/src/limits";
+import { holdsSecret } from "../../packages/core/src/findings";
 import { byBytes, isJunk, pathRule, type FileContent } from "../../packages/core/src/paths";
 import { api, filesOf, filesOfVersion, Refusal } from "@/lib/api";
 import { Session, type OtherDraft } from "@/lib/drafts";
+import { newFacts } from "@/lib/compare";
 import { readUpload } from "@/lib/drop";
 import { byPath, editOf, join, mainFile, problemsOf, sameFile, textsOf, type Clash, type Joined } from "@/lib/files";
 import { ago, count } from "@/lib/format";
@@ -19,7 +21,9 @@ import { CodeEditor } from "./code-editor";
 import { Confirm, Dialog, Waiting, usePatience, useWork } from "./controls";
 import { Tree } from "./file-view";
 import { Markdown } from "./markdown";
+import { looksSecret } from "./review";
 import { Reviewed } from "./reviewed";
+import { SecretsAsk } from "./secrets";
 import { Name, Notice, Size } from "./text";
 
 type Base = { version: number; collectionId: string; files: FileContent[] };
@@ -245,10 +249,16 @@ export function Editor({ item, accountId }: Props) {
     if (Object.keys(texts).length) await api("PATCH", `/items/${item.id}`, { json: { baseUpdatedAt: saved.updatedAt, ...texts } }).catch(() => undefined);
   }
 
+  /** What the person was asked about because it looks like a password. A change asks again. */
+  const [asked, setAsked] = useState<{ files: FileContent[]; note: string; findings: ReturnType<typeof newFacts> } | null>(null);
+  const question = asked && asked.files === files && asked.note === note && !frozen ? asked : null;
   const ready = base !== null && changed > 0 && !problems.length && !clashes.length && !busy && !frozen;
   const trySave = () => {
     const mine = latest.current;
-    if (ready && !review && !problemsOf(item.kind, mine).length) void run(() => save(mine, false));
+    if (!ready || review || problemsOf(item.kind, mine).length) return;
+    const findings = newFacts(item.kind, base.files, mine).filter(looksSecret);
+    if (findings.length || holdsSecret(note)) return setAsked({ files: mine, note, findings });
+    void run(() => save(mine, false));
   };
   /** Opens the draft of another tab here. The one of this tab stays too. */
   const goOn = (other: OtherDraft) => run(async () => {
@@ -376,6 +386,7 @@ export function Editor({ item, accountId }: Props) {
       <div className="savebar">
         <Waiting wait={wait} />
         {error && <Notice tone="error"><p>{error}</p></Notice>}
+        {question && <SecretsAsk findings={question.findings} texts={holdsSecret(note) ? ["The note"] : []} disabled={!ready} save={() => { setAsked(null); void run(() => save(question.files, false)); }} />}
         <div className="row">
           {/* The other button of the bar asks with a form of its own, so this one stands beside it and not around it */}
           <form id={`${id}save`} className="grow" onSubmit={(event) => { event.preventDefault(); trySave(); }}>
