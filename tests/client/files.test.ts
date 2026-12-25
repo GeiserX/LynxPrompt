@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Root, sha256, untilWritten, type Write } from "../../packages/client/src/files";
-import { get, put, tree } from "./serve";
+import { endedPid, get, lockName, put, tree } from "./serve";
 
 // The one place that writes files. It runs on Linux, macOS and Windows.
 
@@ -17,7 +17,8 @@ vi.mock("node:fs", async (original) => {
 
 const windows = process.platform === "win32";
 let base: string, project: string, outside: string, root: Root;
-const write = (path: string, text: string, before: string | null = null, executable = false): Write => ({ path, data: Buffer.from(text), executable, before: before === null ? null : sha256(Buffer.from(before)) });
+const was = (text: string, executable = false) => ({ sha256: sha256(Buffer.from(text)), executable });
+const write = (path: string, text: string, before: string | null = null, executable = false): Write => ({ path, data: Buffer.from(text), executable, before: before === null ? null : was(before) });
 const code = (work: () => unknown): string => {
   try {
     work();
@@ -92,7 +93,7 @@ describe("the file writer", () => {
     hook.rename = (to) => { if (to.endsWith("b.md")) throw Object.assign(new Error("full"), { code: "ENOSPC" }); };
     let got: { line?: string; details?: unknown } = {};
     try {
-      root.write([write("a.md", "new a", "old a"), write("b.md", "new b", "old b")], [{ path: "gone.md", before: sha256(Buffer.from("gone")) }], write("items.json", "{}"));
+      root.write([write("a.md", "new a", "old a"), write("b.md", "new b", "old b")], [{ path: "gone.md", before: was("gone") }], write("items.json", "{}"));
     } catch (error) {
       got = error as typeof got;
     }
@@ -105,7 +106,7 @@ describe("the file writer", () => {
     put(project, { "s/keep.md": "k", "s/x/y/gone.md": "g" });
     const order: boolean[] = [];
     hook.rename = () => order.push(fs.existsSync(join(project, "s/x/y/gone.md")));
-    root.write([write("s/new.md", "n")], [{ path: "s/x/y/gone.md", before: sha256(Buffer.from("g")) }], write("items.json", "{}"));
+    root.write([write("s/new.md", "n")], [{ path: "s/x/y/gone.md", before: was("g") }], write("items.json", "{}"));
     expect(order).toEqual([true, false]);
     expect(fs.readdirSync(join(project, "s")).sort()).toEqual(["keep.md", "new.md"]);
   });
@@ -148,11 +149,104 @@ describe("the file writer", () => {
     }
   });
 
+  it.skipIf(windows)("sees an execute bit that changed since the plan was made", () => {
+    put(project, { "a.md": "a", "gone.md": "gone" });
+    for (const path of ["a.md", "gone.md"]) {
+      fs.chmodSync(join(project, path), 0o755);
+      expect(code(() => root.write([write("a.md", "new", "a")], [{ path: "gone.md", before: was("gone") }])), path).toBe("changed_meanwhile");
+      expect(tree(project)).toEqual({ "a.md": "a", "gone.md": "gone" });
+      fs.chmodSync(join(project, path), 0o644);
+    }
+  });
+
+  it("gives a file and its folder other capitals, and keeps what lies beside it", () => {
+    put(project, { "docs/log.txt": "old", "docs/own.txt": "own" });
+    // On other disks these are two files, and the plan has a write and a removal
+    if (!fs.existsSync(join(project, "Docs/Log.txt"))) return;
+    root.write([{ ...write("Docs/Log.txt", "new", "old"), from: "docs/log.txt" }]);
+    expect(tree(project)).toEqual({ "Docs/Log.txt": "new", "Docs/own.txt": "own" });
+  });
+
+  it("turns a file into a folder and back, and finishes after a stop in the middle", () => {
+    const [notes, a, b] = [{ path: "s/notes", before: was("n") }, { path: "s/notes/a", before: was("a") }, { path: "s/notes/b/c", before: was("c") }];
+    put(project, { "s/notes": "n" });
+    expect(code(() => root.write([write("s/notes/a", "a")]))).toBe("in_the_way");
+    const failAt = (name: string) => { hook.rename = (to) => { if (to.endsWith(name)) throw Object.assign(new Error("full"), { code: "ENOSPC" }); }; };
+    failAt("c");
+    expect(code(() => root.write([write("s/notes/a", "a"), write("s/notes/b/c", "c")], [notes]))).toBe("not_written");
+    expect(tree(project)).toEqual({ "s/notes/a": "a" });
+    hook.rename = null;
+    root.write([write("s/notes/b/c", "c")]);
+    expect(tree(project)).toEqual({ "s/notes/a": "a", "s/notes/b/c": "c" });
+
+    // A file that the caller did not name stays, and stops it
+    put(project, { "s/notes/.git/own": "own" });
+    expect(code(() => root.write([write("s/notes", "n")], [a, b]))).toBe("in_the_way");
+    expect(Object.keys(tree(project))).toEqual(["s/notes/.git/own", "s/notes/a", "s/notes/b/c"]);
+    fs.rmSync(join(project, "s/notes/.git"), { recursive: true });
+    failAt("notes");
+    expect(code(() => root.write([write("s/notes", "n")], [a, b]))).toBe("not_written");
+    hook.rename = null;
+    root.write([write("s/notes", "n")]);
+    expect(tree(project)).toEqual({ "s/notes": "n" });
+  });
+
   it("lists plain files, names junk, and does not see its own unfinished files", () => {
     put(project, { "s/SKILL.md": "x", "s/.DS_Store": "x", "s/.git/config": "x", "s/.lynxp-0123456789abcdef.tmp": "x" });
     expect(root.list("s")).toEqual({ files: ["SKILL.md"], junk: [".DS_Store", ".git"] });
     folderLink(outside, join(project, "s", "away"));
     expect(code(() => root.list("s"))).toBe("link_refused");
+  });
+
+  describe("holds the folder while it writes", () => {
+    const locks = join(".lynxprompt");
+    const lock = (name: string) => put(project, { [`.lynxprompt/${name}`]: "" });
+    const update = async () => {
+      const start = performance.now();
+      const got = await root.update([write("a.md", "a")]).then(() => "none", (error) => error.code as string);
+      return { got, ms: performance.now() - start };
+    };
+
+    it("and leaves nothing of that behind", async () => {
+      const there: string[][] = [];
+      hook.rename = () => there.push(fs.readdirSync(join(project, locks)));
+      expect(await update()).toMatchObject({ got: "none" });
+      expect(there).toEqual([[expect.stringMatching(/^\.lock-/)]]);
+      expect(tree(project)).toEqual({ "a.md": "a" });
+      expect(fs.existsSync(join(project, locks))).toBe(false);
+    });
+
+    it("waits for another command, and refuses when that does not end", async () => {
+      const held = lockName(process.pid);
+      lock(held);
+      setTimeout(() => fs.rmSync(join(project, locks, held)), 300);
+      const first = await update();
+      expect([first.got, first.ms > 250]).toEqual(["none", true]);
+
+      lock(lockName(1, "another machine"));
+      fs.rmSync(join(project, "a.md"));
+      const second = await update();
+      expect([second.got, second.ms > 4_000, second.ms < 9_000]).toEqual(["busy", true, true]);
+      expect(fs.existsSync(join(project, "a.md"))).toBe(false);
+    }, 20_000);
+
+    it("does not wait for a command that has ended", async () => {
+      lock(lockName(await endedPid()));
+      // One of another machine tells nothing about its process, so there it is the time that counts
+      const old = lockName(1, "another machine");
+      lock(old);
+      fs.utimesSync(join(project, locks, old), new Date(), new Date(Date.now() - 2 * 3_600_000));
+      const { got, ms } = await update();
+      expect([got, ms < 1_000]).toEqual(["none", true]);
+      expect(fs.readdirSync(join(project, locks))).toEqual([]);
+    });
+
+    it("stops before the next file when somebody else took over", async () => {
+      hook.rename = (to) => { if (to.endsWith("a.md")) for (const name of fs.readdirSync(join(project, locks))) fs.rmSync(join(project, locks, name)); };
+      const got = await root.update([write("a.md", "a"), write("b.md", "b")]).catch((error) => error);
+      expect([got.code, got.details]).toEqual(["busy", { done: ["a.md"] }]);
+      expect(fs.existsSync(join(project, "b.md"))).toBe(false);
+    });
   });
 
   it("finishes the update that runs when Ctrl-C arrives", async () => {

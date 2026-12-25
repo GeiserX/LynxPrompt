@@ -1,5 +1,5 @@
 import { parseArgs, styleText, type ParseArgsConfig } from "node:util";
-import { check, diff, forCi, json, line, listed, login, logout, Problem, pull, push, Settings, status, visible, count, type Checked, type ItemDiff, type ItemStatus, type Line, type Ui, type Values } from "../../packages/client/src";
+import { check, diff, forCi, json, line, listed, login, logout, Problem, pull, push, PushStopped, Settings, status, visible, count, type Checked, type ItemDiff, type ItemStatus, type Line, type Pushed, type Ui, type Values } from "../../packages/client/src";
 import { serveMcp } from "./mcp";
 
 export const VERSION = process.env.LYNXP_VERSION ?? "0.0.0";
@@ -145,11 +145,7 @@ const COMMANDS: Record<string, Command> = {
       const { pushed, refused } = await push(contextOf(out), {
         ...whereOf(flags), what, item: flags.item as string | undefined, collection: flags.collection as string | undefined, note: flags.note as string | undefined, yes: flags.yes === true,
       });
-      for (const { result, id, name, kind, version, sent, deleted } of pushed) {
-        out.say(line`${result === "created" ? "Created" : result === "saved" ? "Saved" : "Nothing to send for"} ${name} (${kind}, version ${version}, ${id})`);
-        sent.forEach((path) => out.say(line`  ${path}`));
-        deleted.forEach((path) => out.say(line`  ${path} (deleted)`));
-      }
+      sayPushed(pushed, out);
       if (!pushed.length && !refused.length) out.say(line`Nothing to push.`);
       refused.forEach((problem) => out.note(problem.line));
       if (out.json) process.stdout.write(`${json({ ok: !refused.length, items: pushed, refused: refused.map(errorOf) }, CI)}\n`);
@@ -199,19 +195,28 @@ const COMMANDS: Record<string, Command> = {
   },
 };
 
+function sayPushed(pushed: Pushed[], out: Out): void {
+  for (const { result, id, name, kind, version, sent, deleted } of pushed) {
+    out.say(line`${result === "created" ? "Created" : result === "saved" ? "Saved" : "Nothing to send for"} ${name} (${kind}, version ${version}, ${id})`);
+    sent.forEach((path) => out.say(line`  ${path}`));
+    deleted.forEach((path) => out.say(line`  ${path} (deleted)`));
+  }
+}
 function sayStatus({ name, kind, targets, version, currentVersion, local, server, files, notes, clean }: ItemStatus, out: Out): void {
   const states: string[] = [];
   if (local === "copies differ") states.push("the copies differ");
   else if (local !== "unchanged") states.push(local === "missing" ? "gone here" : "changed here");
   if (server === "newer") states.push(`version ${currentVersion} on the server, ${version} here`);
+  if (server === "older") states.push(`only version ${currentVersion} on the server, ${version} here`);
   if (server === "gone") states.push("not shown by the server");
   out.say(line`${clean ? "=" : "!"} ${name ?? targets[0]} (${kind}): ${states.join(", ") || "up to date"}`);
   if (name !== null) out.say(line`    at ${targets.join(", ")}`);
   files.forEach((f) => out.say(line`    ${f.path} (${f.state})`));
   notes.forEach((note) => out.say(line`    ${note}`));
 }
-function sayDiff({ name, version, target, files }: ItemDiff, out: Out): void {
-  out.say(colored("bold", line`${name}, version ${version} on the server against ${target} here`));
+function sayDiff({ name, version, target, files, unavailable }: ItemDiff, out: Out): void {
+  if (unavailable) return out.say(line`${target}: not compared, because the server does not show this item to you.`);
+  out.say(colored("bold", line`${name!}, version ${version!} on the server against ${target} here`));
   for (const { path, state, facts, hunks } of files) {
     out.say(line`${path}: ${state}`);
     if (facts) out.say(facts);
@@ -219,9 +224,10 @@ function sayDiff({ name, version, target, files }: ItemDiff, out: Out): void {
     if (!hunks) out.say(line`    not text, or too different to show line by line`);
     for (const { from, to, lines } of hunks ?? []) {
       out.say(colored("cyan", line`@@ -${from} +${to} @@`));
-      for (const { sign, text } of lines) {
+      for (const { sign, text, noNewline } of lines) {
         const shown = line`${sign}${text}`;
         out.say(sign === " " ? shown : colored(sign === "-" ? "red" : "green", shown));
+        if (noNewline) out.say("\\ No newline at end of file" as Line);
       }
     }
   }
@@ -273,17 +279,24 @@ Exit codes: 0 clean, 1 check or status found differences, 2 failed or stopped at
 Settings from the environment: LYNXPROMPT_API_URL with LYNXPROMPT_TOKEN, LYNXPROMPT_CONFIG_DIR.` as Line;
 }
 
+function sayHelp(name: string | undefined, out: Out): void {
+  out.say(help(name));
+  out.result({ help: help(name) });
+}
+
 async function main(argv: string[]): Promise<number> {
-  const [name, ...rest] = argv;
+  const [name, ...rest] = argv[0] === "--json" ? argv.slice(1) : argv;
   // Before anything can go wrong, so an error comes as JSON too
   const out = new Out(argv.includes("--json") && name !== "mcp");
   try {
     if (name === undefined || name === "help" || name === "--help" || name === "-h") {
-      process.stdout.write(`${help(rest[0] !== undefined && Object.hasOwn(COMMANDS, rest[0]) ? rest[0] : undefined)}\n`);
+      if (name === undefined && out.json) throw new Problem("usage", line`No command was named. lynxp has ${listed(Object.keys(COMMANDS))}.`);
+      sayHelp(rest[0] !== undefined && Object.hasOwn(COMMANDS, rest[0]) ? rest[0] : undefined, out);
       return name === undefined ? EXIT.failed : EXIT.clean;
     }
     if (name === "--version" || name === "-V" || name === "-v" || name === "version") {
-      process.stdout.write(`${VERSION}\n`);
+      out.say(line`${VERSION}`);
+      out.result({ version: VERSION });
       return EXIT.clean;
     }
     if (Object.hasOwn(OLD, name)) throw new Problem("old_command", visible(OLD[name]));
@@ -296,7 +309,7 @@ async function main(argv: string[]): Promise<number> {
       throw new Problem("usage", line`${(error as Error).message.split(". ")[0]}. See lynxp ${name} --help.`);
     }
     if (parsed.values.help) {
-      process.stdout.write(`${help(name)}\n`);
+      sayHelp(name, out);
       return EXIT.clean;
     }
     if (parsed.positionals.length > (command.most ?? Infinity)) throw new Problem("usage", line`lynxp ${name} takes no ${parsed.positionals[0]}. See lynxp ${name} --help.`);
@@ -304,8 +317,15 @@ async function main(argv: string[]): Promise<number> {
     return await command.run(parsed.positionals, parsed.values, out);
   } catch (error) {
     const problem = error instanceof Problem ? error : new Problem("internal", line`lynxp failed in a way that it did not expect: ${error instanceof Error ? error.message : String(error)}. Please report it at https://github.com/GeiserX/LynxPrompt/issues.`);
+    // What was done before it stopped is part of the answer
+    const partial = problem instanceof PushStopped ? { at: problem.at, items: problem.pushed, refused: problem.refused.map(errorOf) } : {};
+    if (problem instanceof PushStopped) {
+      sayPushed(problem.pushed, out);
+      problem.refused.forEach((r) => out.note(r.line));
+      out.note(line`Stopped at ${problem.at ?? ""}:`);
+    }
     problem.line.split("\n").forEach((text) => out.note(text as Line));
-    if (out.json) process.stdout.write(`${json({ ok: false, error: errorOf(problem) }, CI)}\n`);
+    if (out.json) process.stdout.write(`${json({ ok: false, error: errorOf(problem), ...partial }, CI)}\n`);
     return EXIT.failed;
   }
 }

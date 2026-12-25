@@ -80,7 +80,8 @@ export function clashes(items: { id: string; paths: string[] }[]): { ids: string
 
 // ---- compare
 
-type Seen = { path: string; sha256: string; executable?: boolean };
+/** `path` is the name that the disk has. `also` holds the names that open the same file, on a disk where capitals make no difference. */
+export type Seen = { path: string; sha256: string; executable?: boolean; also?: string[] };
 /** Windows has no execute bit, so there it is no difference. */
 export const hasExecuteBit = process.platform !== "win32";
 const asWritten = (f: { sha256: string; local?: string }) => f.local ?? f.sha256;
@@ -109,10 +110,14 @@ export function localState(copies: FileState[][], sameCopies: boolean): Local {
   const states = copies[0].filter((f) => f.state !== "new").map((f) => f.state);
   return states.every((s) => s === "missing") ? "missing" : states.every((s) => s === "unchanged") ? "unchanged" : "changed";
 }
-export type Server = "same" | "newer" | "gone";
+export type Server = "same" | "newer" | "older" | "gone";
+/** What the server has against a link. `older` is a server that went back, or a tracking file that somebody changed. */
+export const serverState = (entry: { version: number }, at: { version: number } | null): Server =>
+  !at ? "gone" : at.version === entry.version ? "same" : at.version > entry.version ? "newer" : "older";
 /** What pull and push do, as `v5.states` of tracking.json says. */
-export function decide(command: "pull" | "push", local: Local, server: Server, named: boolean): "nothing" | "say changed" | "write" | "write named" | "write all" | "save" | "save named" | "refuse" | "refuse missing" | "refuse copies" | "say gone" | "refuse gone" {
+export function decide(command: "pull" | "push", local: Local, server: Server, named: boolean): "nothing" | "say changed" | "write" | "write named" | "write all" | "save" | "save named" | "refuse" | "refuse missing" | "refuse copies" | "say gone" | "refuse gone" | "refuse older" {
   if (server === "gone") return command === "pull" ? "say gone" : "refuse gone";
+  if (server === "older") return "refuse older";
   if (local === "copies differ") {
     if (!named) return "refuse copies";
     if (command === "pull") return server === "same" ? "write named" : "write all";
@@ -128,21 +133,28 @@ export function decide(command: "pull" | "push", local: Local, server: Server, n
   return server === "same" ? "save" : "refuse";
 }
 
-/** What a pull does with single files, as `v5.updates` of tracking.json says. */
+/** What happens to single files when `next` takes the place of `tracked`, as `v5.updates` of tracking.json says. */
 export function planUpdate(tracked: Tracked[], disk: Seen[], next: Tracked[], bits = hasExecuteBit): { write: string[]; remove: string[]; refuse: string[] } {
-  const now = new Map(disk.map((f) => [f.path, f]));
+  const now = new Map([...disk.flatMap((f) => (f.also ?? []).map((name) => [name, f] as const)), ...disk.map((f) => [f.path, f] as const)]);
   const base = new Map(tracked.map((f) => [f.path, f]));
   const plan = { write: [] as string[], remove: [] as string[], refuse: [] as string[] };
+  const taken = new Set<Seen>();
   for (const file of next) {
-    const [at, before] = [now.get(file.path), base.get(file.path)];
-    if (at && equalFile(file, at, bits)) continue;
+    const at = now.get(file.path);
+    if (at) taken.add(at);
+    // A file that only gets other capitals has its base under the old name
+    const before = base.get(file.path) ?? (at && base.get(at.path));
+    if (at && equalFile(file, at, bits)) {
+      if (at.path !== file.path && !base.has(file.path)) plan.write.push(file.path);
+      continue;
+    }
     if (!at || (before && equalFile(before, at, bits))) plan.write.push(file.path);
     else plan.refuse.push(file.path);
   }
   const wanted = new Set(next.map((f) => f.path));
   for (const file of tracked) {
     const at = now.get(file.path);
-    if (wanted.has(file.path) || !at) continue;
+    if (wanted.has(file.path) || !at || taken.has(at)) continue;
     (equalFile(file, at, bits) ? plan.remove : plan.refuse).push(file.path);
   }
   return plan;

@@ -1,14 +1,13 @@
 import * as fs from "node:fs";
 import { join } from "node:path";
-import spec from "../../../spec/install-paths.json";
-import { asText, checkKind, editFiles, isJunk, type FileContent, type Kind } from "../../core/src";
+import { AGENTS, asText, checkKind, editFiles, isJunk, type FileContent, type Kind } from "../../core/src";
 import type { Context } from "./login";
 import { diffLines, type Hunk } from "./lines";
 import { skillName, type Outcome } from "./old";
 import { samePlace, Workspace } from "./places";
 import { Problem, ruled } from "./problem";
 import { line, listed, type Line } from "./text";
-import { compare, localState, placeOf, readTracking, seen, type FileState, type Local, type Server } from "./tracking";
+import { compare, localState, placeOf, readTracking, seen, serverState, type FileState, type Local, type Server } from "./tracking";
 import { describe, oldText, titleOf, Work, type Where } from "./work";
 
 // Commands that change nothing: status, diff and check.
@@ -35,8 +34,9 @@ export async function status(context: Context, where: Where): Promise<Status> {
       const same = copies.every((c) => JSON.stringify(seen(c.files)) === JSON.stringify(seen(copies[0].files)));
       let local = localState(copies.map((c) => c.states), same);
       if (local === "unchanged" && copies[0].states.some((s) => s.state === "new")) local = "changed";
-      const server: Server = !at ? "gone" : at.version === entry.version ? "same" : "newer";
+      const server = serverState(entry, at);
       const notes: Line[] = [];
+      if (server === "older") notes.push(line`The server went back, or somebody changed the tracking file. lynxp pull ${entry.targets[0]} --keep links your files to version ${at!.version}, and --replace takes the server's files.`);
       if (at && at.collectionId !== entry.collectionId) notes.push(line`It was moved to another collection. The next push asks before it follows.`);
       if (at && at.updatedAt !== entry.updatedAt && entry.kind !== "skill" && work.ws.place === "project") {
         const { repositoryPath, files } = await work.api.item(entry.id);
@@ -59,7 +59,8 @@ export async function status(context: Context, where: Where): Promise<Status> {
 }
 
 export type FileDiff = { path: string; state: "only here" | "only on the server" | "changed" | "execute bit"; facts: Line | null; hunks: Hunk[] | null };
-export type ItemDiff = { id: string; name: string; kind: Kind; version: number; target: string; files: FileDiff[] };
+/** `unavailable` is an item that the server does not show. Nothing was compared then, and `name` and `version` are null. */
+export type ItemDiff = { id: string; name: string | null; kind: Kind; version: number | null; target: string; files: FileDiff[]; unavailable?: true };
 
 /** The files here against the current version on the server. `-` is the server, `+` is here. */
 export async function diff(context: Context, options: Where & { what?: string[] }): Promise<ItemDiff[]> {
@@ -67,30 +68,31 @@ export async function diff(context: Context, options: Where & { what?: string[] 
   try {
     const out: ItemDiff[] = [];
     const what = (options.what ?? []).map((typed) => ({ typed, target: work.ws.target(typed) }));
-    const hit = (target: string, id: string) => what.find((w) => w.typed === id || (w.target !== null && (samePlace(w.target, target) || w.target.startsWith(`${target}/`))));
+    const hits = (target: string, id: string) => what.filter((w) => w.typed === id || (w.target !== null && (samePlace(w.target, target) || w.target.startsWith(`${target}/`))));
     const used = new Set<object>();
     const add = async (id: string, kind: Kind, target: string, paths: string[]) => {
       const { item, files } = await work.api.version(id);
       const all = kind === "skill" && work.ws.root.exists(target) ? work.ws.root.list(target).files : [];
-      const here = work.readAt(kind, target, [...new Set([...paths, ...files.map((f) => f.path), ...all])]);
+      // A single file has one place, whatever name each side has for it
+      const here = work.readAt(kind, target, kind === "skill" ? [...new Set([...paths, ...files.map((f) => f.path), ...all])] : [files[0].path]);
       const list = compareFiles(kind, files, here);
       if (list.length) out.push({ id, name: item.name, kind, version: item.version, target, files: list });
     };
     for (const entry of work.entries) for (const target of entry.targets) {
-      const named = hit(target, entry.id);
-      if (what.length && !named) continue;
-      if (named) used.add(named);
+      const named = hits(target, entry.id);
+      if (what.length && !named.length) continue;
+      named.forEach((w) => used.add(w));
       if (entry.filled) work.tell(line`${target} holds values that were filled in here. They show as differences.`);
       try {
         await add(entry.id, entry.kind, target, entry.files.map((f) => f.path));
       } catch (error) {
-        if (!(error instanceof Problem) || error.code !== "not_found" || named) throw error;
+        if (!(error instanceof Problem) || error.code !== "not_found" || named.length) throw error;
         work.tell(line`${target}: the server does not show this item to you.`);
+        out.push({ id: entry.id, name: null, kind: entry.kind, version: null, target, files: [], unavailable: true });
       }
     }
     for (const { entry, server, target } of await work.old((e) => !what.length || what.some((w) => w.target !== null && (samePlace(w.target, e.file) || samePlace(`${w.target}/SKILL.md`, e.file))))) {
-      const named = what.find((w) => w.target !== null && (samePlace(w.target, entry.file) || samePlace(`${w.target}/SKILL.md`, entry.file)));
-      if (named) used.add(named);
+      what.filter((w) => w.target !== null && (samePlace(w.target, entry.file) || samePlace(`${w.target}/SKILL.md`, entry.file))).forEach((w) => used.add(w));
       if (server && target !== undefined) await add(server.item.id, server.item.kind, target, []);
     }
     const unknown = what.filter((w) => !used.has(w));
@@ -119,8 +121,8 @@ function compareFiles(kind: Kind, before: FileContent[], after: FileContent[]): 
 export type Checked = { target: string; kind: Kind; problems: Line[]; notes: Line[] };
 
 /** Every item that lies at a place of install-paths.json, or at the named ones: the rules, the limits and the links. */
-export function check(options: Where & { what?: string[] }, env = process.env): Checked[] {
-  const ws = Workspace.open(options.cwd, options.user ?? false, env);
+export function check(options: Where & { what?: string[] }, env = process.env, platform = process.platform): Checked[] {
+  const ws = Workspace.open(options.cwd, options.user ?? false, env, platform);
   const tracking = ws.root.read(ws.tracking);
   const entries = tracking ? readTracking(Buffer.from(tracking.data).toString("utf8"), null, ws.tracking).items : [];
   const places = new Map<string, Kind>();
@@ -154,6 +156,7 @@ function checkOne(ws: Workspace, target: string, kind: Kind, entry: { files: Par
     }
   };
   let files: FileContent[] = [];
+  let isRead = false;
   attempt(() => {
     const listed = kind === "skill" && ws.root.isFolder(target) ? ws.root.list(target) : { files: [target.split("/").at(-1)!], junk: [] };
     if (listed.junk.length) notes.push(line`Files of the system or git are never pushed: ${listed.junk.join(", ")}.`);
@@ -161,11 +164,13 @@ function checkOne(ws: Workspace, target: string, kind: Kind, entry: { files: Par
       const file = ws.root.read(placeOf(kind, target, path));
       return file ? [{ ...file, path }] : [];
     });
+    isRead = true;
     if (!files.length) return;
     ruled(target, () => { editFiles([], [], files); checkKind(kind, files); });
     ws.check({ id: "", kind, name: target }, files, target, kind === "skill" ? skillName(files) : undefined);
   });
-  if (entry) {
+  // Without all of the files nobody knows which ones are missing
+  if (entry && isRead) {
     // The name on disk may differ from the one in the version, when the person chose another place for a single file
     const here = kind === "skill" ? files : files.map((f) => ({ ...f, path: entry.files[0].path }));
     const states = compare(entry.files, seen(here)).filter((s) => s.state !== "unchanged");
@@ -178,10 +183,14 @@ function checkOne(ws: Workspace, target: string, kind: Kind, entry: { files: Par
   return { target, kind, problems, notes };
 }
 
+const KINDS: Kind[] = ["skill", "agent", "mcp", "instructions"];
 /** The places in a project or a home folder where something lies. Folders that no pattern names are walked only for the `**` patterns. */
 function find(ws: Workspace): [string, Kind][] {
-  const patterns = Object.values(spec.agents).flatMap((a) => a.groups.flatMap((g) => (ws.place === "project" ? g.project : g.user)));
-  const prefix = ws.place === "project" ? "" : "~/";
+  return [...ws.root.bases].flatMap(([prefix, base]) => findBelow(ws, prefix, base));
+}
+function findBelow(ws: Workspace, prefix: string, base: string): [string, Kind][] {
+  const all = [...AGENTS.values()].flatMap((a) => KINDS.flatMap((kind) => a.patterns(ws.place, kind).map((p) => p.pattern)));
+  const patterns = all.filter((p) => p.startsWith(prefix));
   const starts = new Set(patterns.map((p) => p.slice(prefix.length).split("/")[0]));
   const skillFolders = [...new Set(patterns.filter((p) => p.endsWith("/<name>/**")).map((p) => p.slice(prefix.length, -"/<name>/**".length)))];
   const out: [string, Kind][] = [];
@@ -190,12 +199,12 @@ function find(ws: Workspace): [string, Kind][] {
     if (++folders > 20_000) throw new Problem("limit_exceeded", line`${ws.folder} has too many folders to look through. Name the places to check.`);
     let entries: fs.Dirent[] = [];
     try {
-      entries = fs.readdirSync(join(ws.folder, folder), { withFileTypes: true });
+      entries = fs.readdirSync(join(base, folder), { withFileTypes: true });
     } catch { /* A folder that this person cannot read holds nothing for an agent of theirs */ }
     for (const e of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
       const path = folder ? `${folder}/${e.name}` : e.name;
       if (skillFolders.includes(folder)) {
-        if ((e.isDirectory() || e.isSymbolicLink()) && fs.existsSync(join(ws.folder, path, "SKILL.md"))) out.push([prefix + path, "skill"]);
+        if ((e.isDirectory() || e.isSymbolicLink()) && fs.existsSync(join(base, path, "SKILL.md"))) out.push([prefix + path, "skill"]);
       } else if (e.isDirectory()) {
         if (e.name === "node_modules" || isJunk(e.name)) continue;
         const known = folder === "" ? starts.has(e.name) : !open;

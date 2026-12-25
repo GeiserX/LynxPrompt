@@ -3,7 +3,7 @@
 export { check, diff, status, type Checked, type FileDiff, type ItemDiff, type ItemStatus, type Status } from "./look";
 export { login, logout, openSession, type Context, type LoginOptions, type Session } from "./login";
 export { pull, type Pulled, type PullOptions } from "./pull";
-export { push, type Pushed, type PushOptions } from "./push";
+export { push, PushStopped, type Pushed, type PushOptions } from "./push";
 export { Api, isId, isKind, type Collection, type Item, type Me, type PublicSummary, type Summary } from "./api";
 export { Problem } from "./problem";
 export { Settings } from "./settings";

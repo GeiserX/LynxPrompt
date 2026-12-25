@@ -11,18 +11,18 @@ import { line, listed } from "./text";
 
 // Where a command works, and where an item goes in it.
 
-export const userPlace: Place = process.platform === "win32" ? "user on Windows" : "user";
+const userPlace = (platform: NodeJS.Platform): Place => (platform === "win32" ? "user on Windows" : "user");
 
 /** A project, or the home folder with `-g`. */
 export class Workspace {
   private constructor(readonly place: Place, readonly root: Root, readonly folder: string, readonly home: string | null, private readonly cwd: string) {}
 
   /** The project is the nearest folder with `.lynxprompt` or `.git`, else the folder itself. The home folder is no project. */
-  static open(cwd: string, user: boolean, env: Env = process.env): Workspace {
-    const home = homeFolder(env);
+  static open(cwd: string, user: boolean, env: Env = process.env, platform: NodeJS.Platform = process.platform): Workspace {
+    const home = homeFolder(env, platform);
     if (user) {
       if (!home) throw new Problem("no_folder", line`No home folder was found, so there is no place for -g.`);
-      return new Workspace(userPlace, Root.user(home, process.platform === "win32" ? env.APPDATA : undefined), home, home, cwd);
+      return new Workspace(userPlace(platform), Root.user(home, platform === "win32" ? env.APPDATA : undefined), home, home, cwd);
     }
     const same = (a: string, b: string | null) => {
       try {
@@ -49,7 +49,8 @@ export class Workspace {
 
   /** A path that a person typed, as a target. Null when it lies outside. */
   target(typed: string): string | null {
-    if (/^(~|%APPDATA%)\//.test(typed)) return this.place === "project" ? null : typed.replace(/\/+$/, "");
+    const isPlace = /^(~|%APPDATA%)\//.test(typed);
+    if (isPlace && this.place === "project") return null;
     const last = (path: string) => path.slice(dirname(path).length).replace(/^[\\/]/, "");
     const real = (path: string): string => {
       try {
@@ -58,14 +59,16 @@ export class Workspace {
         return dirname(path) === path ? path : join(real(dirname(path)), last(path));
       }
     };
-    const { folder } = this.root;
     const isInside = (path: string) => path !== "" && !path.startsWith("..") && resolve(path) !== path;
     // A link below the folder stays in the path, so it is refused when the path is used. A link on the way to the folder is fine
-    const full = resolve(real(this.cwd), typed);
-    let inside = relative(folder, full);
-    if (!isInside(inside)) inside = relative(folder, join(real(dirname(full)), last(full)));
-    if (!isInside(inside)) return null;
-    return (this.place === "project" ? "" : "~/") + inside.split(sep).join("/");
+    const full = isPlace ? resolve(this.root.at(typed)) : resolve(real(this.cwd), typed);
+    // %APPDATA% mostly lies below the home folder, and a place in it has only that one name
+    for (const [prefix, folder] of [...this.root.bases].sort(([, a], [, b]) => b.length - a.length)) {
+      let inside = relative(folder, full);
+      if (!isInside(inside)) inside = relative(folder, join(real(dirname(full)), last(full)));
+      if (isInside(inside)) return this.root.withRealFolders(prefix + inside.split(sep).join("/"));
+    }
+    return null;
   }
 
   what(kind: Kind, path: string, skill?: string): What | null { return whatOf(this.place, kind, path, skill); }
@@ -84,6 +87,10 @@ export class Workspace {
         ? line`The skill in ${item.name} is called ${skill ?? "nothing"}, and the folder ${target} is not. The folder has to have the name that stands in SKILL.md.`
         : line`${full} is not a place that this client may write for ${item.kind} files. Take one that the agent reads, for example with --for <agent>, or download the item from the web page.`);
     }
+  }
+
+  fits(item: Parameters<Workspace["check"]>[0], files: { path: string }[], target: string, skill: string | undefined): boolean {
+    return files.every(({ path }) => mayInstall(this.place, item.kind, item.kind === "skill" ? `${target}/${path}` : target, skill));
   }
 
   /** The places of an item that nobody named. `ask` is set when the person has to agree to a guess. */

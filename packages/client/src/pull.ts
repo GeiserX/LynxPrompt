@@ -1,13 +1,14 @@
 import type { FileContent, Kind } from "../../core/src";
 import { isId, type Item } from "./api";
-import { sha256, type Removal, type Write } from "./files";
+import { sha256 } from "./files";
 import { openLink, openSession, type Context } from "./login";
 import { skillName } from "./old";
 import { samePlace } from "./places";
+import { Changes, planAt } from "./plan";
 import { isProblem, Problem } from "./problem";
 import { originOf } from "./server";
 import { count, line, listed, type Line } from "./text";
-import { changeOf, clashes, consentFor, decide, localState, pathsOf, placeOf, planUpdate, seen, withLocal, type Entry, type Tracked } from "./tracking";
+import { changeOf, clashes, consentFor, decide, localState, pathsOf, placeOf, seen, serverState, withLocal, type Entry, type Tracked } from "./tracking";
 import { fill, type Values } from "./variables";
 import { describe, fileList, oldText, orNull, Question, titleOf, Work, type Copy, type Old, type Where } from "./work";
 
@@ -28,7 +29,9 @@ type Job = {
   item: Item; files: FileContent[]; entry: Entry | null; fresh: boolean;
   /** Every place after the pull, and the ones that this pull writes. */
   targets: string[]; write: string[];
-  named: { item: boolean; places: boolean; version: boolean }; guessed: boolean; unconfirmed: boolean; mayReplace: boolean;
+  named: { item: boolean; places: string[]; version: boolean }; guessed: boolean; unconfirmed: boolean; mayReplace: boolean;
+  /** Places that the link leaves, because the skill has another name now. */
+  leaves: string[];
 };
 
 export async function pull(context: Context, options: PullOptions): Promise<Pulled[]> {
@@ -106,7 +109,7 @@ class Pull {
       const copies = work.copies(entry, false);
       const same = copies.every((c) => JSON.stringify(seen(c.files)) === JSON.stringify(seen(copies[0].files)));
       const local = localState(copies.map((c) => c.states), same);
-      const server = !at ? "gone" : at.version === entry.version ? "same" : "newer";
+      const server = serverState(entry, at);
       const say = (result: Pulled["result"]) => this.out.push({ id: entry.id, name: at?.name ?? null, kind: entry.kind, version: entry.version, targets: entry.targets, result, written: [], removed: [] });
       if (at && at.collectionId !== entry.collectionId) work.tell(line`${at.name} was moved to another collection. The next push asks before it follows.`);
       if (options.keep && at) {
@@ -121,6 +124,10 @@ class Pull {
           say("gone");
           continue;
         case "nothing": say("unchanged"); continue;
+        case "refuse older":
+          if (options.replace) break;
+          refused.push(olderText(at!, entry));
+          continue;
         case "say changed":
           if (!again) {
             work.tell(line`${entry.targets[0]} is changed here, and the server has nothing newer: ${fileList(changedIn(copies))}.`);
@@ -131,21 +138,27 @@ class Pull {
         case "refuse copies":
           refused.push(line`${at!.name}: the copies ${listed(entry.targets)} differ. Name the one to write, for example lynxp pull ${worst(copies)}.`);
           continue;
-        case "refuse":
-          if (!options.replace && (await this.conflicts(entry, copies)).length) {
-            refused.push(line`${at!.name}: changed here and on the server. Here: ${fileList(await this.conflicts(entry, copies))}. Compare with lynxp diff ${entry.targets[0]}. Then lynxp pull ${entry.targets[0]} --replace takes the server's files, and --keep keeps yours for the next push.`);
-            continue;
-          }
+        case "refuse": {
+          if (options.replace) break;
+          const { replaces, stays } = await this.conflicts(entry);
+          if (!replaces.length && !stays.length) break;
+          const next = stays.length
+            ? line`The new version no longer has ${fileList(stays)}, and a changed file is never deleted. Delete it yourself, or keep your files for the next push with lynxp pull ${entry.targets[0]} --keep.`
+            : line`Then lynxp pull ${entry.targets[0]} --replace takes the server's files, and --keep keeps yours for the next push.`;
+          refused.push(line`${at!.name}: changed here and on the server. Here: ${fileList([...replaces, ...stays])}. Compare with lynxp diff ${entry.targets[0]}. ${next}`);
+          continue;
+        }
       }
-      const all = todo === "write all" || server === "newer" || (found?.target === undefined);
+      const all = todo === "write all" || server === "newer" || server === "older" || (found?.target === undefined);
       await this.add(entry.id, entry, entry.targets, all ? entry.targets : [found!.target!], found, { mayReplace: todo === "write named" || todo === "write all" });
     }
     if (refused.length) throw new Problem("conflict", [...refused, line`Nothing was changed.`].join("\n") as Line, { items: refused.length });
   }
   /** The files that a pull of the newest version would lose. */
-  private async conflicts(entry: Entry, copies: Copy[]): Promise<string[]> {
+  private async conflicts(entry: Entry): Promise<{ replaces: string[]; stays: string[] }> {
     const { item, files } = await this.version(entry.id);
-    return copies.flatMap((c) => planUpdate(entry.files, seen(this.work.readAt(entry.kind, c.target, bothPaths(entry, files))), item.files).refuse.map((path) => placeOf(entry.kind, c.target, path)));
+    const plans = entry.targets.map((target) => planAt(this.work.ws.root, entry.kind, target, entry.files, files, item.files));
+    return { replaces: plans.flatMap((p) => p.replaces), stays: plans.flatMap((p) => p.stays) };
   }
 
   private async named(what: string[], link: boolean): Promise<void> {
@@ -165,11 +178,13 @@ class Pull {
       if (options.keep) throw new Problem("usage", line`--keep is for a place that is linked already.`);
       const { item, files } = await this.exact(one);
       const to = options.to?.map((typed) => this.typedTarget(typed));
+      const skill = item.kind === "skill" ? skillName(files) : undefined;
+      const leaves = to && entry ? entry.targets.filter((t) => !to.some((n) => samePlace(n, t)) && !work.ws.fits(item, files, t, skill)) : [];
+      const linked = entry?.targets.filter((t) => !leaves.includes(t)) ?? [];
       const wanted = to ? { targets: to, guessed: false } : entry && !options.agent ? { targets: entry.targets, guessed: false } : work.ws.defaults(item, files, options.agent);
-      const news = wanted.targets.filter((t) => !entry?.targets.some((e) => samePlace(e, t)));
-      const targets = [...(entry?.targets ?? []), ...news];
+      const targets = [...linked, ...wanted.targets.filter((t) => !linked.some((e) => samePlace(e, t)))];
       const write = entry && entry.version !== item.version ? targets : wanted.targets.map((t) => targets.find((e) => samePlace(e, t))!);
-      await this.add(one.id, entry, targets, write, one, { places: to !== undefined, guessed: wanted.guessed });
+      await this.add(one.id, entry, targets, write, one, { places: to, guessed: wanted.guessed, leaves });
     }
   }
   private typedTarget(typed: string): string {
@@ -211,23 +226,29 @@ class Pull {
     }
     // What 4.x left there is the base: the pull may replace that file and no other one
     const main = item.files.find((f) => f.path === "SKILL.md") ?? item.files[0];
-    const known: Tracked[] = old.outcome === "pull" ? [withLocal({ ...main, executable: this.executableAt(entry.file) }, sha256(disk!))] : [];
+    const known: Tracked[] = old.outcome === "pull" ? [withLocal({ ...main, executable: main.executable && this.executableAt(entry.file) }, sha256(disk!))] : [];
     await this.add(item.id, { ...base, files: known }, [target], [target], found, { fresh: true, needsValues: entry.variables });
   }
   private executableAt(path: string): boolean { return this.work.ws.root.read(path)?.executable ?? false; }
 
   private async add(
     id: string, entry: Entry | null, targets: string[], write: string[], found: Found | null,
-    more: { places?: boolean; guessed?: boolean; mayReplace?: boolean; fresh?: boolean; needsValues?: boolean } = {}
+    more: { places?: string[]; guessed?: boolean; mayReplace?: boolean; fresh?: boolean; needsValues?: boolean; leaves?: string[] } = {}
   ): Promise<void> {
     const { item, files } = await this.version(id);
     if (entry && entry.kind !== item.kind) throw new Problem("tracking", line`${item.name} is of the kind ${item.kind}, and the tracking file says ${entry.kind}. Repair ${this.work.ws.tracking}, or take it back from git.`);
+    if (entry && !this.options.replace && serverState(entry, item) === "older") throw new Problem("conflict", olderText(item, entry));
     if ((entry?.filled || more.needsValues) && !this.options.values) throw new Problem("filled", line`${item.name} was written with values of your own. Give them again, for example lynxp pull ${targets[0]} --vars NAME=value.`);
     const skill = item.kind === "skill" ? skillName(files) : undefined;
+    const old = targets.filter((t) => entry?.targets.includes(t) && skill !== undefined && t.split("/").at(-1) !== skill);
+    if (old.length) {
+      const next = targets.map((t) => (old.includes(t) ? [...t.split("/").slice(0, -1), skill!].join("/") : t));
+      throw new Problem("no_place", line`The skill ${item.name} is called ${skill!} now, so ${listed(old)} is no place for it any more. Nothing was changed. To link it at its new place, run lynxp pull ${id} ${next.map((t) => `--to ${t}`).join(" ")}. The files that are here stay.`);
+    }
     for (const target of targets) this.work.ws.check(item, files, target, skill);
     this.jobs.push({
-      item, files, entry, fresh: more.fresh ?? entry === null, targets, write, guessed: more.guessed ?? false, unconfirmed: entry?.unconfirmed ?? false, mayReplace: more.mayReplace ?? entry === null,
-      named: { item: found?.byId ?? false, places: more.places ?? false, version: found?.version !== undefined },
+      item, files, entry, fresh: more.fresh ?? entry === null, targets, write, guessed: more.guessed ?? false, unconfirmed: entry?.unconfirmed ?? false, mayReplace: more.mayReplace ?? entry === null, leaves: more.leaves ?? [],
+      named: { item: found?.byId ?? false, places: more.places ?? [], version: found?.version !== undefined },
     });
   }
 
@@ -308,8 +329,7 @@ class Pull {
       throw new Problem("clash", line`${names.join(" and ")} would share ${listed(clash.paths)}. Nothing was changed. Pull one of them, or give it another place with --to.`, clash);
     }
 
-    const writes: Write[] = [];
-    const removals: Removal[] = [];
+    const changes = new Changes(ws.root);
     const question = new Question();
     const shown: Line[] = [];
     const answers: Parameters<Work["approve"]>[0] = [];
@@ -317,45 +337,31 @@ class Pull {
     const results: Pulled[] = [];
 
     for (const job of jobs) {
-      const { item, targets, write, entry, named } = job;
+      const { item, targets, write, entry, named, leaves } = job;
       // Without the login of a person nothing is theirs, whatever the server says
       const mine = item.mine && session.token !== null && session.from !== "link";
       const filled = options.values ? fill(job.files, options.values, (text) => work.tell(text)) : null;
       const files = filled ?? job.files;
       const next = item.files.map((f, i) => withLocal(f, sha256(files[i].data)));
-      const isFilled = next.some((f) => f.local !== undefined);
-      const replaces: string[] = [];
-      const removes: string[] = [];
-      const written: string[] = [];
-      const fresh: FileContent[] = [];
-      for (const target of write) {
-        const disk = work.readAt(item.kind, target, bothPaths(entry, files));
-        const there = seen(disk);
-        // A new place of a linked item holds nothing that the link covers
-        const base = entry && entry.targets.includes(target) ? entry.files : [];
-        const plan = planUpdate(base, there, next);
-        const digest = (path: string) => there.find((f) => f.path === path)?.sha256 ?? null;
-        const goes = new Set(next.map((f) => f.path));
-        for (const path of [...plan.write, ...plan.refuse.filter((p) => goes.has(p))]) {
-          const file = files.find((f) => f.path === path)!;
-          writes.push({ path: placeOf(item.kind, target, path), data: file.data, executable: file.executable, before: digest(path) });
-          written.push(placeOf(item.kind, target, path));
-          if (!fresh.includes(file)) fresh.push(file);
-        }
-        replaces.push(...plan.refuse.map((p) => placeOf(item.kind, target, p)));
-        for (const path of [...plan.remove, ...plan.refuse.filter((p) => !goes.has(p))]) {
-          removals.push({ path: placeOf(item.kind, target, path), before: digest(path)! });
-          removes.push(placeOf(item.kind, target, path));
-        }
-      }
+      // A new place of a linked item holds nothing that the link covers
+      const plans = write.map((target) => changes.add(item.kind, target, entry?.targets.includes(target) ? entry.files : [], files, next, line`keep your files for the next push with lynxp pull ${target} --keep`));
+      const written = plans.flatMap((p) => p.writes.map((w) => w.path));
+      const removes = plans.flatMap((p) => p.removals.map((r) => r.path));
+      const replaces = plans.flatMap((p) => p.replaces);
+      const gone = plans.flatMap((p) => p.deletes);
+      const fresh = files.filter((file) => plans.some((p) => p.writes.some((w) => w.data === file.data)));
+      // The values may still lie in a copy that this pull does not write
+      const isFilled = next.some((f) => f.local !== undefined)
+        || (entry?.filled === true && targets.some((t) => !write.includes(t) && !sameBytes(work.readAt(item.kind, t, item.files.map((f) => f.path)), job.files)));
       const isWork = written.length > 0 || removes.length > 0;
+      const isNamed = (t: string) => named.item && named.places.some((n) => samePlace(n, t));
       const title = titleOf(item, item.version);
       const about: Line[] = [];
 
       if (isWork) {
         const agreed = write.map((t) => work.approval(item.id, t));
         // The place came with the repository, and nobody here said yes to it
-        const unknown = entry && !job.unconfirmed && !(named.item && named.places) ? write.filter((t, i) => entry.targets.includes(t) && !agreed[i].receive) : [];
+        const unknown = entry && !job.unconfirmed ? write.filter((t, i) => entry.targets.includes(t) && !agreed[i].receive && !isNamed(t)) : [];
         const changes = agreed.map((a) => changeOf(a.agreed ?? null, item.version));
         const change = changes.find((c) => c === "first") ?? changes.find((c) => c === "newer") ?? "none";
         const skill = item.kind === "skill" ? skillName(job.files) : undefined;
@@ -364,7 +370,7 @@ class Pull {
         // Someone who agrees to files of others sees all of them, not only the new ones
         about.push(line`${title}${mine ? "" : `, from someone else on ${session.origin}`}, to ${listed(write)}:`, ...describe(item.kind, consent.includes("ask") ? files : fresh).lines);
         if (unknown.length) question.need(line`  ${title} is linked by a file of this folder. This machine never agreed that it writes to ${listed(unknown)}.`,
-          line`Name the item and its place: lynxp pull ${item.id} --to ${unknown[0]}.`);
+          line`Name the item and each place: lynxp pull ${item.id} ${write.map((t) => `--to ${t}`).join(" ")}.`);
         if (consent.includes("ask")) question.need(line`  ${title} belongs to someone else, and programs run or follow what lies there.${change === "newer" ? " You agreed to another version of it." : ""}`,
           line`To install files of someone else, name the exact version: lynxp pull ${session.from === "link" ? "<share link> " : ""}${item.id}@${item.version} --allow-commands.`);
         if (job.unconfirmed) question.need(line`  ${title} was linked by version 4. This is the first write from that link.`, line`Run this command in a terminal once, because a link of version 4 needs a yes.`);
@@ -373,9 +379,11 @@ class Pull {
           if (!job.mayReplace) throw new Problem("conflict", line`${item.name}: ${fileList(replaces)} would be replaced, and the link does not cover what is in there. Nothing was changed. To replace, use --replace.`);
           question.need(line`  This replaces files that are here already: ${fileList(replaces)}.`, line`To replace files that are there, use --replace.`);
         }
-        const gone = removes.filter((p) => !replaces.includes(p));
         if (gone.length && !options.yes) question.need(line`  The new version no longer has ${fileList(gone)}. ${gone.length === 1 ? "It is" : "They are"} deleted here.`, line`To delete files that the new version no longer has, use --yes.`);
       }
+      if (leaves.length && !options.yes) question.need(line`  ${title} got another name, so its link moves from ${listed(leaves)} to ${listed(targets)}. The files at ${listed(leaves)} stay as they are, without a link.`, line`To move the link, use --yes.`);
+      // What an option agreed to is still named
+      if (replaces.length && options.replace) work.tell(line`This replaces what was changed here: ${listed(replaces)}.`);
       shown.push(...about);
       const { unconfirmed: _, filled: __, ...kept } = entry ?? { unconfirmed: undefined, filled: undefined };
       const stays = entry && !isWork && entry.unconfirmed;
@@ -384,19 +392,22 @@ class Pull {
         targets, files: next, ...(isFilled && { filled: true as const }), ...(stays && { unconfirmed: true as const }),
       });
       // Someone's own item may also be sent from here. An item of others is only received
+      if (!isWork && !job.fresh) answers.push({ id: item.id, targets: write.filter(isNamed), approval: { receive: true } });
       if (isWork || job.fresh) answers.push({ id: item.id, targets: write, approval: { receive: true, ...(mine && (job.fresh || !entry) && { send: true as const }), ...(!mine && { agreed: item.version }) } });
       results.push({ id: item.id, name: item.name, kind: item.kind, version: item.version, targets, result: job.fresh ? "installed" : isWork ? "updated" : "unchanged", written, removed: removes });
     }
 
     await question.settle(work, line`Write these files?`, shown);
     after.forEach((entry) => work.put(entry));
-    await work.write(writes, removals);
+    await work.write(changes.writes, changes.removals);
     if (answers.length) work.approve(answers);
     this.out.push(...results);
   }
 }
 
-const bothPaths = (entry: Entry | null, files: { path: string }[]) => [...new Set([...(entry?.files ?? []), ...files].map((f) => f.path))];
+const sameBytes = (here: FileContent[], there: FileContent[]) => there.every((f) => here.some((h) => h.path === f.path && Buffer.from(h.data).equals(f.data)));
+const olderText = (at: { name: string; version: number }, entry: Entry): Line =>
+  line`${at.name}: the server has version ${at.version}, and this folder has version ${entry.version}. The server went back, or somebody changed the tracking file. Compare with lynxp diff ${entry.targets[0]}. Then lynxp pull ${entry.targets[0]} --keep links your files to version ${at.version} for the next push, and --replace takes the server's files.`;
 const changedIn = (copies: Copy[]) => [...new Set(copies.flatMap((c) => c.states.filter((s) => s.state === "changed" || s.state === "missing").map((s) => s.path)))];
 /** The copy that a pull most likely has to write: one that is gone or changed. */
 const worst = (copies: Copy[]) => (copies.find((c) => c.states.every((s) => s.state === "missing")) ?? copies.find((c) => c.states.some((s) => s.state !== "unchanged")) ?? copies[0]).target;

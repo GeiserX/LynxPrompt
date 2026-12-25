@@ -1,5 +1,7 @@
 // @vitest-environment node
+import * as fs from "node:fs";
 import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import client from "../../spec/client.json";
 import installPaths from "../../spec/install-paths.json";
@@ -9,9 +11,11 @@ import { isId, type Item } from "../../packages/client/src/api";
 import { moveOf, oldChecksum, readOldTracking } from "../../packages/client/src/old";
 import { proposePlace, Workspace } from "../../packages/client/src/places";
 import { Problem } from "../../packages/client/src/problem";
+import { check } from "../../packages/client/src/look";
 import { judgeServer } from "../../packages/client/src/server";
 import { forCi, visible } from "../../packages/client/src/text";
-import { changeOf, clashes, consentFor, decide, planUpdate, readTracking, trackingText, type Entry } from "../../packages/client/src/tracking";
+import { changeOf, clashes, consentFor, decide, planUpdate, readTracking, serverState, trackingText, type Entry } from "../../packages/client/src/tracking";
+import { put } from "./serve";
 
 // Every case of spec/ that is about a client.
 
@@ -42,7 +46,7 @@ describe("tracking.json", () => {
   it.each(v5.states.rows)("$local here, $server on the server", (row) => {
     const means: Record<string, string> = {
       "nothing": "nothing", "nothing, and say that the files are changed": "say changed", "write the new version": "write", "write the files again": "write",
-      "refuse and name the files": "refuse", "refuse and name every copy": "refuse copies", "nothing, and say so": "say gone", "refuse, and say so": "refuse gone",
+      "refuse and name the files": "refuse", "refuse and name every copy": "refuse copies", "nothing, and say so": "say gone", "refuse, and say so": "refuse gone", "refuse, and say how to go on": "refuse older",
       "refuse: a missing item is not a deletion": "refuse missing", "save with `version` as base": "save",
       "write the server's version over the named copy, after asking": "write named", "write the new version to every copy, after asking for each changed one": "write all",
       "save the named copy with `version` as base, then write the saved version to the other copies": "save named",
@@ -54,6 +58,9 @@ describe("tracking.json", () => {
         if (named) expect(decide(command, local as any, row.server as any, true), `${command} with a target`).toBe(means[named]);
       }
     }
+  });
+  it("tells an older version on the server from a newer one", () => {
+    expect([null, 1, 2, 3].map((version) => serverState({ version: 2 }, version === null ? null : { version }))).toEqual(["gone", "older", "same", "newer"]);
   });
   it.each(v5.updates.cases as any[])("update: $name", (c) => expect(planUpdate(c.tracked, c.disk, c.next, true)).toEqual(c.expect));
 
@@ -68,6 +75,19 @@ describe("tracking.json", () => {
 });
 
 describe("install-paths.json", () => {
+  it("finds what lies in the folders of a person on Windows, under one name each", () => {
+    const home = fs.realpathSync.native(fs.mkdtempSync(join(tmpdir(), "lynxp-places-")));
+    try {
+      const APPDATA = join(home, "AppData", "Roaming");
+      put(home, { "AppData/Roaming/Zed/AGENTS.md": "x", "AppData/Roaming/devin/AGENTS.md": "x", ".codex/AGENTS.md": "x", ".agents/skills/tidy/SKILL.md": "---\nname: tidy\ndescription: d\n---\n" });
+      const env = { USERPROFILE: home, HOME: home, APPDATA };
+      expect(check({ cwd: home, user: true }, env, "win32").map((c) => [c.target, c.problems]).sort()).toEqual([["%APPDATA%/Zed/AGENTS.md", []], ["%APPDATA%/devin/AGENTS.md", []], ["~/.agents/skills/tidy", []], ["~/.codex/AGENTS.md", []]]);
+      const ws = Workspace.open(home, true, env, "win32");
+      for (const typed of ["%APPDATA%/Zed/AGENTS.md", "~/AppData/Roaming/Zed/AGENTS.md", join(APPDATA, "Zed", "AGENTS.md")]) expect(ws.target(typed), typed).toBe("%APPDATA%/Zed/AGENTS.md");
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
   it.each(installPaths.plans)("plan of $items.length items", ({ items, clash }) => expect(clashes(items).ids).toEqual(clash));
   it.each(installPaths.defaults.unknownInstructions.examples)("proposes a place for $file", ({ file: name, proposes }) => expect(proposePlace("instructions", name)).toBe(proposes));
 

@@ -1,13 +1,13 @@
 import { manifestOf, reviewOf, type FileContent, type Finding, type Kind } from "../../core/src";
 import { Api, type Item, type Summary } from "./api";
-import { sha256, untilWritten, type Removal, type Write } from "./files";
+import { beforeOf, type Before, type Removal, type Write } from "./files";
 import { openSession, type Context, type Session } from "./login";
 import { beforeAsking, moveOf, newIdOf, OLD_TRACKING, readOldTracking, type Moved, type OldEntry } from "./old";
-import { Workspace } from "./places";
+import { samePlace, Workspace } from "./places";
 import { isProblem, Problem } from "./problem";
 import type { Approval } from "./settings";
 import { count, line, listed, sizeOf, type Line } from "./text";
-import { compare, placeOf, readTracking, seen, trackingText, type Entry, type FileState } from "./tracking";
+import { clashes, compare, pathsOf, placeOf, readTracking, seen, trackingText, type Entry, type FileState } from "./tracking";
 
 // What pull, push, status and diff share: one session, one folder, its links
 // and the answers that the person gave before.
@@ -19,7 +19,8 @@ export type Old = Moved & { entry: OldEntry; server: { item: Item; files: FileCo
 
 export class Work {
   entries: Entry[] = [];
-  private written: string | null = null;
+  /** The tracking file as this command read it. */
+  private read: { text: string; before: Before } | null = null;
   private constructor(readonly context: Context, readonly session: Session, readonly ws: Workspace) {}
 
   static async open(context: Context, where: Where, session?: Session): Promise<Work> {
@@ -27,8 +28,8 @@ export class Work {
     const work = new Work(context, session ?? (await openSession(context)), ws);
     const file = ws.root.read(ws.tracking);
     if (file) {
-      work.written = sha256(file.data);
-      work.entries = readTracking(Buffer.from(file.data).toString("utf8"), work.session.origin, ws.tracking).items;
+      work.read = { text: Buffer.from(file.data).toString("utf8"), before: beforeOf(file)! };
+      work.entries = readTracking(work.read.text, work.session.origin, ws.tracking).items;
     }
     return work;
   }
@@ -51,11 +52,21 @@ export class Work {
       return { target, files, junk, states: compare(entry.files, seen(files)) };
     });
   }
+  /** The files that lie at these paths, each once and with the name that the disk has for it. */
   readAt(kind: Kind, target: string, paths: string[]): FileContent[] {
-    return paths.flatMap((path) => {
-      const file = this.ws.root.read(placeOf(kind, target, path));
-      return file ? [{ ...file, path }] : [];
-    });
+    const { root } = this.ws;
+    if (kind !== "skill") {
+      const { file } = root.look(target);
+      return file ? [{ ...file, path: paths[0] }] : [];
+    }
+    const found = new Map<string, FileContent>();
+    for (const path of paths) {
+      const { file } = root.look(placeOf(kind, target, path));
+      if (!file) continue;
+      const name = root.spelled(file.path, path.split("/").length).slice(target.length + 1);
+      if (!found.has(name)) found.set(name, { ...file, path: name });
+    }
+    return [...found.values()];
   }
 
   // ---- what the server has
@@ -106,6 +117,18 @@ export class Work {
     return old;
   }
 
+  /** Whether version 4 filled values into the file at this place. */
+  filledBefore(target: string): boolean {
+    const file = this.ws.place === "project" ? this.ws.root.read(OLD_TRACKING) : null;
+    return file !== null && readOldTracking(Buffer.from(file.data).toString("utf8")).some((e) => e.variables && (samePlace(e.file, target) || samePlace(e.file, `${target}/SKILL.md`)));
+  }
+
+  /** Stops before places are linked that one tracking file cannot hold. `more` are the ones that a command is about to add, by what the person calls them. */
+  noClash(more: { id: string; paths: string[] }[] = []): void {
+    const clash = clashes([...this.entries.filter((e) => !more.some((m) => m.id === e.id)).map((e) => ({ id: e.id, paths: pathsOf(e, e.files) })), ...more]);
+    if (clash.ids.length) throw new Problem("clash", line`${clash.ids.join(" and ")} would share ${listed(clash.paths)} on some disks. Nothing was changed. Move one of them, or give both folders the same capitals.`, clash);
+  }
+
   put(entry: Entry): void {
     const at = this.entries.findIndex((e) => e.id === entry.id);
     if (at < 0) this.entries.push(entry);
@@ -138,12 +161,13 @@ export class Work {
 
   /** Writes files, and the tracking file last. */
   async write(writes: Write[], removals: Removal[] = []): Promise<void> {
-    const text = Buffer.from(trackingText(this.session.origin, this.entries));
-    const changed = sha256(text) !== this.written && (this.entries.length > 0 || this.written !== null);
-    if (!writes.length && !removals.length && !changed) return;
-    const last = changed ? { path: this.ws.tracking, data: text, executable: false, before: this.written } : undefined;
-    const { stopped } = await untilWritten(() => this.ws.root.write(writes, removals, last));
-    if (changed) this.written = sha256(text);
+    this.noClash();
+    const text = trackingText(this.session.origin, this.entries);
+    if (!writes.length && !removals.length && (text === this.read?.text || (!this.entries.length && !this.read))) return;
+    const last = { path: this.ws.tracking, data: Buffer.from(text), executable: this.read?.before.executable ?? false, before: this.read?.before ?? null };
+    // Also when it stays the same: it tells whether another command changed the links meanwhile
+    const { stopped } = await this.ws.root.update(writes, removals, last);
+    this.read = { text, before: beforeOf(last)! };
     if (stopped) throw new Problem("stopped", line`Stopped. The update that was running is complete: ${listed([...writes, ...removals].map((w) => w.path))}.`);
   }
 
@@ -178,13 +202,17 @@ export function oldText(file: string, outcome: Moved["outcome"]): Line {
 export class Question {
   readonly about: Line[] = [];
   private readonly without: Line[] = [];
-  /** `without`: how a script says yes. */
-  need(about: Line | Line[], without: Line): void {
+  private firm = false;
+  /** `without`: how a script says yes. `firm`: a general `--yes` does not count as one. */
+  need(about: Line | Line[], without: Line, firm = false): void {
     this.about.push(...[about].flat());
     if (!this.without.includes(without)) this.without.push(without);
+    this.firm ||= firm;
   }
-  async settle(work: Work, ask: Line, context: Line[]): Promise<void> {
+  /** With `yes`, what it agreed to is told and not asked. */
+  async settle(work: Work, ask: Line, context: Line[], yes = false): Promise<void> {
     if (!this.without.length) return;
+    if (yes && !this.firm) return this.about.forEach((text) => work.tell(text));
     const answer = await work.context.ui.ask(ask, [...context, ...this.about]);
     if (answer) return;
     if (answer === false) throw new Problem("declined", line`Nothing was changed.`);

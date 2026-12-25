@@ -310,6 +310,20 @@ describe("the command line", () => {
     const { m, folder } = machine("http://localhost:9");
     expect(await m.run(folder, ["pull", "--nope", "--json"])).toMatchObject({ status: 2, json: { ok: false, error: { code: "usage" } } });
     expect(await m.run(folder, ["--help"])).toMatchObject({ status: 0, err: "" });
+    for (const args of [["check", "--help", "--json"], ["--help", "--json"], ["--json", "help", "check"]]) {
+      expect(await m.run(folder, args), args.join(" ")).toMatchObject({ status: 0, err: "", json: { ok: true, help: expect.stringContaining("Usage: lynxp") } });
+    }
+    expect(await m.run(folder, ["--version", "--json"])).toMatchObject({ status: 0, json: { ok: true, version: expect.stringMatching(/^\d+\.\d+\.\d+/) } });
+  });
+
+  it("does not call files missing that it could not read", async () => {
+    const s = await server(library([text("SKILL.md", "---\nname: tidy\ndescription: d\n---\n"), text("bin", "x")], { kind: "skill", name: "tidy" }));
+    const { m, folder } = machine(s.url);
+    expect(await m.run(folder, ["pull", ID])).toMatchObject({ status: 0 });
+    put(folder, { ".agents/skills/tidy/large": Buffer.alloc(5_000_001) });
+    const got = await m.run(folder, ["check", "--json"]);
+    expect(got.status).toBe(1);
+    expect(got.json.places[0].problems).toEqual([expect.stringContaining("is larger than 5000000 bytes")]);
   });
 
   it("checks files without the network", async () => {
