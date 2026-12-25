@@ -149,7 +149,7 @@ items/<item id>/versions/<number>/…   the files, with their execute bit
 
 The names on the right are schemas in [openapi.yaml](openapi.yaml). Everything comes from one snapshot, so a save during the export is in it completely or not at all. The server holds one version in memory at a time. With `versions=current` only the current version of each item is in it, files and entry alike.
 
-When something fails on the way, the server breaks the stream off before the end record. A client that finds no end record, or files that differ from a manifest, says that the export is incomplete. Tokens, sessions, linked sign-ins and hashes of credentials are never in it.
+When something fails on the way, the server breaks the stream off before the end record. It does the same when the client takes nothing for 30 seconds, or when the export takes longer than 15 minutes. A client that finds no end record, or files that differ from a manifest, says that the export is incomplete. Tokens, sessions, linked sign-ins and hashes of credentials are never in it.
 
 ## Limits
 
