@@ -653,6 +653,18 @@
       "expect": { "files": [{ "path": "SKILL.md", "executable": false }, { "path": "a.md", "executable": false }] }
     },
     {
+      "name": "the ZIP64 locator names another disk",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" }
+        ],
+        "zip64": true,
+        "locatorDisk": 1
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "not_a_zip" } }
+    },
+    {
       "name": "the directory has another order",
       "use": "create",
       "recipe": {

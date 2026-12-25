@@ -2,13 +2,15 @@
 // ones are never stored: a test builds them in memory from the recipe.
 //
 // Recipe:  { entries, prefixHex?, suffixHex?, comment?, cutBytes?, disk?,
-//            entryCountClaim?, diskCountClaim?, reversedDirectory?, zip64? }
+//            entryCountClaim?, diskCountClaim?, reversedDirectory?, zip64?,
+//            locatorDisk? }
 //   suffixHex          bytes after the end record
 //   disk               the disk number in the end record
 //   entryCountClaim    another count in both count fields of the end record
 //   diskCountClaim     another count for this disk only
 //   reversedDirectory  the directory lists the entries from last to first
 //   zip64              sizes, offsets and count stand in ZIP64 records only
+//   locatorDisk        the disk number in the ZIP64 locator
 // Entry:   { name | nameHex, times?, text? | hex? | repeat? | zip?, method?,
 //            mode?, claimSize?, encrypted?, wrongCrc?, localName?,
 //            unicodeName?, unicodeIn?, timestamp?, overlapsFirst?,
@@ -114,7 +116,7 @@ export function buildZip(recipe) {
   const comment = Buffer.from(recipe.comment ?? "", "utf8");
   const wideEnd = recipe.zip64
     ? [hex("504b0606"), u64(44), u16(45), u16(45), u32(0), u32(0), u64(count), u64(count), u64(directory.length), u64(offset),
-       hex("504b0607"), u32(0), u64(offset + directory.length), u32(1)]
+       hex("504b0607"), u32(recipe.locatorDisk ?? 0), u64(offset + directory.length), u32(1)]
     : [];
   const end = [
     hex("504b0506"), u16(recipe.disk ?? 0), u16(recipe.disk ?? 0),

@@ -195,7 +195,7 @@ export function readZip(zip: Buffer, use: "create" | "edit", kind?: string): Rea
   let directoryEnd = end;
   if (end >= 76 && zip.readUInt32LE(end - 20) === 0x07064b50) {
     directoryEnd = Number(zip.readBigUInt64LE(end - 12));
-    if (directoryEnd !== end - 76 || zip.readUInt32LE(directoryEnd) !== 0x06064b50 || zip.readUInt32LE(end - 4) > 1) throw refuse("not_a_zip");
+    if (directoryEnd !== end - 76 || zip.readUInt32LE(directoryEnd) !== 0x06064b50 || zip.readUInt32LE(end - 16) !== 0 || zip.readUInt32LE(end - 4) > 1) throw refuse("not_a_zip");
     [disk, startDisk] = [16, 20].map((at) => zip.readUInt32LE(directoryEnd + at));
     [here, count, length, start] = [24, 32, 40, 48].map((at) => Number(zip.readBigUInt64LE(directoryEnd + at)));
   }
@@ -372,12 +372,16 @@ export function mayInstall(where: "project" | "user", kind: string, path: string
   const relative = path.replace(/^(~|%APPDATA%)\//, "");
   if (pathRule(relative) !== null || isJunk(relative)) return false;
   if (where === "user" && relative === path) return false;
-  if (skill !== undefined && !new RegExp(KINDS.skillName).test(skill)) return false;
+  if (skill !== undefined && !(new RegExp(KINDS.skillName).test(skill) && skill.length <= KINDS.skillNameCharacters)) return false;
   if (path.startsWith("~/.claude/skills/synced/")) return false;
   return GROUPS.filter((g) => g.kind === kind && !(where === "user" && kind === "mcp")).some((g) =>
     (where === "project" ? g.project : [...g.user, ...(windows ? (g.userOnWindows ?? []) : [])]).some((p) => matchesPattern(p, path, skill))
   );
 }
+
+/** What a client proposes for an `instructions` item whose place nobody knows. */
+export const proposedPlace = (file: string): string | null =>
+  [file, ...readJson("install-paths.json").defaults.unknownInstructions.folders.map((f: string) => `${f}/${file}`)].find((p) => mayInstall("project", "instructions", p)) ?? null;
 
 /** The ids of items that cannot be installed together. */
 export function clashes(items: { id: string; paths: string[] }[]): string[] {
@@ -537,7 +541,7 @@ export function findFacts(kind: string, files: ReadFile[]): Finding[] {
     const content = text(data);
     add("executable", executable);
     add("binary", content === null);
-    add("script", FACTS.scriptEndings.some((e: string) => path.toLowerCase().endsWith(e)) || data.subarray(0, 2).toString("latin1") === "#!");
+    add("script", FACTS.scriptEndings.some((e: string) => path.toLowerCase().endsWith(e)) || (content !== null && data.subarray(0, 2).toString("latin1") === "#!"));
     if (content === null) continue;
     const has = (value: unknown, key: string) => typeof value === "object" && value !== null && key in value;
     let head: unknown;
@@ -649,9 +653,9 @@ export function newAddresses(old: (string | null)[]): (string | null)[] {
 
 type SignInConfig = { mail: boolean; providers: string[]; sso?: boolean };
 export function signInResult(account: { mail: "unique" | "shared" | null; providers: string[] }, source: SignInConfig, target: SignInConfig) {
-  const way = (c: SignInConfig) => (account.mail === "unique" && (c.mail || c.sso === true)) || account.providers.some((p) => c.providers.includes(p));
-  if (!way(source)) return "unreachable_before";
-  return way({ mail: target.mail, providers: target.providers }) ? "ok" : "lost";
+  const linked = (c: SignInConfig) => account.providers.some((p) => c.providers.includes(p));
+  if (!linked(source) && !(account.mail !== null && (source.mail || source.sso === true))) return "unreachable_before";
+  return linked(target) || (account.mail === "unique" && target.mail) ? "ok" : "lost";
 }
 export const mayGoOn = (lost: number, accepted: number | null) => lost === 0 ? accepted === null || accepted === 0 : accepted === lost;
 

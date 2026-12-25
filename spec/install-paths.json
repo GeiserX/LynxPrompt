@@ -2,7 +2,7 @@
   "about": "The only paths a client may write, per kind and agent, in a project and with `-g`. A path that matches nothing here is refused. Every pattern was read in the vendor's public documentation named in `source` on the `checked` date.",
   "checked": "2026-12-25",
   "patterns": {
-    "<name>": "Exactly the `name` in the frontmatter of SKILL.md, which must match `skillName` in kinds.json.",
+    "<name>": "Exactly the `name` in the frontmatter of SKILL.md, which must match `skillName` in kinds.json and have at most `skillNameCharacters` characters.",
     "*": "One or more characters inside one segment.",
     "**/": "Any number of folders, also none. None of them starts with a dot. No folder of the path is `node_modules`, compared by the key of `paths.json`, so in any mix of capitals.",
     "/**": "At the end: any file below that folder whose path passes `paths.json`.",
@@ -22,7 +22,17 @@
   "defaults": {
     "skill": { "always": ".agents/skills/<name>/**", "whenPresent": { "claude-code": ".claude/skills/<name>/**" } },
     "other kinds": "`repositoryPath` and the file name, when the item has a `repositoryPath`. An empty one is the root of the project. When that place is not in this list, the item is for download only.",
-    "unknown": "`repositoryPath` is null: nobody knows the place. The client proposes the file name at the root for `instructions`, `.claude/agents/` for `agent` and `.mcp.json` for `mcp`, and asks. Without a terminal the command has to name the path.",
+    "unknown": "`repositoryPath` is null: nobody knows the place. The client proposes a place and asks: `.claude/agents/` for `agent`, `.mcp.json` for `mcp`, and for `instructions` the first of the root and the folders in `unknownInstructions` where this list allows the file name. When it allows none of them, the client asks for the path and proposes nothing. Without a terminal the command has to name the path.",
+    "unknownInstructions": {
+      "folders": [".cursor/rules", ".github", ".junie"],
+      "examples": [
+        { "file": "AGENTS.md", "proposes": "AGENTS.md" },
+        { "file": "item-1.mdc", "proposes": ".cursor/rules/item-1.mdc" },
+        { "file": "copilot-instructions.md", "proposes": ".github/copilot-instructions.md" },
+        { "file": "guidelines.md", "proposes": ".junie/guidelines.md" },
+        { "file": "item-1.md", "proposes": null }
+      ]
+    },
     "user": "With `-g` the person names the agent for every kind but `skill`.",
     "presence": {
       "claude-code": [".claude/", "CLAUDE.md", "~/.claude/"],
@@ -821,6 +831,7 @@
       "refused": [
         { "kind": "skill", "name": "tidy-notes", "path": ".agents/skills/other/SKILL.md" },
         { "kind": "skill", "name": "tidy-notes", "path": ".agents/skills/tidy-notes" },
+        { "kind": "skill", "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "path": ".agents/skills/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/SKILL.md" },
         { "kind": "skill", "name": "tidy-notes", "path": ".agents/skills/tidy-notes/../../../run.sh" },
         { "kind": "skill", "name": "tidy-notes", "path": ".agents/skills/tidy-notes/.git/hooks/pre-commit" },
         { "kind": "skill", "name": "tidy-notes", "path": "tidy-notes/SKILL.md" },

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import YAML from "yaml";
 import { buildZip } from "../../spec/archive-build.mjs";
 import {
-  applyEdit, canonicalManifest, checkMerged, changeOf, clashes, consent, planUpdate, readText, serverCheck, shown, GROUPS, isJunk, keyId, kindRule, mayInstall, matchesPattern, open, pathRule, readJson, readZip, Refused, setProblems, sha256, validManifest, byBytes, moveEntry, oldChecksum,
+  applyEdit, canonicalManifest, checkMerged, changeOf, clashes, consent, planUpdate, readText, serverCheck, shown, GROUPS, isJunk, keyId, kindRule, mayInstall, matchesPattern, open, pathRule, readJson, readZip, Refused, setProblems, sha256, validManifest, byBytes, moveEntry, oldChecksum, proposedPlace,
   type InstallGroup, type Manifest, type PathProblem,
 } from "./reference";
 
@@ -176,6 +176,10 @@ describe("install-paths.json", () => {
       for (const c of spec.examples[where].allowed) expect(mayInstall(where, c.kind, c.path, c.name, c.windows), c.path).toBe(true);
       for (const c of spec.examples[where].refused) expect(mayInstall(where, c.kind, c.path, c.name, c.windows), c.path).toBe(false);
     }
+  });
+
+  it("proposes a place that is allowed, or none", () => {
+    for (const c of spec.defaults.unknownInstructions.examples) expect(proposedPlace(c.file), c.file).toBe(c.proposes);
   });
 
   it("names a kind, a use and a public source for every group", () => {

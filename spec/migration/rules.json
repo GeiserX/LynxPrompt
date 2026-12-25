@@ -483,10 +483,9 @@
   "roles": { "USER": "user", "ADMIN": "user", "SUPERADMIN": "admin" },
   "signIn": {
     "rule": [
-      "Before and after are judged alike, each with its own configuration: the source configuration as it was at the copy, and the configuration that the new instance starts with.",
+      "Before and after are each judged with their own configuration: the source configuration as it was at the copy, and the configuration that the new instance starts with.",
       "A linked account of a provider is a way in when that configuration has the provider switched on. It signs in by its provider account id, whatever the state of its mail address. The rule about a verified primary address applies only when GitHub creates an account or is matched to one by mail.",
-      "An email address is a way in when that configuration sends mail links and the trimmed, lower-case address belongs to one account only.",
-      "Single sign-on of a team is a way in before, for an account whose address is unique. Version 5 does not have it.",
+      "Before, any non-null email address is a way in when the source sends mail links or has team single sign-on, because 4.x matched addresses with exact case. After, an email address is a way in only when the target sends mail links and the trimmed, lower-case address belongs to one account only.",
       "An account with a way in before and none after is `lost`. The job stops with `sign_in_lost`, gives the number and the ids, and goes on only when the operator names exactly that number.",
       "An account without a way in before does not stop the job. It counts as `unreachable_before`."
     ],
@@ -545,7 +544,7 @@
         "account": { "mail": "shared", "providers": [] },
         "source": { "mail": true, "providers": ["github"], "sso": false },
         "target": { "mail": true, "providers": ["github"] },
-        "result": "unreachable_before"
+        "result": "lost"
       },
       {
         "name": "nothing at all",
