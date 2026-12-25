@@ -11,6 +11,7 @@ Server, importer and clients are built against this folder. When code and contra
 | [manifest.md](manifest.md) | [manifest.json](manifest.json) | The file list of a version, and when two versions are equal |
 | [sealing.md](sealing.md) | [sealing.json](sealing.json), [database.json](database.json) | Encryption at rest, tables and columns |
 | [install-paths.md](install-paths.md) | [install-paths.json](install-paths.json) | The only paths a client may write |
+| [client.md](client.md) | [client.json](client.json) | Server address, approval, consent, writing files, screen text, exit codes |
 | [migration.md](migration.md) | [migration/](migration/) | From 4.x to 5 |
 | [tracking.md](tracking.md) | [tracking.json](tracking.json) | The tracking file of 4.x and of 5 |
 | [DECISIONS.md](DECISIONS.md) | | What the design left open, and what was chosen |
@@ -24,8 +25,8 @@ Server, importer and clients are built against this folder. When code and contra
 
 ## The test
 
-`npx vitest run tests/spec` checks the contract against itself, and against the Prisma schemas of 4.x: every table, every column and every value of `TemplateType` needs exactly one rule. `npm test` runs it too.
+`npx vitest run tests/spec` checks the contract against itself, and against the Prisma schemas and migrations of 4.x: every table, every column and every value of `TemplateType` needs exactly one rule. `npm test` runs it too.
 
 `tests/spec/reference.ts` holds small versions of the rules, only to prove that the examples are right. It is not product code, and no product code may import it.
 
-When the 4.x schemas leave `prisma/`, move them to a folder for the importer and change `OLD_SCHEMAS` in `tests/spec/migration.test.ts`. The check stays.
+When the 4.x schemas leave `prisma/`, move them to a folder for the importer and change `OLD_SCHEMAS` in `tests/spec/migration.test.ts`. Do the same with `publicRepositoryPath` of `src/lib/repository-path.ts`, which the import rules need. The check stays.

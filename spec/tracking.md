@@ -22,24 +22,33 @@ A tracking file tells a client which files on this machine came from which item.
   "server": "https://lynxprompt.example",
   "items": [
     { "id": "…", "kind": "skill", "version": 7,
+      "collectionId": "…", "updatedAt": "2026-01-05T10:00:00.000Z",
       "targets": [".agents/skills/tidy-notes", ".claude/skills/tidy-notes"],
-      "files": [{ "path": "SKILL.md", "size": 7, "sha256": "…", "executable": false }] }
+      "files": [{ "path": "SKILL.md", "size": 59, "sha256": "…", "executable": false }] }
   ]
 }
 ```
 
 - `version` is the base of the next push. A client never guesses it.
 - `files` is the manifest of that version, so a client sees local changes without asking the server.
-- `targets` name where the item lies. When a skill has two copies and they differ, pull and push refuse and name both.
+- `collectionId` is sent as `baseCollectionId` with a push. When the item was moved, the server refuses the push. The client then reads the item, shows where it is now, and asks before it records the new collection.
+- `updatedAt` only tells the client to read the item again. A rename never makes a push conflict.
+- `targets` name where the item lies. A client never moves files by itself. When the place that the server names has changed, or a skill has another `name`, the client says so and the person links the item again.
 - The file holds no token, no item name and no variable value.
 
 The file comes with a repository, so a client does not trust it:
 
+- An entry needs the approval of this machine, for pull and for push. See [client.md](client.md#approval-of-a-link).
+- Kind, and the name of a skill, come from the server and not from this file.
 - `targets` must pass [install-paths.json](install-paths.json).
 - `server` must be the server the client is set up for. Otherwise the client stops. It never sends a token to the address in this file.
 - A file that cannot be parsed, or has another `format`, stops the client. It is never treated as empty and never overwritten.
 
-`v5.states` in the data file says what `pull` and `push` do for every combination of local and server state.
+`v5.states` in the data file says what `pull` and `push` do for every combination of local and server state. An item that is missing from a list is read by its id before the client calls it gone.
+
+When the copies of one item differ, pull and push refuse and name every copy. The way out is to name one target in the command. A push then saves that copy and brings the others up to date. A pull replaces it with the server's version.
+
+A pull removes a file only when the new version no longer has it, the link tracks it, it is unchanged, and the person agrees. Files that the link does not track stay. `v5.updates` has the cases. The tracking file is written last, after all files are in place.
 
 ## From 4 to 5
 
@@ -53,7 +62,7 @@ A 5.x client looks at `.lynxprompt/blueprints.yml` on `status`, `pull`, `push` a
 | 4 | `install-paths.json` does not allow the path for the kind | `no_place` |
 | 5 | `<file>.remote` exists | `settle` |
 | 6 | The file is gone | `missing` |
-| 7 | The item is already linked at another path | `place` when the link has one file and this file has the same bytes as that copy, else `choose` |
+| 7 | The item is already linked at another path | `place` when the link has one file, its first copy is unchanged, neither side has variables, and this file has the same bytes. Else `choose` |
 | 8 | Without variables: file and server text have the same old checksum. With variables: file and server are both as 4.x left them | `same` |
 | 9 | The file is as 4.x left it | `pull` |
 | 10 | Variables were filled in | `choose` |
@@ -64,8 +73,11 @@ A 5.x client looks at `.lynxprompt/blueprints.yml` on `status`, `pull`, `push` a
 
 For a skill the path is `<folder>/<name>/SKILL.md`, where `<name>` is the `name` that a YAML parser reads from the server's `SKILL.md`. The link names the folder, for a second place too. An old link knows only that one file. When the item has more files now, its text counts as changed on the server.
 
-`place` adds the path, or the folder of a skill, to the link that exists. `same` and `push` make a link to the current version at once, because the comparison has just shown what it is. The link has `unconfirmed: true`. Before the first write from such a link, in either direction, the client shows the comparison and asks once. Then it removes the mark. Without a terminal it refuses. The other outcomes make no link until the person has chosen.
+A `blueprints.yml` that cannot be read stops the move, and neither file is changed.
+
+`place` adds the path, or the folder of a skill, to the link that exists, and marks the link `unconfirmed` again. `same` and `push` make a link to the current version at once, because the comparison has just shown what it is. The link has `unconfirmed: true`. Before the first write from such a link, in either direction, the client shows the comparison and asks once. Then it removes the mark. Without a terminal it refuses. The other outcomes make no link until the person has chosen.
 
 - When the bytes on disk differ only in line ends or white space at the ends, the entry keeps the digest of the file as `local`. So the file does not look changed.
+- 4.x did not record the execute bit. It comes from the manifest of the server.
 - A link with filled-in variables has `filled: true`. The values are not copied, and push refuses such an item.
 - The client never changes or deletes `blueprints.yml`. An entry without a link is named by `status` and nothing else happens to it.

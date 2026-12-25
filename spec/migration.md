@@ -23,7 +23,14 @@ The report holds counts, listed under `report` in rules.json. It names rows by i
 
 ## The comparison
 
-It compares records by their keys: every row, its owner, collection, kind, file path, size, mode, exact bytes, note, dates and version number, every sealed value after opening it, and every export record and uploaded file. A missing, extra, repeated or misplaced record is `comparison_failed`. Equal totals are not enough. Zip bytes, nonces, sealed bytes and `Instance.readyAt` are never compared, because they differ in every run.
+It compares records by their keys:
+
+- Every row with its owner, collection, kind, version number and dates
+- Every file with its path, size, mode and exact bytes, and every note
+- Every sealed value after opening it
+- Every export record and every uploaded file
+
+A missing, extra, repeated or misplaced record is `comparison_failed`. Equal totals are not enough. Zip bytes, nonces, sealed bytes and `Instance.readyAt` are never compared, because they differ in every run.
 
 ## Run it again
 
@@ -81,7 +88,14 @@ Sessions, mail links and passkeys end. The job stops when accounts would lose th
 - Owner exports for two accounts, the operator export, and uploaded files, used and unused
 - `Instance` with `startedAs`, `signupOpen` and the report
 
-It also has cases that must fail: two owners swapped, two notes swapped, two variables swapped, a missing `Account`, a target that is a source under another address, a wrong data key, an extra row, and a run that was interrupted and started again. A second run after the first user has saved must refuse the target.
+It also has cases that must fail:
+
+- Two owners, two notes or two variables swapped
+- A missing `Account`, or an extra row
+- A target that is a source under another address
+- A wrong data key
+
+One case interrupts a run and starts again with an empty target, and must succeed. A second run after the first user has saved must refuse the target.
 
 ## Going back
 

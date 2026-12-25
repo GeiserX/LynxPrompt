@@ -1,0 +1,157 @@
+{
+  "about": "What every client does besides the API: command line, editor extension, GitHub Action and MCP server. `client.md` explains it. Every list of cases is a test for each client.",
+  "exitCodes": {
+    "0": "Clean: done, or nothing to do.",
+    "1": "`check` and `status` found differences.",
+    "2": "The command failed, or stopped at a choice that nobody made."
+  },
+  "server": {
+    "rule": "`ok`: used as it is. `ask`: only after the person confirmed this server on this machine. `refused`: never. The origin is what the URL parser of the platform gives.",
+    "cases": [
+      { "address": "https://lynxprompt.example", "expect": "ok" },
+      { "address": "https://lynxprompt.example:8443", "expect": "ok" },
+      { "address": "http://localhost:3000", "expect": "ok" },
+      { "address": "http://127.0.0.1:3000", "expect": "ok" },
+      { "address": "http://[::1]:3000", "expect": "ok" },
+      { "address": "http://192.168.0.10:3000", "expect": "ask" },
+      { "address": "http://10.0.0.5", "expect": "ask" },
+      { "address": "http://100.64.0.7", "expect": "ask" },
+      { "address": "http://[fd00::5]", "expect": "ask" },
+      { "address": "http://server.local", "expect": "ask" },
+      { "address": "http://server", "expect": "ask" },
+      { "address": "http://lynxprompt.example", "expect": "refused" },
+      { "address": "http://localhost.lynxprompt.example", "expect": "refused" },
+      { "address": "http://192.168.0.10.lynxprompt.example", "expect": "refused" },
+      { "address": "http://172.32.0.1", "expect": "refused", "why": "Outside the private range." },
+      { "address": "ftp://lynxprompt.example", "expect": "refused" },
+      {
+        "address": "https://user@lynxprompt.example",
+        "expect": "refused",
+        "why": "An address holds no name or password."
+      },
+      { "address": "lynxprompt.example", "expect": "refused" }
+    ]
+  },
+  "consent": {
+    "rule": "Before files are written. `mine` comes from the server, `group` is the `what` of the group in `install-paths.json` that takes the path. `change` is `first`, `newer` or `none`. `exact` means that the command names the version and has `--allow-commands`.",
+    "cases": [
+      {
+        "what": "own skill",
+        "mine": true,
+        "kind": "skill",
+        "group": "skill",
+        "change": "first",
+        "terminal": false,
+        "exact": false,
+        "expect": "go"
+      },
+      {
+        "what": "own MCP file",
+        "mine": true,
+        "kind": "mcp",
+        "group": "mcp",
+        "change": "newer",
+        "terminal": false,
+        "exact": false,
+        "expect": "go"
+      },
+      {
+        "what": "someone's skill",
+        "mine": false,
+        "kind": "skill",
+        "group": "skill",
+        "change": "first",
+        "terminal": true,
+        "exact": false,
+        "expect": "ask"
+      },
+      {
+        "what": "someone's skill, new version",
+        "mine": false,
+        "kind": "skill",
+        "group": "skill",
+        "change": "newer",
+        "terminal": true,
+        "exact": false,
+        "expect": "ask"
+      },
+      {
+        "what": "someone's skill, nothing new",
+        "mine": false,
+        "kind": "skill",
+        "group": "skill",
+        "change": "none",
+        "terminal": true,
+        "exact": false,
+        "expect": "go"
+      },
+      {
+        "what": "someone's agent without a terminal",
+        "mine": false,
+        "kind": "agent",
+        "group": "agent",
+        "change": "first",
+        "terminal": false,
+        "exact": false,
+        "expect": "refuse"
+      },
+      {
+        "what": "someone's agent, exact version named",
+        "mine": false,
+        "kind": "agent",
+        "group": "agent",
+        "change": "first",
+        "terminal": false,
+        "exact": true,
+        "expect": "go"
+      },
+      {
+        "what": "someone's instructions",
+        "mine": false,
+        "kind": "instructions",
+        "group": "instructions",
+        "change": "first",
+        "terminal": false,
+        "exact": false,
+        "expect": "go"
+      },
+      {
+        "what": "someone's command file",
+        "mine": false,
+        "kind": "instructions",
+        "group": "command",
+        "change": "first",
+        "terminal": true,
+        "exact": false,
+        "expect": "ask"
+      },
+      {
+        "what": "someone's Codex agent file",
+        "mine": false,
+        "kind": "instructions",
+        "group": "agent",
+        "change": "newer",
+        "terminal": false,
+        "exact": false,
+        "expect": "refuse"
+      }
+    ]
+  },
+  "output": {
+    "rule": "For every text that comes from the server or from a repository. A control character, or a character of `path_hidden_character`, is shown as `\\u{hex}`. A normal space stays. In a CI log `::` becomes `: :` and `##[` becomes `## [`.",
+    "cases": [
+      { "text": "tidy notes", "ci": false, "shown": "tidy notes" },
+      { "text": "a\u001b[31mb\nc", "ci": false, "shown": "a\\u{1b}[31mb\\u{a}c" },
+      { "text": "a\u202eb\u200b", "ci": false, "shown": "a\\u{202e}b\\u{200b}" },
+      { "text": "::error::x", "ci": true, "shown": ": :error: :x" },
+      { "text": "::error::x", "ci": false, "shown": "::error::x" },
+      { "text": "a ##[group]b", "ci": true, "shown": "a ## [group]b" },
+      { "text": ":::set", "ci": true, "shown": ": : :set" }
+    ]
+  },
+  "ids": {
+    "rule": "An id from a tracking file, an answer or the command line fits `Id` of openapi.yaml before it goes into an address.",
+    "good": ["0f8fad5bd9cb469fa16570867728950e", "tpl0000000000000000000001"],
+    "bad": ["", "../me/export", "a/b", "a%2fb", "a?b", "a b"]
+  }
+}

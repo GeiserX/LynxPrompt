@@ -6,10 +6,13 @@ How a client decides:
 
 1. The path passes [paths.json](paths.json) and holds no junk segment.
 2. It matches a pattern of a group whose kind is the kind of the item. An `instructions` item may also match a group for commands or for Codex agent files. Those files came from 4.x and keep their own place.
-3. No folder on the way is a link, and the file itself is not a link.
-4. The file does not exist, or this client tracks it and it is unchanged. Otherwise the client asks.
+3. No two items of the command share a place. The cases are under `plans`.
 
-When step 1 or 2 fails, the item is for download only.
+When step 1 or 2 fails, the item is for download only. When step 3 fails, nothing is written and the client names the items. This happens easily with a whole collection, because many items can be called `AGENTS.md`.
+
+`defaults` says where an item goes when the person names no path. The place of an item is unknown when its `repositoryPath` is null, for example after an import. The client then proposes one and asks. An empty `repositoryPath` is the root of the project and needs no question.
+
+[client.md](client.md) has the rest: links, consent and how a file is replaced.
 
 The client does not edit files that also hold other settings, such as `settings.json`, `config.toml` or `opencode.json`. That is why some agents have no `mcp` group.
 

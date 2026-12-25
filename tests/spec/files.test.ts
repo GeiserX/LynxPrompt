@@ -1,9 +1,10 @@
 // @vitest-environment node
 import { createCipheriv } from "node:crypto";
 import { describe, expect, it } from "vitest";
+import YAML from "yaml";
 import { buildZip } from "../../spec/archive-build.mjs";
 import {
-  applyEdit, canonicalManifest, checkMerged, isJunk, keyId, kindRule, mayInstall, matchesPattern, open, pathRule, readJson, readZip, Refused, setProblems, sha256, validManifest, byBytes, moveEntry, oldChecksum,
+  applyEdit, canonicalManifest, checkMerged, clashes, consent, planUpdate, readText, serverCheck, shown, GROUPS, isJunk, keyId, kindRule, mayInstall, matchesPattern, open, pathRule, readJson, readZip, Refused, setProblems, sha256, validManifest, byBytes, moveEntry, oldChecksum,
   type InstallGroup, type Manifest, type PathProblem,
 } from "./reference";
 
@@ -172,8 +173,8 @@ describe("install-paths.json", () => {
 
   it("allows and refuses the examples", () => {
     for (const where of ["project", "user"] as const) {
-      for (const c of spec.examples[where].allowed) expect(mayInstall(where, c.kind, c.path, c.name), c.path).toBe(true);
-      for (const c of spec.examples[where].refused) expect(mayInstall(where, c.kind, c.path, c.name), c.path).toBe(false);
+      for (const c of spec.examples[where].allowed) expect(mayInstall(where, c.kind, c.path, c.name, c.windows), c.path).toBe(true);
+      for (const c of spec.examples[where].refused) expect(mayInstall(where, c.kind, c.path, c.name, c.windows), c.path).toBe(false);
     }
   });
 
@@ -203,6 +204,10 @@ describe("install-paths.json", () => {
     }
   });
 
+  it("refuses a set of items that would share a place", () => {
+    for (const c of spec.plans) expect(clashes(c.items), JSON.stringify(c.items)).toEqual(c.clash);
+  });
+
   it("covers the default places", () => {
     const all = groups.flatMap((g) => g.project);
     expect(all).toContain(spec.defaults.skill.always);
@@ -221,7 +226,7 @@ describe("tracking.json", () => {
   });
 
   it("moves every entry as it says", () => {
-    for (const c of spec.move.cases) expect(moveEntry(c.entry, c.disk, c.server, c.conflictFile, c.linked), c.name).toEqual(c.expect);
+    for (const c of spec.move.cases) expect(moveEntry(c.entry, c.disk, c.server, c.conflictFile, c.linked, c.linkedDisk), c.name).toEqual(c.expect);
   });
 
   it("has a case for every outcome, and an outcome for every state", () => {
@@ -229,16 +234,53 @@ describe("tracking.json", () => {
     const rows = new Set(spec.v5.states.rows.map((r: any) => `${r.local}/${r.server}`));
     for (const local of ["unchanged", "changed", "missing", "copies differ"]) for (const server of ["same", "newer"]) expect(rows).toContain(`${local}/${server}`);
     expect(rows).toContain("any/gone");
+    // Every refusal of both commands for copies has a way out.
+    for (const r of spec.v5.states.rows) expect(Boolean(r.withTarget), `${r.local}/${r.server}`).toBe(r.local === "copies differ");
+  });
+
+  it("plans the files of an update", () => {
+    for (const c of spec.v5.updates.cases) expect(planUpdate(c.tracked, c.disk, c.next), c.name).toEqual(c.expect);
   });
 
   it("explains every key of the new file and allows its targets", () => {
     for (const item of spec.v5.example.items) {
       for (const key of Object.keys(item)) expect(spec.v5.fields).toHaveProperty(key);
+      for (const key of ["id", "kind", "version", "collectionId", "updatedAt", "targets", "files"]) expect(item).toHaveProperty(key);
       expect(validManifest({ format: 1, files: item.files.map(({ local: _local, ...f }: any) => f) })).toBe(true);
       for (const t of item.targets) {
         const name = item.kind === "skill" ? t.split("/").at(-1) : undefined;
         expect(mayInstall("project", item.kind, item.kind === "skill" ? `${t}/SKILL.md` : t, name), t).toBe(true);
       }
     }
+  });
+});
+
+describe("client.json", () => {
+  const spec = readJson("client.json");
+
+  it("judges servers, consent and output as it says", () => {
+    expect(spec.server.cases.map((c: any) => [c.address, serverCheck(c.address)])).toEqual(spec.server.cases.map((c: any) => [c.address, c.expect]));
+    for (const c of spec.consent.cases) expect(consent(c), c.what).toBe(c.expect);
+    for (const c of spec.output.cases) expect(shown(c.text, c.ci), JSON.stringify(c.text)).toBe(c.shown);
+  });
+
+  it("asks for every group that a program can run", () => {
+    const uses = new Set(GROUPS.map((g) => `${g.kind}/${g.what}`));
+    for (const use of uses) {
+      const [kind, group] = use.split("/");
+      const answer = consent({ mine: false, kind, group, change: "first", terminal: true, exact: false });
+      expect(answer, use).toBe(use === "instructions/instructions" ? "go" : "ask");
+    }
+    expect(uses.size).toBe(6);
+  });
+
+  it("names the id pattern of the API", () => {
+    const id = new RegExp(YAML.parse(readText("openapi.yaml")).components.schemas.Id.pattern);
+    expect(spec.ids.good.filter((i: string) => !id.test(i))).toEqual([]);
+    expect(spec.ids.bad.filter((i: string) => id.test(i))).toEqual([]);
+  });
+
+  it("has the three exit codes", () => {
+    expect(Object.keys(spec.exitCodes)).toEqual(["0", "1", "2"]);
   });
 });

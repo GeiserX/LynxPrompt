@@ -1,0 +1,55 @@
+# Clients
+
+These rules hold for every client: command line, editor extension, GitHub Action and MCP server. [client.json](client.json) has the cases. Command names and arguments belong to each client and are not part of this contract.
+
+## One server
+
+- A command reads the server address once, from the settings of the person or the machine, and uses that origin for every request, for the token and for the sign-in page. It never takes a server or a token from a file of the repository or from workspace settings.
+- The address is `https`. Plain `http` is allowed for this computer, and for a private network after the person confirmed that server on this machine. The cases are under `server`.
+- The client follows no redirect. An answer with status 3xx is a failure.
+- Every id fits the pattern of `Id` in [openapi.yaml](openapi.yaml) before it goes into an address, wherever it comes from.
+
+## Sign in
+
+The client checks `loginId`, builds `<origin>/signin?cli=<loginId>` itself, and prints that address. It starts the browser with the system program directly, with the address as one argument: `open` on macOS, `xdg-open` on Linux, `rundll32 url.dll,FileProtocolHandler` on Windows. No shell, no PowerShell and no package that uses one takes part.
+
+## Before anything is written
+
+1. The client checks the download against the limits, the path rules and the manifest.
+2. It works out every place, and checks them by [install-paths.md](install-paths.md).
+3. It asks for approval of a link that came with the repository.
+4. It asks for consent to files of other people.
+5. It writes.
+
+When a step fails, nothing is written and the exit code is 2.
+
+### Approval of a link
+
+A tracking file can arrive with a repository that someone else wrote. So an entry counts on this machine only after the person approved it here. The approval names server origin, item id and target path. It lies in the settings folder of the person, outside every repository. It is recorded after the write or the save has succeeded. Installing an item by hand approves it. A `pull` and a `push` both need it, for the person's own items too. Without a terminal, the command has to name the item and the target.
+
+### Consent to files of other people
+
+`mine` in an answer says whether the item belongs to the account in use. An item that is not `mine` needs consent on the first install and again for every new version. The one exception is an item of kind `instructions` that goes to a place for instructions. A place for commands or for agent files needs consent whatever the kind, because programs run what lies there.
+
+The question lists every file with size and execute bit. A client may add facts that it found, such as a script or a hook. The facts never decide whether it asks, because a reader of file contents can miss one.
+
+Without a terminal the client refuses, unless the command names the exact version and has `--allow-commands`.
+
+## Writing and reading files
+
+- Below the project folder or the home folder, no folder on the way is a symbolic link or a junction. The file itself is neither a link nor a file with a second hard link. This holds for reading too: `push`, `diff`, `status` and `check` refuse such a file and name it.
+- Each file is written to a new file in the same folder and then renamed over the old one. A client never writes into an existing file.
+- An existing file that no approved link covers, or that is changed, is replaced only after the person agrees.
+- On a failure in the middle, the tracking file keeps its old state and the client names the files that are done.
+
+## Text on the screen
+
+Names, descriptions, notes, paths, machine names and messages from the server or a repository can hold anything. The client makes control and hidden characters visible, and breaks up the commands of a CI log. The rule and its cases are under `output`.
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Clean: done, or nothing to do |
+| 1 | `check` and `status` found differences |
+| 2 | The command failed, or stopped at a choice that nobody made |

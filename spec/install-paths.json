@@ -4,9 +4,10 @@
   "patterns": {
     "<name>": "Exactly the `name` in the frontmatter of SKILL.md, which must match `skillName` in kinds.json.",
     "*": "One or more characters inside one segment.",
-    "**/": "Any number of folders, also none. None of them starts with a dot or is `node_modules`.",
+    "**/": "Any number of folders, also none. None of them starts with a dot. No folder of the path is `node_modules`, compared by the key of `paths.json`, so in any mix of capitals.",
     "/**": "At the end: any file below that folder whose path passes `paths.json`.",
-    "~/": "The home folder of the person. `%APPDATA%/` is the Windows folder of that name. Environment variables that move these folders are not followed."
+    "~/": "The home folder of the person. Environment variables that move an agent's folder are not followed.",
+    "%APPDATA%/": "The Windows folder of that name. Patterns in `userOnWindows` count on Windows only. Everywhere else such a path is refused."
   },
   "rules": [
     "Matching is exact and case-sensitive, on the path relative to the project folder or the home folder.",
@@ -15,16 +16,53 @@
     "The kind of the item must be the kind of the group. An `instructions` item may also go to a group marked `command`, or to a Codex agent file, because an import keeps those as `instructions`.",
     "`-g` writes the groups `skill` and `agent`. It writes `instructions` and `command` only when the person names the item. It never writes `mcp`.",
     "A client writes whole files that it owns. It never merges into a file that also holds other settings, so settings files are not listed.",
-    "A client never writes through a link, and it asks before it replaces a file that it does not track.",
-    "The skill folder `synced` below `~/.claude/skills` belongs to Claude Code and is refused."
+    "The skill folder `synced` below `~/.claude/skills` belongs to Claude Code and is refused.",
+    "A command that installs or updates several items works out every path of every item first. It checks the whole set with the set rules of `paths.json`. When two items would share a file, or one needs a folder where the other has a file, it writes nothing and names both ids and the path. See `plans`."
   ],
   "defaults": {
     "skill": { "always": ".agents/skills/<name>/**", "whenPresent": { "claude-code": ".claude/skills/<name>/**" } },
-    "instructions": "`repositoryPath` and the file name, when the item has one. Otherwise the file name at the project root. With `-g` the person names the agent.",
-    "agent": "The folder of each agent that is present in the project. When none is present, the person names one.",
-    "mcp": "`.mcp.json`, or the path of the agent the person names.",
-    "presence": { "claude-code": [".claude/", "CLAUDE.md"], "note": "With `-g`: `~/.claude/`." }
+    "other kinds": "`repositoryPath` and the file name, when the item has a `repositoryPath`. An empty one is the root of the project. When that place is not in this list, the item is for download only.",
+    "unknown": "`repositoryPath` is null: nobody knows the place. The client proposes the file name at the root for `instructions`, `.claude/agents/` for `agent` and `.mcp.json` for `mcp`, and asks. Without a terminal the command has to name the path.",
+    "user": "With `-g` the person names the agent for every kind but `skill`.",
+    "presence": {
+      "claude-code": [".claude/", "CLAUDE.md", "~/.claude/"],
+      "note": "One of them is enough, in a project and with `-g`. The client does not look for programs."
+    }
   },
+  "plans": [
+    {
+      "items": [{ "id": "item-1", "paths": ["AGENTS.md"] }, { "id": "item-2", "paths": ["packages/api/AGENTS.md"] }],
+      "clash": []
+    },
+    {
+      "items": [
+        { "id": "item-1", "paths": ["CLAUDE.md"] },
+        { "id": "item-2", "paths": ["CLAUDE.md"] },
+        { "id": "item-3", "paths": ["AGENTS.md"] }
+      ],
+      "clash": ["item-1", "item-2"]
+    },
+    {
+      "items": [{ "id": "item-1", "paths": ["Docs/AGENTS.md"] }, { "id": "item-2", "paths": ["docs/CLAUDE.md"] }],
+      "clash": ["item-1", "item-2"],
+      "why": "One folder on macOS and Windows."
+    },
+    {
+      "items": [
+        { "id": "item-1", "paths": [".claude/rules/a.md"] },
+        { "id": "item-2", "paths": [".claude/rules/a.md/b.md"] }
+      ],
+      "clash": ["item-1", "item-2"]
+    },
+    {
+      "items": [
+        { "id": "item-1", "paths": [".agents/skills/tidy-notes/SKILL.md", ".claude/skills/tidy-notes/SKILL.md"] },
+        { "id": "item-2", "paths": [".claude/skills/tidy-notes/SKILL.md"] }
+      ],
+      "clash": ["item-1", "item-2"],
+      "why": "Two skills with one name."
+    }
+  ],
   "agents": {
     "claude-code": {
       "name": "Claude Code",
@@ -804,7 +842,9 @@
         { "kind": "agent", "path": ".claude/commands/deploy.md" },
         { "kind": "agent", "path": "reviewer.md" },
         { "kind": "mcp", "path": ".vscode/mcp.json" },
-        { "kind": "mcp", "path": "opencode.json" }
+        { "kind": "mcp", "path": "opencode.json" },
+        { "kind": "instructions", "path": "NODE_MODULES/pkg/AGENTS.md" },
+        { "kind": "instructions", "path": "packages/Node_Modules/pkg/CLAUDE.md" }
       ]
     },
     "user": {
@@ -813,7 +853,7 @@
         { "kind": "instructions", "path": "~/.claude/CLAUDE.md" },
         { "kind": "instructions", "path": "~/.claude/commands/deploy.md" },
         { "kind": "agent", "path": "~/.claude/agents/reviewer.md" },
-        { "kind": "instructions", "path": "%APPDATA%/Zed/AGENTS.md" }
+        { "kind": "instructions", "path": "%APPDATA%/Zed/AGENTS.md", "windows": true }
       ],
       "refused": [
         { "kind": "skill", "name": "synced", "path": "~/.claude/skills/synced/SKILL.md" },
@@ -822,7 +862,9 @@
         { "kind": "instructions", "path": "~/AGENTS.md" },
         { "kind": "instructions", "path": "~/.claude/settings.json" },
         { "kind": "mcp", "path": "~/.claude.json" },
-        { "kind": "mcp", "path": "~/.cursor/mcp.json" }
+        { "kind": "mcp", "path": "~/.cursor/mcp.json" },
+        { "kind": "instructions", "path": "%APPDATA%/Zed/AGENTS.md", "why": "Not on Windows." },
+        { "kind": "instructions", "path": "%APPDATA%/other/AGENTS.md", "windows": true }
       ]
     }
   },

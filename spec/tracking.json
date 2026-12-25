@@ -36,12 +36,14 @@
           "id": "0f8fad5bd9cb469fa16570867728950e",
           "kind": "skill",
           "version": 7,
+          "collectionId": "c0000000000000000000000000000001",
+          "updatedAt": "2026-01-05T10:00:00.000Z",
           "targets": [".agents/skills/tidy-notes", ".claude/skills/tidy-notes"],
           "files": [
             {
               "path": "SKILL.md",
-              "size": 7,
-              "sha256": "177eac2444ba2b3aa9e500eafa4cdb7d9b5088ee98aa2b105ab3437def88314b",
+              "size": 59,
+              "sha256": "35dee8086bea315e11f05d2a33d0d7927f5887373c855c413e976b102eef81ff",
               "executable": false
             },
             {
@@ -56,6 +58,8 @@
           "id": "tpl0000000000000000000001",
           "kind": "instructions",
           "version": 4,
+          "collectionId": "c0000000000000000000000000000001",
+          "updatedAt": "2026-01-05T10:00:00.000Z",
           "targets": ["AGENTS.md"],
           "files": [
             {
@@ -72,6 +76,8 @@
           "id": "7c9e6679742540de944be07fc1f90ae7",
           "kind": "agent",
           "version": 2,
+          "collectionId": "c0000000000000000000000000000001",
+          "updatedAt": "2026-01-05T10:00:00.000Z",
           "targets": [".claude/agents/reviewer.md"],
           "files": [
             {
@@ -92,6 +98,8 @@
       "id": "Item id",
       "kind": "Kind",
       "version": "The version on this machine. The base of the next push",
+      "collectionId": "The collection of the item when this machine last read it. Sent as `baseCollectionId` with a push",
+      "updatedAt": "`updatedAt` of the item when this machine last read it. Another value makes the client read the item again. It is never a reason to refuse a push",
       "targets": "Folder for a skill, whole file path for the other kinds. More than one when copies are kept.",
       "files": "The manifest entries of that version",
       "files.local": "Optional. SHA-256 of the file as it was written here, when it is not the server's file: filled-in variables, or a link taken over from 4.x with other white space at the ends",
@@ -130,18 +138,106 @@
         {
           "local": "copies differ",
           "server": "same",
-          "pull": "refuse and name both copies",
-          "push": "refuse and name both copies"
+          "pull": "refuse and name every copy",
+          "push": "refuse and name every copy",
+          "withTarget": {
+            "pull": "write the server's version over the named copy, after asking",
+            "push": "save the named copy with `version` as base, then write the saved version to the other copies"
+          }
         },
         {
           "local": "copies differ",
           "server": "newer",
-          "pull": "refuse and name both copies",
-          "push": "refuse and name both copies"
+          "pull": "refuse and name every copy",
+          "push": "refuse and name every copy",
+          "withTarget": {
+            "pull": "write the new version to every copy, after asking for each changed one",
+            "push": "refuse and name the files"
+          }
         },
         { "local": "any", "server": "gone", "pull": "nothing, and say so", "push": "refuse, and say so" }
       ],
-      "missing": "`missing` means that no file of the item is left. When some files are left, the item is `changed`, and push lists the missing ones and asks before it names them in `deleted`."
+      "missing": "`missing` means that no file of the item is left. When some files are left, the item is `changed`, and push lists the missing ones and asks before it names them in `deleted`.",
+      "copies": "Every target of an item is compared by itself. `copies differ` means that two of them do not hold the same files, bytes and execute bits."
+    },
+    "updates": {
+      "about": "What a pull does with single files. `tracked` are the files of the version on this machine, `disk` what lies there now, `next` the files of the new version. `remove` happens only after the person agrees, and only for a tracked file that is unchanged. Anything in `refuse` stops the pull before the first write.",
+      "cases": [
+        {
+          "name": "a file is gone from the new version",
+          "tracked": [
+            { "path": "SKILL.md", "sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb" },
+            { "path": "old.sh", "sha256": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d" }
+          ],
+          "disk": [
+            { "path": "SKILL.md", "sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb" },
+            { "path": "old.sh", "sha256": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d" }
+          ],
+          "next": [
+            { "path": "SKILL.md", "sha256": "2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6" }
+          ],
+          "expect": { "write": ["SKILL.md"], "remove": ["old.sh"], "refuse": [] }
+        },
+        {
+          "name": "the file that has to go was changed here",
+          "tracked": [
+            { "path": "SKILL.md", "sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb" },
+            { "path": "old.sh", "sha256": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d" }
+          ],
+          "disk": [
+            { "path": "SKILL.md", "sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb" },
+            { "path": "old.sh", "sha256": "3fd30542fe3f61b14bd4a4b2dc0b6fb30fa6f63ebce52dd1778aaa8c4dc02cff" }
+          ],
+          "next": [
+            { "path": "SKILL.md", "sha256": "2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6" }
+          ],
+          "expect": { "write": ["SKILL.md"], "remove": [], "refuse": ["old.sh"] }
+        },
+        {
+          "name": "a file of the person stays",
+          "tracked": [
+            { "path": "SKILL.md", "sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb" }
+          ],
+          "disk": [
+            { "path": "SKILL.md", "sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb" },
+            { "path": "notes.txt", "sha256": "3fd30542fe3f61b14bd4a4b2dc0b6fb30fa6f63ebce52dd1778aaa8c4dc02cff" }
+          ],
+          "next": [
+            { "path": "SKILL.md", "sha256": "2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6" }
+          ],
+          "expect": { "write": ["SKILL.md"], "remove": [], "refuse": [] }
+        },
+        {
+          "name": "a new file stands in the way of one of the person",
+          "tracked": [
+            { "path": "SKILL.md", "sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb" }
+          ],
+          "disk": [
+            { "path": "SKILL.md", "sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb" },
+            { "path": "notes.txt", "sha256": "3fd30542fe3f61b14bd4a4b2dc0b6fb30fa6f63ebce52dd1778aaa8c4dc02cff" }
+          ],
+          "next": [
+            { "path": "SKILL.md", "sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb" },
+            { "path": "notes.txt", "sha256": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d" }
+          ],
+          "expect": { "write": [], "remove": [], "refuse": ["notes.txt"] }
+        },
+        {
+          "name": "the same new file is there already",
+          "tracked": [
+            { "path": "SKILL.md", "sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb" }
+          ],
+          "disk": [
+            { "path": "SKILL.md", "sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb" },
+            { "path": "notes.txt", "sha256": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d" }
+          ],
+          "next": [
+            { "path": "SKILL.md", "sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb" },
+            { "path": "notes.txt", "sha256": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d" }
+          ],
+          "expect": { "write": [], "remove": [], "refuse": [] }
+        }
+      ]
     }
   },
   "move": {
@@ -151,7 +247,7 @@
       "pull": "The file is as 4.x left it and the server has another text. Linked to the current version as base only when the person takes the pull.",
       "push": "The server still has the text that 4.x recorded and the file has changed. Linked to the current version. A push may follow.",
       "choose": "Both changed. The client shows the comparison. The person keeps the file or takes the server's. Not linked before that.",
-      "place": "The item is already linked at another path, the link has one file, and this file holds the same bytes as that copy. The path, or the folder of a skill, is added to `targets`. Otherwise the outcome is `choose`.",
+      "place": "The item is already linked at another path. The link has one file and no filled-in variables, its first copy on disk is unchanged, this entry has no variables, and this file holds the same bytes. The path, or the folder of a skill, is added to `targets`, and the link gets `unconfirmed`. Otherwise the outcome is `choose`.",
       "settle": "A `.remote` file lies next to it. The client asks to settle that first.",
       "missing": "The file is gone. The person may take the current version.",
       "gone": "The server answers 404. The entry stays in the old file and nothing changes.",
@@ -177,6 +273,8 @@
           "id": "tpl0000000000000000000001",
           "kind": "instructions",
           "version": 4,
+          "collectionId": "c0000000000000000000000000000001",
+          "updatedAt": "2026-01-05T10:00:00.000Z",
           "file": "AGENTS.md",
           "text": "Use tabs."
         },
@@ -186,6 +284,8 @@
             "id": "tpl0000000000000000000001",
             "kind": "instructions",
             "version": 4,
+            "collectionId": "c0000000000000000000000000000001",
+            "updatedAt": "2026-01-05T10:00:00.000Z",
             "targets": ["AGENTS.md"],
             "files": [
               {
@@ -216,6 +316,8 @@
           "id": "tpl0000000000000000000001",
           "kind": "instructions",
           "version": 4,
+          "collectionId": "c0000000000000000000000000000001",
+          "updatedAt": "2026-01-05T10:00:00.000Z",
           "file": "AGENTS.md",
           "text": "Use tabs."
         },
@@ -225,6 +327,8 @@
             "id": "tpl0000000000000000000001",
             "kind": "instructions",
             "version": 4,
+            "collectionId": "c0000000000000000000000000000001",
+            "updatedAt": "2026-01-05T10:00:00.000Z",
             "targets": ["AGENTS.md"],
             "files": [
               {
@@ -256,6 +360,8 @@
           "id": "tpl0000000000000000000001",
           "kind": "instructions",
           "version": 5,
+          "collectionId": "c0000000000000000000000000000001",
+          "updatedAt": "2026-01-05T10:00:00.000Z",
           "file": "AGENTS.md",
           "text": "Use spaces."
         },
@@ -278,6 +384,8 @@
           "id": "tpl0000000000000000000001",
           "kind": "instructions",
           "version": 4,
+          "collectionId": "c0000000000000000000000000000001",
+          "updatedAt": "2026-01-05T10:00:00.000Z",
           "file": "AGENTS.md",
           "text": "Use tabs."
         },
@@ -287,6 +395,8 @@
             "id": "tpl0000000000000000000001",
             "kind": "instructions",
             "version": 4,
+            "collectionId": "c0000000000000000000000000000001",
+            "updatedAt": "2026-01-05T10:00:00.000Z",
             "targets": ["AGENTS.md"],
             "files": [
               {
@@ -317,6 +427,8 @@
           "id": "tpl0000000000000000000001",
           "kind": "instructions",
           "version": 5,
+          "collectionId": "c0000000000000000000000000000001",
+          "updatedAt": "2026-01-05T10:00:00.000Z",
           "file": "AGENTS.md",
           "text": "Use spaces."
         },
@@ -339,6 +451,8 @@
           "id": "tpl0000000000000000000001",
           "kind": "instructions",
           "version": 5,
+          "collectionId": "c0000000000000000000000000000001",
+          "updatedAt": "2026-01-05T10:00:00.000Z",
           "file": "AGENTS.md",
           "text": "Use spaces."
         },
@@ -348,6 +462,8 @@
             "id": "tpl0000000000000000000001",
             "kind": "instructions",
             "version": 5,
+            "collectionId": "c0000000000000000000000000000001",
+            "updatedAt": "2026-01-05T10:00:00.000Z",
             "targets": ["AGENTS.md"],
             "files": [
               {
@@ -379,6 +495,8 @@
           "id": "tpl0000000000000000000001",
           "kind": "instructions",
           "version": 4,
+          "collectionId": "c0000000000000000000000000000001",
+          "updatedAt": "2026-01-05T10:00:00.000Z",
           "file": "AGENTS.md",
           "text": "Use tabs."
         },
@@ -433,6 +551,8 @@
           "id": "tpl0000000000000000000001",
           "kind": "instructions",
           "version": 5,
+          "collectionId": "c0000000000000000000000000000001",
+          "updatedAt": "2026-01-05T10:00:00.000Z",
           "file": "AGENTS.md",
           "text": "Use spaces."
         },
@@ -456,6 +576,8 @@
           "id": "tpl0000000000000000000001",
           "kind": "instructions",
           "version": 4,
+          "collectionId": "c0000000000000000000000000000001",
+          "updatedAt": "2026-01-05T10:00:00.000Z",
           "file": "AGENTS.md",
           "text": "Use tabs."
         },
@@ -465,6 +587,8 @@
             "id": "tpl0000000000000000000001",
             "kind": "instructions",
             "version": 4,
+            "collectionId": "c0000000000000000000000000000001",
+            "updatedAt": "2026-01-05T10:00:00.000Z",
             "targets": ["AGENTS.md"],
             "files": [
               {
@@ -497,6 +621,8 @@
           "id": "tpl0000000000000000000001",
           "kind": "instructions",
           "version": 4,
+          "collectionId": "c0000000000000000000000000000001",
+          "updatedAt": "2026-01-05T10:00:00.000Z",
           "file": "AGENTS.md",
           "text": "Use [[TOOL]]."
         },
@@ -506,6 +632,8 @@
             "id": "tpl0000000000000000000001",
             "kind": "instructions",
             "version": 4,
+            "collectionId": "c0000000000000000000000000000001",
+            "updatedAt": "2026-01-05T10:00:00.000Z",
             "targets": ["AGENTS.md"],
             "files": [
               {
@@ -540,6 +668,8 @@
           "id": "tpl0000000000000000000001",
           "kind": "instructions",
           "version": 4,
+          "collectionId": "c0000000000000000000000000000001",
+          "updatedAt": "2026-01-05T10:00:00.000Z",
           "file": "AGENTS.md",
           "text": "Use [[TOOL]]."
         },
@@ -562,6 +692,8 @@
           "id": "tpl0000000000000000000001",
           "kind": "instructions",
           "version": 4,
+          "collectionId": "c0000000000000000000000000000001",
+          "updatedAt": "2026-01-05T10:00:00.000Z",
           "file": "AGENTS.md",
           "text": "Use tabs."
         },
@@ -569,6 +701,8 @@
           "id": "tpl0000000000000000000001",
           "kind": "instructions",
           "version": 4,
+          "collectionId": "c0000000000000000000000000000001",
+          "updatedAt": "2026-01-05T10:00:00.000Z",
           "targets": ["AGENTS.md"],
           "files": [
             {
@@ -586,6 +720,8 @@
             "id": "tpl0000000000000000000001",
             "kind": "instructions",
             "version": 4,
+            "collectionId": "c0000000000000000000000000000001",
+            "updatedAt": "2026-01-05T10:00:00.000Z",
             "targets": ["AGENTS.md", "sub/AGENTS.md"],
             "files": [
               {
@@ -597,7 +733,239 @@
             ],
             "unconfirmed": true
           }
-        }
+        },
+        "linkedDisk": "Use tabs."
+      },
+      {
+        "name": "second place, and the first link was confirmed before",
+        "entry": {
+          "id": "bp_tpl0000000000000000000001",
+          "source": "private",
+          "file": "sub/AGENTS.md",
+          "name": "Example",
+          "pulledAt": "2026-01-02T10:00:00.000Z",
+          "checksum": "3daa6bb31940f085",
+          "editable": true,
+          "canPull": true
+        },
+        "disk": "Use tabs.",
+        "server": {
+          "id": "tpl0000000000000000000001",
+          "kind": "instructions",
+          "version": 4,
+          "collectionId": "c0000000000000000000000000000001",
+          "updatedAt": "2026-01-05T10:00:00.000Z",
+          "file": "AGENTS.md",
+          "text": "Use tabs."
+        },
+        "linked": {
+          "id": "tpl0000000000000000000001",
+          "kind": "instructions",
+          "version": 4,
+          "collectionId": "c0000000000000000000000000000001",
+          "updatedAt": "2026-01-05T10:00:00.000Z",
+          "targets": ["AGENTS.md"],
+          "files": [
+            {
+              "path": "AGENTS.md",
+              "size": 9,
+              "sha256": "3daa6bb31940f085636347a3b35f70c917d89e6cde3ed69c46d31e148a607df1",
+              "executable": false
+            }
+          ]
+        },
+        "expect": {
+          "outcome": "place",
+          "link": {
+            "id": "tpl0000000000000000000001",
+            "kind": "instructions",
+            "version": 4,
+            "collectionId": "c0000000000000000000000000000001",
+            "updatedAt": "2026-01-05T10:00:00.000Z",
+            "targets": ["AGENTS.md", "sub/AGENTS.md"],
+            "files": [
+              {
+                "path": "AGENTS.md",
+                "size": 9,
+                "sha256": "3daa6bb31940f085636347a3b35f70c917d89e6cde3ed69c46d31e148a607df1",
+                "executable": false
+              }
+            ],
+            "unconfirmed": true
+          }
+        },
+        "linkedDisk": "Use tabs."
+      },
+      {
+        "name": "second place, but the first copy was edited",
+        "entry": {
+          "id": "bp_tpl0000000000000000000001",
+          "source": "private",
+          "file": "sub/AGENTS.md",
+          "name": "Example",
+          "pulledAt": "2026-01-02T10:00:00.000Z",
+          "checksum": "3daa6bb31940f085",
+          "editable": true,
+          "canPull": true
+        },
+        "disk": "Use tabs.",
+        "server": {
+          "id": "tpl0000000000000000000001",
+          "kind": "instructions",
+          "version": 4,
+          "collectionId": "c0000000000000000000000000000001",
+          "updatedAt": "2026-01-05T10:00:00.000Z",
+          "file": "AGENTS.md",
+          "text": "Use tabs."
+        },
+        "linked": {
+          "id": "tpl0000000000000000000001",
+          "kind": "instructions",
+          "version": 4,
+          "collectionId": "c0000000000000000000000000000001",
+          "updatedAt": "2026-01-05T10:00:00.000Z",
+          "targets": ["AGENTS.md"],
+          "files": [
+            {
+              "path": "AGENTS.md",
+              "size": 9,
+              "sha256": "3daa6bb31940f085636347a3b35f70c917d89e6cde3ed69c46d31e148a607df1",
+              "executable": false
+            }
+          ],
+          "unconfirmed": true
+        },
+        "expect": { "outcome": "choose", "link": null },
+        "linkedDisk": "Use two tabs."
+      },
+      {
+        "name": "second place, but the first copy is gone",
+        "entry": {
+          "id": "bp_tpl0000000000000000000001",
+          "source": "private",
+          "file": "sub/AGENTS.md",
+          "name": "Example",
+          "pulledAt": "2026-01-02T10:00:00.000Z",
+          "checksum": "3daa6bb31940f085",
+          "editable": true,
+          "canPull": true
+        },
+        "disk": "Use tabs.",
+        "server": {
+          "id": "tpl0000000000000000000001",
+          "kind": "instructions",
+          "version": 4,
+          "collectionId": "c0000000000000000000000000000001",
+          "updatedAt": "2026-01-05T10:00:00.000Z",
+          "file": "AGENTS.md",
+          "text": "Use tabs."
+        },
+        "linked": {
+          "id": "tpl0000000000000000000001",
+          "kind": "instructions",
+          "version": 4,
+          "collectionId": "c0000000000000000000000000000001",
+          "updatedAt": "2026-01-05T10:00:00.000Z",
+          "targets": ["AGENTS.md"],
+          "files": [
+            {
+              "path": "AGENTS.md",
+              "size": 9,
+              "sha256": "3daa6bb31940f085636347a3b35f70c917d89e6cde3ed69c46d31e148a607df1",
+              "executable": false
+            }
+          ],
+          "unconfirmed": true
+        },
+        "expect": { "outcome": "choose", "link": null },
+        "linkedDisk": null
+      },
+      {
+        "name": "second place with filled-in variables, same bytes",
+        "entry": {
+          "id": "bp_tpl0000000000000000000001",
+          "source": "private",
+          "file": "sub/AGENTS.md",
+          "name": "Example",
+          "pulledAt": "2026-01-02T10:00:00.000Z",
+          "checksum": "8a16142f1a4ce58e",
+          "editable": true,
+          "canPull": true,
+          "variables": { "TOOL": "tabs" },
+          "localChecksum": "3daa6bb31940f085"
+        },
+        "disk": "Use tabs.",
+        "server": {
+          "id": "tpl0000000000000000000001",
+          "kind": "instructions",
+          "version": 4,
+          "collectionId": "c0000000000000000000000000000001",
+          "updatedAt": "2026-01-05T10:00:00.000Z",
+          "file": "AGENTS.md",
+          "text": "Use tabs."
+        },
+        "linked": {
+          "id": "tpl0000000000000000000001",
+          "kind": "instructions",
+          "version": 4,
+          "collectionId": "c0000000000000000000000000000001",
+          "updatedAt": "2026-01-05T10:00:00.000Z",
+          "targets": ["AGENTS.md"],
+          "files": [
+            {
+              "path": "AGENTS.md",
+              "size": 9,
+              "sha256": "3daa6bb31940f085636347a3b35f70c917d89e6cde3ed69c46d31e148a607df1",
+              "executable": false
+            }
+          ],
+          "unconfirmed": true
+        },
+        "expect": { "outcome": "choose", "link": null },
+        "linkedDisk": "Use tabs."
+      },
+      {
+        "name": "second place, and the first copy has filled-in variables",
+        "entry": {
+          "id": "bp_tpl0000000000000000000001",
+          "source": "private",
+          "file": "sub/AGENTS.md",
+          "name": "Example",
+          "pulledAt": "2026-01-02T10:00:00.000Z",
+          "checksum": "3daa6bb31940f085",
+          "editable": true,
+          "canPull": true
+        },
+        "disk": "Use tabs.",
+        "server": {
+          "id": "tpl0000000000000000000001",
+          "kind": "instructions",
+          "version": 4,
+          "collectionId": "c0000000000000000000000000000001",
+          "updatedAt": "2026-01-05T10:00:00.000Z",
+          "file": "AGENTS.md",
+          "text": "Use tabs."
+        },
+        "linked": {
+          "id": "tpl0000000000000000000001",
+          "kind": "instructions",
+          "version": 4,
+          "collectionId": "c0000000000000000000000000000001",
+          "updatedAt": "2026-01-05T10:00:00.000Z",
+          "targets": ["AGENTS.md"],
+          "files": [
+            {
+              "path": "AGENTS.md",
+              "size": 9,
+              "sha256": "3daa6bb31940f085636347a3b35f70c917d89e6cde3ed69c46d31e148a607df1",
+              "executable": false
+            }
+          ],
+          "unconfirmed": true,
+          "filled": true
+        },
+        "expect": { "outcome": "choose", "link": null },
+        "linkedDisk": "Use tabs."
       },
       {
         "name": "second place, other bytes",
@@ -616,6 +984,8 @@
           "id": "tpl0000000000000000000001",
           "kind": "instructions",
           "version": 4,
+          "collectionId": "c0000000000000000000000000000001",
+          "updatedAt": "2026-01-05T10:00:00.000Z",
           "file": "AGENTS.md",
           "text": "Use tabs."
         },
@@ -623,6 +993,8 @@
           "id": "tpl0000000000000000000001",
           "kind": "instructions",
           "version": 4,
+          "collectionId": "c0000000000000000000000000000001",
+          "updatedAt": "2026-01-05T10:00:00.000Z",
           "targets": ["AGENTS.md"],
           "files": [
             {
@@ -634,7 +1006,8 @@
           ],
           "unconfirmed": true
         },
-        "expect": { "outcome": "choose", "link": null }
+        "expect": { "outcome": "choose", "link": null },
+        "linkedDisk": "Use tabs."
       },
       {
         "name": "a skill",
@@ -653,6 +1026,8 @@
           "id": "tpl0000000000000000000001",
           "kind": "skill",
           "version": 4,
+          "collectionId": "c0000000000000000000000000000001",
+          "updatedAt": "2026-01-05T10:00:00.000Z",
           "file": "SKILL.md",
           "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps."
         },
@@ -662,6 +1037,8 @@
             "id": "tpl0000000000000000000001",
             "kind": "skill",
             "version": 4,
+            "collectionId": "c0000000000000000000000000000001",
+            "updatedAt": "2026-01-05T10:00:00.000Z",
             "targets": [".claude/skills/tidy-notes"],
             "files": [
               {
@@ -692,6 +1069,8 @@
           "id": "tpl0000000000000000000001",
           "kind": "skill",
           "version": 4,
+          "collectionId": "c0000000000000000000000000000001",
+          "updatedAt": "2026-01-05T10:00:00.000Z",
           "file": "SKILL.md",
           "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps."
         },
@@ -714,6 +1093,8 @@
           "id": "tpl0000000000000000000001",
           "kind": "skill",
           "version": 5,
+          "collectionId": "c0000000000000000000000000000001",
+          "updatedAt": "2026-01-05T10:00:00.000Z",
           "file": "SKILL.md",
           "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.",
           "moreFiles": true
@@ -737,6 +1118,8 @@
           "id": "tpl0000000000000000000001",
           "kind": "skill",
           "version": 4,
+          "collectionId": "c0000000000000000000000000000001",
+          "updatedAt": "2026-01-05T10:00:00.000Z",
           "file": "SKILL.md",
           "text": "---\nname: \"tidy-notes\"\ndescription: Tidies notes.\n---\nSteps."
         },
@@ -746,6 +1129,8 @@
             "id": "tpl0000000000000000000001",
             "kind": "skill",
             "version": 4,
+            "collectionId": "c0000000000000000000000000000001",
+            "updatedAt": "2026-01-05T10:00:00.000Z",
             "targets": [".claude/skills/tidy-notes"],
             "files": [
               {
@@ -776,6 +1161,8 @@
           "id": "tpl0000000000000000000001",
           "kind": "skill",
           "version": 4,
+          "collectionId": "c0000000000000000000000000000001",
+          "updatedAt": "2026-01-05T10:00:00.000Z",
           "file": "SKILL.md",
           "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps."
         },
@@ -783,6 +1170,8 @@
           "id": "tpl0000000000000000000001",
           "kind": "skill",
           "version": 4,
+          "collectionId": "c0000000000000000000000000000001",
+          "updatedAt": "2026-01-05T10:00:00.000Z",
           "targets": [".claude/skills/tidy-notes"],
           "files": [
             {
@@ -800,6 +1189,8 @@
             "id": "tpl0000000000000000000001",
             "kind": "skill",
             "version": 4,
+            "collectionId": "c0000000000000000000000000000001",
+            "updatedAt": "2026-01-05T10:00:00.000Z",
             "targets": [".claude/skills/tidy-notes", ".agents/skills/tidy-notes"],
             "files": [
               {
@@ -811,7 +1202,8 @@
             ],
             "unconfirmed": true
           }
-        }
+        },
+        "linkedDisk": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps."
       },
       {
         "name": "second place of a skill that has more files",
@@ -830,6 +1222,8 @@
           "id": "tpl0000000000000000000001",
           "kind": "skill",
           "version": 4,
+          "collectionId": "c0000000000000000000000000000001",
+          "updatedAt": "2026-01-05T10:00:00.000Z",
           "file": "SKILL.md",
           "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.",
           "moreFiles": true
@@ -838,6 +1232,8 @@
           "id": "tpl0000000000000000000001",
           "kind": "skill",
           "version": 4,
+          "collectionId": "c0000000000000000000000000000001",
+          "updatedAt": "2026-01-05T10:00:00.000Z",
           "targets": [".claude/skills/tidy-notes"],
           "unconfirmed": true,
           "files": [
@@ -855,7 +1251,8 @@
             }
           ]
         },
-        "expect": { "outcome": "choose", "link": null }
+        "expect": { "outcome": "choose", "link": null },
+        "linkedDisk": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps."
       },
       {
         "name": "file outside the known places",
@@ -874,6 +1271,8 @@
           "id": "tpl0000000000000000000001",
           "kind": "instructions",
           "version": 4,
+          "collectionId": "c0000000000000000000000000000001",
+          "updatedAt": "2026-01-05T10:00:00.000Z",
           "file": "notes.md",
           "text": "Use tabs."
         },
@@ -896,6 +1295,8 @@
           "id": "tpl0000000000000000000001",
           "kind": "instructions",
           "version": 4,
+          "collectionId": "c0000000000000000000000000000001",
+          "updatedAt": "2026-01-05T10:00:00.000Z",
           "file": "AGENTS.md",
           "text": "Use tabs."
         },

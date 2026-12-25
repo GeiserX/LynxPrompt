@@ -357,26 +357,72 @@ export function matchesPattern(pattern: string, path: string, skill?: string): b
     .split(/(<name>|\*\*\/|\/\*\*$|\*)/)
     .map((part) => {
       if (part === "<name>") return escape(skill ?? "\0");
-      if (part === "**/") return "(?:(?!\\.|node_modules/)[^/]+/)*";
+      if (part === "**/") return "(?:(?!\\.)[^/]+/)*";
       if (part === "/**") return "/.+";
       if (part === "*") return "[^/]+";
       return escape(part);
     })
     .join("");
+  if (pattern.includes("**/") && foldersOf(path).some((f) => pathKey(f.split("/").at(-1)!) === "node_modules")) return false;
   return new RegExp(`^${source}$`).test(path);
 }
 
-const GROUPS: InstallGroup[] = Object.values(readJson("install-paths.json").agents as Record<string, { groups: InstallGroup[] }>).flatMap((a) => a.groups);
+export const GROUPS: InstallGroup[] = Object.values(readJson("install-paths.json").agents as Record<string, { groups: InstallGroup[] }>).flatMap((a) => a.groups);
 
-export function mayInstall(where: "project" | "user", kind: string, path: string, skill?: string): boolean {
+export function mayInstall(where: "project" | "user", kind: string, path: string, skill?: string, windows = false): boolean {
   const relative = path.replace(/^(~|%APPDATA%)\//, "");
   if (pathRule(relative) !== null || isJunk(relative)) return false;
   if (where === "user" && relative === path) return false;
   if (skill !== undefined && !new RegExp(KINDS.skillName).test(skill)) return false;
   if (path.startsWith("~/.claude/skills/synced/")) return false;
   return GROUPS.filter((g) => g.kind === kind && !(where === "user" && kind === "mcp")).some((g) =>
-    (where === "project" ? g.project : [...g.user, ...(g.userOnWindows ?? [])]).some((p) => matchesPattern(p, path, skill))
+    (where === "project" ? g.project : [...g.user, ...(windows ? (g.userOnWindows ?? []) : [])]).some((p) => matchesPattern(p, path, skill))
   );
+}
+
+/** The ids of items that cannot be installed together. */
+export function clashes(items: { id: string; paths: string[] }[]): string[] {
+  const wrong = new Set(setProblems(items.flatMap((i) => i.paths)).map((p) => p.path));
+  return items.filter((i) => i.paths.some((p) => wrong.has(p))).map((i) => i.id);
+}
+
+// ---- clients
+
+export function serverCheck(address: string): "ok" | "ask" | "refused" {
+  if (!/^https?:\/\//.test(address)) return "refused";
+  const url = new URL(address);
+  if (url.username || url.password) return "refused";
+  if (url.protocol === "https:") return "ok";
+  const host = url.hostname;
+  if (host === "localhost" || host === "[::1]" || /^127\.\d+\.\d+\.\d+$/.test(host)) return "ok";
+  const four = /^\d+\.\d+\.\d+\.\d+$/.test(host) ? host.split(".").map(Number) : null;
+  const near = four
+    ? four[0] === 10 || (four[0] === 172 && four[1] >= 16 && four[1] < 32) || (four[0] === 192 && four[1] === 168) || (four[0] === 100 && four[1] >= 64 && four[1] < 128)
+    : /^\[(f[cd]|fe[89ab])/.test(host) || (!host.includes(".") && !host.startsWith("[")) || /\.(local|internal|home\.arpa)$/.test(host);
+  return near ? "ask" : "refused";
+}
+
+export function consent(c: { mine: boolean; kind: string; group: string; change: string; terminal: boolean; exact: boolean }): "go" | "ask" | "refuse" {
+  if (c.mine || c.change === "none" || (c.kind === "instructions" && c.group === "instructions")) return "go";
+  if (c.exact) return "go";
+  return c.terminal ? "ask" : "refuse";
+}
+
+export function shown(value: string, ci: boolean): string {
+  const visible = [...value].map((c) => (/\p{Cc}/u.test(c) || HIDDEN.test(c) ? `\\u{${c.codePointAt(0)!.toString(16)}}` : c)).join("");
+  return ci ? visible.replace(/:(?=:)/g, ": ").replace(/##\[/g, "## [") : visible;
+}
+
+type Entry = { path: string; sha256: string };
+export function planUpdate(tracked: Entry[], disk: Entry[], next: Entry[]) {
+  const at = (list: Entry[], path: string) => list.find((f) => f.path === path)?.sha256;
+  const paths = [...new Set([...tracked, ...next].map((f) => f.path))];
+  const changed = (p: string) => at(disk, p) !== undefined && at(disk, p) !== at(tracked, p) && at(disk, p) !== at(next, p);
+  return {
+    write: paths.filter((p) => at(next, p) !== undefined && at(disk, p) !== at(next, p) && !changed(p)),
+    remove: paths.filter((p) => at(next, p) === undefined && at(disk, p) !== undefined && !changed(p)),
+    refuse: paths.filter(changed),
+  };
 }
 
 // ---- import
@@ -494,10 +540,10 @@ export function exportRow(table: string, to: string, row: Record<string, unknown
 export const oldChecksum = (content: string) => sha256(content.replace(/\r\n?/g, "\n").trim()).slice(0, 16);
 
 export type OldEntry = { id: string; file: string; checksum: string; localChecksum?: string; variables?: Record<string, string> };
-export type ServerItem = { id: string; kind: string; version: number; file: string; text: string; moreFiles?: boolean };
-export type Link = { id: string; kind: string; version: number; targets: string[]; files: (FileEntry & { local?: string })[]; unconfirmed?: boolean; filled?: boolean };
+export type ServerItem = { id: string; kind: string; version: number; collectionId: string; updatedAt: string; file: string; text: string; moreFiles?: boolean };
+export type Link = { id: string; kind: string; version: number; collectionId: string; updatedAt: string; targets: string[]; files: (FileEntry & { local?: string })[]; unconfirmed?: boolean; filled?: boolean };
 
-export function moveEntry(entry: OldEntry, disk: string | null, server: ServerItem | null, conflictFile = false, linked?: Link) {
+export function moveEntry(entry: OldEntry, disk: string | null, server: ServerItem | null, conflictFile = false, linked?: Link, linkedDisk?: string | null) {
   const skill = server?.kind === "skill" ? (frontmatter(server.text).name as string) : undefined;
   const target = skill ? entry.file.replace(/\/SKILL\.md$/, "") : entry.file;
   const outcome = (() => {
@@ -507,7 +553,11 @@ export function moveEntry(entry: OldEntry, disk: string | null, server: ServerIt
     if (!mayInstall("project", server.kind, entry.file, skill)) return "no_place";
     if (conflictFile) return "settle";
     if (disk === null) return "missing";
-    if (linked) return linked.files.length === 1 && sha256(disk) === (linked.files[0].local ?? linked.files[0].sha256) ? "place" : "choose";
+    if (linked) {
+      const recorded = linked.files[0].local ?? linked.files[0].sha256;
+      const clean = linked.files.length === 1 && !server.moreFiles && !linked.filled && !entry.variables;
+      return clean && typeof linkedDisk === "string" && sha256(linkedDisk) === recorded && sha256(disk) === recorded ? "place" : "choose";
+    }
     const untouched = oldChecksum(disk) === (entry.localChecksum ?? entry.checksum);
     const serverSame = !server.moreFiles && oldChecksum(server.text) === entry.checksum;
     if (entry.variables ? untouched && serverSame : !server.moreFiles && oldChecksum(disk) === oldChecksum(server.text)) return "same";
@@ -515,13 +565,13 @@ export function moveEntry(entry: OldEntry, disk: string | null, server: ServerIt
     if (entry.variables) return "choose";
     return serverSame ? "push" : "choose";
   })();
-  if (outcome === "place") return { outcome, link: { ...linked!, targets: [...linked!.targets, target] } };
+  if (outcome === "place") return { outcome, link: { ...linked!, targets: [...linked!.targets, target], unconfirmed: true } };
   if (outcome !== "same" && outcome !== "push") return { outcome, link: null };
   const keepLocal = outcome === "same" && disk !== server!.text;
   return {
     outcome,
     link: {
-      id: server!.id, kind: server!.kind, version: server!.version, targets: [target],
+      id: server!.id, kind: server!.kind, version: server!.version, collectionId: server!.collectionId, updatedAt: server!.updatedAt, targets: [target],
       files: [{ path: server!.file, size: bytes(server!.text), sha256: sha256(server!.text), executable: false, ...(keepLocal ? { local: sha256(disk!) } : {}) }],
       unconfirmed: true,
       ...(entry.variables ? { filled: true } : {}),
