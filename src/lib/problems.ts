@@ -1,4 +1,4 @@
-import type { Limit } from "../../packages/core/src/limits";
+import { LIMITS, type Limit } from "../../packages/core/src/limits";
 import { bytes, count, number } from "./format";
 import { visible } from "./hidden";
 
@@ -72,7 +72,7 @@ const FIELDS: Record<string, string> = {
 };
 type Field = { field: string; reason: string; limit?: string };
 function fieldText({ field, reason }: Field): string {
-  if (field === "body" && reason === "value") return "The server did not get the whole request, so nothing was saved. Check your connection and try again.";
+  if (field === "body" && reason === "value") return `The server did not get the whole request, so nothing was saved. It waits ${LIMITS.uploadSeconds / 60} minutes for files. Check your connection and try again.`;
   if (field === "archive" && reason === "missing") return "The files did not arrive, so nothing was saved. Try again.";
   // Where it stands, unless its name says that already
   const known = FIELDS[field.split(".").at(-1)!];
@@ -85,7 +85,7 @@ function fieldText({ field, reason }: Field): string {
 }
 
 const CLOSED: Record<string, string> = {
-  expired: "Its five minutes are over.",
+  expired: `Its ${LIMITS.cliLoginMinutes} minutes are over.`,
   approved: "It was approved already.",
   denied: "It was denied.",
   collected: "It was approved already, and the terminal has its token.",
