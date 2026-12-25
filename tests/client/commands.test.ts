@@ -465,6 +465,18 @@ describe.skipIf(!base)("the commands of the shared client", () => {
       expect([pushed.map((p) => p.targets), refused.map((r) => [r.code, r.details.target])]).toEqual([[["AGENTS.md"]], [["no_place", "../x"]]]);
     });
 
+    // A chmod does not close a folder on Windows, or for root
+    it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("goes on with the other places when the folder of one is closed", async () => {
+      put(folder, { "AGENTS.md": "x", "closed/AGENTS.md": "x" });
+      fs.chmodSync(join(folder, "closed"), 0);
+      try {
+        const { pushed, refused } = await push(context(), { ...here(), what: ["closed/AGENTS.md", "AGENTS.md"] });
+        expect([pushed.map((p) => p.targets), refused.map((r) => [r.code, r.details.target, r.line])]).toEqual([[["AGENTS.md"]], [["not_readable", "closed/AGENTS.md", expect.stringContaining("EACCES")]]]);
+      } finally {
+        fs.chmodSync(join(folder, "closed"), 0o755);
+      }
+    });
+
     it("refuses a link in the folder of a skill, and does not read behind it", async () => {
       put(m.base, { "secret/key.txt": "private" });
       put(folder, { [`${place}/SKILL.md`]: head("tidy") });
