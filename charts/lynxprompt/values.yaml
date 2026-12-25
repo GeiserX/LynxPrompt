@@ -9,8 +9,9 @@ url: ""
 # none, or cloudflare
 trustedProxy: ""
 # A Secret that you made. Its keys are names of settings: DATA_ENCRYPTION_KEY and
-# NEXTAUTH_SECRET always, DB_PASSWORD for the bundled database or DATABASE_URL
-# for your own, and SMTP_PASSWORD and the like when you use them
+# NEXTAUTH_SECRET always. DB_PASSWORD (the server) and DB_OWNER_PASSWORD (the
+# tasks) for the bundled database, or DATABASE_URL and DATABASE_OWNER_URL for your
+# own. SMTP_PASSWORD and the like when you use them
 existingSecret: ""
 
 # --- The rest --------------------------------------------------------------------
@@ -21,9 +22,9 @@ settings: {}
 #  SMTP_USER: lynxprompt
 #  SMTP_FROM: lynxprompt@example.com
 
-# One command as a Job: fresh, migrate, rewrap, or admin and an account id. While
-# fresh or migrate stand here, no server runs. Set it for one `helm upgrade`, and
-# leave it out of the next
+# One command as a Job: fresh, migrate, rewrap, or admin and an account id. No
+# server runs during the first three. Set it for one `helm upgrade`, and leave it
+# out of the next
 task: ""
 
 image:
@@ -36,10 +37,12 @@ imagePullSecrets: []
 replicaCount: 1
 
 database:
-  # One PostgreSQL in the cluster. With false, DATABASE_URL comes from the Secret
+  # One PostgreSQL in the cluster. With false, both addresses come from the Secret
   bundled: true
   image: postgres:18.6-alpine3.23
-  size: 8Gi
+  # The accounts may store 10 GB together (INSTANCE_STORAGE_BYTES), and PostgreSQL
+  # needs room of its own. Many storage classes cannot make a volume larger later
+  size: 20Gi
   storageClass: ""
   resources:
     requests:

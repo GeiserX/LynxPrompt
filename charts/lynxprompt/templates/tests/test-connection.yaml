@@ -11,11 +11,15 @@ metadata:
 spec:
   automountServiceAccountToken: false
   restartPolicy: Never
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1001
+    runAsGroup: 1001
+    seccompProfile:
+      type: RuntimeDefault
   containers:
     - name: health
       image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
       command: ["wget", "-q", "-O", "/dev/null", "http://{{ include "lynxprompt.fullname" . }}:{{ .Values.service.port }}/api/health"]
       securityContext:
-        runAsNonRoot: true
-        runAsUser: 1001
         {{- include "lynxprompt.lockedDown" . | nindent 8 }}

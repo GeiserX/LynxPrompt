@@ -4,9 +4,18 @@ Helm renders every file before it changes anything in the cluster.
 */}}
 {{- define "lynxprompt.check" -}}
 {{- $guide := "LynxPrompt 5 is a new installation next to 4.x (chart 0.x), and an upgrade in place would lose data. Nothing was changed. The way: https://github.com/GeiserX/LynxPrompt/blob/main/UPGRADING.md" -}}
-{{- $old := lookup "apps/v1" "Deployment" .Release.Namespace (include "lynxprompt.fullname" .) | default dict -}}
-{{- if hasPrefix "lynxprompt-0." (dig "metadata" "labels" "helm.sh/chart" "" $old) -}}
-{{- fail (printf "The release %s runs LynxPrompt 4.x. %s" .Release.Name $guide) -}}
+{{- /* An upgrade needs a Deployment of this release that a chart of version 5 made. Names can change between two revisions, so it goes by the owner. */ -}}
+{{- if .Release.IsUpgrade -}}
+{{- $five := false -}}
+{{- range (lookup "apps/v1" "Deployment" .Release.Namespace "").items -}}
+{{- $chart := dig "metadata" "labels" "helm.sh/chart" "" . -}}
+{{- if and (eq (dig "metadata" "annotations" "meta.helm.sh/release-name" "" .) $.Release.Name) (regexMatch "^lynxprompt-[1-9]" $chart) -}}
+{{- $five = true -}}
+{{- end -}}
+{{- end -}}
+{{- if not $five -}}
+{{- fail (printf "The cluster shows no LynxPrompt 5 in the release %s, so it can be 4.x. %s" .Release.Name $guide) -}}
+{{- end -}}
 {{- end -}}
 {{- $gone := dict
   "ai" "the AI features are gone"
@@ -17,7 +26,7 @@ Helm renders every file before it changes anything in the cluster.
   "analytics" "settings"
   "smtp" "existingSecret and settings"
   "postgresql" "database"
-  "externalDatabase" "database.bundled=false and DATABASE_URL in the Secret"
+  "externalDatabase" "database.bundled=false, and DATABASE_URL and DATABASE_OWNER_URL in the Secret"
   "waitForDatabase" "not needed"
   "persistence" "version 5 stores no uploads"
   "extraEnv" "settings"
@@ -40,6 +49,11 @@ Helm renders every file before it changes anything in the cluster.
 {{- if $found -}}
 {{- fail (printf "These values are of chart 0.x: %s. %s" (join ", " $found) $guide) -}}
 {{- end -}}
+{{- range $name := keys .Values.database | sortAlpha -}}
+{{- if not (has $name (list "bundled" "image" "size" "storageClass" "resources")) -}}
+{{- fail (printf "This chart has no value database.%s. values.yaml lists them all." $name) -}}
+{{- end -}}
+{{- end -}}
 {{- $coming := printf "If you come from chart 0.x: %s" $guide -}}
 {{- if not (regexMatch "^https?://[^/]+/?$" (toString .Values.url)) -}}
 {{- fail (printf "Set url to the address that people open, such as https://prompts.example.com. %s" $coming) -}}
@@ -48,13 +62,13 @@ Helm renders every file before it changes anything in the cluster.
 {{- fail "Set trustedProxy to the number of reverse proxies in front, the ingress included, or to 0 for none, or to cloudflare. A wrong number lets people escape the rate limits, or makes all share one." -}}
 {{- end -}}
 {{- if not .Values.existingSecret -}}
-{{- fail "Set existingSecret to the name of a Secret with DATA_ENCRYPTION_KEY, NEXTAUTH_SECRET, and DB_PASSWORD or DATABASE_URL. docs/kubernetes.md has the command that makes it." -}}
+{{- fail "Set existingSecret to the name of a Secret with DATA_ENCRYPTION_KEY, NEXTAUTH_SECRET, and both DB_PASSWORD and DB_OWNER_PASSWORD, or both DATABASE_URL and DATABASE_OWNER_URL. docs/kubernetes.md has the command that makes it." -}}
 {{- end -}}
 {{- range $name := keys .Values.settings | sortAlpha -}}
-{{- if has $name (list "NEXTAUTH_URL" "APP_URL" "TRUSTED_PROXY" "PORT" "HOSTNAME" "TMPDIR" "PGPASSWORD") -}}
-{{- fail (printf "The chart sets %s itself. Remove it from settings, and see url and trustedProxy." $name) -}}
+{{- if has $name (list "NEXTAUTH_URL" "APP_URL" "TRUSTED_PROXY" "PORT" "HOSTNAME" "TMPDIR" "PGPASSWORD" "NODE_OPTIONS" "NODE_TLS_REJECT_UNAUTHORIZED") -}}
+{{- fail (printf "The chart sets %s itself. Remove it from settings." $name) -}}
 {{- end -}}
-{{- if regexMatch "(_KEY|_KEY_PREVIOUS|_SECRET|_PASSWORD)$|^DATABASE_URL" $name -}}
+{{- if regexMatch "(_KEY|_KEY_PREVIOUS|_SECRET|_PASSWORD)$|^DATABASE_|^IMPORT_.*_URL$" $name -}}
 {{- if ne $name "NEXT_PUBLIC_TURNSTILE_SITE_KEY" -}}
 {{- fail (printf "%s is a secret. Put it into the Secret that existingSecret names, not into settings." $name) -}}
 {{- end -}}

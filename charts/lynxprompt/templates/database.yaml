@@ -91,7 +91,7 @@ spec:
               valueFrom:
                 secretKeyRef:
                   name: {{ .Values.existingSecret }}
-                  key: DB_PASSWORD
+                  key: DB_OWNER_PASSWORD
           ports:
             - name: postgresql
               containerPort: 5432

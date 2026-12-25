@@ -76,10 +76,10 @@ Create the name of the service account to use
 {{- end }}
 
 {{/*
-Whether a task stands in for the server. A key can change while the server runs, so rewrap does not.
+Whether a task stands in for the server. Only `admin` runs next to it.
 */}}
 {{- define "lynxprompt.serverRests" -}}
-{{- if has (toString .Values.task) (list "fresh" "migrate") }}true{{ end }}
+{{- if has (toString .Values.task) (list "fresh" "migrate" "rewrap") }}true{{ end }}
 {{- end }}
 
 {{/*
@@ -128,6 +128,11 @@ capabilities:
     - ALL
 {{- end }}
 
+{{/*
+What the containers of the server and of a task have in common. Only a task gets
+the owner of the tables, with `asOwner`: the Secret holds that login too, so for
+the server it is empty here.
+*/}}
 {{- define "lynxprompt.containerSettings" -}}
 image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
 imagePullPolicy: {{ .Values.image.pullPolicy }}
@@ -143,10 +148,29 @@ env:
     value: {{ .Values.trustedProxy | toString | quote }}
   - name: TMPDIR
     value: /data/tmp
+  - name: NODE_OPTIONS
+    value: --use-openssl-ca
+  - name: NODE_TLS_REJECT_UNAUTHORIZED
+    value: "1"
+  {{- $address := printf "%s-postgresql:5432/lynxprompt" (include "lynxprompt.fullname" .) }}
   {{- if .Values.database.bundled }}
   - name: DATABASE_URL
-    value: postgresql://lynxprompt@{{ include "lynxprompt.fullname" . }}-postgresql:5432/lynxprompt
+    value: postgresql://lynxprompt_server@{{ $address }}
   - name: PGPASSWORD
+    valueFrom:
+      secretKeyRef:
+        name: {{ .Values.existingSecret }}
+        key: {{ ternary "DB_OWNER_PASSWORD" "DB_PASSWORD" (default false .asOwner) }}
+  {{- end }}
+  {{- if not .asOwner }}
+  - name: DATABASE_OWNER_URL
+    value: ""
+  - name: DB_OWNER_PASSWORD
+    value: ""
+  {{- else if .Values.database.bundled }}
+  - name: DATABASE_OWNER_URL
+    value: postgresql://lynxprompt@{{ $address }}
+  - name: DB_PASSWORD
     valueFrom:
       secretKeyRef:
         name: {{ .Values.existingSecret }}

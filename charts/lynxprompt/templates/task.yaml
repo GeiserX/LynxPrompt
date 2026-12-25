@@ -11,6 +11,8 @@ metadata:
 spec:
   # A command that stopped says why, and a person decides
   backoffLimit: 0
+  # Its pod names the Secret, so it does not stay
+  ttlSecondsAfterFinished: 3600
   template:
     metadata:
       labels:
@@ -31,5 +33,5 @@ spec:
         - name: task
           command: ["node", "instance.cjs"]
           args: {{ toJson $words }}
-          {{- include "lynxprompt.containerSettings" . | nindent 10 }}
+          {{- include "lynxprompt.containerSettings" (merge (dict "asOwner" true) .) | nindent 10 }}
 {{- end }}
