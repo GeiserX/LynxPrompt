@@ -108,13 +108,17 @@ describe("archive.json", () => {
     expect(manifestText(manifestOf(got))).toBe(manifestText(manifestOf(files)));
   });
 
-  it("finds the end record that closes the file, whatever the comment holds", () => {
-    const entries = [{ name: "a.md", text: "a" }];
-    const end = "PK\u0005\u0006";
-    for (const comment of [end, `${end} and more text than an end record has`, `${end}${"\0".repeat(18)}x`]) {
-      expect(readZip(buildZip({ entries, comment }), "create").map((f) => f.path), JSON.stringify(comment)).toEqual(["a.md"]);
+  it("reads no zip whose comment holds another zip", () => {
+    const [one, two] = [["a.md"], ["a.md", "b.md"]].map((names) => buildZip({ entries: names.map((name) => ({ name, text: "a" })) }));
+    const commented = (zip: Buffer, comment: Buffer) => {
+      const copy = Buffer.concat([zip, comment]);
+      copy.writeUInt16LE(comment.length, zip.length - 2);
+      return result(() => readZip(copy, "create").map((f) => f.path));
+    };
+    for (const [outer, inner] of [[one, two], [two, one]]) {
+      for (const tail of ["", "!"]) expect(commented(outer, Buffer.concat([inner, Buffer.from(tail)]))).toEqual({ error: "archive_refused", details: { rule: "not_a_zip" } });
     }
-    expect(result(() => readZip(buildZip({ entries, comment: end, suffixHex: "00" }), "create"))).toMatchObject({ details: { rule: "not_a_zip" } });
+    expect(commented(two, Buffer.from("PK, made by hand".repeat(4000)))).toEqual({ value: ["a.md", "b.md"] });
   });
 
   it("refuses an end record that says something else than its ZIP64 record", () => {
@@ -158,14 +162,16 @@ describe("kinds.json", () => {
   });
 
   it("reads frontmatter in a time that grows with its length only", () => {
-    // As many keys as fit. Comparing each with every other one takes many times as long as reading them
-    const keys = Array.from({ length: 6_500 }, (_, i) => `k${i}: 1\n`).join("");
-    const time = (body: string) => { const from = performance.now(); expect(frontmatter(`---\n${body}---\n`)).not.toBeNull(); return performance.now() - from; };
-    time(keys);
-    expect(Math.min(...[1, 2, 3].map(() => time(keys)))).toBeLessThan(8 * Math.min(...[1, 2, 3].map(() => time(keys.slice(0, keys.indexOf("k1625:"))))));
+    // As many keys as fit, 20 times: about 1 second of processor time. Comparing each key with every other one takes far more than 10.
+    // Processor time, because a busy machine only makes the clock on the wall run on.
+    const text = `---\n${Array.from({ length: 13_000 }, (_, i) => `${(12_960 + i).toString(36)}:\n`).join("")}---\n`;
+    const from = process.cpuUsage();
+    const used = () => { const { user, system } = process.cpuUsage(from); return (user + system) / 1e6; };
+    for (let i = 0; i < 20 && used() < 10; i++) expect(frontmatter(text)).not.toBeNull();
+    expect(used()).toBeLessThan(10);
     expect(frontmatter(`---\n${"[".repeat(60_000)}\n---\n`)).toBeNull();
     expect(frontmatter(`---\n${Array.from({ length: 600_000 }, (_, i) => `k${i}: 1\n`).join("")}---\n`)).toBeNull();
-  });
+  }, 60_000);
 
   it("ends the frontmatter at the first line that is exactly ---", () => {
     const skill = (text: string | Uint8Array) => kindRule("skill", [file("SKILL.md", text)]);
