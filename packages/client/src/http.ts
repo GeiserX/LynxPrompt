@@ -4,7 +4,7 @@ import { LIMITS } from "../../core/src";
 import { detailsText, Problem } from "./problem";
 import { isLoopback } from "./server";
 import type { Env } from "./settings";
-import { count, holdsAccess, line, visible, type Line } from "./text";
+import { commandText, count, holdsAccess, line, visible, type Line } from "./text";
 
 // One command talks to one server. The origin and the token are fixed when
 // `Connection` is made, and nothing in an answer can change either.
@@ -82,14 +82,14 @@ export class Connection {
 
   private problem({ status, body, headers }: Answer): Problem {
     const code = typeof body?.error === "string" && /^[a-z_]{1,40}$/.test(body.error) ? (body.error as string) : null;
-    if (status < 400) return new Problem("redirect", line`${this.origin} answered with another address${headers.location ? ` (${headers.location.slice(0, 200)})` : ""}. This client follows none, because the token belongs to one server. When the server has moved, run lynxp login --server <address>.`);
+    if (status < 400) return new Problem("redirect", line`${this.origin} answered with another address${headers.location ? ` (${headers.location.slice(0, 200)})` : ""}. This client follows none, because the token belongs to one server. When the server has moved, run ${commandText("login", { server: "<address>" })}.`);
     if (status === 410 && code !== "login_closed") return new Problem("server_refused", line`${this.origin} no longer has this address. Install the newest version of this client.`);
     if (!code || typeof body.message !== "string") {
       if (status >= 502 && status <= 504) return new Problem("unavailable", line`${this.origin} is not ready (${status}). Try again in a moment.`);
       return new Problem("not_lynxprompt", line`${this.origin} did not answer like LynxPrompt 5 (${status}). Check the address, and that the server has version 5. A server with version 4 needs the client lynxprompt@4.`);
     }
-    if (code === "invalid_credential") return new Problem(code, line`${this.origin} does not take the login: it has expired or was revoked. Run lynxp login --server ${this.origin}.`);
-    if (code === "sign_in_required") return new Problem(code, line`This needs a login at ${this.origin}. Run lynxp login --server ${this.origin}.`);
+    if (code === "invalid_credential") return new Problem(code, line`${this.origin} does not take the login: it has expired or was revoked. Run ${commandText("login", { server: this.origin })}.`);
+    if (code === "sign_in_required") return new Problem(code, line`This needs a login at ${this.origin}. Run ${commandText("login", { server: this.origin })}.`);
     if (code === "internal") return new Problem(code, line`${this.origin} failed. Nothing was saved. Try again later.`);
     const details = typeof body.details === "object" && body.details ? body.details : {};
     const more = detailsText(code, details);

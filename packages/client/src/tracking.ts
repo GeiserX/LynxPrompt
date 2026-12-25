@@ -2,7 +2,7 @@ import { isJunk, pathRule, readManifest, setProblems, type FileContent, type Fil
 import { isId, isKind } from "./api";
 import { sha256 } from "./files";
 import { Problem } from "./problem";
-import { line } from "./text";
+import { commandText, line } from "./text";
 
 // `.lynxprompt/items.json`, and what differs between it, the disk and the
 // server. The file can come with a repository, so nothing in it is trusted.
@@ -16,20 +16,22 @@ export type Entry = {
   /** A folder for a skill, a whole file path for the other kinds. */
   targets: string[];
   files: Tracked[];
-  filled?: true;
+  /** Places that may hold values which were filled in. Also ones that are no target any more. */
+  filled?: string[];
   unconfirmed?: true;
 };
 
 const KEYS = "collectionId,files,filled,id,kind,targets,unconfirmed,updatedAt,version".split(",");
-const isTarget = (v: unknown): v is string => typeof v === "string" && pathRule(v.replace(/^(~|%APPDATA%)\//, "")) === null && !isJunk(v);
+const isPlace = (v: unknown): v is string => typeof v === "string" && pathRule(v.replace(/^(~|%APPDATA%)\//, "")) === null && !isJunk(v);
+const arePlaces = (v: unknown): v is string[] => Array.isArray(v) && v.length > 0 && v.every(isPlace) && new Set(v).size === v.length;
 
 function readEntry(v: any): Entry {
   const { id, kind, version, collectionId, updatedAt, targets, files, filled, unconfirmed } = v;
   const digest = (d: unknown) => d === undefined || (typeof d === "string" && /^[0-9a-f]{64}$/.test(d));
   if (
     !Object.keys(v).every((key) => KEYS.includes(key)) || !isId(id) || !isKind(kind) || !Number.isSafeInteger(version) || version < 1 || !isId(collectionId) ||
-    typeof updatedAt !== "string" || !Array.isArray(targets) || !targets.length || !targets.every(isTarget) || new Set(targets).size !== targets.length ||
-    !Array.isArray(files) || !files.every((f) => digest(f.local)) || ![undefined, true].includes(filled) || ![undefined, true].includes(unconfirmed)
+    typeof updatedAt !== "string" || !arePlaces(targets) || (filled !== undefined && !arePlaces(filled)) ||
+    !Array.isArray(files) || !files.every((f) => digest(f.local)) || ![undefined, true].includes(unconfirmed)
   ) throw new Error();
   const { files: plain } = readManifest(JSON.stringify({ format: 1, files: files.map(({ local: _, ...file }) => file) }));
   if (kind !== "skill" && plain.length !== 1) throw new Error();
@@ -52,7 +54,7 @@ export function readTracking(text: string, server: string | null, where = TRACKI
   }
   if (typeof value !== "object" || value === null || value.format !== 2) throw stop("has a format that this version does not know. Install the newest version of this client.");
   if (typeof value.server !== "string") throw stop("names no server. Repair it, or take it back from git.");
-  if (server !== null && value.server !== server) throw stop(`belongs to the server ${value.server}, and this command is set up for ${server}. A folder works with one server. Choose the right one with lynxp login --server or LYNXPROMPT_API_URL, or use another folder.`);
+  if (server !== null && value.server !== server) throw stop(`belongs to the server ${value.server}, and this command is set up for ${server}. A folder works with one server. Choose the right one with ${commandText("login", { server: value.server })} or LYNXPROMPT_API_URL, or use another folder.`);
   let items: Entry[];
   try {
     if (Object.keys(value).sort().join() !== "format,items,server") throw new Error();

@@ -7,7 +7,7 @@ import { Root } from "./files";
 import { skillName } from "./old";
 import { Problem } from "./problem";
 import { homeFolder, type Env } from "./settings";
-import { line, listed } from "./text";
+import { commandText, line, listed, type Line, type Options } from "./text";
 
 // Where a command works, and where an item goes in it.
 
@@ -70,6 +70,15 @@ export class Workspace {
       if (isInside(inside)) return this.root.withRealFolders(prefix + inside.split(sep).join("/"));
     }
     return null;
+  }
+
+  /**
+   * `commandText` for this place. `at` and `to` are targets, and a person types
+   * them from the folder that they are in.
+   */
+  command(name: string, { at, to, what = [], ...options }: Options & { at?: string; to?: string[] } = {}): Line {
+    const typed = (target: string) => (this.place === "project" ? relative(fs.realpathSync.native(this.cwd), this.root.at(target)).split(sep).join("/") || "." : target);
+    return commandText(name, { user: this.place !== "project", what: [...what, ...(at === undefined ? [] : [typed(at)])], to: to?.map(typed), ...options });
   }
 
   what(kind: Kind, path: string, skill?: string): What | null { return whatOf(this.place, kind, path, skill); }
@@ -137,3 +146,5 @@ export function proposePlace(kind: Kind, file: string): string | null {
 
 /** Two targets are one place on some disk. */
 export const samePlace = (a: string, b: string): boolean => pathKey(a) === pathKey(b);
+/** One is the other, or lies in it. */
+export const overlap = (a: string, b: string): boolean => `${pathKey(a)}/`.startsWith(`${pathKey(b)}/`) || `${pathKey(b)}/`.startsWith(`${pathKey(a)}/`);

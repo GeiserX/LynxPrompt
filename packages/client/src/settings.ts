@@ -5,7 +5,7 @@ import { isAbsolute, join, resolve } from "node:path";
 import { nextTry, patience, tryLock, type Lock } from "./lock";
 import { Problem } from "./problem";
 import { OFFICIAL, originOf } from "./server";
-import { line } from "./text";
+import { commandText, line } from "./text";
 
 // The one place for logins and for what a person agreed to: two files in the
 // settings folder of the person, outside every repository.
@@ -20,11 +20,8 @@ export type Logins = {
   confirmed: string[];
   logins: Record<string, Login>;
 };
-/**
- * What this machine knows about one place. The person agreed to receive, to send, and to a version of someone else.
- * `filled`: a value that was filled in may lie there. The values themselves are never kept.
- */
-export type Approval = { receive?: true; send?: true; agreed?: number; filled?: true };
+/** What the person agreed to for one place on this machine: to receive, to send, and to a version of someone else. */
+export type Approval = { receive?: true; send?: true; agreed?: number };
 /** By server, item and place on this machine. */
 export type Approvals = { format: 1; places: Record<string, Record<string, Record<string, Approval>>> };
 
@@ -79,7 +76,7 @@ export class Settings {
       const value: unknown = JSON.parse(text);
       if (isObject(value) && value.format === 1 && good(value)) return value as T;
     } catch { /* Said below, for both cases */ }
-    throw new Problem("settings", line`${path} is not a file that this version understands. Nothing was changed. Repair it, or move it away and run lynxp login again.`);
+    throw new Problem("settings", line`${path} is not a file that this version understands. Nothing was changed. Repair it, or move it away and run ${commandText("login")} again.`);
   }
 
   logins(): Logins {

@@ -43,7 +43,7 @@ afterEach(() => {
 
 describe("the file writer", () => {
   it("makes folders, keeps every byte, and leaves nothing else behind", () => {
-    root.write([write("a/b/one.md", "one\r\ntwo\r\n"), write("a/run.sh", "echo\n", null, true)], [], write(".lynxprompt/items.json", "{}"));
+    root.write([write("a/b/one.md", "one\r\ntwo\r\n"), write("a/run.sh", "echo\n", null, true)], [], () => write(".lynxprompt/items.json", "{}"));
     expect(tree(project)).toEqual({ ".lynxprompt/items.json": "{}", "a/b/one.md": "one\r\ntwo\r\n", "a/run.sh": "echo\n" });
     if (!windows) expect(fs.statSync(join(project, "a/run.sh")).mode & 0o111).not.toBe(0);
   });
@@ -93,7 +93,7 @@ describe("the file writer", () => {
     hook.rename = (to) => { if (to.endsWith("b.md")) throw Object.assign(new Error("full"), { code: "ENOSPC" }); };
     let got: { line?: string; details?: unknown } = {};
     try {
-      root.write([write("a.md", "new a", "old a"), write("b.md", "new b", "old b")], [{ path: "gone.md", before: was("gone") }], write("items.json", "{}"));
+      root.write([write("a.md", "new a", "old a"), write("b.md", "new b", "old b")], [{ path: "gone.md", before: was("gone") }], () => write("items.json", "{}"));
     } catch (error) {
       got = error as typeof got;
     }
@@ -106,7 +106,7 @@ describe("the file writer", () => {
     put(project, { "s/keep.md": "k", "s/x/y/gone.md": "g" });
     const order: boolean[] = [];
     hook.rename = () => order.push(fs.existsSync(join(project, "s/x/y/gone.md")));
-    root.write([write("s/new.md", "n")], [{ path: "s/x/y/gone.md", before: was("g") }], write("items.json", "{}"));
+    root.write([write("s/new.md", "n")], [{ path: "s/x/y/gone.md", before: was("g") }], () => write("items.json", "{}"));
     expect(order).toEqual([true, false]);
     expect(fs.readdirSync(join(project, "s")).sort()).toEqual(["keep.md", "new.md"]);
   });
@@ -152,7 +152,7 @@ describe("the file writer", () => {
     if (windows || process.getuid?.() === 0) return;
     fs.chmodSync(project, 0o500);
     try {
-      expect(() => root.write([write("a.md", "a")])).toThrow(/cannot be written \(EACCES\).*Nothing was changed/);
+      expect(() => root.write([write("a.md", "a")])).toThrow(/cannot be written \(EACCES\).*No file was changed/);
     } finally {
       fs.chmodSync(project, 0o700);
     }
@@ -205,7 +205,7 @@ describe("the file writer", () => {
     const late = (path: string) => { hook.rename = (to) => { if (to.endsWith("a.md")) put(project, { [path]: "late" }); }; };
     const run = () => {
       try {
-        root.write([write("a.md", "a2", get(project, "a.md")), write("b.md", "b2", "b")], [{ path: "gone.md", before: was("gone") }], write("items.json", "{}"));
+        root.write([write("a.md", "a2", get(project, "a.md")), write("b.md", "b2", "b")], [{ path: "gone.md", before: was("gone") }], () => write("items.json", "{}"));
       } catch (error) {
         return [(error as { code: string }).code, (error as { details: unknown }).details];
       }
@@ -228,7 +228,7 @@ describe("the file writer", () => {
     } catch (error) {
       got = error as typeof got;
     }
-    expect([got.code, got.line?.includes(own), got.line?.includes("may be deleted")]).toEqual(["in_the_way", true, true]);
+    expect([got.code, got.line?.includes(own), got.line?.includes("Look at it before you delete it")]).toEqual(["in_the_way", true, true]);
     expect(tree(project)).toEqual({ "s/notes/a": "a", [own]: "mine" });
   });
 

@@ -34,6 +34,15 @@ export const json = (value: unknown, ci: boolean, whole = false): string => {
   return ci ? text.replaceAll("::", ":\\u003a").replace(/##([a-z]*)\[/gi, "##$1\\u005b") : text;
 };
 
+/** The options of a command by their names on the command line. `user` is `-g`. `<…>` in a value is for the person to fill in. */
+export type Options = { user?: boolean; what?: string[]; [option: string]: string | string[] | boolean | undefined };
+const quoted = (word: string) => (/^[\w@%+=:,./~-]+$/.test(word) ? word : process.platform === "win32" ? `"${word}"` : `'${word.replaceAll("'", "'\\''")}'`);
+/** Every command that a message recommends comes from here, so it works as it stands. */
+export const commandText = (name: string, { user, what = [], ...options }: Options = {}): Line => {
+  const more = Object.entries(options).flatMap(([key, value]) => (!value ? [] : value === true ? [`--${key}`] : [value].flat().flatMap((v) => [`--${key}`, v])));
+  return line`\`${["lynxp", name, ...(user ? ["-g"] : []), ...what, ...more].map(quoted).join(" ")}\``;
+};
+
 export const listed = (items: readonly string[]): Line => items.map(visible).join(", ") as Line;
 export const count = (n: number, one: string, many = `${one}s`): Line => `${n} ${n === 1 ? one : many}` as Line;
 export const sizeOf = (bytes: number): Line => (bytes < 1000 ? count(bytes, "byte") : bytes < 1_000_000 ? `${(bytes / 1000).toFixed(1)} kB` : `${(bytes / 1_000_000).toFixed(1)} MB`) as Line;

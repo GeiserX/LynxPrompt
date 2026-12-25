@@ -8,8 +8,8 @@ import { samePlace, Workspace } from "./places";
 import { Problem, ruled } from "./problem";
 import type { Env } from "./settings";
 import { line, listed, type Line } from "./text";
-import { compare, localState, placeOf, readTracking, seen, serverState, type FileState, type Local, type Server } from "./tracking";
-import { describe, oldText, titleOf, Work, type Where } from "./work";
+import { compare, localState, placeOf, readTracking, seen, serverState, type Entry, type FileState, type Local, type Server } from "./tracking";
+import { describe, oldText, takeAll, titleOf, Work, type Where } from "./work";
 
 // Commands that change nothing: status, diff and check.
 
@@ -37,7 +37,7 @@ export async function status(context: Context, where: Where): Promise<Status> {
       if (local === "unchanged" && copies[0].states.some((s) => s.state === "new")) local = "changed";
       const server = serverState(entry, at);
       const notes: Line[] = [];
-      if (server === "older") notes.push(line`The server went back, or somebody changed the tracking file. lynxp pull ${entry.targets[0]} --keep links your files to version ${at!.version}, and --replace takes the server's files.`);
+      if (server === "older") notes.push(line`The server went back, or somebody changed the tracking file. ${work.ws.command("pull", { at: entry.targets[0], keep: true })} links your files to version ${at!.version}, and ${takeAll(work.ws, entry)} takes the server's files.`);
       if (at && at.collectionId !== entry.collectionId) notes.push(line`It was moved to another collection. The next push asks before it follows.`);
       if (at && at.updatedAt !== entry.updatedAt && entry.kind !== "skill" && work.ws.place === "project") {
         const { repositoryPath, files } = await work.api.item(entry.id);
@@ -45,14 +45,15 @@ export async function status(context: Context, where: Where): Promise<Status> {
         if (named !== null && !entry.targets.some((t) => samePlace(t, named))) notes.push(line`The server names another place for it now: ${named}. Files are never moved by themselves.`);
       }
       if (entry.unconfirmed) notes.push(line`Linked by version 4. The first write asks once.`);
-      if (work.filledBy(entry.targets, entry) !== null) notes.push(line`May hold values that were filled in here, so it is not pushed. ${work.plainText(entry.id, entry.targets[0])}`);
+      const by = work.holder(entry.targets, entry);
+      if (by) notes.push(line`May hold values that were filled in, so it is not pushed. ${await work.withoutValues(by)}`);
       items.push({
         id: entry.id, name: at?.name ?? null, kind: entry.kind, version: entry.version, currentVersion: at?.version ?? null, targets: entry.targets, local, server, notes,
         files: copies.flatMap((c) => c.states.filter((s) => s.state !== "unchanged").map((s) => ({ path: placeOf(entry.kind, c.target, s.path), state: s.state }))),
         clean: local === "unchanged" && server === "same",
       });
     }
-    const old = (await work.old()).map(({ entry, outcome }) => ({ file: entry.file, outcome, note: oldText(entry.file, outcome) }));
+    const old = (await work.old()).map(({ entry, outcome }) => ({ file: entry.file, outcome, note: oldText(work.ws, entry.file, outcome) }));
     return { server: work.session.origin, signedIn: work.session.token !== null, items, old, clean: items.every((i) => i.clean) && !old.some((o) => OPEN.includes(o.outcome)) };
   } finally {
     work.close();
@@ -83,7 +84,7 @@ export async function diff(context: Context, options: Where & { what?: string[] 
       const named = hits(target, entry.id);
       if (what.length && !named.length) continue;
       named.forEach((w) => used.add(w));
-      if (work.filledBy([target], entry) !== null) work.tell(line`${target} may hold values that were filled in here. They show as differences.`);
+      if (work.holder([target], entry)) work.tell(line`${target} may hold values that were filled in. They show as differences.`);
       try {
         await add(entry.id, entry.kind, target, entry.files.map((f) => f.path));
       } catch (error) {
@@ -97,7 +98,7 @@ export async function diff(context: Context, options: Where & { what?: string[] 
       if (server && target !== undefined) await add(server.item.id, server.item.kind, target, []);
     }
     const unknown = what.filter((w) => !used.has(w));
-    if (unknown.length) throw new Problem("not_linked", line`${listed(unknown.map((w) => w.typed))} is not linked here. lynxp status shows what is.`);
+    if (unknown.length) throw new Problem("not_linked", line`${listed(unknown.map((w) => w.typed))} is not linked here. ${work.ws.command("status")} shows what is.`);
     return out;
   } finally {
     work.close();
@@ -145,7 +146,7 @@ export function check(options: Where & { what?: string[] }, env: Env = process.e
   return wanted.map(([target, kind]) => checkOne(ws, target, kind, entries.find((e) => e.targets.includes(target))));
 }
 
-function checkOne(ws: Workspace, target: string, kind: Kind, entry: { files: Parameters<typeof compare>[0] } | undefined): Checked {
+function checkOne(ws: Workspace, target: string, kind: Kind, entry: Entry | undefined): Checked {
   const problems: Line[] = [];
   const notes: Line[] = [];
   const attempt = (work: () => void) => {
@@ -175,7 +176,7 @@ function checkOne(ws: Workspace, target: string, kind: Kind, entry: { files: Par
     // The name on disk may differ from the one in the version, when the person chose another place for a single file
     const here = kind === "skill" ? files : files.map((f) => ({ ...f, path: entry.files[0].path }));
     const states = compare(entry.files, seen(here)).filter((s) => s.state !== "unchanged");
-    if (states.length) problems.push(line`Differs from the linked version: ${states.map((s) => `${s.path} (${s.state})`).join(", ")}. Push it, or take the linked version back with git or lynxp pull.`);
+    if (states.length) problems.push(line`Differs from the linked version: ${states.map((s) => `${s.path} (${s.state})`).join(", ")}. Push it, or take the files of the server with ${takeAll(ws, entry)}.`);
   }
   if (files.length) {
     const { lines, findings } = describe(kind, files);

@@ -13,10 +13,10 @@ import { count, line, listed, type Line } from "./text";
 export const sha256 = (data: Uint8Array): string => createHash("sha256").update(data).digest("hex");
 const codeOf = (error: unknown) => (error as NodeJS.ErrnoException).code ?? "unknown";
 const TEMPORARY = /(^|\/)\.lynxp-[0-9a-f]{16}\.tmp$/;
-/** Said about files in the way. A file of a run that was killed looks like any other: only the run that made it may remove it. */
+/** Said about files in the way. Nobody knows who made them: only the run that made such a file may remove it. */
 export const leftBehind = (paths: string[]): Line => {
   const own = paths.filter((p) => TEMPORARY.test(p));
-  return own.length ? line` ${listed(own)} was left behind by a command that was stopped, and may be deleted.` : line``;
+  return own.length ? line` ${listed(own)} ${own.length === 1 ? "looks like a temporary file" : "look like temporary files"} of this client. Look at ${own.length === 1 ? "it before you delete it" : "them before you delete them"}.` : line``;
 };
 
 /** What the plan saw at a place: the bytes and the execute bit. */
@@ -201,11 +201,11 @@ export class Root {
         fs.mkdirSync(folder, { recursive: true });
         const lock = tryLock(folder);
         if (!("text" in lock)) return lock;
-        if (isEnough()) throw new Problem("busy", line`Another command writes in ${this.folder} right now. Nothing was changed. Try again in a moment. ${lock.text}`);
+        if (isEnough()) throw new Problem("busy", line`Another command writes in ${this.folder} right now. No file was changed. Try again in a moment. ${lock.text}`);
       } catch (error) {
         if (error instanceof Problem) throw error;
         // The other command removed the folder that it had made
-        if (codeOf(error) !== "ENOENT" || isEnough()) throw new Problem("not_written", line`${this.why(error)} Nothing was changed.`);
+        if (codeOf(error) !== "ENOENT" || isEnough()) throw new Problem("not_written", line`${this.why(error)} No file was changed.`);
       }
       await new Promise((r) => setTimeout(r, nextTry()));
     }
@@ -215,12 +215,13 @@ export class Root {
    * Puts all files in place, or none when anything speaks against it before
    * the first change. It runs without a pause, so Ctrl-C waits for its end.
    * After a failure in the middle every file is whole, the old or the new one,
-   * and the same command can finish. `last` is the tracking file: it changes
-   * when everything else is done.
+   * and the same command can finish. `last` makes the tracking file: it changes
+   * when everything else is done, and says what lies here then. `first` is the
+   * same file as it has to be before any other one changes.
    */
-  write(writes: Write[], removals: Removal[] = [], last?: Write): void {
+  write(writes: Write[], removals: Removal[] = [], last?: () => Write, first?: Write): void {
     const made: string[] = [];
-    const staged: { at: string; write: Write }[] = [];
+    const staged: string[] = [];
     const done = new Set<string>();
     const goes = new Set(removals.map((r) => pathKey(r.path)));
     const folderFor = (path: string) => {
@@ -232,7 +233,7 @@ export class Root {
       this.folders(path);
     };
     try {
-      for (const write of last ? [...writes, last] : writes) {
+      const stage = (write: Write) => {
         const { inTheWay } = this.look(write.path);
         const stays = inTheWay.filter((path) => !goes.has(pathKey(path)));
         if (stays.length) throw new Problem("in_the_way", line`${listed(stays)} ${stays.length === 1 ? "is" : "are"} in the way of ${write.path}.${leftBehind(stays)}`);
@@ -243,7 +244,7 @@ export class Root {
         const old = there?.isFile() ? there : undefined;
         const at = join(dirname(this.at(file ?? write.path)), `.lynxp-${randomBytes(8).toString("hex")}.tmp`);
         const fd = fs.openSync(at, "wx", 0o600);
-        staged.push({ at, write });
+        staged.push(at);
         try {
           fs.writeFileSync(fd, write.data);
           const mode = old ? old.mode & 0o777 : 0o666 & ~process.umask();
@@ -252,13 +253,15 @@ export class Root {
         } finally {
           fs.closeSync(fd);
         }
-      }
+        return { at, write };
+      };
+      const [start, files, end] = [first && stage(first), writes.map(stage), last && stage(last())];
       const same = ({ path, before }: Write | Removal) => {
         if (!isSame(beforeOf(this.look(path).file), before)) throw new Problem("changed_meanwhile", line`${path} changed while this command ran. Nothing was written there. Run the command again.`);
       };
-      [...staged.map((s) => s.write), ...removals].forEach(same);
+      [...[start, ...files, start ? undefined : end].flatMap((s) => s?.write ?? []), ...removals].forEach(same);
       // Once more for each one, because editors know nothing of the lock
-      const put = ({ at, write }: (typeof staged)[number]) => {
+      const put = ({ at, write }: ReturnType<typeof stage>) => {
         same(write);
         if (write.from !== undefined) this.respell(write.from, write.path, () => done.add(write.path));
         folderFor(write.path);
@@ -271,19 +274,21 @@ export class Root {
         done.add(removal.path);
         this.removeEmpty(removal.path);
       };
+      if (start) put(start);
       // Where a file becomes a folder, or a folder a file, the old one goes first
-      const first = removals.filter((r) => writes.some((w) => isBelow(w.path, r.path) || isBelow(r.path, w.path)));
-      first.forEach(remove);
+      const early = removals.filter((r) => writes.some((w) => isBelow(w.path, r.path) || isBelow(r.path, w.path)));
+      early.forEach(remove);
       for (const { path } of writes) if (this.isFolder(path)) this.clear(path);
-      staged.filter((s) => s.write !== last).forEach(put);
-      removals.filter((r) => !first.includes(r)).forEach(remove);
-      staged.filter((s) => s.write === last).forEach(put);
+      files.forEach(put);
+      removals.filter((r) => !early.includes(r)).forEach(remove);
+      const now = last?.();
+      if (now) put(Buffer.from(now.data).equals(end!.write.data) ? end! : stage(now));
     } catch (error) {
       const why: Line = error instanceof Problem ? error.line : this.why(error);
-      const after: Line = done.size ? line`${count(done.size, "file was", "files were")} changed already: ${listed([...done])}. Every other file is as it was. Run the same command again to finish.` : line`Nothing was changed.`;
+      const after: Line = done.size ? line`${count(done.size, "file was", "files were")} changed already: ${listed([...done])}. Every other file is as it was. Run the same command again to finish.` : line`No file was changed.`;
       throw new Problem(error instanceof Problem ? error.code : "not_written", line`${why} ${after}`, { done: [...done] });
     } finally {
-      for (const { at } of staged) fs.rmSync(at, { force: true });
+      for (const at of staged) fs.rmSync(at, { force: true });
       if (!done.size) for (const folder of made.reverse()) try { fs.rmdirSync(this.at(folder)); } catch { /* Someone uses it already */ }
     }
   }

@@ -169,7 +169,7 @@ export class Api {
         throw new Problem("network", line`${error.line} An earlier answer of ${this.connection.origin} got lost, so nobody knows whether the item ${id} got a new version. Run the same command again later: it looks there first, and saves nothing twice.`, { ...error.details, id, unknown: true });
       }
     }
-    if (!same(saved.item)) throw new Problem("answer_refused", line`${this.connection.origin} saved other files than the ones that were sent. Compare them with lynxp diff before you go on.`);
+    if (!same(saved.item)) throw new Problem("answer_refused", line`${this.connection.origin} saved other files than the ones that were sent. Compare that item with your files before you go on.`);
     return saved;
   }
   async update(id: string, change: { baseUpdatedAt: string; name?: string; description?: string }): Promise<Item> {

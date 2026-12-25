@@ -1,12 +1,14 @@
 // @vitest-environment node
+import { exec } from "node:child_process";
 import * as fs from "node:fs";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Runtime } from "@/server/runtime";
 import { base, dropDatabases } from "../server/databases";
 import { call, collection, endWorld, item, person, publicNow, skill, file, token, world, type Person } from "../server/world";
 import { writeZip } from "../../packages/core/src";
-import { get, Machine, put, serve, tree, type Served } from "./serve";
+import { CLI, get, Machine, put, serve, tree, type Served } from "./serve";
 
 // The way of a person with the built client: sign in, send a folder, take it
 // elsewhere, edit both sides, meet a conflict, sign out.
@@ -58,7 +60,7 @@ describe.skipIf(!base)("lynxp against the server of version 5", () => {
     put(work, { [`${place}/SKILL.md`]: SKILL, [`${place}/scripts/run.sh`]: "echo hi\n", [`${place}/.DS_Store`]: "x" });
     if (bits) fs.chmodSync(join(work, place, "scripts/run.sh"), 0o755);
 
-    expect((await laptop.run(work, ["push", place])).err).toContain("Run lynxp login");
+    expect((await laptop.run(work, ["push", place])).err).toContain(`Run \`lynxp login --server ${server.url}\``);
     const signed = await signIn(laptop);
     expect(signed, signed.err).toMatchObject({ status: 0 });
     expect(signed.out).toContain("may read and write all collections");
@@ -127,7 +129,7 @@ describe.skipIf(!base)("lynxp against the server of version 5", () => {
     expect((await call({ bearer: secret }, "GET", "/me")).status).toBe(401);
     expect(get(settings, "logins.json")).not.toContain(secret);
     expect(await laptop.run(work, ["logout"])).toMatchObject({ status: 2 });
-    expect((await laptop.run(work, ["push"])).err).toContain("Run lynxp login");
+    expect((await laptop.run(work, ["push"])).err).toContain(`Run \`lynxp login --server ${server.url}\``);
   }, 120_000);
 
   it("opens a read link for one command, and never saves it", async () => {
@@ -142,13 +144,31 @@ describe.skipIf(!base)("lynxp against the server of version 5", () => {
     const refused = await friend.run(folder, ["pull", link]);
     expect(refused).toMatchObject({ status: 2 });
     expect(refused.err).toContain("run.sh");
-    expect(refused.err).toContain(`lynxp pull <share link> ${id}@${version} --allow-commands`);
+    expect(refused.err).toContain(`${id}@${version} --to .agents/skills/shared-skill --allow-commands\``);
     expect(tree(folder)).toEqual({});
 
     expect(await friend.run(folder, ["pull", link, `${id}@${version}`, "--allow-commands"])).toMatchObject({ status: 0 });
     expect(Object.keys(tree(folder))).toEqual([".agents/skills/shared-skill/SKILL.md", ".agents/skills/shared-skill/run.sh", ".lynxprompt/items.json"]);
     expect(JSON.stringify(tree(friend.home))).not.toContain(secret);
     expect(JSON.stringify(tree(folder))).not.toContain(secret);
+  }, 60_000);
+
+  it("names commands that a shell runs as they stand", async () => {
+    const one = machine();
+    await signIn(one);
+    const folder = one.project("odd names");
+    const { id } = await item(me.session, me.personal, writeZip([file("it's mine.md", "One\n")]), "instructions");
+    const place = ".claude/commands/it's mine.md";
+    expect(await one.run(folder, ["pull", id, "--to", place])).toMatchObject({ status: 0 });
+    expect(await one.run(folder, ["pull", id, "-g", "--to", `~/${place}`])).toMatchObject({ status: 0 });
+    put(folder, { [place]: "Mine\n" });
+    put(one.home, { [place]: "Edited\n" });
+    await call(me.session, "POST", `/items/${id}/versions`, { meta: { baseVersion: 1, baseCollectionId: me.personal, deleted: [] }, archive: writeZip([file("it's mine.md", "Two\n")]) });
+    const { err, status } = await one.run(join(folder, ".claude"), ["pull", "-g", id]);
+    expect(status).toBe(2);
+    const command = /Then `lynxp ([^`]*)`/.exec(err)![1];
+    await promisify(exec)(`"${process.execPath}" "${CLI}" ${command}`, { cwd: join(folder, ".claude"), env: one.env as unknown as NodeJS.ProcessEnv });
+    expect([get(one.home, place), get(folder, place)]).toEqual(["Two\n", "Mine\n"]);
   }, 60_000);
 
   it("installs a public item without a login", async () => {
@@ -159,7 +179,7 @@ describe.skipIf(!base)("lynxp against the server of version 5", () => {
     const guest = machine();
     const folder = guest.project("guest");
     // Nobody but the owner learns the place, so it is a guess that needs a yes
-    expect((await guest.run(folder, ["pull", `${server.url}/c/${open}/${id}`])).err).toContain("Name the place with --to");
+    expect((await guest.run(folder, ["pull", `${server.url}/c/${open}/${id}`])).err).toContain(`\`lynxp pull ${server.url}/c/${open}/${id} --to AGENTS.md\``);
     const done = await guest.run(folder, ["pull", `${server.url}/c/${open}/${id}`, "--to", "AGENTS.md"]);
     expect(done, done.err).toMatchObject({ status: 0 });
     expect(get(folder, "AGENTS.md")).toBe("Use tabs.\n");

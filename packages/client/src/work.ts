@@ -1,10 +1,9 @@
-import { sep } from "node:path";
 import { manifestOf, pathKey, reviewOf, type FileContent, type Finding, type Kind } from "../../core/src";
 import { Api, type Item, type Summary } from "./api";
 import { beforeOf, type Before, type Removal, type Write } from "./files";
 import { openSession, type Context, type Session } from "./login";
-import { beforeAsking, moveOf, newIdOf, OLD_TRACKING, readOldTracking, type Moved, type OldEntry } from "./old";
-import { samePlace, Workspace } from "./places";
+import { beforeAsking, moveOf, newIdOf, OLD_TRACKING, readOldTracking, skillName, type Moved, type OldEntry } from "./old";
+import { overlap, samePlace, Workspace } from "./places";
 import { isProblem, Problem } from "./problem";
 import type { Approval } from "./settings";
 import { count, line, listed, sizeOf, type Line } from "./text";
@@ -113,97 +112,52 @@ export class Work {
     const old = await this.old(only);
     for (const { link, entry, outcome } of old) {
       if (link) this.put(link);
-      this.tell(oldText(entry.file, outcome));
+      this.tell(oldText(this.ws, entry.file, outcome));
     }
     return old;
   }
 
   // ---- values that were filled in
   //
-  // A place that may hold one is marked on this machine before the first such
-  // file is written, see `write`. Until `clearFilled` nothing from there is sent.
+  // The tracking file says where one may lie, in `filled` of its entries, and it
+  // says so before the first such file is written. The file can come with a
+  // repository, so the list only ever keeps something from being sent.
 
-  /**
-   * The item whose values may lie in one of the places: by the link, by a mark
-   * of this machine, or by version 4 at a place that the link does not have.
-   */
-  filledBy(targets: string[], entry: Entry | null): string | null {
-    if (entry?.filled) return entry.id;
-    const places = targets.map((t) => this.ws.absolute(t));
-    const mark = this.marks().find((m) => places.some((p) => samePlace(m.at, p) || isWithin(m.at, p) || isWithin(p, m.at)));
-    if (mark) return entry?.id ?? mark.id;
-    const unlinked = targets.filter((t) => !entry?.targets.includes(t));
+  /** The link to reset when values may lie in, above or below one of the places. Null when none can lie there. */
+  holder(places: string[], entry: Entry | null): Linked | null {
+    const holds = (e: Entry | null) => e?.filled?.some((f) => places.some((p) => overlap(f, p)));
+    const by = holds(entry) ? entry : this.entries.find(holds);
+    if (by) return entry && places.every((p) => entry.targets.includes(p)) ? entry : by;
     const file = this.ws.place === "project" ? this.ws.root.read(OLD_TRACKING) : null;
-    const old = file && readOldTracking(Buffer.from(file.data).toString("utf8")).find((e) => e.variables && unlinked.some((t) => samePlace(e.file, t) || samePlace(e.file, `${t}/SKILL.md`)));
-    return old ? newIdOf(old.id) : null;
+    const old = file && readOldTracking(Buffer.from(file.data).toString("utf8")).map((e) => ({ ...e, target: e.file.replace(/\/SKILL\.md$/, "") }))
+      .find((e) => e.variables && places.some((t) => !entry?.targets.includes(t) && samePlace(e.target, t)));
+    return old ? { id: newIdOf(old.id), targets: [old.target] } : null;
   }
   /** Stops before anything from the places is sent, or becomes the base of what is sent. */
-  notFilled(targets: string[], entry: Entry | null): void {
-    const id = this.filledBy(targets, entry);
-    if (id === null) return;
-    throw new Problem("filled", line`${listed(targets)} may hold values that were filled in on this machine, so nothing from there is sent. ${this.plainText(id, targets[0])} To send such a file on purpose, copy it to another place and push it from there.`);
+  async notFilled(places: string[], entry: Entry | null): Promise<void> {
+    const by = this.holder(places, entry);
+    if (by) throw new Problem("filled", line`${listed(places)} may hold values that were filled in, so nothing from there is sent. ${await this.withoutValues(by)} To send such a file on purpose, copy it to another place and push it from there.`);
   }
-  /** How a person goes on without the values. */
-  plainText(id: string, target: string): Line {
-    return line`To go on without the values, run lynxp pull ${id}${this.entries.some((e) => e.id === id) ? "" : ` --to ${target}`} --replace: it writes the files of the server over every copy.`;
+  async withoutValues(by: Linked): Promise<Line> {
+    // The skill can have another name by now, and then its places are others too
+    const now = await this.api.version(by.id).catch(() => null);
+    return resetText(takeAll(this.ws, by, now?.files));
   }
-  private marks(): { id: string; at: string }[] {
-    const { settings } = this.context;
-    if (!settings.usable) return [];
-    return Object.values(settings.approvals().places).flatMap((items) => Object.entries(items).flatMap(([id, places]) => Object.keys(places).filter((at) => places[at].filled).map((at) => ({ id, at }))));
-  }
-  /** The marked places of an item in this folder. */
-  marked(id: string): string[] {
-    return this.marks().filter((m) => m.id === id).map((m) => this.ws.target(m.at)).filter((t) => t !== null);
-  }
-  /**
-   * After the files of the server were written over every place: reads them
-   * back, and only then forgets that values were there. A place with any other
-   * file stays marked, because nobody knows what is in it.
-   */
-  async clearFilled(entry: Entry, files: FileContent[], places: string[]): Promise<void> {
+  /** The files in or at a place that are not the ones of the server. `files` are those by their places. */
+  private others(place: string, files: Map<string, string>): string[] {
     const { root } = this.ws;
-    const wanted = new Map(files.map((f) => [f.path, beforeOf(f)!.sha256]));
-    const other = (target: string): string[] => {
-      const isFolder = entry.kind === "skill" && root.isFolder(target);
-      const names = isFolder ? root.list(target).files : root.exists(target) ? [files[0].path] : [];
-      const here = new Map(this.readAt(isFolder ? "skill" : "instructions", target, names).map((f) => [f.path, beforeOf(f)!.sha256]));
-      return names.filter((path) => here.get(path) !== wanted.get(path)).map((path) => placeOf(isFolder ? "skill" : "instructions", target, path));
-    };
-    const left = new Map<string, string[]>();
-    const { filled: _, ...plain } = entry;
-    const { stopped } = await root.alone(() => {
-      for (const target of places) left.set(target, other(target));
-      if (entry.filled && entry.targets.every((t) => !left.get(t)?.length)) {
-        const before = this.entries;
-        this.entries = before.map((e) => (e.id === entry.id ? plain : e));
-        try {
-          root.write([], [], this.tracking());
-        } catch (error) {
-          this.entries = before;
-          throw error;
-        }
-        this.read = this.asRead();
-      }
-      const clean = places.filter((t) => !left.get(t)!.length).map((t) => this.ws.absolute(t));
-      this.context.settings.changeApprovals(({ places: all }) => {
-        for (const items of Object.values(all)) for (const marks of Object.values(items)) for (const at of clean) delete marks[at]?.filled;
-      });
-    });
-    for (const [target, paths] of left) if (paths.length) this.tell(line`${target} may still hold values that were filled in, so nothing from there is sent. These files are not the ones of the server: ${listed(paths)}. Move them away, and run lynxp pull ${entry.id} --replace again.`);
-    if (stopped) throw interrupted([]);
+    const paths = root.isFolder(place) ? root.list(place).files.map((path) => `${place}/${path}`) : root.exists(place) ? [place] : [];
+    return paths.filter((path) => beforeOf(root.look(path).file)?.sha256 !== files.get(pathKey(path)));
   }
 
   /** Stops before places are linked that one tracking file cannot hold. `more` are the ones that a command is about to add, by what the person calls them. */
   noClash(more: { id: string; paths: string[] }[] = []): void {
     const clash = clashes([...this.entries.filter((e) => !more.some((m) => m.id === e.id)).map((e) => ({ id: e.id, paths: pathsOf(e, e.files) })), ...more]);
-    if (clash.ids.length) throw new Problem("clash", line`${clash.ids.join(" and ")} would share ${listed(clash.paths)} on some disks. Nothing was changed. Move one of them, or give both folders the same capitals.`, clash);
+    if (clash.ids.length) throw new Problem("clash", line`${clash.ids.join(" and ")} would share ${listed(clash.paths)} on some disks. No file was changed. Move one of them, or give both folders the same capitals.`, clash);
   }
 
-  put(entry: Entry): void {
-    const at = this.entries.findIndex((e) => e.id === entry.id);
-    if (at < 0) this.entries.push(entry);
-    else this.entries[at] = entry;
+  put(...entries: Entry[]): void {
+    this.entries = [...this.entries.map((e) => entries.find((n) => n.id === e.id) ?? e), ...entries.filter((n) => !this.entries.some((e) => e.id === n.id))];
   }
 
   // ---- answers
@@ -212,95 +166,114 @@ export class Work {
     const { settings } = this.context;
     return settings.usable ? (settings.approvals().places[this.session.origin]?.[id]?.[this.ws.absolute(target)] ?? {}) : {};
   }
-  private remember(ids: Answers): void {
-    this.context.settings.changeApprovals(({ places }) => {
-      const items = (places[this.session.origin] ??= {});
-      for (const { id, targets, approval } of ids) for (const target of targets) {
-        const at = this.ws.absolute(target);
-        items[id] = { ...items[id], [at]: { ...items[id]?.[at], ...approval } };
-      }
-    });
-  }
-  /** Recorded after the work is done. The next command asks again when it cannot be kept. */
+  /** The next command asks again when it cannot be kept. */
   approve(ids: Answers): void {
     if (!ids.some((i) => i.targets.length)) return;
     try {
-      this.remember(ids);
+      this.context.settings.changeApprovals(({ places }) => {
+        const items = (places[this.session.origin] ??= {});
+        for (const { id, targets, approval } of ids) for (const target of targets) {
+          const at = this.ws.absolute(target);
+          items[id] = { ...items[id], [at]: { ...items[id]?.[at], ...approval } };
+        }
+      });
     } catch (error) {
       if (!(error instanceof Problem)) throw error;
-      this.tell(line`${error.line} The files are in place, but your answers are not remembered.`);
+      this.tell(line`${error.line} Your answers are not remembered.`);
     }
   }
 
   // ---- writing
 
-  private tracking(): Write {
-    const data = Buffer.from(trackingText(this.session.origin, this.entries));
-    return { path: this.ws.tracking, data, executable: this.read?.before.executable ?? false, before: this.read?.before ?? null };
-  }
-  private asRead() {
-    const last = this.tracking();
-    return { text: Buffer.from(last.data).toString("utf8"), before: beforeOf(last)! };
+  private tracking(before = this.read?.before ?? null): Write {
+    return { path: this.ws.tracking, data: Buffer.from(trackingText(this.session.origin, this.entries)), executable: before?.executable ?? false, before };
   }
   /**
    * Writes files, and the tracking file with the changed `entries` last. When
    * that fails, the entries are as before, so no later write of this command
    * records something that is not there. `done` runs when all is in place, also
-   * when the person stopped the command meanwhile. `marks` are the places that
-   * may hold values from now on. They are kept first, or nothing is written.
+   * when the person stopped the command meanwhile.
    */
-  async write(entries: Entry[] = [], writes: Write[] = [], removals: Removal[] = [], done = () => {}, marks: Omit<Answers[number], "approval">[] = []): Promise<void> {
+  async write(entries: Entry[] = [], { writes, removals, first = [], reset }: Job = { writes: [], removals: [] }, done = () => {}): Promise<void> {
+    const { root } = this.ws;
     const before = this.entries;
-    this.entries = [...before.map((e) => entries.find((n) => n.id === e.id) ?? e), ...entries.filter((n) => !before.some((e) => e.id === n.id))];
+    const left = new Map<string, string[]>();
     let stopped = false;
     try {
+      this.put(...first);
+      const start = first.length ? this.tracking() : undefined;
+      this.entries = before;
+      this.put(...entries);
       this.noClash();
-      const last = this.tracking();
-      const isSame = Buffer.from(last.data).toString("utf8") === this.read?.text || (!this.entries.length && !this.read);
+      const after = this.entries;
+      // Read back, and only a place with nothing but the server's files is without values
+      const last = () => {
+        for (const place of reset?.places ?? []) left.set(place, this.others(place, reset!.files));
+        const held = (filled: string[] = []) => filled.filter((place) => left.get(place)?.length !== 0);
+        this.entries = after.map((entry) => ({ ...entry, filled: held(entry.filled).length ? held(entry.filled) : undefined }));
+        return this.tracking(start && beforeOf(start));
+      };
+      const text = textOf(last());
       // Also when it stays the same: it tells whether another command changed the links meanwhile
-      if (writes.length || removals.length || marks.length || !isSame) {
-        ({ stopped } = await this.ws.root.alone(() => {
-          // Under the lock, so `clearFilled` of another command cannot take them away in between
-          if (marks.length) this.remember(marks.map((m) => ({ ...m, approval: { filled: true } })));
-          this.ws.root.write(writes, removals, last);
-        }));
-        this.read = this.asRead();
+      if (writes.length || removals.length || (text !== this.read?.text && (this.entries.length || this.read))) {
+        ({ stopped } = await root.alone(() => root.write(writes, removals, last, start)));
+        const now = this.tracking();
+        this.read = { text: textOf(now), before: beforeOf(now)! };
       }
     } catch (error) {
       this.entries = before;
       throw error;
     }
+    for (const [place, paths] of left) if (paths.length) this.tell(line`${place} may still hold values that were filled in, so nothing from there is sent. These files are not the ones of the server: ${fileList(paths)}. Move them away, and run the same command again.`);
     done();
-    if (stopped) throw interrupted([...writes, ...removals].map((w) => w.path));
+    const paths = [...writes, ...removals].map((w) => w.path);
+    if (stopped) throw new Problem("stopped", line`Stopped. What was running is complete${paths.length ? line`: ${listed(paths)}` : ""}.`, { done: paths });
   }
 
   close(): void { this.api.connection.close(); }
 }
 
 type Answers = { id: string; targets: string[]; approval: Approval }[];
-const isWithin = (path: string, folder: string) => pathKey(path).startsWith(pathKey(folder.replace(/[\\/]?$/, sep)));
-const interrupted = (paths: string[]) => new Problem("stopped", line`Stopped. What was running is complete${paths.length ? `: ${paths.join(", ")}` : ""}.`);
+type Job = {
+  writes: Write[]; removals: Removal[];
+  /** Entries that have to stand in the tracking file before the first file is written, because it may hold values. */
+  first?: Entry[];
+  /** Places that hold no values any more when only `files` lie there: the digests by `pathKey` of the place. */
+  reset?: { places: string[]; files: Map<string, string> };
+};
+const textOf = ({ data }: Write): string => Buffer.from(data).toString("utf8");
+type Linked = Pick<Entry, "id" | "targets">;
+/** Where all copies of a link go. A skill that has another name now needs other folders, and the person agrees to that with `--yes`. */
+export function placesNow({ targets }: Pick<Entry, "targets">, files: FileContent[] = []): { to: string[]; yes?: true } {
+  const skill = skillName(files);
+  const to = [...new Set(targets.map((t) => (skill === undefined ? t : [...t.split("/").slice(0, -1), skill].join("/"))))];
+  return { to, ...(to.some((t) => !targets.includes(t)) && { yes: true as const }) };
+}
+/** The command that takes the server's files at every copy. It names all places, so it also works where nobody agreed to them yet. */
+export const takeAll = (ws: Workspace, link: Linked, files?: FileContent[]): Line => ws.command("pull", { what: [link.id], ...placesNow(link, files), replace: true });
+export const resetText = (command: Line): Line => line`To go on without the values, run ${command}. It writes the files of the server over every copy.`;
 
 export const orNull = (error: unknown): null => {
   if (isProblem(error, "not_found")) return null;
   throw error;
 };
 
-export function oldText(file: string, outcome: Moved["outcome"]): Line {
-  const say: Record<Moved["outcome"], Line> = {
-    same: line`${file}: linked in version 4, and it is the current version.`,
-    push: line`${file}: linked in version 4, and changed here since then.`,
-    place: line`${file}: a second place of an item that is linked already.`,
-    pull: line`${file}: linked in version 4, and the server has a newer version. Get it with lynxp pull ${file}.`,
-    choose: line`${file}: linked in version 4, and it differs from the server. Compare with lynxp diff ${file}. Then take the server's files with lynxp pull ${file} --replace, or keep yours with lynxp pull ${file} --keep.`,
-    settle: line`${file}: ${file}.remote is a conflict of version 4 that is not settled. Bring both together in ${file}, delete ${file}.remote, and run the command again.`,
-    missing: line`${file}: linked in version 4, and the file is gone. To have it again, run lynxp pull ${file}.`,
-    gone: line`${file}: the server does not show its item to you. The file stays as it is.`,
-    retired: line`${file}: came from a built-in template of version 4. Those are gone, and the file stays as it is.`,
-    no_place: line`${file}: lies where no agent reads this kind of file, so it is no longer linked. It stays as it is.`,
-    ignored: line`${file}: is not a path that version 5 uses. The entry is left out.`,
+export function oldText(ws: Workspace, file: string, outcome: Moved["outcome"]): Line {
+  const run = (name: string, more = {}) => ws.command(name, { at: file, ...more });
+  const say: Record<Moved["outcome"], () => Line> = {
+    same: () => line`${file}: linked in version 4, and it is the current version.`,
+    push: () => line`${file}: linked in version 4, and changed here since then.`,
+    place: () => line`${file}: a second place of an item that is linked already.`,
+    pull: () => line`${file}: linked in version 4, and the server has a newer version. Get it with ${run("pull")}.`,
+    choose: () => line`${file}: linked in version 4, and it differs from the server. Compare with ${run("diff")}. Then take the server's files with ${run("pull", { replace: true })}, or keep yours with ${run("pull", { keep: true })}.`,
+    settle: () => line`${file}: ${file}.remote is a conflict of version 4 that is not settled. Bring both together in ${file}, delete ${file}.remote, and run the command again.`,
+    missing: () => line`${file}: linked in version 4, and the file is gone. To have it again, run ${run("pull")}.`,
+    gone: () => line`${file}: the server does not show its item to you. The file stays as it is.`,
+    retired: () => line`${file}: came from a built-in template of version 4. Those are gone, and the file stays as it is.`,
+    no_place: () => line`${file}: lies where no agent reads this kind of file, so it is no longer linked. It stays as it is.`,
+    ignored: () => line`${file}: is not a path that version 5 uses. The entry is left out.`,
   };
-  return say[outcome];
+  return say[outcome]();
 }
 
 // ---- questions
@@ -308,21 +281,24 @@ export function oldText(file: string, outcome: Moved["outcome"]): Line {
 /** What a person has to agree to before a command goes on, and how a command without a terminal says it. */
 export class Question {
   readonly about: Line[] = [];
-  private readonly without: Line[] = [];
+  /** What a script does instead of an answer: a command, or a sentence. */
+  readonly without: Line[] = [];
+  /** Something that a general `--yes` answers, and something that it does not. */
+  yes = false;
   private firm = false;
-  /** `without`: how a script says yes. `firm`: a general `--yes` does not count as one. */
-  need(about: Line | Line[], without: Line, firm = false): void {
+  /** `firm`: a general `--yes` does not count as an answer. */
+  need(about: Line | Line[], firm = false): void {
     this.about.push(...[about].flat());
-    if (!this.without.includes(without)) this.without.push(without);
-    this.firm ||= firm;
+    if (firm) this.firm = true;
+    else this.yes = true;
   }
   /** With `yes`, what it agreed to is told and not asked. `anyway` is told also when there is nothing to ask. */
   async settle(work: Work, ask: Line, context: Line[], yes = false, anyway: Line[] = []): Promise<void> {
-    if (!this.without.length || (yes && !this.firm)) return [...anyway, ...this.about].forEach((text) => work.tell(text));
+    if (!this.firm && (yes || !this.yes)) return [...anyway, ...this.about].forEach((text) => work.tell(text));
     const answer = await work.context.ui.ask(ask, [...context, ...this.about]);
     if (answer) return;
     if (answer === false) throw new Problem("declined", line`Nothing was changed.`);
-    throw new Problem("needs_answer", [...context, ...this.about, line`Nobody is here to answer, so nothing was changed. ${this.without.join(" ")}`].join("\n") as Line);
+    throw new Problem("needs_answer", [...context, ...this.about, line`Nobody is here to answer, so nothing was changed.`, ...this.without].join("\n") as Line);
   }
 }
 

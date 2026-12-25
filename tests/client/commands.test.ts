@@ -262,7 +262,7 @@ describe.skipIf(!base)("the commands of the shared client", () => {
       const { id } = await make([file("AGENTS.md", "Use [[TOOL|tabs]] and [[other]].\n")], "instructions", me, me.personal, { repositoryPath: "" });
       await pull(context(), { ...here(), what: [id], values: { TOOL: "spaces" } });
       expect(get(folder, "AGENTS.md")).toBe("Use spaces and [[other]].\n");
-      expect(tracked()[0]).toMatchObject({ filled: true });
+      expect(tracked()[0]).toMatchObject({ filled: ["AGENTS.md"] });
       expect(get(folder, ".lynxprompt/items.json")).not.toContain("spaces");
       expect((await status(context(), here())).clean).toBe(true);
       put(folder, { "AGENTS.md": "Use spaces, always.\n" });

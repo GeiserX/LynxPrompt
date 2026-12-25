@@ -503,7 +503,7 @@ describe("a network that fails", () => {
     const got = await m.run(folder, ["pull", ID], { HOME: "", USERPROFILE: "", APPDATA: "" });
     if (process.platform === "win32" && got.status === 0) return;
     expect(got, got.err).toMatchObject({ status: 0 });
-    expect(got.err).toContain("your answers are not remembered");
+    expect(got.err).toContain("Your answers are not remembered");
   });
 
   it("goes through the proxy of the environment, but never to this computer", async () => {

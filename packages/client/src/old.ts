@@ -85,7 +85,7 @@ export function moveOf(
   const serverAsLeft = files.length === 1 && oldChecksum(there) === entry.checksum;
   const link = (local?: string): Entry => ({
     id: item.id, kind: item.kind, version: item.version, collectionId: item.collectionId, updatedAt: item.updatedAt, targets: [target],
-    files: item.files.map((f) => withLocal(f, f.path === main ? local : undefined)), unconfirmed: true, ...(entry.variables && { filled: true as const }),
+    files: item.files.map((f) => withLocal(f, f.path === main ? local : undefined)), unconfirmed: true, ...(entry.variables && { filled: [target] }),
   });
   if (entry.variables ? asLeft && serverAsLeft : files.length === 1 && oldChecksum(here) === oldChecksum(there)) return { outcome: "same", target, link: link(sha256(disk)) };
   if (asLeft) return none("pull", target);

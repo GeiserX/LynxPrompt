@@ -7,9 +7,9 @@ import { skillName } from "./old";
 import { samePlace } from "./places";
 import { Changes } from "./plan";
 import { isProblem, Problem, ruled } from "./problem";
-import { count, line, listed, type Line } from "./text";
+import { commandText, count, line, listed, type Line } from "./text";
 import { compare, decide, hasExecuteBit, localState, placeOf, seen, serverState, type Entry } from "./tracking";
-import { describe, entriesOf, fileList, oldText, Question, titleOf, Work, type Copy, type Where } from "./work";
+import { describe, entriesOf, fileList, oldText, Question, takeAll, titleOf, Work, type Copy, type Where } from "./work";
 
 export type PushOptions = Where & {
   /** Places that are linked, or new files and folders. None is everything that is linked and changed. */
@@ -50,7 +50,7 @@ class Push {
 
   async run() {
     const { work, options } = this;
-    if (!work.session.token) throw new Problem("sign_in_required", line`A push needs a login at ${work.session.origin}. Run lynxp login.`);
+    if (!work.session.token) throw new Problem("sign_in_required", line`A push needs a login at ${work.session.origin}. Run ${commandText("login", { server: work.session.origin })}.`);
     const what = options.what ?? [];
     try {
       await this.all(what);
@@ -65,7 +65,7 @@ class Push {
     const { work, options } = this;
     if (options.item !== undefined && what.length !== 1) throw new Problem("usage", line`--item says which item one place belongs to. Name exactly one place.`);
     if (!what.length) {
-      for (const { outcome, entry } of await work.takeOver()) if (outcome === "choose" || outcome === "settle") this.refused.push(new Problem("old_link", oldText(entry.file, outcome)));
+      for (const { outcome, entry } of await work.takeOver()) if (outcome === "choose" || outcome === "settle") this.refused.push(new Problem("old_link", oldText(work.ws, entry.file, outcome)));
       if (!work.entries.length && !this.refused.length) work.tell(line`Nothing is linked here. Name a folder of a skill or a file to push it for the first time.`);
       const now = await work.now(work.entries);
       for (const entry of [...work.entries]) {
@@ -119,7 +119,7 @@ class Push {
     const linked = () => work.entries.find((e) => e.targets.some((t) => samePlace(t, target)));
     if (!linked() && options.item === undefined) {
       const [old] = await work.takeOver((e) => samePlace(e.file, target) || samePlace(e.file, `${target}/SKILL.md`));
-      if (old && !old.link && !["gone", "retired", "ignored", "no_place"].includes(old.outcome)) throw new Problem("old_link", oldText(old.entry.file, old.outcome));
+      if (old && !old.link && !["gone", "retired", "ignored", "no_place"].includes(old.outcome)) throw new Problem("old_link", oldText(work.ws, old.entry.file, old.outcome));
     }
     const entry = linked();
     if (entry && (options.item === undefined || options.item === entry.id)) {
@@ -141,25 +141,32 @@ class Push {
     if (local === "unchanged" && copies[0].states.some((s) => s.state === "new")) local = "changed";
     const copy = copies.find((c) => named !== null && samePlace(c.target, named)) ?? copies[0];
     const where = entry.targets[0];
+    const compareThem = work.ws.command("diff", { at: where });
+    const keep = work.ws.command("pull", { at: where, keep: true });
     const todo = decide("push", local, serverState(entry, now), named !== null);
-    if (todo !== "nothing" && todo !== "refuse gone") work.notFilled(entry.targets, entry);
+    if (todo !== "nothing" && todo !== "refuse gone") await work.notFilled(entry.targets, entry);
     switch (todo) {
       case "nothing":
         if (named !== null) this.pushed.push({ id: entry.id, name: now!.name, kind: entry.kind, version: entry.version, targets: entry.targets, result: "unchanged", sent: [], deleted: [] });
         return;
       case "refuse gone": throw new Problem("not_found", line`${where}: ${work.session.origin} does not show this item to you. It may be deleted, or it belongs to another account.`);
-      case "refuse missing": throw new Problem("missing", line`${where}: every file is gone. That is not taken as a deletion. Get them back with lynxp pull ${where}, or remove the entry ${entry.id} from ${work.ws.tracking}.`);
-      case "refuse copies": throw new Problem("copies_differ", line`${now!.name}: the copies ${listed(entry.targets)} differ. Name the one that is right: lynxp push ${changedCopy(copies)}.`);
-      case "refuse older": throw new Problem("conflict", line`${now!.name}: the server has version ${now!.version}, and this folder has version ${entry.version}. The server went back, or somebody changed ${work.ws.tracking}. Compare with lynxp diff ${where}. Then lynxp pull ${where} --keep links your files to version ${now!.version}, and the next push saves them on top of it.`);
+      case "refuse missing": throw new Problem("missing", line`${where}: every file is gone. That is not taken as a deletion. Get them back with ${work.ws.command("pull", { what: [entry.id], to: entry.targets })}, or remove the entry ${entry.id} from ${work.ws.tracking}.`);
+      case "refuse copies": throw new Problem("copies_differ", line`${now!.name}: the copies ${listed(entry.targets)} differ. Name the one that is right: ${this.command(changedCopy(copies), entry.id)}.`);
+      case "refuse older": throw new Problem("conflict", line`${now!.name}: the server has version ${now!.version}, and this folder has version ${entry.version}. The server went back, or somebody changed ${work.ws.tracking}. Compare with ${compareThem}. Then ${keep} links your files to version ${now!.version}, and the next push saves them on top of it.`);
       case "refuse": {
         // An earlier push may have ended after the server had saved: then the server has these files, and the rest here is still to do
         if (sameFiles(this.wanted(entry, copy), (await work.api.item(entry.id)).files)) break;
-        throw new Problem("conflict", line`${now!.name}: changed here and on the server. Here: ${fileList(copy.states.filter((s) => s.state !== "unchanged").map((s) => s.path))}. Compare with lynxp diff ${where}. Then lynxp pull ${where} --replace takes the server's files, and --keep keeps yours for the next push.`);
+        throw new Problem("conflict", line`${now!.name}: changed here and on the server. Here: ${fileList(copy.states.filter((s) => s.state !== "unchanged").map((s) => s.path))}. Compare with ${compareThem}. Then ${takeAll(work.ws, entry)} takes the server's files, and ${keep} keeps yours for the next push.`);
       }
     }
     await this.save(entry, copy, copies, { byHand: named !== null && options.item === entry.id, base: null });
   }
 
+  /** The command that a person types to go on with a place. A note that looks like a secret is not repeated. */
+  private command(at: string, item?: string, yes = this.options.yes): Line {
+    const { note, collection } = this.options;
+    return this.work.ws.command("push", { at, item, collection: item === undefined ? collection : undefined, note: note !== undefined && holdsSecret(note) ? "<note>" : note, yes });
+  }
   /** The files that the version has after the push. On Windows the recorded execute bits stay. */
   private wanted(entry: Entry, copy: Copy): FileEntry[] {
     const states = new Map(copy.states.map((s) => [s.path, s.state]));
@@ -180,7 +187,7 @@ class Push {
     // The server may have the files of this copy already, from a push that ended before it was done here
     if (!sameFiles(wanted, item.files)) {
       if (item.version !== entry.version) throw new Problem("conflict", line`${item.name} was changed on the server just now. Run the command again.`);
-      if (!sameFiles(plain(entry.files), item.files)) throw new Problem("conflict", line`${item.name}: version ${item.version} on the server is not the version ${item.version} that this folder knows. Compare with lynxp diff ${copy.target}. Then lynxp pull ${copy.target} --keep links your files to the one on the server, and the next push saves them on top of it.`);
+      if (!sameFiles(plain(entry.files), item.files)) throw new Problem("conflict", line`${item.name}: version ${item.version} on the server is not the version ${item.version} that this folder knows. Compare with ${ws.command("diff", { at: copy.target })}. Then ${ws.command("pull", { at: copy.target, keep: true })} links your files to the one on the server, and the next push saves them on top of it.`);
     }
     const files = this.whole(item, copy, wanted);
     const skill = item.kind === "skill" ? skillName(files) : undefined;
@@ -195,11 +202,13 @@ class Push {
     // The other copies get what is saved
     const changes = new Changes(ws.root);
     const next = files.map((f) => ({ path: f.path, size: f.data.length, sha256: sha256(f.data), executable: f.executable }));
-    const plans = copies.filter((c) => c !== copy).map((c) => ({ target: c.target, ...changes.add(entry.kind, c.target, entry.files, files, next, line`push that copy with lynxp push ${c.target}`, true) }));
+    const plans = copies.filter((c) => c !== copy).map((c) => ({ target: c.target, ...changes.add(entry.kind, c.target, entry.files, files, next, line`push that copy with ${this.command(c.target, item.id)}`, true) }));
     const updated = plans.flatMap((p) => p.writes.map((w) => w.path));
     const touched = plans.filter((p) => p.writes.length || p.removals.length).map((p) => p.target);
 
     const question = new Question();
+    // How a script agrees: the whole command, with all that it needs
+    let id = options.item;
     const { lines, findings } = describe(item.kind, send);
     const about = [
       isSent ? line`${titleOf(item)}, on top of version ${item.version}, from ${copy.target} to ${work.session.origin}:` : line`${titleOf(item)}: the server has the files of ${copy.target} already.`,
@@ -208,20 +217,26 @@ class Push {
     const others = updated.length ? [line`  Written in the other copies: ${listed(updated)}.`] : [];
     const collection = await this.collection(item.collectionId);
     if (isSent) this.notPublic(collection, item.name);
-    if (item.collectionId !== entry.collectionId) question.need(line`  It was moved to the collection ${collection.name} since this folder read it last.`, line`To follow an item to its new collection, use --yes.`);
-    if (more.base) question.need([], line`To save over an item that this folder has no version of, use --yes.`);
-    if (isSent && !entry.unconfirmed && !more.byHand && !work.approval(item.id, copy.target).send) question.need(line`  ${titleOf(item)} is linked by a file of this folder. This machine never agreed to send ${copy.target} there.`, line`Name the item and its place: lynxp push ${copy.target} --item ${item.id}.`, true);
+    if (item.collectionId !== entry.collectionId) question.need(line`  It was moved to the collection ${collection.name} since this folder read it last.`);
+    if (more.base) question.need([]);
+    if (isSent && !entry.unconfirmed && !more.byHand && !work.approval(item.id, copy.target).send) {
+      question.need(line`  ${titleOf(item)} is linked by a file of this folder. This machine never agreed to send ${copy.target} there.`, true);
+      id = item.id;
+    }
     const unknown = touched.filter((target) => !work.approval(item.id, target).receive);
-    if (unknown.length && !entry.unconfirmed) question.need(line`  The same file links ${listed(unknown)}. This machine never agreed to write there.`, line`Agree to ${unknown.length === 1 ? "that place" : "those places"} first: lynxp pull ${item.id} ${unknown.map((t) => `--to ${t}`).join(" ")}.`, true);
-    if (entry.unconfirmed) question.need(line`  It was linked by version 4. This is the first push from that link.`, line`Run this command in a terminal once, because a link of version 4 needs a yes.`, true);
-    if (gone.length) question.need(line`  Gone here, and gone from the new version: ${listed(gone)}.`, line`To delete files from the item, use --yes.`);
+    if (unknown.length && !entry.unconfirmed) question.need(line`  The same file links ${listed(unknown)}. This machine never agreed to write there.`, true);
+    if (entry.unconfirmed) question.need(line`  It was linked by version 4. This is the first push from that link.`, true);
+    if (gone.length) question.need(line`  Gone here, and gone from the new version: ${listed(gone)}.`);
     this.secrets(question, findings);
     const added = send.filter((f) => !old.has(f.path) && !renamed.some((path) => pathKey(path) === pathKey(f.path)));
     const [replaces, bits, deletes] = [plans.flatMap((p) => p.replaces), plans.flatMap((p) => p.bits), plans.flatMap((p) => p.deletes)];
-    if (replaces.length) question.need(line`  After that, this replaces your own files in the other copies: ${listed(replaces)}.`, line`To replace files in the other copies, use --yes.`);
-    if (bits.length) question.need(line`  After that, this changes in the other copies who can execute: ${listed(bits)}.`, line`To change that in the other copies, use --yes.`);
-    if (deletes.length) question.need(line`  After that, this deletes in the other copies: ${listed(deletes)}.`, line`To delete files in the other copies, use --yes.`);
+    if (replaces.length) question.need(line`  After that, this replaces your own files in the other copies: ${listed(replaces)}.`);
+    if (bits.length) question.need(line`  After that, this changes in the other copies who can execute: ${listed(bits)}.`);
+    if (deletes.length) question.need(line`  After that, this deletes in the other copies: ${listed(deletes)}.`);
     this.leftOut(copy);
+    // Only a pull agrees that this machine writes to a place. It also replaces there what this push would replace
+    const first = unknown.length ? line`${ws.command("pull", { what: [item.id], to: unknown, replace: replaces.length > 0, yes: deletes.length > 0 })}, and then ` : line``;
+    question.without.push(entry.unconfirmed ? line`Run this command in a terminal once, because a link of version 4 needs a yes.` : line`To agree, run ${first}${this.command(copy.target, id, options.yes || question.yes)}.`);
     await question.settle(work, isSent ? line`Save it?` : line`Bring the other copies up to date?`, [...about, ...others], options.yes, [...(added.length ? [line`New in ${titleOf(item)}, from ${copy.target}:`, ...describe(item.kind, added).lines] : []), ...others]);
 
     const main = send.find((f) => old.has(f.path) && (f.path === "SKILL.md" || item.kind === "agent"));
@@ -249,7 +264,7 @@ class Push {
   /** The link after a save. When it cannot be written, the save still counts, and `again` says how the person makes the link. */
   private async record(entry: Entry, name: string, again: Line, changes: Changes | null, done: () => void): Promise<void> {
     try {
-      await this.work.write([entry], changes?.writes, changes?.removals, done);
+      await this.work.write([entry], changes ?? undefined, done);
     } catch (error) {
       if (!(error instanceof Problem) || error.code === "stopped") throw error;
       throw new Problem(error.code, line`${name} is saved as version ${entry.version}, but this folder could not be brought up to date. ${error.line} ${again}`, { ...error.details, saved: { id: entry.id, name, version: entry.version } });
@@ -292,7 +307,7 @@ class Push {
     const targets = [target, ...this.twins(target, kind, skill, files)];
     const copy: Copy = { target, files, junk, states: [] };
     work.noClash([{ id: options.item ?? target, paths: targets.flatMap((t) => files.map((f) => placeOf(kind, t, f.path))) }]);
-    work.notFilled(targets, work.entries.find((e) => e.id === options.item) ?? null);
+    await work.notFilled(targets, work.entries.find((e) => e.id === options.item) ?? null);
     if (options.item !== undefined) return this.adopt(options.item, kind, targets, copy);
 
     const collection = options.collection === undefined ? await this.personal() : await this.collectionCalled(options.collection);
@@ -302,9 +317,10 @@ class Push {
     const { lines, findings } = describe(kind, files);
     const name = skill ?? files[0].path;
     const twin = (await api.items({ collection: collection.id, q: name, kind })).find((i) => i.name === name);
-    if (twin) question.need(line`  ${collection.name} has an item called ${name} already (${twin.id}). To save on top of it, use --item ${twin.id}.`, line`To make a second item with the same name, use --yes. To save on top of the one that is there, use --item ${twin.id}.`);
+    if (twin) question.need(line`  ${collection.name} has an item called ${name} already (${twin.id}). To save on top of it, run ${this.command(target, twin.id, false)}.`);
     this.secrets(question, findings);
     this.leftOut(copy);
+    question.without.push(line`To agree, run ${this.command(target, undefined, true)}.`);
     const about = [line`${name} (${kind}), from ${target} to the collection ${collection.name} on ${session.origin}:`, ...lines];
     await question.settle(work, line`Save it as a new item?`, about, options.yes, about);
     const folder = posix.dirname(target).replace(/^~\/?/, "").replace(/^\.$/, "");
@@ -313,13 +329,13 @@ class Push {
     try {
       item = await api.create({ collectionId: collection.id, kind, ...(kind !== "mcp" && kind !== "instructions" && head.description !== undefined && { description: head.description }), ...placed, ...(options.note !== undefined && { note: options.note }) }, files);
     } catch (error) {
-      if (isProblem(error, "network")) throw new Problem("network", line`${error.line} Nobody knows whether the item was saved. Look at ${session.origin}/library before you push again. When it is there, use --item <id>.`, error.details);
+      if (isProblem(error, "network")) throw new Problem("network", line`${error.line} Nobody knows whether the item was saved. Look at ${session.origin}/library before you push again. When it is there, link it with ${this.command(target, "<id>")}.`, error.details);
       return this.explain(error);
     }
     if (!sameFiles(item.files, entriesOf(files))) throw new Problem("answer_refused", line`${session.origin} saved other files than the ones that were sent. Look at the item ${item.id} there.`);
     const entry: Entry = { id: item.id, kind, version: item.version, collectionId: item.collectionId, updatedAt: item.updatedAt, targets, files: item.files };
     // The same push again would make a second item
-    await this.record(entry, item.name, line`Then link it with lynxp push ${target} --item ${item.id}.`, null, () => {
+    await this.record(entry, item.name, line`Then link it with ${this.command(target, item.id)}.`, null, () => {
       work.approve([{ id: item.id, targets, approval: { send: true, receive: true } }]);
       this.pushed.push({ id: item.id, name: item.name, kind, version: item.version, targets, result: "created", sent: files.map((f) => f.path), deleted: [] });
     });
@@ -333,8 +349,8 @@ class Push {
     const other = pair.includes(target) && pair.find((p) => p !== target);
     if (!other || !ws.root.isFolder(other) || this.work.entries.some((e) => e.targets.includes(other))) return [];
     const there = this.work.readAt("skill", other, ws.root.list(other).files);
-    if (this.work.filledBy([other], null) !== null) {
-      this.work.tell(line`${other} may hold values that were filled in on this machine, so it is not linked.`);
+    if (this.work.holder([other], null)) {
+      this.work.tell(line`${other} may hold values that were filled in, so it is not linked.`);
       return [];
     }
     if (JSON.stringify(seen(there)) === JSON.stringify(seen(files))) return [other];
@@ -351,7 +367,7 @@ class Push {
     // Places that are gone, such as the folder of a skill before it was renamed, are left behind
     const kept = before?.targets.filter((t) => !targets.includes(t) && work.copies({ ...before, targets: [t] }, false)[0].files.length > 0) ?? [];
     if (kept.length) throw new Problem("linked", line`${item.name} is linked at ${listed(kept)} already. Name that place, or remove it first.`);
-    const entry: Entry = { id, kind, version: item.version, collectionId: item.collectionId, updatedAt: item.updatedAt, targets, files: item.files };
+    const entry: Entry = { id, kind, version: item.version, collectionId: item.collectionId, updatedAt: item.updatedAt, targets, files: item.files, ...(before?.filled && { filled: before.filled }) };
     const again = { ...copy, states: compare(entry.files, seen(copy.files)) };
     const known = before?.version === item.version;
     const changed = again.states.filter((s) => s.state !== "unchanged");
@@ -373,10 +389,10 @@ class Push {
   }
   private secrets(question: Question, findings: { path: string; line: number | null; fact: string }[]): void {
     const found = findings.filter((f) => f.fact === "secret_like_text");
-    if (found.length) question.need(line`  ${count(found.length, "line looks", "lines look")} like a secret: ${listed(found.map((f) => `${f.path}:${f.line}`))}.`, line`When the text is no secret, use --yes.`);
+    if (found.length) question.need(line`  ${count(found.length, "line looks", "lines look")} like a secret: ${listed(found.map((f) => `${f.path}:${f.line}`))}.`);
     const names = findings.filter((f) => f.fact === "secret_file_name");
-    if (names.length) question.need(line`  ${count(names.length, "file has a name", "files have names")} that mostly ${names.length === 1 ? "stands" : "stand"} for passwords or keys: ${listed(names.map((f) => f.path))}.`, line`When everyone who reads the item may have ${names.length === 1 ? "that file" : "those files"}, use --yes. If not, take ${names.length === 1 ? "it" : "them"} out of the folder.`);
-    if (this.options.note !== undefined && holdsSecret(this.options.note)) question.need(line`  The note looks like a secret.`, line`When the note is no secret, use --yes.`);
+    if (names.length) question.need(line`  ${count(names.length, "file has a name", "files have names")} that mostly ${names.length === 1 ? "stands" : "stand"} for passwords or keys: ${listed(names.map((f) => f.path))}. Take ${names.length === 1 ? "it" : "them"} out of the folder when not everyone who reads the item may have ${names.length === 1 ? "it" : "them"}.`);
+    if (this.options.note !== undefined && holdsSecret(this.options.note)) question.need(line`  The note looks like a secret.`);
   }
   private leftOut(copy: Copy): void {
     if (copy.junk.length) this.work.tell(line`Left out, because the system, git or a command that was stopped made them: ${fileList(copy.junk.map((p) => `${copy.target}/${p}`))}.`);
@@ -407,8 +423,8 @@ class Push {
   private async explain(error: unknown): Promise<never> {
     if (isProblem(error, "not_found")) {
       const me = await this.work.api.me().catch(() => null);
-      if (me?.actor === "token" && me.role === "read") throw new Problem("read_only", line`The login of this machine may only read. Run lynxp login again without --read-only.`);
-      if (me?.actor === "token" && me.collectionId) throw new Problem("out_of_scope", line`The login of this machine covers one collection only (${me.collectionId}), and this is not in it. Run lynxp login again for more.`);
+      if (me?.actor === "token" && me.role === "read") throw new Problem("read_only", line`The login of this machine may only read. Run ${commandText("login", { server: this.work.session.origin })} for one that may write.`);
+      if (me?.actor === "token" && me.collectionId) throw new Problem("out_of_scope", line`The login of this machine covers one collection only (${me.collectionId}), and this is not in it. Run ${commandText("login", { server: this.work.session.origin })} for more.`);
     }
     throw error;
   }

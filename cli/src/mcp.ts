@@ -1,6 +1,6 @@
 import { createInterface } from "node:readline";
 import { asText, checkKind, editFiles, holdsSecret, reviewOf, type FileContent } from "../../packages/core/src";
-import { isId, isKind, json, line, openSession, Problem, type Api, type Context } from "../../packages/client/src";
+import { commandText, isId, isKind, json, line, openSession, Problem, type Api, type Context } from "../../packages/client/src";
 import { ruled } from "../../packages/client/src/problem";
 import { entriesOf } from "../../packages/client/src/work";
 
@@ -47,7 +47,7 @@ function tools(api: Api, signedIn: boolean, write: boolean): Tool[] {
         const where = field(input, "where", (v): v is "mine" | "public" => v === "mine" || v === "public", "mine or public") ?? (signedIn ? "mine" : "public");
         const filter = { q: field(input, "query", isText, "text")?.trim() || undefined, kind: field(input, "kind", isKind, "a kind") };
         const most = Math.min(field(input, "limit", isCount, "a number from 1") ?? 20, 100);
-        if (where === "mine" && !signedIn) throw new Problem("sign_in_required", line`This server runs without a login. The person can run lynxp login, or search with where set to public.`);
+        if (where === "mine" && !signedIn) throw new Problem("sign_in_required", line`This server runs without a login. The person can run ${commandText("login", { server: api.connection.origin })}, or search with where set to public.`);
         const items = where === "mine" ? await api.items(filter, most) : await api.publicItems(filter, most);
         return { where, items: items.map(({ id, kind, name, description, version, collectionId, updatedAt, fileCount }) => ({ id, kind, name, description, version, collectionId, updatedAt, fileCount })) };
       },
@@ -105,10 +105,10 @@ function tools(api: Api, signedIn: boolean, write: boolean): Tool[] {
       if (binary) throw wrong(`${binary.path} holds a NUL character, so it is not text.`);
       const { findings } = reviewOf("instructions", sent, { itemId: null, version: null });
       const name = findings.find((f) => f.fact === "secret_file_name");
-      if (name) throw new Problem("secret_like_text", line`${name.path} is a name that mostly stands for passwords or keys, so nothing was saved. When it holds none, the person can send the file with lynxp push.`);
+      if (name) throw new Problem("secret_like_text", line`${name.path} is a name that mostly stands for passwords or keys, so nothing was saved. When it holds none, the person can send the file with ${commandText("push", { what: ["<file or folder>"] })}.`);
       if ([note ?? "", ...given.map((f) => f.path)].some(holdsSecret)) throw new Problem("secret_like_text", line`The note or a path looks like a secret, so nothing was saved. Take it out.`);
       const secret = findings.find((f) => f.fact === "secret_like_text");
-      if (secret) throw new Problem("secret_like_text", line`${secret.path} line ${secret.line ?? 0} looks like a secret, so nothing was saved. Take it out. When it is no secret, the person can send the file with lynxp push.`);
+      if (secret) throw new Problem("secret_like_text", line`${secret.path} line ${secret.line ?? 0} looks like a secret, so nothing was saved. Take it out. When it is no secret, the person can send the file with ${commandText("push", { what: ["<file or folder>"] })}.`);
 
       if (!before) {
         const kind = field(input, "kind", isKind, "a kind");
@@ -136,7 +136,7 @@ function tools(api: Api, signedIn: boolean, write: boolean): Tool[] {
 export async function serveMcp(context: Context, options: { write: boolean; version: string }): Promise<void> {
   // The server and the login of the whole session. A later login needs a restart, and an agent never gets another account by itself
   const session = await openSession(context);
-  if (options.write && !session.token) throw new Problem("sign_in_required", line`mcp --write needs a login at ${session.origin}. Run lynxp login.`);
+  if (options.write && !session.token) throw new Problem("sign_in_required", line`mcp --write needs a login at ${session.origin}. Run ${commandText("login", { server: session.origin })}.`);
   const all = tools(session.api, session.token !== null, options.write);
   const list = all.map(({ run: _, ...tool }) => tool);
   const serverInfo = { name: "lynxprompt", title: "LynxPrompt", version: options.version };

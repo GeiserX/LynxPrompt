@@ -7,6 +7,6 @@ export { push, PushStopped, type Pushed, type PushOptions } from "./push";
 export { Api, isId, isKind, type Collection, type Item, type Me, type PublicSummary, type Summary } from "./api";
 export { Problem } from "./problem";
 export { Settings } from "./settings";
-export { count, forCi, json, line, listed, visible, type Line } from "./text";
+export { commandText, count, forCi, json, line, listed, visible, type Line } from "./text";
 export type { Ui } from "./ui";
 export type { Values } from "./variables";

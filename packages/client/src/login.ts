@@ -9,7 +9,7 @@ import { Connection } from "./http";
 import { isProblem, Problem } from "./problem";
 import { OFFICIAL, originOf } from "./server";
 import { isToken, Settings, type Env, type Login } from "./settings";
-import { count, line } from "./text";
+import { commandText, count, line } from "./text";
 import type { Ui } from "./ui";
 
 export type Context = { ui: Ui; settings: Settings; userAgent: string };
@@ -28,7 +28,7 @@ async function confirmed({ ui, settings }: Context, address: string): Promise<st
   if (!ask || settings.logins().confirmed.includes(origin)) return origin;
   const yes = await ui.ask(line`Use ${origin} anyway?`, [line`${origin} has no https. Everyone in that network can read the token and the files on the way.`]);
   if (!yes) throw new Problem("not_confirmed", yes === null
-    ? line`${origin} has no https, and nobody confirmed it on this machine. Run lynxp login --server ${origin} in a terminal once.`
+    ? line`${origin} has no https, and nobody confirmed it on this machine. Run ${commandText("login", { server: origin })} in a terminal once.`
     : line`${origin} was not confirmed. Nothing was sent.`);
   settings.changeLogins((v) => { if (!v.confirmed.includes(origin)) v.confirmed.push(origin); });
   return origin;
@@ -116,7 +116,7 @@ export async function login(context: Context, options: LoginOptions = {}): Promi
   let fresh: Login;
   for (;;) {
     await new Promise((r) => setTimeout(r, Math.max(answer.intervalSeconds, 0.05) * 1000));
-    if (Date.now() > until) throw new Problem("login_closed", line`Nobody approved the login in time. Run lynxp login again.`);
+    if (Date.now() > until) throw new Problem("login_closed", line`Nobody approved the login in time. Run ${commandText("login", { server: origin })} again.`);
     try {
       const { status, body } = await api.connection.ask(`/api/v2/cli/logins/${answer.loginId}/token`, { method: "POST", json: { codeVerifier: verifier } });
       if (status === 202) continue;
@@ -131,7 +131,7 @@ export async function login(context: Context, options: LoginOptions = {}): Promi
       if (isProblem(error, "network", "unavailable")) continue;
       if (!isProblem(error, "login_closed")) throw error;
       const why: Record<string, string> = { denied: "It was denied in the browser.", expired: "Nobody approved it in time.", too_many_tries: "The code was wrong too often.", collected: "It was collected already." };
-      throw new Problem("login_closed", line`The login has ended. ${why[String(error.details.reason)] ?? "The server closed it."} Run lynxp login again.`, error.details);
+      throw new Problem("login_closed", line`The login has ended. ${why[String(error.details.reason)] ?? "The server closed it."} Run ${commandText("login", { server: origin })} again.`, error.details);
     }
   }
 
@@ -188,7 +188,7 @@ export async function logout(context: Context, options: { local?: boolean } = {}
       await revoke(connect(context, origin, token));
     } catch (error) {
       if (!(error instanceof Problem)) throw error;
-      if (!options.local) throw new Problem(error.code, line`The login was not revoked, and it is still saved here. ${error.line} To forget it on this machine only, run lynxp logout --local, and revoke it at ${origin}/settings.`, error.details);
+      if (!options.local) throw new Problem(error.code, line`The login was not revoked, and it is still saved here. ${error.line} To forget it on this machine only, run ${commandText("logout", { local: true })}, and revoke it at ${origin}/settings.`, error.details);
       revoked = false;
     }
   }

@@ -1,5 +1,5 @@
 import { parseArgs, styleText, type ParseArgsConfig } from "node:util";
-import { check, diff, forCi, json, line, listed, login, logout, Problem, pull, push, PushStopped, Settings, status, visible, count, type Checked, type ItemDiff, type ItemStatus, type Line, type Pushed, type Ui, type Values } from "../../packages/client/src";
+import { check, commandText, diff, forCi, json, line, listed, login, logout, Problem, pull, push, PushStopped, Settings, status, visible, count, type Checked, type ItemDiff, type ItemStatus, type Line, type Pushed, type Ui, type Values } from "../../packages/client/src";
 import { serveMcp } from "./mcp";
 
 export const VERSION = process.env.LYNXP_VERSION ?? "0.0.0";
@@ -124,7 +124,7 @@ const COMMANDS: Record<string, Command> = {
           out.say(line`${result === "installed" ? "Installed" : "Updated"} ${title}`);
           written.forEach((path) => out.say(line`  ${path}`));
           removed.forEach((path) => out.say(line`  ${path} (deleted)`));
-        } else if (result === "kept") out.say(line`Kept your files of ${title}. Send them with lynxp push ${targets[0]}.`);
+        } else if (result === "kept") out.say(line`Kept your files of ${title}. The next push sends them.`);
       }
       const same = items.filter((i) => i.result === "unchanged").length;
       if (same) out.say(line`${count(same, "item is", "items are")} up to date.`);
@@ -159,7 +159,7 @@ const COMMANDS: Record<string, Command> = {
       out.say(line`${found.server}${found.signedIn ? "" : ", without a login"}`);
       found.items.forEach((item) => sayStatus(item, out));
       found.old.forEach((o) => out.say(o.note));
-      if (!found.items.length && !found.old.length) out.say(line`Nothing is linked here. Get an item with lynxp pull <item or collection>, or send one with lynxp push <place>.`);
+      if (!found.items.length && !found.old.length) out.say(line`Nothing is linked here. Get an item with ${commandText("pull", { user: flags.user === true, what: ["<item or collection>"] })}, or send one with ${commandText("push", { user: flags.user === true, what: ["<place>"] })}.`);
       out.result(found);
       return found.clean ? EXIT.clean : EXIT.differences;
     },
