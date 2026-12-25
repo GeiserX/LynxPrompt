@@ -31,7 +31,9 @@ On Kubernetes: `kubectl logs deployment/lynxprompt`.
 
 ## `The database does not take the login in DATABASE_OWNER_URL`
 
-`DB_OWNER_PASSWORD` counts at the first start of the database only. When you change it later in `.env`, change it in the database too:
+`DB_OWNER_PASSWORD` counts at the first start of the database only.
+
+**When you changed it in `.env`,** change it in the database too:
 
 ```sh
 docker compose up -d --wait postgres &&
@@ -39,6 +41,14 @@ docker compose exec -T postgres psql -U lynxprompt <<'EOF'
 \getenv password POSTGRES_PASSWORD
 ALTER USER lynxprompt PASSWORD :'password';
 EOF
+```
+
+**When you made a new `.env`,** the database of an earlier installation is still there. Docker keeps it in the volume `lynxprompt5-pgdata`, also after you delete the folder. To go on with that installation, use its old `.env`: only the old `DATA_ENCRYPTION_KEY` opens its contents.
+
+If nobody needs it, throw it away and begin again. **This deletes every account and item of LynxPrompt 5 on this machine:**
+
+```sh
+docker compose --profile instance down --volumes
 ```
 
 A new `DB_PASSWORD` needs only `docker compose run --rm instance migrate` and a new start.

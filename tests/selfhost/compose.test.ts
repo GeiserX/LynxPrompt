@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { openZip } from "../../packages/core/src";
 import { fill, FULL, FULL_APP, FULL_BLOG, FULL_SUPPORT, rawRows, tpl, u1, u3, UPLOADS, using, type Rows } from "../import/fixture";
 import { file, skill, type As } from "../server/world";
-import { ask, decide, fingerprint, health, login, made, modes, OLD, Operator, Page, run, SERVER, signIn, TOKEN, until, uploads, users } from "./operator";
+import { ask, decide, fingerprint, health, login, made, modes, nothingLeft, OLD, Operator, Page, run, SERVER, signIn, texts, TOKEN, until, uploads, users } from "./operator";
 
 // The commands of docs/getting-started.md, docs/backup.md and UPGRADING.md, run
 // as they are written against the image that IMAGE names. CI only: it needs
@@ -12,7 +12,6 @@ import { ask, decide, fingerprint, health, login, made, modes, OLD, Operator, Pa
 
 vi.setConfig({ testTimeout: 300_000, hookTimeout: 600_000 });
 
-const texts = async (as: As, path: string) => Object.fromEntries(openZip((await ask(as, "GET", path)).bytes, Infinity).map((e) => [e.shown, e.unpack(10_000_000)!.toString("utf8")]));
 const ready = (out: string) => JSON.parse(out.slice(out.indexOf("{"))) as { ready: boolean; report: Record<string, any> };
 
 describe.runIf(process.env.IMAGE)("a fresh installation with Docker Compose", () => {
@@ -24,9 +23,11 @@ describe.runIf(process.env.IMAGE)("a fresh installation with Docker Compose", ()
   let me: As;
   let place: string;
   let item: string;
+  let throwAway: string;
   const isThere = async () => expect(await texts(me, `/items/${item}/archive`)).toMatchObject({ "a.txt": "made-up text" });
 
   beforeAll(async () => {
+    nothingLeft();
     const [folder, begin, plain, trial] = start.take("Install", 4);
     expect(plain.trim()).toBe(up);
     operator.do(folder);
@@ -36,8 +37,9 @@ describe.runIf(process.env.IMAGE)("a fresh installation with Docker Compose", ()
     operator.do(begin, trial);
   });
   afterAll(() => {
-    expect([...start.left, ...backup.left, ...trouble.left]).toEqual([]);
+    // First of all: what stays here would be in the way of the next installation
     operator.try("docker compose --profile instance down --volumes --remove-orphans");
+    expect([...start.left, ...backup.left, ...trouble.left]).toEqual([]);
   });
 
   it("answers, and a person signs in and saves something", async () => {
@@ -125,8 +127,10 @@ describe.runIf(process.env.IMAGE)("a fresh installation with Docker Compose", ()
     await isThere();
     operator.set("DB_OWNER_PASSWORD", `it's/${made()}@c:6`);
     expect(operator.try(migrate)).toMatchObject({ status: 1, err: expect.stringContaining("does not take the login in DATABASE_OWNER_URL") });
-    operator.do(...trouble.take("`The database does not take the login in DATABASE_OWNER_URL`", 1), migrate, up);
+    const [change, discard] = trouble.take("`The database does not take the login in DATABASE_OWNER_URL`", 2);
+    operator.do(change, migrate, up);
     await isThere();
+    throwAway = discard;
   });
 
   it("changes the key while the server is stopped", async () => {
@@ -161,7 +165,7 @@ describe.runIf(process.env.IMAGE)("a fresh installation with Docker Compose", ()
     expect([status === 0, err]).toEqual([false, expect.stringContaining("User_pkey")]);
     expect(tables()).toBe(other);
     expect(await health()).toBe(0);
-    operator.do("docker compose down --volumes", restore);
+    operator.do(throwAway, restore);
     await isThere();
   });
 });
@@ -173,6 +177,7 @@ const PASSWORD = made();
 
 /** A 4.x installation in its own folder, with made-up data in every table. */
 async function old(operator: Operator, compose: string, env: string, edit: (text: string) => string, databases: Record<string, { service: string; url: (host: string) => string; rows: Rows }>, app: string) {
+  nothingLeft();
   mkdirSync(operator.path("lynxprompt"));
   const response = await fetch(`https://raw.githubusercontent.com/GeiserX/LynxPrompt/v${OLD}/${compose}`);
   expect(response.status).toBe(200);
@@ -314,7 +319,13 @@ describe.runIf(process.env.IMAGE)(`the upgrade from ${OLD} with four PostgreSQL 
   afterAll(() => throwAway(operator, compose));
 
   it("brings all four over, once", () => {
-    operator.do(...guide.take("1. Prepare the new folder", 2));
+    const [folder, files] = guide.take("1. Prepare the new folder", 2);
+    operator.do(folder);
+    // The database of an earlier try has a password that no new .env knows
+    operator.do("docker volume create lynxprompt5-pgdata");
+    expect(operator.try(files)).toMatchObject({ status: 1, out: "lynxprompt5-pgdata\n" });
+    expect(operator.do("ls -A")).toBe("");
+    operator.do("docker volume rm lynxprompt5-pgdata", files);
     decide(operator);
     for (const name of ["IMPORT_BLOG_URL", "IMPORT_SUPPORT_URL"]) operator.set(name, null);
     operator.set("IMPORT_ACCEPT_LOST", "1");

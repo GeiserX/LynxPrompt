@@ -50,8 +50,6 @@ This site is about running your own server. There is also a hosted instance at `
 
 </div>
 
-![The library with items of several kinds in two collections](images/screenshots/library.png)
-
 ## What it does
 
 - Keeps whole folders: a skill with its scripts and pictures is one item. Every save makes a version, and you can compare and restore them.

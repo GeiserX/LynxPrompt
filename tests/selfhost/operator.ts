@@ -6,9 +6,10 @@ import { join, resolve } from "node:path";
 import { expect } from "vitest";
 import { parse } from "yaml";
 import { sha256 } from "@/server/access";
+import { openZip } from "../../packages/core/src";
 import { FULL, tok, uploadFolder, type Rows } from "../import/fixture";
 import { Browser, formOf } from "../server/browser";
-import { checked, ORIGIN, request, type Answer, type As, type Ask } from "../server/world";
+import { belongs, checked, ORIGIN, request, type Answer, type As, type Ask } from "../server/world";
 
 // Somebody who copies the commands out of the docs, one block after the other.
 // The blocks run as they are written. Only the files of this repository and the
@@ -125,7 +126,13 @@ export async function until(what: string, done: () => Promise<boolean>, seconds 
   }
 }
 
-/** Signs in by the mail that the try-out mailbox has caught. */
+/** Nothing of version 5 may be there before a test makes it. What another one left has another password. */
+export function nothingLeft(): void {
+  const volumes = run("docker", "volume", "ls", "--quiet", "--filter", "name=lynxprompt5-").trim();
+  if (volumes) throw new Error(`These volumes of version 5 are there already, and a test would write to them: ${volumes.split("\n").join(", ")}`);
+}
+
+/** Signs in by the mail that the try-out mailbox has caught. The requests of this session name its account, like the ones of a page. */
 export async function signIn(email: string): Promise<As> {
   const browser = new Browser(SERVER);
   const { to } = await browser.start("email", { email });
@@ -142,6 +149,7 @@ export async function signIn(email: string): Promise<As> {
   const end = await browser.go(action, fields);
   if (!browser.session.cookie) throw new Error(`No session for ${email}: ${end.to}`);
   await fetch(`http://127.0.0.1:8025/api/v1/messages`, { method: "DELETE" });
+  belongs(browser.session, (await ask(browser.session, "GET", "/me")).body.account.id);
   return browser.session;
 }
 
@@ -150,6 +158,13 @@ export async function ask(as: As, method: string, path: string, more: Ask = {}):
   const made = request(as, method, path, more);
   const body = method === "GET" ? undefined : await made.arrayBuffer();
   return checked(method, path, await fetch(made.url.replace(ORIGIN, SERVER), { method, headers: made.headers, body }));
+}
+
+/** The texts in the files of an archive. */
+export async function texts(as: As, path: string): Promise<Record<string, string>> {
+  const { status, error, body, headers, bytes } = await ask(as, "GET", path);
+  if (status !== 200 || headers.get("content-type") !== "application/zip") throw new Error(`GET ${path} gave ${status} ${error ?? "and no zip"} ${JSON.stringify(body?.details ?? {})}`);
+  return Object.fromEntries(openZip(bytes, Infinity).map((e) => [e.shown, e.unpack(10_000_000)!.toString("utf8")]));
 }
 
 /** Everything of a volume as one number, so that any change shows. */

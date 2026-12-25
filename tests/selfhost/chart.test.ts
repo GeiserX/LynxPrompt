@@ -2,7 +2,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { fill, tpl, u1, UPLOADS, using } from "../import/fixture";
-import { compose, decide, login, modes, OLD, Operator, Page, TOKEN, until, uploads, users } from "./operator";
+import { compose, decide, login, modes, nothingLeft, OLD, Operator, Page, TOKEN, until, uploads, users } from "./operator";
 
 // The commands of docs/kubernetes.md, run as they are written in a cluster of
 // kind with the image that IMAGE names. CI only.
@@ -18,12 +18,13 @@ describe.runIf(process.env.IMAGE)("the Helm chart in a cluster", () => {
   const children: ChildProcess[] = [];
 
   beforeAll(() => {
+    nothingLeft();
     operator.do("kind create cluster --name lynxprompt --wait 180s");
     operator.do(`kind load docker-image --name lynxprompt ${compose.services.lynxprompt.image}`);
   });
   afterAll(() => {
     children.forEach((child) => child.kill());
-    operator.try("docker compose --project-name lynxprompt5 --profile instance down --volumes --remove-orphans");
+    operator.try('docker compose -f "$HOME/lynxprompt5/compose.yml" -f "$HOME/lynxprompt5/compose.upgrade.yml" --profile instance down --volumes --remove-orphans');
     operator.try("kind delete cluster --name lynxprompt");
   });
 

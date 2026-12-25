@@ -77,6 +77,8 @@ Then make the new files, once:
 
 ```sh
 [ ! -e .env ] &&
+VOLUMES=$(docker volume ls --quiet) &&
+! echo "$VOLUMES" | grep -x lynxprompt5-pgdata &&
 curl -fsSL -o compose.yml https://raw.githubusercontent.com/GeiserX/LynxPrompt/main/docker-compose.selfhost.yml &&
 curl -fsSL -o compose.upgrade.yml https://raw.githubusercontent.com/GeiserX/LynxPrompt/main/docker-compose.upgrade.yml &&
 cat > .env <<EOF
@@ -93,6 +95,8 @@ IMPORT_BLOG_URL=absent
 IMPORT_SUPPORT_URL=absent
 EOF
 ```
+
+**When the block prints `lynxprompt5-pgdata` and stops**, this machine already has a database of version 5. Do not go on when somebody uses it. If it was only a try, delete it with `docker volume rm lynxprompt5-pgdata`. Docker may answer that a container uses it. Then run `docker rm --force` with the id of that container first. Run the block again after that.
 
 **Copy `DATA_ENCRYPTION_KEY` to a safe place now.** Then open the new `.env` and fill in the empty lines:
 
