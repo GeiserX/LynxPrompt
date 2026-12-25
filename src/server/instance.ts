@@ -1,6 +1,6 @@
 import type { ClientBase } from "pg";
 import sealing from "../../spec/sealing.json";
-import { isMigrated, mayNot, seeAllOrFail, targetProblem } from "./schema";
+import { mayNot, seeAllOrFail, stateOf, targetProblem } from "./schema";
 import { open, seal, sealedPrefix, SEALED_COLUMNS, type Keys, type SealedColumn } from "./sealing";
 
 type Queryable = Pick<ClientBase, "query">;
@@ -17,9 +17,14 @@ export class InstanceError extends Error {
 
 export const sealKeyCheck = (keys: Keys) => seal(keys, "Instance.keyCheck", CHECK.rowId, CHECK.plainText);
 
+export const NEWER = "A newer version of LynxPrompt made these tables. Run that version, or a newer one.";
+
 /** The one row of `Instance`, after the stored test value has opened. */
 async function openInstance(db: Queryable, keys: Keys): Promise<{ keyCheck: Buffer; readyAt: Date | null }> {
-  if (!(await isMigrated(db))) throw new InstanceError("not_migrated", "This database lacks tables of this version. For a new installation run the command `fresh` or `import` once. After an update run `migrate`.");
+  const state = await stateOf(db);
+  if (state === "newer") throw new InstanceError("unknown_schema", NEWER);
+  if (state === "other") throw new InstanceError("unknown_schema", "This database is not one of version 5, or it is not whole, as after a restore that stopped. Restore the backup into a new, empty database.");
+  if (state === "lacks") throw new InstanceError("not_migrated", "This database lacks tables of this version. For a new installation run the command `fresh` or `import` once. After an update run `migrate`.");
   const { rows } = await db.query(`SELECT "keyCheck", "readyAt" FROM "Instance"`);
   if (!rows[0]) throw new InstanceError("not_started", "This database was never started. Run the command `fresh` or `import` once.");
   let text: string;

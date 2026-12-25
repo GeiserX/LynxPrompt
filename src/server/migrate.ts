@@ -2,9 +2,9 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { escapeIdentifier, type ClientBase } from "pg";
-import { InstanceError, lockTarget } from "./instance";
+import { InstanceError, lockTarget, NEWER } from "./instance";
 import { letServerIn, type Login } from "./login";
-import { isMigrated, mayNot, MIGRATIONS, readSchema, selectSchema } from "./schema";
+import { mayNot, MIGRATIONS, readSchema, selectSchema, stateOf } from "./schema";
 
 type Queryable = Pick<ClientBase, "query">;
 
@@ -20,18 +20,17 @@ const HISTORY = `CREATE TABLE IF NOT EXISTS "_prisma_migrations" (
   "applied_steps_count" INTEGER NOT NULL DEFAULT 0
 )`;
 
-const OTHER = "This database holds something else than version 5, or a migration that did not finish. Name a new, empty one.";
+const OTHER = "This database holds something else than version 5, or it is not whole, as after a restore that stopped. Name a new, empty one.";
 const refuse = (why: string) => new InstanceError("unknown_schema", `${why} Nothing was changed.`);
 
 /** What a database of version 5 still lacks. Every other database that holds something is refused. */
 async function pending(db: Queryable): Promise<string[]> {
   const { tables, enums, migrations } = await readSchema(db);
   if (!tables.length && !Object.keys(enums).length && !migrations?.length) return MIGRATIONS;
-  if (!migrations?.length) throw refuse(OTHER);
-  if (migrations.length > MIGRATIONS.length && MIGRATIONS.every((m) => migrations.includes(m))) throw refuse("A newer version of LynxPrompt made these tables. Run that version.");
-  const [done, next] = [MIGRATIONS.slice(0, migrations.length), MIGRATIONS.slice(migrations.length)];
-  if (!done.every((m) => migrations.includes(m))) throw refuse(OTHER);
-  return next;
+  const state = await stateOf(db);
+  if (state === "newer") throw refuse(NEWER);
+  if (state === "other" || !migrations?.length) throw refuse(OTHER);
+  return MIGRATIONS.filter((m) => !migrations.includes(m));
 }
 
 /**
@@ -60,7 +59,7 @@ export async function migrate(db: Queryable, schema: string, server: Login): Pro
       );
     }
     // A row of a migration that failed can be all that a database holds
-    if (!(await isMigrated(db))) throw refuse(OTHER);
+    if ((await stateOf(db)) !== "ready") throw refuse(OTHER);
     await letServerIn(db, server);
     await db.query("COMMIT");
     return names;

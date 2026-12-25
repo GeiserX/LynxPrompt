@@ -66,19 +66,37 @@ describe.runIf(base)("the command that makes the tables", () => {
 
   it.each([
     ["a database of 4.x", (label: string) => migrated(label, "users")],
+    ["the blog of 4.x, whose first migration has the same name", (label: string) => migrated(label, "blog")],
+    ["tables without their foreign keys, as a restore leaves them that stopped", async (label: string) => made(await kept(label), NO_KEYS)],
+    ["tables of which one is gone", async (label: string) => made(await kept(label), `DROP TABLE "Version"`)],
     ["tables of another program", async (label: string) => made(label, `CREATE TABLE "Notes" (id int)`)],
     ["a type that somebody made", async (label: string) => made(label, `CREATE TYPE "UserRole" AS ENUM ('user')`)],
     ["a migration that did not finish", async (label: string) => made(await kept(label), `UPDATE "_prisma_migrations" SET finished_at = NULL`)],
     ["a failed migration and no table", async (label: string) => made(await kept(label), `UPDATE "_prisma_migrations" SET finished_at = NULL; DROP TABLE ${TABLES}; DROP TYPE ${TYPES}`)],
-    ["tables of a newer version", async (label: string) => made(await kept(label), `INSERT INTO "_prisma_migrations" (id, checksum, migration_name, finished_at) VALUES ('x', 'x', '20990101000000_later', now())`)],
+    ["tables of a newer version", async (label: string) => made(await kept(label), NEWER)],
   ])("refuses %s, and leaves it as it was", async (what, make) => {
-    const url = await make(`refused${what.length}`);
+    const url = await make(`refused_${what.replace(/\W/g, "").slice(0, 24).toLowerCase()}`);
     const all = (db: pg.Client) => db.query("SELECT c.relname, c.xmin::text FROM pg_class c WHERE c.relnamespace = current_schema()::regnamespace ORDER BY 1").then((r) => r.rows);
     const before = await withClient(url, all);
     for (const name of ["migrate", "fresh"]) {
       expect(command([name], { ...logins(url), DATA_ENCRYPTION_KEY: KEY }), name).toMatchObject({ status: 1, stderr: expect.stringMatching(/^unknown_schema: .*Nothing was changed\.\n$/) });
     }
     expect(await withClient(url, all)).toEqual(before);
+    // Nor does the server start on it
+    await expect(withClient(url, (db) => checkInstance(db, { current: Buffer.from(KEY, "hex") }))).rejects.toMatchObject({ code: expect.stringMatching(/^(unknown_schema|not_migrated)$/) });
+  });
+
+  it("the server does not start on tables of a newer version, and not on ones that are not whole, also when they were in use", async () => {
+    const keys = { current: Buffer.from(KEY, "hex") };
+    for (const [label, sql, why] of [["newer", NEWER, /newer version/], ["cut", NO_KEYS, /not whole.*Restore the backup into a new, empty database/]] as const) {
+      const url = await database(label);
+      expect(command(["fresh"], { ...logins(url), DATA_ENCRYPTION_KEY: KEY })).toMatchObject({ status: 0 });
+      await withClient(url, async (db) => {
+        await checkInstance(db, keys);
+        await db.query(sql);
+        await expect(checkInstance(db, keys)).rejects.toMatchObject({ code: "unknown_schema", message: expect.stringMatching(why) });
+      });
+    }
   });
 
   it("waits for nobody: a second one at the same time stops", async () => {
@@ -99,7 +117,7 @@ describe.runIf(base)("the command that makes the tables", () => {
       await migrate(db, "public", serverOf(url).login);
       await expect(checkInstance(db, keys)).rejects.toMatchObject({ code: "not_started" });
       await db.query(`UPDATE "_prisma_migrations" SET migration_name = 'another'`);
-      await expect(checkInstance(db, keys)).rejects.toMatchObject({ code: "not_migrated" });
+      await expect(checkInstance(db, keys)).rejects.toMatchObject({ code: "unknown_schema" });
     } finally {
       await db.end();
     }
@@ -120,6 +138,8 @@ describe.runIf(base)("the command that makes the tables", () => {
 });
 
 const TABLES = `"User", "Account", "Session", "VerificationToken", "CliSession", "ApiToken", "Collection", "Item", "Version", "Instance"`;
+const NEWER = `INSERT INTO "_prisma_migrations" (id, checksum, migration_name, finished_at) VALUES ('x', 'x', '20990101000000_later', now())`;
+const NO_KEYS = `DO $$ DECLARE f record; BEGIN FOR f IN SELECT conrelid::regclass AS t, conname FROM pg_constraint WHERE contype = 'f' LOOP EXECUTE format('ALTER TABLE %s DROP CONSTRAINT %I', f.t, f.conname); END LOOP; END $$`;
 const TYPES = `"UserRole", "TokenRole", "TokenScope", "CliSessionStatus", "Visibility", "ItemKind", "InstanceStart"`;
 /** Runs SQL in a new database, or in the one of an address. */
 async function made(labelOrUrl: string, sql: string): Promise<string> {

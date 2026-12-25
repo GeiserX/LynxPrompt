@@ -15,6 +15,8 @@ export type Schema = {
 
 /** The migrations of version 5, by the names of their folders. Every new one goes here too. */
 export const MIGRATIONS = ["0_init"];
+/** How many foreign keys the tables have after all of them. A restore makes these last, so a database that lacks one is not whole. */
+const FOREIGN_KEYS = 9;
 
 /** The neutral types of database.json in PostgreSQL. A sealed column holds bytes, whatever it seals. */
 const TYPES: Record<string, string> = { string: "text", integer: "integer", boolean: "boolean", timestamp: "timestamp with time zone", json: "jsonb", bytes: "bytea" };
@@ -53,11 +55,27 @@ async function readMigrations(db: Queryable): Promise<string[] | null> {
   return rows.every((r) => r.finished) ? rows.map((r) => r.name) : null;
 }
 
-/** Whether every migration of this version has run here. A newer database is fine: only it knows whether this version still fits. */
-export async function isMigrated(db: Queryable): Promise<boolean> {
-  if (!(await db.query(`SELECT to_regclass('"${TOOL}"') AS "table"`)).rows[0].table) return false;
-  const migrations = await readMigrations(db);
-  return migrations !== null && MIGRATIONS.every((m) => migrations.includes(m));
+/**
+ * Whether this version can use the schema of this connection:
+ * - `ready`: every migration of this version has run, and the tables are all there.
+ * - `lacks`: empty, or made by an older version.
+ * - `newer`: made by a newer version.
+ * - `other`: of another program or of 4.x, or not whole, as after a restore that stopped.
+ */
+export async function stateOf(db: Queryable): Promise<"ready" | "lacks" | "newer" | "other"> {
+  const { rows: [{ history, names, keys }] } = await db.query(
+    `SELECT to_regclass('"${TOOL}"') IS NOT NULL AS history, COALESCE(json_agg(c.relname), '[]') AS names,
+       COALESCE(sum((SELECT count(*) FROM pg_constraint f WHERE f.conrelid = c.oid AND f.contype = 'f')), 0)::int AS keys
+     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = current_schema() AND c.relkind = 'r' AND c.relname = ANY($1)`,
+    [Object.keys(database.tables)]
+  );
+  const migrations = history ? await readMigrations(db) : [];
+  if (!migrations?.length) return migrations && !names.length ? "lacks" : "other";
+  if (!names.includes("Instance")) return "other";
+  const lacks = MIGRATIONS.filter((m) => !migrations.includes(m));
+  if (lacks.length) return migrations.length + lacks.length === MIGRATIONS.length ? "lacks" : "other";
+  if (migrations.length > MIGRATIONS.length) return "newer";
+  return names.length === Object.keys(database.tables).length && keys === FOREIGN_KEYS ? "ready" : "other";
 }
 
 /** What the schema of this connection holds. */
