@@ -41,18 +41,14 @@ describe("runtime-only public config", () => {
   });
 });
 
-describe("Dockerfile Prisma CLI stage", () => {
+// The design of version 5: the image holds the server, and the tables are made before it starts.
+describe("Dockerfile", () => {
   const dockerfile = read("Dockerfile");
-  const stage = dockerfile.slice(
-    dockerfile.indexOf("AS prisma-deps"),
-    dockerfile.indexOf("\nFROM ", dockerfile.indexOf("AS prisma-deps")),
-  );
 
-  // It installed every dependency of package.json with no lockfile: about a
-  // gigabyte of unpinned packages, test tools included, in the runtime image.
-  it("installs against the lockfile", () => {
-    expect(stage).toMatch(/COPY package\.json package-lock\.json \.\//);
-    expect(stage).not.toContain("--no-save");
+  it("puts no migration and no Prisma command line into the image", () => {
+    const image = dockerfile.slice(dockerfile.indexOf(" AS production"));
+    expect(image).not.toMatch(/prisma|node_modules|entrypoint/);
+    expect(image).toMatch(/^CMD \["node", "server\.js"\]$/m);
   });
 
   it("does not leave a no-op TURBOPACK switch", () => {
