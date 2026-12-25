@@ -9,6 +9,7 @@ import type { Provider } from "next-auth/providers/index";
 import { Prisma, type User } from "@/generated/prisma/client";
 import { SESSION_MAX_AGE_SECONDS } from "@/lib/auth-cookies";
 import { getClientIP } from "@/lib/client-ip";
+import { safeCallbackUrl } from "@/lib/safe-callback-url";
 import { LIMITS } from "../../packages/core/src";
 import { checkAccount, sha256, whoAsks } from "./access";
 import { signupIsOpen } from "./admin";
@@ -197,6 +198,8 @@ export function signInOptions(rt: Runtime, comesBack = false): NextAuthOptions {
     pages: { signIn: "/signin", error: "/signin", verifyRequest: "/signin?sent=1" },
     session: { strategy: "database", maxAge: SESSION_MAX_AGE_SECONDS, generateSessionToken: () => randomBytes(32).toString("hex") },
     callbacks: {
+      // The rule of Auth.js itself fails on an address that is none
+      redirect: ({ url }) => rt.origin + safeCallbackUrl(url, rt.origin),
       async signIn(step) {
         try {
           const why = await refusal(rt, step as Step);
