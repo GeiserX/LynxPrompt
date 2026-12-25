@@ -111,7 +111,7 @@ const COMMANDS: Record<string, Command> = {
       replace: { type: "boolean", about: "Take the server's files over the ones that are here" },
       keep: { type: "boolean", about: "Keep the files that are here, as a change on top of the server's version" },
       "allow-commands": { type: "boolean", about: "Together with <item>@<version>: install files of someone else without a question" },
-      yes: { ...YES, about: "Delete files that the new version no longer has" },
+      yes: { ...YES, about: "Delete files that the new version no longer has, and move the link of a skill that got another name" },
     },
     async run(what, flags, out) {
       const items = await pull(contextOf(out), {
@@ -139,7 +139,7 @@ const COMMANDS: Record<string, Command> = {
       collection: { type: "string", value: "name or id", about: "The collection for a new item, Personal by default" },
       item: { type: "string", value: "id", about: "The item that this place belongs to, when it is not linked" },
       note: { type: "string", short: "m", value: "text", about: "A note for the new version" },
-      yes: { ...YES, about: "Say yes to deleted files, to secret-like text and to a moved item" },
+      yes: { ...YES, about: "Say yes to deleted files, to text and file names that look like a secret, to a moved item, and to changes in the other copies" },
     },
     async run(what, flags, out) {
       const { pushed, refused } = await push(contextOf(out), {

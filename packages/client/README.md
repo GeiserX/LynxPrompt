@@ -45,4 +45,7 @@ try {
 - **Show every `about` line with the question.** They name the files.
 - **A `Line` is safe to print.** Hidden and control characters in it are visible already. Build your own with `` line`…` ``. Names in the results are as the server sent them, so put those through `line` or `visible` too. A web view still has to escape HTML. In a CI log, use `forCi`.
 - **`push` returns `refused`** next to `pushed`. Look at both.
+- **A `push` of several places can stop in the middle.** It then throws a `PushStopped`, which is a `Problem`. `pushed` and `refused` hold what was done before, and `at` is the place where it stopped.
+- **Secrets are not in a `Line`.** The secret of a token or a read link shows as `lp_…` or `lpr_…`. Never print the first argument of a person before it went through `line`.
+- **`openSession` gives checked answers too.** `api.version` refuses files that cannot lie on every disk, that are not the ones the server lists, or that do not fit their kind.
 - **Never read a server address or a token from the settings of a workspace or repository.** `Settings` takes them from the person and the environment. An address in `what` of `pull` chooses the server too, so pass only what the person typed or chose. In an Action, set `LYNXPROMPT_API_URL` and `LYNXPROMPT_TOKEN`.

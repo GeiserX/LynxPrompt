@@ -63,7 +63,10 @@ lynxp push .agents/skills/tidy --collection Work
 A new item is private and goes to your Personal collection, unless you name another one. A place has to be one that an agent reads, such as `AGENTS.md`, `.claude/skills/<name>`, `.cursor/rules/<name>.mdc` or `.mcp.json`.
 
 - When someone saved another version meanwhile, nothing is sent. `lynxp pull` brings the two together.
-- Files that you deleted, and text that looks like a password or key, need a yes. `--yes` gives it.
+- `lynxp` names every file that goes up for the first time.
+- Files that you deleted, and text that looks like a password or key, need a yes. So do file names that mostly stand for one, such as `.env` or `id_ed25519`. `--yes` gives it.
+- When an item lies at several places, the other copies follow. That needs a yes too when it replaces or deletes files there. A file that you changed in another copy is never deleted.
+- When the server has no room for an upload, `lynxp` waits as long as the server says, 90 seconds at most. A command that gives up has saved nothing for that item.
 - A collection that is public takes no push. Save there on the web page, where you see what everyone will be able to read.
 
 ### pull
@@ -73,25 +76,29 @@ lynxp pull                                    # everything that is linked here
 lynxp pull tidy-notes                         # an item of yours by its name or id
 lynxp pull Work                               # a whole collection
 lynxp pull https://lynxprompt.example/c/<collection>/<item>   # the address of its page
-lynxp pull 'https://lynxprompt.example/share#lpr_…'   # a read link, in quotes
+lynxp pull 'https://lynxprompt.example/share#lpr_…'   # a read link, in quotes and as the first argument
 lynxp pull tidy --for claude-code             # at the place that this agent reads
 lynxp pull tidy --to .claude/skills/tidy --to .agents/skills/tidy
 ```
 
 - An address chooses the server for this one command and is not kept. `lynxp` sends the login that it has for that server, or none. A private item needs `lynxp login --server <address>` first. One command, and one folder, works with one server.
 - Files that you changed are never replaced without your word. `--replace` takes the files of the server. `--keep` keeps yours as a change on top of the version of the server.
-- Files of someone else can run on your machine. `lynxp` lists them and asks before it writes the first one, and again for every new version. In a script, name the exact version: `lynxp pull <id>@<version> --allow-commands`.
+- A file that you changed is never deleted. When the new version no longer has it, `lynxp` stops and names it.
+- When the server has an older version than your link, `lynxp` stops too. Go on with `--keep` or `--replace`.
+- When a skill got another name on the server, `lynxp` asks before it moves the link to the new folder. The old folder stays as it is. To choose the place yourself, use `--to`.
+- Files of someone else can run on your machine. `lynxp` lists them and asks before it writes the first one, and again for every new version. Without a login, every item counts as one of someone else. In a script, name the exact version: `lynxp pull <id>@<version> --allow-commands`.
 - `[[NAME]]` in a text is filled in with `--vars NAME=value`. The values stay on this machine, and such a copy cannot be pushed.
 - `pull` writes everything or nothing. If the disk stops it in the middle, it names the files that are done, and each of them is whole.
-- `--yes` deletes files that the new version no longer has. It answers nothing else.
+- `--yes` deletes files that the new version no longer has, and moves the link of a skill that got another name. It answers nothing else.
+- Two commands never write in one folder at the same time. The second one waits a moment and then stops with the code `busy`.
 
 ### status, diff and check
 
-`status` changes nothing. `diff` shows the server with `-` and your files with `+`. `check` finds files that an agent or the server would not take, and text that looks like a password or key. It needs no login and no network, so it fits in a CI job.
+`status` changes nothing. `diff` shows the server with `-` and your files with `+`. `check` finds files that an agent or the server would not take, and text that looks like a password or key. It needs no login and no network, so it fits in a CI job. Without a place it looks at everything that is linked, at the folders of the agents, and at files such as `AGENTS.md` in every folder without a dot. To check a file in another folder with a dot, name it.
 
 ### mcp
 
-`lynxp mcp` is an MCP server on standard input and output. It offers `search` and `get_item`. With `--write` it also offers `save_item`, which can make private items and new versions, and refuses text that looks like a password or key.
+`lynxp mcp` is an MCP server on standard input and output. It offers `search` and `get_item`. With `--write` it also offers `save_item`, which can make private items and new versions, and refuses text and file names that look like a password or key.
 
 ```json
 { "mcpServers": { "lynxprompt": { "command": "npx", "args": ["-y", "lynxprompt", "mcp"] } } }
@@ -109,16 +116,18 @@ It uses the login of this machine. Without one it finds public items.
 
 Without a terminal, the answer to every question is no. The message then names the option or the command that says yes.
 
-Every command but `mcp` takes `--json`. It prints one JSON object to standard output, and messages go to standard error. The object has `"ok": true` and the result. A command that failed prints `"ok": false` and an `error` with `code`, `message` and `details`. The codes do not change between minor versions.
+Every command but `mcp` takes `--json`. It prints one JSON object to standard output, and messages go to standard error. The object has `"ok": true` and the result. A command that failed prints `"ok": false` and an `error` with `code`, `message` and `details`. The codes do not change between minor versions. `lynxp --help --json` gives `help`, and `lynxp --version --json` gives `version`.
+
+Secrets of tokens and read links never appear in the output. They show as `lp_…` and `lpr_…`.
 
 | Command | Fields of the result |
 |---|---|
 | `login` | `server`, `role`, `collectionId`, `expiresAt` |
 | `logout` | `server`, `revoked` |
-| `push` | `items` and `refused`. Each refused item has `code`, `message` and `details`. With one refused item `ok` is `false`, and the other items are saved |
+| `push` | `items` and `refused`. Each refused item has `code`, `message` and `details`. With one refused item `ok` is `false`, and the other items are saved. A push that stopped in the middle has `error`, `at` for the place where it stopped, and the same two lists |
 | `pull` | `items` with `result`, `version`, `targets`, `written` and `removed` |
-| `status` | `clean`, `server`, `signedIn`, `items`, and `old` for links of 4.x |
-| `diff` | `items` with `files`, and `hunks` for text |
+| `status` | `clean`, `server`, `signedIn`, `items`, and `old` for links of 4.x. Each item has `local` (`unchanged`, `changed`, `missing` or `copies differ`) and `server` (`same`, `newer`, `older` or `gone`) |
+| `diff` | `items` with `files`, and `hunks` for text. A line with `noNewline` is the last one of a file without a line end. An item with `unavailable` was not compared, because the server does not show it |
 | `check` | `clean` and `places` with `problems` and `notes` |
 
 | Variable | What it does |
