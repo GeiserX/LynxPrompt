@@ -142,8 +142,11 @@
       "fields": {
         "id": { "to": ["User.id", "owner export"] },
         "name": { "to": "User.name" },
-        "email": { "to": "User.email" },
-        "emailVerified": { "to": "User.emailVerified" },
+        "email": {
+          "to": ["User.email", "owner export"],
+          "how": "Trimmed and in lower case. Null when several accounts share it. See `signIn.addresses` in rules.json."
+        },
+        "emailVerified": { "to": ["User.emailVerified", "owner export"], "how": "Null when the address is." },
         "role": {
           "to": "User.role",
           "how": "SUPERADMIN becomes `admin`. ADMIN and USER become `user`: the 4.x ADMIN role never opened the user list."

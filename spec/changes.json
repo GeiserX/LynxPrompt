@@ -120,6 +120,15 @@
         ],
         "answers": ["invalid_request"],
         "end": { "item-1": "A" }
+      },
+      {
+        "name": "a save after the delete",
+        "steps": [
+          { "op": "delete", "itemId": "item-1", "baseVersion": 7, "baseCollectionId": "A" },
+          { "op": "save", "itemId": "item-1", "baseVersion": 7, "baseCollectionId": "A" }
+        ],
+        "answers": ["ok", "not_found"],
+        "end": {}
       }
     ]
   },

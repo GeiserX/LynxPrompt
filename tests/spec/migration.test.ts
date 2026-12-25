@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { publicRepositoryPath } from "../../src/lib/repository-path";
 import {
-  addedVersionDate, checkSource, exportRow, handoffs, importedFile, importId, mayGoOn, mayInstall, nameWasPublic, readJson, repairVersions, ROOT, signInResult, staysPublic,
+  addedVersionDate, checkSource, exportRow, handoffs, importedFile, importId, mayGoOn, mayInstall, nameWasPublic, newAddresses, readJson, repairVersions, ROOT, signInResult, staysPublic,
 } from "./reference";
 
 // The schemas of 4.x and `publicRepositoryPath` above. When they leave the
@@ -208,6 +208,7 @@ describe("the examples follow the rules", () => {
 
   it("sign-in", () => {
     for (const c of rules.signIn.examples) expect(signInResult(c.account, c.source, c.target), c.name).toBe(c.result);
+    for (const c of rules.signIn.addresses.cases) expect(newAddresses(c.old), JSON.stringify(c)).toEqual(c.new);
     for (const c of rules.signIn.accepting) expect(mayGoOn(c.lost, c.accepted) ? "go" : "stop", JSON.stringify(c)).toBe(c.expect);
   });
 

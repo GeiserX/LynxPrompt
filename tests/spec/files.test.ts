@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import YAML from "yaml";
 import { buildZip } from "../../spec/archive-build.mjs";
 import {
-  applyEdit, canonicalManifest, checkMerged, clashes, consent, planUpdate, readText, serverCheck, shown, GROUPS, isJunk, keyId, kindRule, mayInstall, matchesPattern, open, pathRule, readJson, readZip, Refused, setProblems, sha256, validManifest, byBytes, moveEntry, oldChecksum,
+  applyEdit, canonicalManifest, checkMerged, changeOf, clashes, consent, planUpdate, readText, serverCheck, shown, GROUPS, isJunk, keyId, kindRule, mayInstall, matchesPattern, open, pathRule, readJson, readZip, Refused, setProblems, sha256, validManifest, byBytes, moveEntry, oldChecksum,
   type InstallGroup, type Manifest, type PathProblem,
 } from "./reference";
 
@@ -261,6 +261,7 @@ describe("client.json", () => {
   it("judges servers, consent and output as it says", () => {
     expect(spec.server.cases.map((c: any) => [c.address, serverCheck(c.address)])).toEqual(spec.server.cases.map((c: any) => [c.address, c.expect]));
     for (const c of spec.consent.cases) expect(consent(c), c.what).toBe(c.expect);
+    for (const c of spec.consent.changes) expect(changeOf(c.agreed, c.version), JSON.stringify(c)).toBe(c.change);
     for (const c of spec.output.cases) expect(shown(c.text, c.ci), JSON.stringify(c.text)).toBe(c.shown);
   });
 

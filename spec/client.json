@@ -33,7 +33,7 @@
     ]
   },
   "consent": {
-    "rule": "Before files are written. `mine` comes from the server, `group` is the `what` of the group in `install-paths.json` that takes the path. `change` is `first`, `newer` or `none`. `exact` means that the command names the version and has `--allow-commands`.",
+    "rule": "Before files are written. `mine` comes from the server, `group` is the `what` of the group in `install-paths.json` that takes the path. `change` compares the version to install with the one that this person agreed to on this machine: `first` when there is none, `none` when it is the same, else `newer`. `changes` has the cases. `exact` means that the command names the version and has `--allow-commands`.",
     "cases": [
       {
         "what": "own skill",
@@ -135,6 +135,18 @@
         "exact": false,
         "expect": "refuse"
       }
+    ],
+    "changes": [
+      { "agreed": null, "tracked": null, "version": 7, "change": "first" },
+      {
+        "agreed": null,
+        "tracked": 7,
+        "version": 7,
+        "change": "first",
+        "why": "A tracking file does not prove that anyone here agreed."
+      },
+      { "agreed": 6, "tracked": 7, "version": 7, "change": "newer" },
+      { "agreed": 7, "tracked": 6, "version": 7, "change": "none" }
     ]
   },
   "output": {

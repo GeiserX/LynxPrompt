@@ -161,7 +161,7 @@
       "copies": "Every target of an item is compared by itself. `copies differ` means that two of them do not hold the same files, bytes and execute bits."
     },
     "updates": {
-      "about": "What a pull does with single files. `tracked` are the files of the version on this machine, `disk` what lies there now, `next` the files of the new version. `remove` happens only after the person agrees, and only for a tracked file that is unchanged. Anything in `refuse` stops the pull before the first write.",
+      "about": "What a pull does with single files. `tracked` are the files of the version on this machine, `disk` what lies there now, `next` the files of the new version. Files are compared as `v5.states` says, with `local` and the execute bit. `remove` happens only after the person agrees, and only for a tracked file that is unchanged. Anything in `refuse` stops the pull before the first write.",
       "cases": [
         {
           "name": "a file is gone from the new version",
@@ -236,6 +236,67 @@
             { "path": "notes.txt", "sha256": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d" }
           ],
           "expect": { "write": [], "remove": [], "refuse": [] }
+        },
+        {
+          "name": "only the execute bit is new",
+          "tracked": [
+            {
+              "path": "run.sh",
+              "sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+              "executable": false
+            }
+          ],
+          "disk": [
+            {
+              "path": "run.sh",
+              "sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+              "executable": false
+            }
+          ],
+          "next": [
+            {
+              "path": "run.sh",
+              "sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+              "executable": true
+            }
+          ],
+          "expect": { "write": ["run.sh"], "remove": [], "refuse": [] }
+        },
+        {
+          "name": "the execute bit of a file that has to go was changed here",
+          "tracked": [
+            {
+              "path": "run.sh",
+              "sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+              "executable": false
+            }
+          ],
+          "disk": [
+            {
+              "path": "run.sh",
+              "sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+              "executable": true
+            }
+          ],
+          "next": [],
+          "expect": { "write": [], "remove": [], "refuse": ["run.sh"] }
+        },
+        {
+          "name": "a file with a digest of its own on this machine is unchanged",
+          "tracked": [
+            {
+              "path": "AGENTS.md",
+              "sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+              "local": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d"
+            }
+          ],
+          "disk": [
+            { "path": "AGENTS.md", "sha256": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d" }
+          ],
+          "next": [
+            { "path": "AGENTS.md", "sha256": "2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6" }
+          ],
+          "expect": { "write": ["AGENTS.md"], "remove": [], "refuse": [] }
         }
       ]
     }

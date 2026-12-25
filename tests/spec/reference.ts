@@ -301,9 +301,8 @@ export function readZip(zip: Buffer, use: "create" | "edit", kind?: string): Rea
     }
     if (got.data.length > left) throw new Refused("limit_exceeded", { limit: "unpackedBytesPerVersion", max, actual: max + 1, path });
     left -= got.data.length;
-    if (got.used !== packed.length) throw refuse("broken", path);
     if (got.data.length !== e.size) throw refuse("size_mismatch", path);
-    if (crc32(got.data) !== e.crc) throw refuse("broken", path);
+    if (got.used !== packed.length || crc32(got.data) !== e.crc) throw refuse("broken", path);
     return { path, data: got.data, executable: (e.mode & 0o100) !== 0 };
   });
 
@@ -408,14 +407,20 @@ export function consent(c: { mine: boolean; kind: string; group: string; change:
   return c.terminal ? "ask" : "refuse";
 }
 
+/** What this person agreed to on this machine decides, not the tracking file. */
+export const changeOf = (agreed: number | null, version: number) => (agreed === null ? "first" : agreed === version ? "none" : "newer");
+
 export function shown(value: string, ci: boolean): string {
   const visible = [...value].map((c) => (/\p{Cc}/u.test(c) || HIDDEN.test(c) ? `\\u{${c.codePointAt(0)!.toString(16)}}` : c)).join("");
   return ci ? visible.replace(/:(?=:)/g, ": ").replace(/##\[/g, "## [") : visible;
 }
 
-type Entry = { path: string; sha256: string };
+type Entry = { path: string; sha256: string; local?: string; executable?: boolean };
 export function planUpdate(tracked: Entry[], disk: Entry[], next: Entry[]) {
-  const at = (list: Entry[], path: string) => list.find((f) => f.path === path)?.sha256;
+  const at = (list: Entry[], path: string) => {
+    const file = list.find((f) => f.path === path);
+    return file && `${file.local ?? file.sha256} ${file.executable ?? false}`;
+  };
   const paths = [...new Set([...tracked, ...next].map((f) => f.path))];
   const changed = (p: string) => at(disk, p) !== undefined && at(disk, p) !== at(tracked, p) && at(disk, p) !== at(next, p);
   return {
@@ -446,6 +451,7 @@ export function runChanges(steps: Step[]) {
     if (step.op === "rename") return "ok";
     const bases = step.items ?? [step as Base];
     if (new Set(bases.map((b) => b.itemId)).size !== bases.length) return "invalid_request";
+    if (bases.some((b) => !rows[b.itemId])) return "not_found";
     if (bases.some((b) => rows[b.itemId].version !== b.baseVersion)) return "version_conflict";
     if (bases.some((b) => rows[b.itemId].collection !== b.baseCollectionId)) return "changed_since_read";
     if (step.op === "move" && bases.some((b) => rows[b.itemId].collection === step.to)) return "invalid_request";
@@ -533,20 +539,21 @@ export function findFacts(kind: string, files: ReadFile[]): Finding[] {
     add("binary", content === null);
     add("script", FACTS.scriptEndings.some((e: string) => path.toLowerCase().endsWith(e)) || data.subarray(0, 2).toString("latin1") === "#!");
     if (content === null) continue;
-    let head: Record<string, unknown> = {};
+    const has = (value: unknown, key: string) => typeof value === "object" && value !== null && key in value;
+    let head: unknown;
     try {
-      if (path.endsWith(".md")) head = frontmatter(content) ?? {};
+      if (path.endsWith(".md")) head = frontmatter(content);
     } catch {
       // Broken frontmatter gives no fact of its own. The lines are still read.
     }
-    add("hook", "hooks" in head);
-    let servers: object[] = [];
+    add("hook", has(head, "hooks"));
+    let servers: unknown[] = [];
     try {
       if (kind === "mcp") servers = Object.values(JSON.parse(content).mcpServers);
     } catch {
       // Refused by the kind rules.
     }
-    add("mcp_command", "mcpServers" in head || "mcp-servers" in head || servers.some((s) => "command" in s));
+    add("mcp_command", has(head, "mcpServers") || has(head, "mcp-servers") || servers.some((s) => has(s, "command")));
     content.split(/\r\n|\n/).forEach((l, i) => {
       add("shell_line", new RegExp(FACTS.shellLine).test(l), i + 1);
       add("hidden_character", new RegExp(FACTS.hiddenInText, "u").test(l), i + 1);
@@ -620,7 +627,7 @@ export const staysPublic = (t: { visibility: string; isPublic: boolean; teamId: 
 
 /** `publicPath` is what the last 4.x release shows to everyone for the old path. */
 export const nameWasPublic = (type: string, publicPath: string | null, file: string, itemId: string) =>
-  publicPath === null ? file === TYPES[type].file || file.startsWith(itemId) : publicPath.split("/").at(-1) === file;
+  publicPath === null ? file === (TYPES[type].file ?? itemId + TYPES[type].ext) : publicPath.split("/").at(-1) === file;
 
 type OldLogin = { userId: string | null; apiTokenId: string | null; token: string | null };
 export function handoffs(logins: OldLogin[], tokens: { id: string; userId: string }[]) {
@@ -633,6 +640,11 @@ export function handoffs(logins: OldLogin[], tokens: { id: string; userId: strin
     else revoked.add(token.id);
   }
   return { revoked: [...revoked], missing };
+}
+
+export function newAddresses(old: (string | null)[]): (string | null)[] {
+  const tidy = old.map((a) => a && a.trim().toLowerCase());
+  return tidy.map((a) => (tidy.filter((b) => b === a).length === 1 ? a : null));
 }
 
 type SignInConfig = { mail: boolean; providers: string[]; sso?: boolean };

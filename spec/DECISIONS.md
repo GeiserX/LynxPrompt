@@ -73,6 +73,7 @@ What the design left open, and the simplest safe choice. One line each: choice, 
 - A public item becomes private when version 5 would show a file name that 4.x hid: an old name can hold a person or a project.
 - What cannot be installed safely gets a file name that no install pattern takes: that needs no extra field.
 - An account with a linked provider can sign in when that provider is set up, whatever the state of its mail address: it is matched by provider id. Only a new account, or a match by mail, needs a verified address.
+- Two accounts whose addresses differ only in capitals both lose the address: giving it to one of them could hand over an account.
 - Lost sign-ins stop the job until the operator accepts the exact number: a wrong setting must not pass unseen.
 - An added version takes the latest of all dates of its item: a row with an older number can have a newer date.
 - `Public` takes the cutover time for its dates: everyone can read them, and the date of the account is private.
@@ -101,7 +102,7 @@ What the design left open, and the simplest safe choice. One line each: choice, 
 - `-g` never writes MCP files: the design names skills, agents and instructions only.
 - Consent depends on whose item it is, its kind and its place, never on what a parser finds: a reader of contents can miss something.
 - Commands and agent files need consent also when their kind is `instructions`: programs run what lies in those folders.
-- Approval of a link is kept per machine: a repository must not approve itself.
+- Approval of a link and consent to a version are kept per machine: a repository must not approve itself.
 - Two items of one command never share a place, and nothing is written then: 4.x let the last one win.
 - Claude Code counts as present by its files only, not by a program on the `PATH`: a file check gives the same answer in every client.
 - Clients write whole files only: merging into a shared settings file can lose what a person wrote.

@@ -143,6 +143,8 @@
         { "path": "b.sh", "line": null, "fact": "script" },
         { "path": "b.sh", "line": 1, "fact": "shell_line" }
       ]
-    }
+    },
+    { "kind": "instructions", "files": [{ "path": "a.md", "text": "---\nplain\n---\n" }], "findings": [] },
+    { "kind": "mcp", "files": [{ "path": "mcp.json", "text": "{\"mcpServers\":{\"docs\":null}}" }], "findings": [] }
   ]
 }

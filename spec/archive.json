@@ -792,6 +792,17 @@
       "expect": { "error": "archive_refused", "details": { "rule": "broken", "path": "a.md" } }
     },
     {
+      "name": "a wrong size, and bytes after the packed data",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a.md", "text": "0123456789", "method": "deflate", "packedTailHex": "2321", "claimSize": 11 }
+        ]
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "size_mismatch", "path": "a.md" } }
+    },
+    {
       "name": "a zip in several parts",
       "use": "create",
       "recipe": {

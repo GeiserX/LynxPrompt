@@ -78,7 +78,7 @@ export function buildZip(recipe) {
       ...(entry.unicodeName && [undefined, "both", where].includes(entry.unicodeIn) ? [unicodeField(entry.unicodeName, name)] : []),
     ]);
     const header = (sums, nameLength, extraLength) => Buffer.concat([
-      u16(20), u16(flags), u16(METHODS[method]), u16(0), u16(0x21), // 1980-01-01
+      u16(recipe.zip64 || entry.descriptor > 16 ? 45 : 20), u16(flags), u16(METHODS[method]), u16(0), u16(0x21), // 1980-01-01
       ...sums.map(u32), u16(nameLength), u16(extraLength),
     ]);
 

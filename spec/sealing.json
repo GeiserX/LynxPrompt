@@ -191,7 +191,7 @@
     "codeHash": "0493a5406b917a7d3f461612abed7bc9a431c13537d6c26e4012f38dc0acc017"
   },
   "rewrap": {
-    "about": "`found` holds the key of each sealed value when step 3 reads them. `keyCheck` is the key of the test value after the run. The old key is `two`, the new one `one`.",
+    "about": "`found` holds the key of each sealed value when step 3 reads them, without the test value. `keyCheck` is the key of the test value after the run. The old key is `two`, the new one `one`.",
     "cases": [
       { "found": ["one", "one"], "success": true, "keyCheck": "one" },
       { "found": ["one", "two"], "success": false, "keyCheck": "two" },

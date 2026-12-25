@@ -47,7 +47,7 @@ A path in an answer or a message can hold any character that a zip can hold. Cli
 
 Lists take `limit` and `cursor`, and answer `{ "data": [...], "nextCursor": "..." }`. `nextCursor` is null on the last page. A cursor is opaque and only valid with the same filters. Rows that change while a client pages may appear twice or not at all. Rows that are equal in the named order follow by id, smallest first.
 
-Lists hold readable columns only. The file list and the repository path are in the answer for one item, the file list and the note in the answer for one version. An empty note is a note, and null means that there is none. For `status`, a client compares the `version` in the item list with its tracking file. It opens an item only when the two differ. `mine` says whether the item or collection belongs to the account that asks. It is false without an account and for a read link.
+Lists hold readable columns only. The file list and the repository path are in the answer for one item, the file list and the note in the answer for one version. An empty note is a note, and null means that there is none. For `status`, a client compares `version` and `updatedAt` in the item list with its tracking file. It opens an item only when one of them differs. `mine` says whether the item or collection belongs to the account that asks. It is false without an account and for a read link.
 
 ## Files and zips
 

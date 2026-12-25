@@ -46,7 +46,7 @@ The file comes with a repository, so a client does not trust it:
 
 `v5.states` in the data file says what `pull` and `push` do for every combination of local and server state. An item that is missing from a list is read by its id before the client calls it gone.
 
-When the copies of one item differ, pull and push refuse and name every copy. The way out is to name one target in the command. A push then saves that copy and brings the others up to date. A pull replaces it with the server's version.
+When the copies of one item differ, pull and push refuse and name every copy. The way out is to name one target in the command. `withTarget` in the same rows says what happens then.
 
 A pull removes a file only when the new version no longer has it, the link tracks it, it is unchanged, and the person agrees. Files that the link does not track stay. `v5.updates` has the cases. The tracking file is written last, after all files are in place.
 

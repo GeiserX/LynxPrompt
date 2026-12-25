@@ -29,7 +29,7 @@ A tracking file can arrive with a repository that someone else wrote. So an entr
 
 ### Consent to files of other people
 
-`mine` in an answer says whether the item belongs to the account in use. An item that is not `mine` needs consent on the first install and again for every new version. The one exception is an item of kind `instructions` that goes to a place for instructions. A place for commands or for agent files needs consent whatever the kind, because programs run what lies there.
+`mine` in an answer says whether the item belongs to the account in use. An item that is not `mine` needs consent on the first install and again for every new version. The client records the version that the person agreed to, next to the approvals, and compares with that record only. The version in a tracking file proves nothing, because the file can come with a repository. The one exception is an item of kind `instructions` that goes to a place for instructions. A place for commands or for agent files needs consent whatever the kind, because programs run what lies there.
 
 The question lists every file with size and execute bit. A client may add facts that it found, such as a script or a hook. The facts never decide whether it asks, because a reader of file contents can miss one.
 

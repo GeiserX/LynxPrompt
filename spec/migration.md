@@ -76,7 +76,7 @@ An account may publish after the import only when at least one of its items stay
 
 The token of a machine keeps working with a new client, because its hash is copied. Read stays read, write stays write, and the scope is all collections of the owner. Writes to a public collection are refused. A token that only covered the profile is revoked. So is a token whose CLI login row still holds it, because nothing proves that anyone received it.
 
-Sessions, mail links and passkeys end. The job stops when accounts would lose their only way to sign in, until the operator accepts the exact number.
+Sessions, mail links and passkeys end. Addresses are kept in lower case. When two accounts then have the same one, both lose it, and `signIn.addresses` in rules.json has the cases. The job stops when accounts would lose their only way to sign in, until the operator accepts the exact number.
 
 ## The complete fixture
 

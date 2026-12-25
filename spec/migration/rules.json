@@ -341,7 +341,7 @@
       "rule": [
         "Version 5 shows the file name of a public item. 4.x showed a public path instead: `publicRepositoryPath` in `src/lib/repository-path.ts` of the last 4.x release. The importer keeps its own copy of that function.",
         "When the public path is not null, the new file name must equal its last segment.",
-        "When it is null, 4.x showed the default name of the type. The new file name must then be the `file` of the type, or start with the item id.",
+        "When it is null, 4.x showed the default name of the type. The new file name must then be the `file` of the type, or for a type without one the item id with `ext`. An old name that only starts with the item id does not count.",
         "Otherwise the item becomes private with its folder and file name, and counts as `public_path_changed`. A name is never changed to keep an item public."
       ],
       "examples": [
@@ -387,6 +387,20 @@
           "publicPath": null,
           "file": "tpl0000000000000000000001.mdc",
           "wasPublic": true
+        },
+        {
+          "type": "AGENTS_MD",
+          "oldPath": "work/tpl0000000000000000000001-Orchid.md",
+          "publicPath": null,
+          "file": "tpl0000000000000000000001-Orchid.md",
+          "wasPublic": false
+        },
+        {
+          "type": "CURSOR_RULES",
+          "oldPath": "work/tpl0000000000000000000001-Orchid.mdc",
+          "publicPath": null,
+          "file": "tpl0000000000000000000001-Orchid.mdc",
+          "wasPublic": false
         }
       ],
       "itemId": "tpl0000000000000000000001"
@@ -547,7 +561,15 @@
       { "lost": 2, "accepted": 2, "expect": "go" },
       { "lost": 2, "accepted": 1, "expect": "stop" },
       { "lost": 1, "accepted": 2, "expect": "stop" }
-    ]
+    ],
+    "addresses": {
+      "rule": "`User.email` is the old address, trimmed and in lower case. When several accounts have the same address after that, it is null in all of them, and so is `emailVerified`: nobody can say whose it is. They count as `address_shared`. The owner export keeps the old values.",
+      "cases": [
+        { "old": [" ONE@example.com "], "new": ["one@example.com"] },
+        { "old": ["one@example.com", "One@example.com", "two@example.com"], "new": [null, null, "two@example.com"] },
+        { "old": [null, null], "new": [null, null] }
+      ]
+    }
   },
   "limits": "No limit of limits.json stops, cuts or drops a row. Names, notes, texts and counts above a limit are copied whole and counted in the report. From then on the account can read, export and delete, and new writes follow the limits.",
   "report": {
@@ -561,6 +583,7 @@
     "handoff_token_missing": "A login row without a token to find.",
     "sign_in_lost": "Accepted by the operator.",
     "unreachable_before": "The account had no way in before.",
+    "address_shared": "The address of the account belongs to another account too, once both are in lower case.",
     "above_limit": "A name, note, text or count is above a limit."
   },
   "stops": {
