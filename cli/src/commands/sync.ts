@@ -37,7 +37,7 @@ import {
   type TrackedBlueprint,
 } from "../utils/blueprint-tracker.js";
 import { fillBlueprintVariables } from "../utils/variables.js";
-import { blueprintContentOf, fileTextFor, resolveInRoot, withFinalNewline, writeAssetCopies } from "../utils/blueprint-files.js";
+import { blueprintContentOf, fileTextFor, otherSkillFiles, resolveInRoot, withFinalNewline, writeAssetCopies } from "../utils/blueprint-files.js";
 import { askYesNo, mayWriteCommands, warnHiddenUnicode } from "../utils/write-consent.js";
 import { safeText } from "../utils/terminal.js";
 
@@ -236,6 +236,10 @@ async function syncOne(cwd: string, tracked: TrackedBlueprint, options: SyncOpti
       await updateChecksum(cwd, file, local);
       await writeAssetCopies(cwd, file, local, { onlyExisting: true });
       console.log(chalk.cyan(`↑ ${file}: pushed local changes`));
+      const others = otherSkillFiles(cwd, file);
+      if (others.length > 0) {
+        console.log(chalk.gray(`   Only the SKILL.md was sent, without: ${others.slice(0, 10).map(safeText).join(", ")}${others.length > 10 ? " and more" : ""}`));
+      }
       return "pushed";
     } catch (error) {
       if (error instanceof ApiRequestError && error.statusCode === 409) {

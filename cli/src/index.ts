@@ -154,6 +154,7 @@ program
   .option("-y, --yes", "Skip prompts")
   .option("-f, --force", "Force push (overwrite remote changes)")
   .option("--allow-sensitive", "Push public content or MCP configs even if they look like they hold secrets")
+  .option("--only-skill-md", "Push a skill's SKILL.md without the other files in its folder")
   .action(pushCommand);
 
 program

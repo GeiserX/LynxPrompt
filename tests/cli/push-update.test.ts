@@ -232,3 +232,78 @@ describe("a cancelled question", () => {
     expect(writes.filter((w) => w.url.includes("/blueprints"))).toHaveLength(1);
   });
 });
+
+describe("a skill with more files than its SKILL.md", () => {
+  const SKILL = "---\nname: pdf-tools\ndescription: Fill PDF forms\n---\nRun scripts/fill.py.\n";
+  const file = ".claude/skills/pdf-tools/SKILL.md";
+  const push = (options: Record<string, unknown> = {}) => pushCommand(path.join(dir, file), { yes: true, name: "PDF tools", ...options });
+  const uploads = () => writes.filter((w) => w.url.includes("/blueprints")).map((w) => w.body.repository_path);
+  const printed = () => out.join("\n");
+
+  beforeEach(() => write(file, SKILL));
+
+  it("is not pushed, and its files are named", async () => {
+    write(".claude/skills/pdf-tools/scripts/fill.py", "print()\n");
+    write(".claude/skills/pdf-tools/reference.md", "# Fields\n");
+    await expect(push()).rejects.toThrow("exit 1");
+    expect(writes).toEqual([]);
+    expect(printed()).toContain(".claude/skills/pdf-tools/reference.md");
+    expect(printed()).toContain(".claude/skills/pdf-tools/scripts/fill.py");
+    expect(printed()).toContain("--only-skill-md");
+  });
+
+  it("is not pushed when it is already linked or its files are only in another copy", async () => {
+    write(".agents/skills/pdf-tools/SKILL.md", SKILL);
+    write(".agents/skills/pdf-tools/scripts/fill.py", "print()\n");
+    rows.bp_1 = row(file);
+    await trackBlueprint(dir, { id: "bp_1", name: "PDF tools", file, content: CLOUD, source: "private" });
+    await expect(push()).rejects.toThrow("exit 1");
+    expect(writes).toEqual([]);
+    expect(printed()).toContain(".agents/skills/pdf-tools/scripts/fill.py");
+  });
+
+  it("is pushed with --only-skill-md, which still names the files", async () => {
+    write(".claude/skills/pdf-tools/scripts/fill.py", "print()\n");
+    await push({ onlySkillMd: true });
+    expect(uploads()).toEqual([file]);
+    expect(printed()).toContain("scripts/fill.py");
+  });
+
+  it("is pushed without the option when the SKILL.md is alone", async () => {
+    write(".claude/skills/pdf-tools/.DS_Store", "x");
+    write(".agents/skills/pdf-tools/SKILL.md", SKILL);
+    fs.mkdirSync(path.join(dir, ".claude/skills/pdf-tools/assets"));
+    await push();
+    expect(uploads()).toEqual([file]);
+  });
+
+  it("lists at most ten files", async () => {
+    for (let i = 10; i < 40; i++) write(`.claude/skills/pdf-tools/f${i}.txt`, "x");
+    await expect(push()).rejects.toThrow("exit 1");
+    expect(printed().match(/f\d\d\.txt/g)).toHaveLength(10);
+    expect(printed()).toContain("and more");
+  });
+
+  it("is left out of push --all, which pushes the rest and exits 1", async () => {
+    write(".claude/skills/pdf-tools/scripts/fill.py", "print()\n");
+    write("AGENTS.md", LOCAL);
+    await pushCommand(undefined, { all: true, yes: true });
+    expect(uploads()).toEqual(["AGENTS.md"]);
+    expect(printed()).toContain(`Not pushed: ${file} has`);
+    expect(process.exitCode).toBe(1);
+
+    process.exitCode = undefined;
+    await pushCommand(undefined, { all: true, yes: true, onlySkillMd: true });
+    expect(uploads()).toContain(file);
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it("has its other files named when sync pushes the SKILL.md", async () => {
+    await push();
+    write(".claude/skills/pdf-tools/scripts/fill.py", "print()\n");
+    write(file, `${SKILL}Then check the result.\n`);
+    await syncCommand(undefined, {});
+    expect(writes.at(-1)!.method).toBe("PUT");
+    expect(printed()).toContain("without: .claude/skills/pdf-tools/scripts/fill.py");
+  });
+});

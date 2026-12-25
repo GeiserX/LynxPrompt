@@ -244,12 +244,17 @@ files below) push and pull like any rules file, and keep their path.
 and `.claude/skills/<name>/`, a subagent to `.claude/agents/` and `.agents/agents/`. When the
 project already has `.kiro`, `.firebender`, `.github/agents` or `.codex`, those tools get a
 copy too. The `.claude` copy keeps every field you wrote; the others keep only the fields
-every agent accepts. A copy you already have with different content is kept, with a
+every agent accepts, plus `disable-model-invocation` and `user-invocable`, so a skill you
+start by hand stays that way. A copy you already have with different content is kept, with a
 warning, unless you pass `--yes`. After `lynxp push` or `lynxp sync`, the copies already in
 the project are rewritten from the pushed file, and `lynxp push --all` pushes each skill or
 subagent once. A skill in another tool's own folder (`.github/skills`, `.cursor/skills`...)
 is not one of those copies, so it is pushed on its own. A subagent stored as Codex TOML or
 Kiro JSON is pulled and downloaded only to its own path.
+
+A blueprint holds only the `SKILL.md`. When a skill has other files (scripts, references),
+`lynxp push` names them and stops; `--only-skill-md` pushes the `SKILL.md` without them.
+`lynxp push --all` leaves that skill out, pushes the rest and exits with code 1.
 
 A skill name is 1 to 64 lowercase letters, digits and hyphens, and equals its folder name.
 
@@ -290,6 +295,7 @@ only, so SSE servers are left out of their files.
 
 ```bash
 lynxp push .claude/skills/release-notes/SKILL.md
+lynxp push .claude/skills/pdf-tools/SKILL.md --only-skill-md   # without its scripts
 lynxp push .claude/agents/reviewer.md
 lynxp push .mcp.json
 lynxp push .gemini/settings.json     # only its mcpServers

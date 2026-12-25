@@ -17,8 +17,9 @@ import {
 } from "../utils/blueprint-tracker.js";
 import { chooseRepositoryRoot, repositoryRootKeys } from "../utils/repo-identity.js";
 import { approveLink } from "../utils/write-consent.js";
+import { safeText } from "../utils/terminal.js";
 import { withSensitiveDataAck, type SensitiveMatchInfo } from "../utils/sensitive-ack.js";
-import { blueprintContentOf, matchConfigFile, isAssetCopyOf, keepOneCopy, writeAssetCopies } from "../utils/blueprint-files.js";
+import { blueprintContentOf, matchConfigFile, isAssetCopyOf, keepOneCopy, otherSkillFiles, writeAssetCopies } from "../utils/blueprint-files.js";
 import { inferCommandType, isAgentsMdPointer, ruleFileLocations } from "../../../packages/shared/src/platforms.js";
 
 interface PushOptions {
@@ -30,6 +31,7 @@ interface PushOptions {
   force?: boolean;
   all?: boolean;
   allowSensitive?: boolean;
+  onlySkillMd?: boolean;
 }
 
 interface HierarchyInfo {
@@ -94,6 +96,25 @@ async function askAll(questions: prompts.PromptObject[]): Promise<prompts.Answer
     },
   });
   return cancelled ? null : answers;
+}
+
+/**
+ * Whether `file` can be pushed as it is. A skill with more files than its
+ * SKILL.md needs --only-skill-md: the blueprint would arrive without them.
+ */
+function mayPushSkill(cwd: string, file: string, options: PushOptions): boolean {
+  const relative = toTrackedPath(cwd, path.resolve(file));
+  const others = otherSkillFiles(cwd, relative);
+  if (others.length === 0) return true;
+  console.log(
+    options.onlySkillMd
+      ? chalk.gray(`${safeText(relative)}: only the SKILL.md is sent, without:`)
+      : chalk.yellow(`⚠ Not pushed: ${safeText(relative)} has other files with it, and a blueprint holds only the SKILL.md:`)
+  );
+  for (const other of others.slice(0, 10)) console.log(chalk.gray(`   ${safeText(other)}`));
+  if (others.length > 10) console.log(chalk.gray("   and more"));
+  if (!options.onlySkillMd) console.log(chalk.gray("   Use --only-skill-md to push the SKILL.md without them."));
+  return options.onlySkillMd === true;
 }
 
 function pushCancelled(): void {
@@ -326,7 +347,11 @@ export async function pushCommand(
   // --all mode: scan for ALL config files recursively
   if (options.all) {
     const tracked = new Set((await loadBlueprints(cwd)).blueprints.map((b) => toTrackedPath(cwd, b.file)));
-    const { kept: discoveredFiles, dropped } = keepOneCopy(scanForAllConfigFiles(cwd), (p) => tracked.has(p));
+    const { kept, dropped } = keepOneCopy(scanForAllConfigFiles(cwd), (p) => tracked.has(p));
+    const discoveredFiles = kept.filter((f) => mayPushSkill(cwd, f.absolutePath, options));
+    // The other files are still pushed, but a script must see that not all were
+    if (discoveredFiles.length < kept.length) process.exitCode = 1;
+    if (kept.length > 0 && discoveredFiles.length === 0) process.exit(1);
     if (discoveredFiles.length === 0) {
       console.log(chalk.yellow("No AI configuration files found."));
       console.log(chalk.gray("Run from a directory containing AGENTS.md, CLAUDE.md, .cursor/rules/, etc."));
@@ -404,6 +429,8 @@ export async function pushCommand(
     console.log(chalk.yellow(`⚠ Not pushed: ${file} only imports AGENTS.md (@AGENTS.md). Push AGENTS.md instead.`));
     process.exit(1);
   }
+
+  if (!mayPushSkill(cwd, file, options)) process.exit(1);
 
   // Check if file is already linked to a blueprint
   const linked = await findBlueprintByFile(cwd, file);

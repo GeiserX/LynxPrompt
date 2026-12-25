@@ -72,10 +72,12 @@ export default function SkillsAndSubagentsDocsPage() {
           The <code>.claude/skills</code> copy is the skill as you wrote it. The other copies keep only
           the fields of the Agent Skills format (<code>name</code>, <code>description</code>,{" "}
           <code>license</code>, <code>compatibility</code>, <code>metadata</code>,{" "}
-          <code>allowed-tools</code>), so Claude-only fields such as <code>when_to_use</code>,{" "}
+          <code>allowed-tools</code>) plus <code>disable-model-invocation</code> and{" "}
+          <code>user-invocable</code>, so a skill you start by hand stays that way. Claude-only fields such as <code>when_to_use</code>,{" "}
           <code>context</code>, <code>paths</code>, <code>hooks</code> or <code>model</code> stay where
           Claude Code reads them. A blueprint holds the <code>SKILL.md</code> only, not scripts or
-          other files in the skill folder.
+          other files in the skill folder. <code>lynxp push</code> names those files and stops, unless
+          you pass <code>--only-skill-md</code>.
         </p>
       </section>
 

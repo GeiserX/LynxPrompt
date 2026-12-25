@@ -322,7 +322,7 @@ async function convertMcp(
 
 /**
  * Write a skill or subagent in another tool's folder: a skill's SKILL.md with
- * only the spec fields (all of them for .claude/skills), a subagent as
+ * only the portable fields (all of them for .claude/skills), a subagent as
  * Markdown or, for Codex, as TOML.
  */
 async function convertAsset(

@@ -425,6 +425,43 @@ export function isAssetCopyOf(copyPath: string, ofPath: string): boolean {
   return assetCopies(ofPath, "", ALL_ASSET_TOOLS).some((c) => normPath(c.path) === target);
 }
 
+/** Not part of a skill, wherever they are in its folder. */
+const NOT_SKILL_FILES = new Set([".git", ".lynxprompt", "node_modules", "__pycache__", ".DS_Store", "Thumbs.db"]);
+
+/**
+ * The files that belong to a skill besides its SKILL.md (scripts, references),
+ * in its folder or in that of a copy, as paths relative to `root`. A blueprint
+ * holds the SKILL.md only. At most `max` files, so a SKILL.md at the root of a
+ * large project does not list all of it.
+ */
+export function otherSkillFiles(root: string, relativePath: string, max = 11): string[] {
+  if (path.posix.basename(normPath(relativePath)).toLowerCase() !== "skill.md") return [];
+  const found: string[] = [];
+  const seen = new Set<string>();
+  const visit = (folder: string, top: boolean) => {
+    let entries: fs.Dirent[];
+    try {
+      // A copy's folder can be a link to the other one
+      const real = fs.realpathSync(path.resolve(root, folder));
+      if (seen.has(real)) return;
+      seen.add(real);
+      entries = fs.readdirSync(real, { withFileTypes: true });
+    } catch {
+      return; // No such copy
+    }
+    for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      if (found.length >= max) return;
+      if (NOT_SKILL_FILES.has(entry.name) || (top && entry.name.toLowerCase() === "skill.md")) continue;
+      const file = path.posix.join(folder, entry.name);
+      if (entry.isDirectory()) visit(file, false);
+      else found.push(file);
+    }
+  };
+  const copies = assetCopies(relativePath, "", ALL_ASSET_TOOLS).map((c) => c.path);
+  for (const copy of [relativePath, ...copies]) visit(path.posix.dirname(copy), true);
+  return found;
+}
+
 /**
  * One file per skill or subagent: copies of the same one are pushed once. The
  * tracked copy wins, else the full one (`.claude/...`), else the first found;
