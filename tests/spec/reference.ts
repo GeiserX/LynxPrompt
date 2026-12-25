@@ -203,10 +203,8 @@ export type ReadFile = { path: string; data: Buffer; executable: boolean };
 export function readZip(zip: Buffer, use: "create" | "edit", kind?: string): ReadFile[] {
   const refuse = (rule: string, path?: string) => new Refused("archive_refused", path === undefined ? { rule } : { rule, path });
   const mark = Buffer.from("504b0506", "hex");
-  const closes = (at: number) => at + 22 <= zip.length && at + 22 + zip.readUInt16LE(at + 20) === zip.length;
-  let end = zip.lastIndexOf(mark);
-  while (end > 0 && !closes(end)) end = zip.lastIndexOf(mark, end - 1);
-  if (end < 0 || !closes(end)) throw refuse("not_a_zip");
+  const end = zip.lastIndexOf(mark);
+  if (end < 0 || end + 22 > zip.length || end + 22 + zip.readUInt16LE(end + 20) !== zip.length) throw refuse("not_a_zip");
   let [disk, startDisk, here, count] = [4, 6, 8, 10].map((at) => zip.readUInt16LE(end + at));
   let [length, start] = [12, 16].map((at) => zip.readUInt32LE(end + at));
   let directoryEnd = end;
@@ -242,6 +240,9 @@ export function readZip(zip: Buffer, use: "create" | "edit", kind?: string): Rea
     pos += 46 + nameLength + extraLength + commentLength;
   }
   if (pos !== directoryEnd) throw refuse("not_a_zip");
+
+  const unreadable = entries.find((e) => !extraFields(e.extra));
+  if (unreadable) throw refuse("broken", unreadable.name);
 
   // Structure: in the order of their places in the file, the entries fill it from
   // its first byte to the directory, and both headers of each say the same.
