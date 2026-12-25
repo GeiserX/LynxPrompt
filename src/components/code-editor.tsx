@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
-import { EditorState } from "@codemirror/state";
+import { Compartment, EditorState } from "@codemirror/state";
 import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers } from "@codemirror/view";
 import spec from "../../spec/findings.json";
 import { codeOf } from "@/lib/hidden";
@@ -11,31 +11,46 @@ import { codeOf } from "@/lib/hidden";
 /** The nonce of this response: the editor makes its own style sheet. */
 const nonce = () => document.querySelector<HTMLScriptElement>("script[nonce]")?.nonce ?? "";
 
-type Props = { path: string; value: string; onChange: (text: string) => void; onSave: () => void };
+/** A file keeps the line ends that it came with. When they are mixed, each `\r` stays where it is and is shown. */
+const lineEnd = (text: string) => (/\r\n/.test(text) && !/(^|[^\r])\n|\r(?!\n)/.test(text) ? "\r\n" : "\n");
+// The end of a line too, not only what is hidden inside of one
+const SPECIAL = new RegExp(`\\r|${spec.hiddenInText}`, "gu");
 
-/** One text file. Each path and each value from outside gets a new editor, with its own undo steps. */
-export function CodeEditor({ path, value, onChange, onSave }: Props) {
+type Props = { path: string; value: string; /** Shown, and closed for changes. */ frozen: boolean; onChange: (text: string) => void; onSave: () => void };
+
+/** One text file. The caller gives each path a `key`. A value from outside gets a new editor too, with its own undo steps. */
+export function CodeEditor({ path, value, frozen, onChange, onSave }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView>(null);
   const calls = useRef({ onChange, onSave });
   const known = useRef(value);
-  useEffect(() => { calls.current = { onChange, onSave }; });
-  useEffect(() => {
+  const lock = useRef(new Compartment());
+  const isFrozen = useRef(frozen);
+  // Before the next key: a save takes what stands here, and nothing is written after it
+  useLayoutEffect(() => { calls.current = { onChange, onSave }; });
+  useLayoutEffect(() => {
+    isFrozen.current = frozen;
+    view.current?.dispatch({ effects: lock.current.reconfigure(EditorState.readOnly.of(frozen)) });
+  }, [frozen]);
+  // In the same commit as the text, so that no key comes in between
+  useLayoutEffect(() => {
     if (view.current && known.current === value) return;
     view.current?.destroy();
     known.current = value;
+    const end = lineEnd(value);
     view.current = new EditorView({
       parent: box.current!,
       state: EditorState.create({
         doc: value,
         extensions: [
           EditorView.cspNonce.of(nonce()),
-          // A file keeps the line ends that it came with
-          /\r\n/.test(value) && !/[^\r]\n/.test(value) ? EditorState.lineSeparator.of("\r\n") : [],
+          EditorState.lineSeparator.of(end),
+          EditorView.clipboardInputFilter.of((text) => text.replace(/\r\n?|\n/g, end)),
+          lock.current.of(EditorState.readOnly.of(isFrozen.current)),
           lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(), drawSelection(), history(), search({ top: true }), highlightSelectionMatches(),
           highlightSpecialChars({
-            specialChars: new RegExp(spec.hiddenInText, "gu"),
-            render: (code) => Object.assign(document.createElement("span"), { className: "cm-specialChar", textContent: codeOf(String.fromCodePoint(code)), title: "A character that is not visible" }),
+            specialChars: SPECIAL,
+            render: (code) => Object.assign(document.createElement("span"), { className: "cm-specialChar", textContent: codeOf(String.fromCodePoint(code)), title: code === 13 ? "The end of a line as Windows writes it" : "A character that is not visible" }),
           }),
           EditorView.lineWrapping,
           EditorView.contentAttributes.of({ "aria-label": `Text of ${path}`, spellcheck: "false", autocapitalize: "off", autocorrect: "off" }),
@@ -49,7 +64,9 @@ export function CodeEditor({ path, value, onChange, onSave }: Props) {
         ],
       }),
     });
-  }, [path, value]);
+    // `path` stays the same as long as the editor does
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
   useEffect(() => () => { view.current?.destroy(); view.current = null; }, []);
   return <div className="editor" ref={box} />;
 }

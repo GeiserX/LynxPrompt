@@ -4,7 +4,7 @@ import { useId, useState } from "react";
 import { LIMITS } from "../../packages/core/src/limits";
 import { api } from "@/lib/api";
 import type { CollectionDetail } from "@/lib/types";
-import { Dialog, useWork } from "./controls";
+import { Dialog, Form, useWork } from "./controls";
 import { Notice } from "./text";
 
 /** The texts of a collection. Personal keeps its name. */
@@ -16,7 +16,7 @@ function Fields({ from, close, action, save }: { from?: CollectionDetail; close:
   const { busy, error, run } = useWork();
   const texts = { ...(from?.personal ? {} : { name }), description: about.trim() || null, repositoryRoot: root.trim() || null };
   return (
-    <form onSubmit={(event) => { event.preventDefault(); void run(() => save(texts)); }}>
+    <Form busy={busy} onSubmit={() => run(() => save(texts))}>
       <div className="stack">
         {!from?.personal && <div><label htmlFor={`${id}n`}>Name</label><input id={`${id}n`} value={name} onChange={(e) => setName(e.target.value)} maxLength={LIMITS.nameCharacters} required /></div>}
         <div><label htmlFor={`${id}a`}>Description <span className="hint">optional</span></label><textarea id={`${id}a`} rows={3} value={about} onChange={(e) => setAbout(e.target.value)} maxLength={LIMITS.descriptionCharacters} /></div>
@@ -28,10 +28,10 @@ function Fields({ from, close, action, save }: { from?: CollectionDetail; close:
       </div>
       {error && <Notice tone="error">{error}</Notice>}
       <div className="actions">
-        <button type="submit" className="primary" disabled={busy}>{action}</button>
+        <button type="submit" className="primary">{action}</button>
         <button type="button" className="quiet" onClick={close}>Cancel</button>
       </div>
-    </form>
+    </Form>
   );
 }
 
@@ -39,7 +39,7 @@ export const NewCollection = () => (
   <Dialog title="New collection" open="New collection" openClass="small">
     {(close) => (
       <Fields close={close} action="Make the collection" save={async (texts) => {
-        const made = await api<CollectionDetail>("POST", "/collections", { json: texts });
+        const made = await api<CollectionDetail>("POST", "/collections", { json: texts, unclear: "The answer of the server got lost, so it is not clear whether the collection was made. Look into your library before you try again." });
         location.assign(`/c/${made.id}`);
       }} />
     )}

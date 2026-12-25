@@ -3,12 +3,13 @@
 import { useId, useState } from "react";
 import { LIMITS } from "../../packages/core/src/limits";
 import { api } from "@/lib/api";
+import { dropDraftsOf } from "@/lib/drafts";
 import { count } from "@/lib/format";
 import type { ItemDetail } from "@/lib/types";
-import { Confirm, Dialog, useWork } from "./controls";
+import { Confirm, Dialog, Form, useWork } from "./controls";
 import { Move, type MoveTarget } from "./move";
 import { Reviewed } from "./reviewed";
-import { Notice } from "./text";
+import { BACKUPS, Notice } from "./text";
 
 const base = (item: ItemDetail) => ({ baseVersion: item.version, baseCollectionId: item.collectionId });
 const page = (item: ItemDetail) => `/c/${item.collectionId}/${item.id}`;
@@ -25,13 +26,16 @@ function Fields({ item, close }: { item: ItemDetail; close: () => void }) {
   const id = useId();
   const [name, setName] = useState(item.name);
   const [about, setAbout] = useState(item.description ?? "");
-  const [folder, setFolder] = useState(item.repositoryPath ?? "");
+  // Nobody said it, the top folder, or a folder of its own: three different things for a client
+  const was = item.repositoryPath ?? null;
+  const [where, setWhere] = useState<"unknown" | "top" | "folder">(was === null ? "unknown" : was === "" ? "top" : "folder");
+  const [folder, setFolder] = useState(was ?? "");
+  const place = where === "unknown" ? null : where === "top" ? "" : folder.trim();
   const { busy, error, run } = useWork();
   return (
-    <form onSubmit={(event) => {
-      event.preventDefault();
+    <Form busy={busy} onSubmit={() => {
       void run(async () => {
-        await api("PATCH", `/items/${item.id}`, { json: { baseUpdatedAt: item.updatedAt, name, description: about.trim() || null, ...(item.kind === "skill" ? {} : { repositoryPath: folder.trim() || null }) } });
+        await api("PATCH", `/items/${item.id}`, { json: { baseUpdatedAt: item.updatedAt, name, description: about.trim() || null, ...(item.kind === "skill" || place === was ? {} : { repositoryPath: place }) } });
         location.assign(page(item));
       });
     }}>
@@ -40,16 +44,21 @@ function Fields({ item, close }: { item: ItemDetail; close: () => void }) {
         <div><label htmlFor={`${id}a`}>Description <span className="hint">optional</span></label><textarea id={`${id}a`} rows={4} value={about} onChange={(e) => setAbout(e.target.value)} maxLength={LIMITS.descriptionCharacters} /></div>
         {item.kind !== "skill" && (
           <div>
-            <label htmlFor={`${id}f`}>Folder in the repository <span className="hint">optional</span></label>
-            <input id={`${id}f`} className="mono" value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="packages/web" spellCheck={false} />
-            <p className="hint">Where the file goes when it is installed. Empty means the top folder. Others never see it.</p>
+            <label htmlFor={`${id}w`}>Where it goes in a repository</label>
+            <select id={`${id}w`} value={where} onChange={(e) => setWhere(e.target.value as typeof where)}>
+              <option value="unknown">Not said, the client proposes a place</option>
+              <option value="top">The top folder</option>
+              <option value="folder">This folder</option>
+            </select>
+            {where === "folder" && <input className="mono" aria-label="Folder in the repository" value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="packages/web" spellCheck={false} required />}
+            <p className="hint">Others never see it.</p>
           </div>
         )}
         {item.kind === "skill" && <p className="hint">This changes the library only. Agents read the name and description in SKILL.md.</p>}
       </div>
       {error && <Notice tone="error">{error}</Notice>}
-      <div className="actions"><button type="submit" className="primary" disabled={busy}>Save</button><button type="button" className="quiet" onClick={close}>Cancel</button></div>
-    </form>
+      <div className="actions"><button type="submit" className="primary">Save</button><button type="button" className="quiet" onClick={close}>Cancel</button></div>
+    </Form>
   );
 }
 
@@ -58,21 +67,23 @@ export const MoveItem = ({ item, places }: { item: ItemDetail; places: MoveTarge
 );
 
 /** `versions` is the number of versions that are kept, not the number of the newest one. */
-export const DeleteItem = ({ item, versions }: { item: ItemDetail; versions: string }) => (
+export const DeleteItem = ({ item, versions, accountId }: { item: ItemDetail; versions: string; accountId: string }) => (
   <Confirm title={`Delete ${item.name}?`} open="Delete" openClass="danger" action="Delete the item" act={async () => {
     await api("DELETE", `/items/${item.id}`, { query: { baseVersion: String(item.version), baseCollectionId: item.collectionId } });
+    await dropDraftsOf(accountId, item.id);
     location.assign(`/c/${item.collectionId}`);
   }}>
     <p>This deletes {count(item.fileCount, "file")} and {versions}. Nobody can bring them back. Copies that were installed on a computer stay there.</p>
+    <p>{BACKUPS}</p>
   </Confirm>
 );
 
 export const Restore = ({ item, number }: { item: ItemDetail; number: number }) => (
-  <Dialog title={`Restore version ${number}`} open="Restore" openClass="quiet small" wide>
+  <Dialog title={`Restore version ${number}`} open={<>Restore<span className="sr"> version {number}</span></>} openClass="quiet small" wide>
     {(close) => (
       <Reviewed close={close} action={`Restore version ${number}`} act={async (publicReviewed) => {
-        const { created } = await api<{ created: boolean }>("POST", `/items/${item.id}/versions/${number}/restore`, { json: { ...base(item), note: `Restored from version ${number}`, publicReviewed } });
-        location.assign(`${page(item)}?${created ? "restored" : "same"}=${number}`);
+        const { created, item: now } = await api<{ created: boolean; item: ItemDetail }>("POST", `/items/${item.id}/versions/${number}/restore`, { json: { ...base(item), note: `Restored from version ${number}`, publicReviewed } });
+        location.assign(`${page(item)}?${created ? `restored=${number}&as` : "same"}=${now.version}`);
       }}>
         <p>The files of version {number} become version {item.version + 1}. Version {item.version} and all others stay in the history.</p>
       </Reviewed>
@@ -81,10 +92,11 @@ export const Restore = ({ item, number }: { item: ItemDetail; number: number }) 
 );
 
 export const DeleteVersion = ({ item, number }: { item: ItemDetail; number: number }) => (
-  <Confirm title={`Delete version ${number}?`} open="Delete" openClass="quiet small" action={`Delete version ${number}`} act={async () => {
+  <Confirm title={`Delete version ${number}?`} open={<>Delete<span className="sr"> version {number}</span></>} openClass="quiet small" action={`Delete version ${number}`} act={async () => {
     await api("DELETE", `/items/${item.id}/versions/${number}`, { query: { baseVersion: String(item.version) } });
     location.reload();
   }}>
     <p>Its files and its note go, and nobody can bring them back. The other versions keep their numbers.</p>
+    <p>{BACKUPS}</p>
   </Confirm>
 );

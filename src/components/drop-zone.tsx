@@ -46,7 +46,8 @@ export function DropZone({ title, onFiles }: { title: string; onFiles: (dropped:
   };
   return (
     <section className={over ? "drop over" : "drop"} aria-label="Add files">
-      <h2>{busy ? "Reading the files…" : title}</h2>
+      <h2>{title}</h2>
+      <p role="status">{busy && "Reading the files…"}</p>
       <p className="muted">A folder with one skill or many, a zip, or a single file such as AGENTS.md.</p>
       <div className="actions">
         <button type="button" className="primary" disabled={busy} onClick={() => folder.current?.click()}>Choose a folder</button>

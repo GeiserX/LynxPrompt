@@ -49,7 +49,7 @@ const ZIPS: Record<string, string> = {
 };
 export const ruleText = (rule: string) => RULES[rule] ?? ZIPS[rule] ?? "The files do not fit.";
 
-const LIMIT: Partial<Record<Limit | "entries" | "bytes", (max: number, actual: number) => string>> = {
+const LIMIT: Partial<Record<Limit | "entries" | "bytes" | "folders" | "depth", (max: number, actual: number) => string>> = {
   filesPerVersion: (max, n) => `These are ${number(n)} files. One item takes ${max}.`,
   rawZipEntries: (max, n) => `The zip has ${number(n)} entries. One item takes ${max}.`,
   unpackedBytesPerVersion: (max) => `The files are larger than ${bytes(max)} together.`,
@@ -58,6 +58,8 @@ const LIMIT: Partial<Record<Limit | "entries" | "bytes", (max: number, actual: n
   collectionsPerUser: (max) => `You have ${max} collections, which is the most one account can keep. Delete an empty one first.`,
   tokensPerUser: (max) => `You have ${max} live tokens and read links, which is the most one account can have. Revoke some first.`,
   entries: (max) => `The drop has more than ${number(max)} files. Drop fewer at a time.`,
+  folders: (max) => `The drop has more than ${number(max)} folders and files. Drop fewer at a time.`,
+  depth: (max) => `The drop has more than ${number(max)} folders inside each other. Drop one of the inner folders.`,
   bytes: (max) => `The drop is larger than ${bytes(max)}. Drop fewer files at a time.`,
 };
 
@@ -83,9 +85,12 @@ const CLOSED: Record<string, string> = {
 
 export type Details = Record<string, any> | undefined;
 
-/** `offline` is no code of the server: the request did not get an answer. */
+/** `offline`, `unclear`, `link_gone` and `still_signed_in` are no codes of the server. */
 const TEXTS: Record<string, string | ((d: NonNullable<Details>) => string)> = {
   offline: "The server did not answer. Check your connection and try again. Nothing on this page is lost.",
+  unclear: (d) => d.text ?? "The answer of the server got lost, so it is not clear whether this was done. Look at it in another tab before you try again.",
+  link_gone: "This read link does not work any more. It has ended, or somebody revoked it. Ask for a new one.",
+  still_signed_in: "The server did not sign you out. Try again.",
   sign_in_required: "You are signed out. Sign in again in another tab, then try again here.",
   invalid_credential: "You are signed out. Sign in again in another tab, then try again here.",
   origin_refused: "This page was opened under another address than the server knows. Open it under its own address.",
@@ -110,12 +115,12 @@ const TEXTS: Record<string, string | ((d: NonNullable<Details>) => string)> = {
   scope_widened: "This is more than the terminal asked for.",
   wrong_code: (d) => `The code is wrong. ${d.triesLeft === 1 ? "One try is" : `${d.triesLeft} tries are`} left.`,
   rate_limited: (d) => `Too many requests. Wait ${count(d.retryAfterSeconds, "second")} and try again.`,
-  internal: "The server failed, and nothing was saved. Try again.",
+  internal: "The server failed. Try again in a moment.",
   unavailable: "The server is not ready. Try again in a minute.",
   instance_full: "This server has no room left. Tell its admin.",
 };
 
 export function explain(code: string, details?: Details): string {
-  const text = TEXTS[code] ?? "Something went wrong, and nothing was saved. Reload the page and try again.";
+  const text = TEXTS[code] ?? "Something went wrong. Look at what is there before you try again.";
   return typeof text === "string" ? text : text(details ?? {});
 }

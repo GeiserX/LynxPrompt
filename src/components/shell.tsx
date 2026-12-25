@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { analytics } from "@/lib/env";
 import { visible } from "@/lib/hidden";
 import { visitor } from "@/server/web";
-import { Menu, SignOut, ThemeButton } from "./controls";
+import { Menu, SignOut, ThemeButton, Tidy } from "./controls";
 import { Email, Name } from "./text";
 
 export const MANUAL = "https://geiserx.github.io/LynxPrompt/";
@@ -48,6 +48,7 @@ export async function Shell({ title, current, open, size, children }: Props) {
         <meta name="robots" content="noindex" />
       )}
       {counted && <script async nonce={head.get("x-nonce") ?? undefined} src={counted.script} data-website-id={counted.id} data-do-not-track="true" data-exclude-search="true" data-exclude-hash="true" />}
+      <Tidy account={me?.id ?? null} />
       <a className="skip" href="#main">Skip to the content</a>
       <header className="top">
         <div className="frame">

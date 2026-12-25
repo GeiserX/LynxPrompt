@@ -18,6 +18,11 @@ export function Email({ children }: { children: string }) {
   return <bdi className="name">{children.slice(0, at)}<wbr />{children.slice(at)}</bdi>;
 }
 
+/** Opens beside the work that a person is in the middle of. */
+export const Outside = ({ href, children }: { href: string; children: React.ReactNode }) => (
+  <a href={href} target="_blank" rel="noopener noreferrer">{children}<span className="sr"> (opens in a new tab)</span></a>
+);
+
 export const KindMark = ({ kind }: { kind: Kind }) => <span className="kind">{KIND[kind].name}</span>;
 export const When = ({ at, now }: { at: Date | string; now: number }) => <time dateTime={new Date(at).toISOString()} title={minute(at)}>{ago(at, now)}</time>;
 export const Size = ({ children }: { children: number }) => <span className="nowrap">{bytes(children)}</span>;
@@ -38,3 +43,6 @@ export const Empty = ({ title, children }: { title: string; children?: React.Rea
     {children}
   </div>
 );
+
+/** Every deletion says it: the server cannot reach into copies of its database. */
+export const BACKUPS = "Backups that were made before keep a copy, until the operator of this server deletes them.";

@@ -1,5 +1,5 @@
 import { Refusal } from "./api";
-import { dropAllDrafts } from "./drafts";
+import { forgetDrafts } from "./drafts";
 
 // The steps of Auth.js that a page starts. It answers with the next address.
 
@@ -21,8 +21,11 @@ export async function startSignIn(provider: "email" | "github" | "google", to: s
   location.assign(next);
 }
 
+/** The drafts of this browser go only when the server says that the session is over. */
 export async function signOut(): Promise<void> {
-  await dropAllDrafts();
   await post("signout", { callbackUrl: `${location.origin}/` });
+  const session = await fetch("/api/auth/session", { cache: "no-store" }).then((answer) => answer.json()).catch(() => { throw new Refusal("offline"); });
+  if (session && Object.keys(session).length) throw new Refusal("still_signed_in");
+  await forgetDrafts();
   location.assign("/");
 }

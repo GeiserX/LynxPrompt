@@ -19,9 +19,9 @@ export function textOf(error: unknown): string {
   return explain("");
 }
 
-type Ask = { json?: unknown; meta?: unknown; files?: FileContent[]; query?: Record<string, string>; /** A read link. It is judged alone, without the session of this browser. */ bearer?: string };
+type Ask = { json?: unknown; meta?: unknown; files?: FileContent[]; query?: Record<string, string>; /** A read link. It is judged alone, without the session of this browser. */ bearer?: string; /** What to do when a write may have worked although no answer came. */ unclear?: string };
 
-export async function ask(method: "GET" | "POST" | "PATCH" | "DELETE", path: string, { json, meta, files, query, bearer }: Ask = {}): Promise<Response> {
+export async function ask(method: "GET" | "POST" | "PATCH" | "DELETE", path: string, { json, meta, files, query, bearer, unclear }: Ask = {}): Promise<Response> {
   let body: BodyInit | undefined;
   const headers: Record<string, string> = bearer ? { Authorization: `Bearer ${bearer}` } : {};
   if (json !== undefined) {
@@ -34,27 +34,35 @@ export async function ask(method: "GET" | "POST" | "PATCH" | "DELETE", path: str
     if (files?.length) form.set("archive", makeZip(files), "files.zip");
     body = form;
   }
+  // After a write without an answer nobody here knows whether it was done
+  const lost = () => new Refusal(method === "GET" ? "offline" : "unclear", { text: unclear });
   let response: Response;
   try {
     response = await fetch(`/api/v2${path}${query ? `?${new URLSearchParams(query)}` : ""}`, { method, body, headers, cache: "no-store", credentials: bearer ? "omit" : "same-origin" });
   } catch {
-    throw new Refusal("offline");
+    throw lost();
   }
   if (response.ok) return response;
-  const problem = await response.json().catch(() => ({}));
-  throw new Refusal(problem.error ?? "internal", problem.details);
+  const problem = await response.json().catch(() => null);
+  // A page of a proxy in front, which gave up waiting
+  if (typeof problem?.error !== "string") throw response.status >= 500 ? lost() : new Refusal("");
+  // For a guest there is nothing to sign in to again
+  if (bearer && problem.error === "invalid_credential") throw new Refusal("link_gone");
+  throw new Refusal(problem.error, problem.details);
 }
 
 /** Asks the API of this server. A page writes only through here. */
 export async function api<T = void>(method: "GET" | "POST" | "PATCH" | "DELETE", path: string, more?: Ask): Promise<T> {
   const response = await ask(method, path, more);
-  return response.status === 204 ? (undefined as T) : response.json();
+  if (response.status === 204) return undefined as T;
+  return response.json().catch(() => { throw new Refusal(method === "GET" ? "offline" : "unclear", { text: more?.unclear }); });
 }
 
 /** The files of an item as they are now, and the version that they are. */
 export async function filesOf(itemId: string, bearer?: string): Promise<{ files: FileContent[]; version: number }> {
   const response = await ask("GET", `/items/${itemId}/archive`, { bearer });
-  return { files: await openZip(new Uint8Array(await response.arrayBuffer())), version: Number(response.headers.get("X-Item-Version")) };
+  return { files: await opened(response), version: Number(response.headers.get("X-Item-Version")) };
 }
-export const filesOfVersion = async (itemId: string, version: number): Promise<FileContent[]> =>
-  openZip(new Uint8Array(await (await ask("GET", `/items/${itemId}/versions/${version}/archive`)).arrayBuffer()));
+export const filesOfVersion = async (itemId: string, version: number): Promise<FileContent[]> => opened(await ask("GET", `/items/${itemId}/versions/${version}/archive`));
+
+const opened = async (response: Response) => openZip(new Uint8Array(await response.arrayBuffer().catch(() => { throw new Refusal("offline"); })));

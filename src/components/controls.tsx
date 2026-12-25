@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { textOf } from "@/lib/api";
 import { signOut } from "@/lib/auth-client";
-import { Notice } from "./text";
+import { countDrafts, tidyDrafts } from "@/lib/drafts";
+import { count } from "@/lib/format";
+import { Notice, Shown } from "./text";
 
 // Small controls that need the browser.
 
@@ -14,7 +16,8 @@ export function Copy({ text, what }: { text: string; what: string }) {
     const timer = setTimeout(() => setState(""), 2_500);
     return () => clearTimeout(timer);
   }, [state]);
-  const copy = () => navigator.clipboard.writeText(text).then(() => setState("done"), () => setState("failed"));
+  // Without https a browser has no clipboard for a page
+  const copy = () => Promise.resolve().then(() => navigator.clipboard.writeText(text)).then(() => setState("done"), () => setState("failed"));
   return (
     <>
       <button type="button" className="quiet small" onClick={copy} aria-label={`Copy ${what}`}>{state === "done" ? "Copied" : state === "failed" ? "Select it" : "Copy"}</button>
@@ -42,11 +45,21 @@ export function ThemeButton({ theme }: { theme: "dark" | "light" }) {
   return <button type="button" className="link" onClick={change}>{next === "light" ? "Light theme" : "Dark theme"}</button>;
 }
 
+/** On every page: nothing of another account stays in this browser. */
+export function Tidy({ account }: { account: string | null }) {
+  useEffect(() => void tidyDrafts(account), [account]);
+  return null;
+}
+
 /** Runs one action at a time and keeps what went wrong. */
 export function useWork() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A second click can come before the button is off
+  const running = useRef(false);
   const run = async (work: () => Promise<unknown>): Promise<boolean> => {
+    if (running.current) return false;
+    running.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -56,10 +69,31 @@ export function useWork() {
       setError(textOf(problem));
       return false;
     } finally {
+      running.current = false;
       setBusy(false);
     }
   };
   return { busy, error, setError, run };
+}
+
+/** A form with one action. While it runs, nothing in it can change, and a dialog around it stays open. */
+export function Form({ busy, className, onSubmit, children }: { busy: boolean; className?: string; onSubmit: () => void; children: React.ReactNode }) {
+  const box = useRef<HTMLFieldSetElement>(null);
+  const last = useRef<Element | null>(null);
+  // What is switched off loses the focus. It comes back when the page stays
+  useLayoutEffect(() => {
+    if (!busy && last.current instanceof HTMLElement && document.activeElement === document.body) last.current.focus();
+    last.current = null;
+  }, [busy]);
+  return (
+    <form data-busy={busy || undefined} onSubmit={(event) => {
+      event.preventDefault();
+      last.current = box.current?.contains(document.activeElement) ? document.activeElement : null;
+      onSubmit();
+    }}>
+      <fieldset ref={box} role="presentation" className={className} disabled={busy}>{children}</fieldset>
+    </form>
+  );
 }
 
 /** Closes on Escape and on a click outside, like every menu. */
@@ -94,9 +128,18 @@ export function Menu({ label, children }: { label: React.ReactNode; children: Re
 
 export function SignOut({ className = "link" }: { className?: string }) {
   const { busy, error, run } = useWork();
+  const [drafts, setDrafts] = useState(0);
+  const ask = async () => {
+    const kept = await countDrafts();
+    setDrafts(kept);
+    if (!kept) await run(signOut);
+    return kept > 0;
+  };
   return (
     <>
-      <button type="button" className={className} disabled={busy} onClick={() => run(signOut)}>Sign out</button>
+      <Confirm title="Sign out and lose your drafts?" open="Sign out" openClass={className} ask={ask} disabled={busy} action="Sign out and lose them" act={signOut}>
+        <p>This browser keeps {count(drafts, "draft")} of changes that you have not saved. They go away with the sign-out. Cancel to save them first.</p>
+      </Confirm>
       {error && <Notice tone="error">{error}</Notice>}
     </>
   );
@@ -108,21 +151,32 @@ type DialogProps = {
   open: React.ReactNode;
   openClass?: string;
   wide?: boolean;
-  onOpen?: () => void;
+  disabled?: boolean;
+  /** Runs before it opens. It stays closed when the answer is no. */
+  ask?: () => Promise<boolean>;
   children: (close: () => void) => React.ReactNode;
 };
 
-/** The dialog of the browser: it keeps the focus, closes on Escape and gives the focus back. */
-export function Dialog({ title, open, openClass = "quiet", wide, onOpen, children }: DialogProps) {
+/** The dialog of the browser: it keeps the focus, closes on Escape and gives the focus back. While its action runs it stays. */
+export function Dialog({ title, open, openClass = "quiet", wide, disabled, ask, children }: DialogProps) {
   const box = useRef<HTMLDialogElement>(null);
   const [shown, setShown] = useState(false);
   const id = useId();
-  const close = () => box.current?.close();
+  const works = () => box.current?.querySelector("[data-busy]") != null;
+  const close = () => { if (!works()) box.current?.close(); };
+  const show = () => { setShown(true); box.current?.showModal(); };
   return (
     <>
-      <button type="button" className={openClass} onClick={() => { setShown(true); onOpen?.(); box.current?.showModal(); }}>{open}</button>
-      <dialog ref={box} className={wide ? "wide" : undefined} aria-labelledby={id} onClose={() => setShown(false)}>
-        <h2 id={id}>{title}</h2>
+      <button type="button" className={openClass} disabled={disabled} onClick={() => (ask ? void ask().then((yes) => { if (yes) show(); }) : show())}>{open}</button>
+      <dialog
+        ref={box} className={wide ? "wide" : undefined} aria-labelledby={id} onCancel={(event) => { if (works()) event.preventDefault(); }}
+        onClose={() => {
+          // A browser closes it on the second Escape, whatever the page says
+          if (works()) box.current?.showModal();
+          else setShown(false);
+        }}
+      >
+        <h2 id={id}><Shown>{title}</Shown></h2>
         {/* `close` reads the ref only when it is called */}
         {/* eslint-disable-next-line react-hooks/refs */}
         {shown && children(close)}
@@ -131,25 +185,29 @@ export function Dialog({ title, open, openClass = "quiet", wide, onOpen, childre
   );
 }
 
+/** Where the keyboard goes on after the button that it was on has left the page together with its row. */
+export function useFocusAfter<T extends HTMLElement>() {
+  const target = useRef<T>(null);
+  const [asked, setAsked] = useState(0);
+  useEffect(() => { if (asked) target.current?.focus(); }, [asked]);
+  return [target, () => setAsked((n) => n + 1)] as const;
+}
+
 /** Asks once more before `act`, and says what goes. */
-export function Confirm({ title, open, openClass, action, act, danger = true, children }: Omit<DialogProps, "children"> & { action: string; act: () => Promise<unknown>; danger?: boolean; children: React.ReactNode }) {
-  return (
-    <Dialog title={title} open={open} openClass={openClass}>
-      {(close) => <ConfirmBody {...{ close, action, act, danger }}>{children}</ConfirmBody>}
-    </Dialog>
-  );
+export function Confirm({ action, act, danger = true, children, ...dialog }: Omit<DialogProps, "children"> & { action: string; act: () => Promise<unknown>; danger?: boolean; children: React.ReactNode }) {
+  return <Dialog {...dialog}>{(close) => <ConfirmBody {...{ close, action, act, danger }}>{children}</ConfirmBody>}</Dialog>;
 }
 
 function ConfirmBody({ close, action, act, danger, children }: { close: () => void; action: string; act: () => Promise<unknown>; danger: boolean; children: React.ReactNode }) {
   const { busy, error, run } = useWork();
   return (
-    <form method="dialog" onSubmit={(event) => { event.preventDefault(); void run(act); }}>
+    <Form busy={busy} onSubmit={() => run(act)}>
       {children}
       {error && <Notice tone="error">{error}</Notice>}
       <div className="actions">
-        <button type="submit" className={danger ? "danger" : "primary"} disabled={busy}>{action}</button>
+        <button type="submit" className={danger ? "danger" : "primary"}>{action}</button>
         <button type="button" className="quiet" onClick={close}>Cancel</button>
       </div>
-    </form>
+    </Form>
   );
 }

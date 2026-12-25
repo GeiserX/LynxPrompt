@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Refusal, textOf } from "@/lib/api";
 import type { Review } from "@/lib/types";
+import { Form } from "./controls";
 import { ReviewFiles } from "./review";
 import { Notice } from "./text";
 
@@ -27,11 +28,17 @@ type Props = {
  * review of exactly those files. The person looks at it and sends it again.
  */
 export function Reviewed({ act, action, disabled, close, heading, about = "", given, children }: Props) {
-  const [review, setReview] = useState<{ about: string; list: Review[] } | null>(given ? { about, list: given } : null);
+  const [list, setList] = useState<Review[] | null>(given ?? null);
   const [seen, setSeen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const list = review?.about === about ? review.list : null;
+  // Consent for one target is none for another, and coming back to the first asks again
+  const [last, setLast] = useState(about);
+  if (last !== about) {
+    setLast(about);
+    setList(null);
+    setSeen(false);
+  }
   async function send() {
     setBusy(true);
     setError(null);
@@ -40,13 +47,13 @@ export function Reviewed({ act, action, disabled, close, heading, about = "", gi
     } catch (problem) {
       if (problem instanceof Refusal && problem.code === "review_required") {
         setSeen(false);
-        setReview({ about, list: problem.details!.reviews });
+        setList(problem.details!.reviews);
       } else setError(textOf(problem));
     }
     setBusy(false);
   }
   return (
-    <form onSubmit={(event) => { event.preventDefault(); void send(); }}>
+    <Form busy={busy} onSubmit={() => void send()}>
       {children}
       {list && (
         <section aria-label="What becomes public">
@@ -57,9 +64,9 @@ export function Reviewed({ act, action, disabled, close, heading, about = "", gi
       )}
       {error && <Notice tone="error">{error}</Notice>}
       <div className="actions">
-        <button type="submit" className="primary" disabled={busy || disabled || (list !== null && !seen)}>{busy ? "One moment…" : action}</button>
+        <button type="submit" className="primary" disabled={disabled || (list !== null && !seen)}>{busy ? "One moment…" : action}</button>
         <button type="button" className="quiet" onClick={close}>Cancel</button>
       </div>
-    </form>
+    </Form>
   );
 }

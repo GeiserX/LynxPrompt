@@ -5,6 +5,7 @@ import { LIMITS } from "../../packages/core/src/limits";
 import { api } from "@/lib/api";
 import { startSignIn } from "@/lib/auth-client";
 import { count } from "@/lib/format";
+import { visible } from "@/lib/hidden";
 import { useWork } from "./controls";
 import { Notice } from "./text";
 
@@ -115,7 +116,7 @@ export function ApproveLogin({ login, places }: { login: Login; places: { id: st
           <label htmlFor={`${id}p`}>In</label>
           <select id={`${id}p`} value={place} onChange={(e) => setPlace(e.target.value)}>
             {login.scope === "all" && <option value="">Your whole library</option>}
-            {places.map((p) => <option key={p.id} value={p.id}>Only {p.name}</option>)}
+            {places.map((p) => <option key={p.id} value={p.id}>Only {visible(p.name)}</option>)}
           </select>
         </div>
         <div className="grow">
