@@ -42,7 +42,7 @@ What a new version of the page has to keep:
 - It is a plain form that the browser sends itself, so that the browser follows the 302 and sends `Origin`. The page may not have `Referrer-Policy: no-referrer`, because the browser then sends `Origin: null`.
 - It shows `email` as text, so that a person sees whose account this is. A link can come from someone else.
 - It never sends the form by itself.
-- It loads nothing from another server, because its address holds the token. For exactly this path the proxy sets a content policy that stops every script from elsewhere, also one with the nonce, and `Referrer-Policy: strict-origin`, so no request names the token as the page that it came from. It also sets the request header `x-own-only: 1`, and the frame of the pages leaves out the analytics then.
+- It loads nothing from another server, because its address holds the token. For exactly this path the proxy sets a content policy that stops every script from elsewhere, also one with the nonce, and `Referrer-Policy: strict-origin`, so no request names the token as the page that it came from. It also sets the request header `x-own-only: 1`, and the frame of the pages does not count the visit then.
 
 ## Export
 

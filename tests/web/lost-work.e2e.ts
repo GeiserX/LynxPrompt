@@ -273,6 +273,34 @@ test("a save whose answer gets lost is not repeated without a look", async ({ pe
   await expect(page.getByText("Version 2 has the same files as yours")).toBeVisible();
 });
 
+test("a new name whose save lost its answer is not forgotten", async ({ person }) => {
+  const { page, item, collection } = await person();
+  const place = await collection("Things");
+  const edit = async (made: { id: string }, text: Buffer) => {
+    await page.goto(`/c/${place.id}/${made.id}/edit`);
+    await expect(page.locator(".cm-content")).toBeVisible();
+    await page.getByTestId("upload").setInputFiles({ name: "SKILL.md", mimeType: "text/markdown", buffer: text });
+    await loseAnswer(page, /\/versions$/);
+    const save = page.getByRole("button", { name: "Save as version 2" });
+    await save.click();
+    await expect(page.getByText(/not clear whether/)).toBeVisible();
+    await save.click();
+    await expect(page.getByText("Version 2 has the same files as yours")).toBeVisible();
+  };
+  const made = await item(place.id, skill("before"));
+  const changes: string[] = [];
+  page.on("request", (request) => { if (request.method() === "PATCH") changes.push(request.url()); });
+  await edit(made, Buffer.from(skill("after")[0].data));
+  await expect(page.getByText("The library may still show the old name or description")).toBeVisible();
+  // It says so, and changes nothing by itself
+  expect((await (await page.request.get(`/api/v2/items/${made.id}`)).json()).name).toBe("before");
+  expect(changes).toEqual([]);
+  // The library had a name of its own, so there is nothing to say
+  const own = await item(place.id, skill("before"), "skill", { name: "My name", description: "My words" });
+  await edit(own, Buffer.from(skill("after")[0].data));
+  await expect(page.getByText("The library may still show")).toHaveCount(0);
+});
+
 test("a file keeps the line ends that nobody touched", async ({ person }) => {
   const { page, item, collection, files } = await person();
   const made = await item((await collection("Things")).id, skill("ends", file("mixed.txt", "a\r\nb\nc\r\n"), file("windows.txt", "a\r\nb\r\n")));

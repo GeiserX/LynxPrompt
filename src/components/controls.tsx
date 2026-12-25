@@ -54,6 +54,35 @@ export function Tidy({ account }: { account: string | null }) {
   return null;
 }
 
+/**
+ * Counts a visit with the Umami of the operator: the request that its tracker sends for a page.
+ * The tracker itself does not run here, because a script of another server could read files and drafts.
+ */
+export function Visit({ endpoint, website }: { endpoint: string; website: string }) {
+  const counted = useRef(false);
+  useEffect(() => {
+    if (counted.current) return;
+    counted.current = true;
+    try {
+      // Who does not want to be counted, as the tracker finds out
+      const [page, browser] = [window as { doNotTrack?: unknown }, navigator as { doNotTrack?: unknown; msDoNotTrack?: unknown }];
+      const wish = page.doNotTrack || browser.doNotTrack || browser.msDoNotTrack;
+      if (wish === 1 || wish === "1" || wish === "yes" || localStorage.getItem("umami.disabled")) return;
+      const from = document.referrer ? new URL(document.referrer) : null;
+      // The address of an own page can name what a person has
+      const referrer = from && from.origin !== location.origin ? Object.assign(from, { search: "", hash: "" }).href : "";
+      const payload = {
+        website, hostname: location.hostname, url: location.origin + location.pathname, title: document.title, referrer,
+        language: navigator.language, screen: `${screen.width}x${screen.height}`,
+      };
+      fetch(endpoint, { method: "POST", keepalive: true, credentials: "omit", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "event", payload }) }).catch(() => undefined);
+    } catch {
+      // A visit that is not counted is no problem of the person
+    }
+  }, [endpoint, website]);
+  return null;
+}
+
 /** Runs one action at a time and keeps what went wrong. */
 export function useWork() {
   const [busy, setBusy] = useState(false);

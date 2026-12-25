@@ -46,23 +46,19 @@ const MOVED: [RegExp, string][] = [
  */
 export function buildCSP(nonce: string, { pathname, host }: { pathname: string; host: string | null }): string {
   const development = process.env.NODE_ENV === "development";
-  const others: string[] = [];
-  const frames: string[] = [];
   const counted = analytics(host, pathname);
-  if (counted) others.push(new URL(counted.script).origin);
-  if (pathname === "/signin" && /^(true|1)$/.test(process.env.ENABLE_TURNSTILE ?? "")) {
-    others.push("https://challenges.cloudflare.com");
-    frames.push("https://challenges.cloudflare.com");
-  }
+  // A visit is counted with one request. No script of the counter runs, because it could read files and drafts
+  const counter = counted ? [new URL(counted.script).origin] : [];
+  const check = pathname === "/signin" && /^(true|1)$/.test(process.env.ENABLE_TURNSTILE ?? "") ? ["https://challenges.cloudflare.com"] : [];
   return [
     "default-src 'self'",
     // React's dev build uses eval for stack traces, and its overlay writes styles
-    `script-src ${["'self'", `'nonce-${nonce}'`, ...others, ...(development ? ["'unsafe-eval'"] : [])].join(" ")}`,
+    `script-src ${["'self'", `'nonce-${nonce}'`, ...check, ...(development ? ["'unsafe-eval'"] : [])].join(" ")}`,
     `style-src 'self' ${development ? "'unsafe-inline'" : `'nonce-${nonce}'`}`,
     "img-src 'self'",
     "font-src 'self'",
-    `connect-src ${["'self'", ...others].join(" ")}`,
-    `frame-src ${frames.join(" ") || "'none'"}`,
+    `connect-src ${["'self'", ...counter, ...check].join(" ")}`,
+    `frame-src ${check.join(" ") || "'none'"}`,
     "object-src 'none'",
     "frame-ancestors 'none'",
     "base-uri 'none'",
@@ -88,7 +84,7 @@ function addSecurityHeaders(response: NextResponse, csp: string, pathname: strin
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   // The nonce goes to the render on the request headers: Next.js takes it from
-  // the CSP header for its own scripts, and the pages read x-nonce.
+  // the CSP header for its own scripts.
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
   const ownOnly = CONFIRM_PAGE.test(pathname);
   const csp = buildCSP(nonce, { pathname, host: request.headers.get("host") });
@@ -112,9 +108,8 @@ export function proxy(request: NextRequest) {
   }
 
   const requestHeaders = new Headers(request.headers);
-  requestHeaders.set("x-nonce", nonce);
   requestHeaders.set("Content-Security-Policy", csp);
-  // The frame of the pages leaves out the scripts of other servers then
+  // The frame of the pages does not count the visit then
   requestHeaders.set("x-own-only", ownOnly ? "1" : "0");
   const init = { request: { headers: requestHeaders } };
   // No route has this address, so Next.js shows the common 404 page

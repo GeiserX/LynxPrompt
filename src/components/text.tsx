@@ -37,6 +37,13 @@ export function Notice({ tone = "info", title, children }: { tone?: "info" | "er
   );
 }
 
+/** After a save, when the library did not take over the name or the description of the files. */
+export const OldTexts = () => (
+  <Notice title="The library may still show the old name or description">
+    <p>The files say something else now. The library takes that over by itself only in a private collection, and only when nothing got in between. To change it, use Edit details on the page of the item.</p>
+  </Notice>
+);
+
 export const Empty = ({ title, children }: { title: string; children?: React.ReactNode }) => (
   <div className="empty">
     <h2>{title}</h2>
