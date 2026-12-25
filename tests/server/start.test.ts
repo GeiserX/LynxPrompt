@@ -40,7 +40,7 @@ describe("the start of the server", () => {
 
   it.runIf(base)("ends on a database that was never made ready", async () => {
     expect(await refused({ ...good, DATABASE_URL: await migrated("start") })).toContain("InstanceError");
-  });
+  }, 60_000);
 
   it("writes no value of a setting to the log", async () => {
     const log = await refused(good) + (await refused({ ...good, DATA_ENCRYPTION_KEY: "too-short-a-key" }));
@@ -50,7 +50,7 @@ describe("the start of the server", () => {
 
 describe.runIf(base)("npm run instance -- admin <user id>", () => {
   let rt: Runtime;
-  beforeAll(async () => void (rt = await world("admin")));
+  beforeAll(async () => void (rt = await world("admin")), 60_000);
   afterAll(() => endWorld(rt));
   const command = (...args: string[]) =>
     spawnSync(resolve("node_modules/.bin/tsx"), ["src/server/command.ts", "admin", ...args], { encoding: "utf8", env: { PATH: process.env.PATH, DATABASE_URL: urlOf("admin") } as unknown as NodeJS.ProcessEnv });

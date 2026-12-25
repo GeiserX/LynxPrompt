@@ -360,6 +360,44 @@ describe.runIf(base)("the library", () => {
     });
   });
 
+  // Rules that a wrong write could break without an error of the database
+  describe("what the database leaves to the server", () => {
+    it("the current version is the highest one, also when saves and deletions of versions run together", async () => {
+      const place = await collection(rt, owner.id);
+      const { id } = await item(as, place, writeZip([file("a.md", "0")]), "instructions");
+      for (let round = 1; round <= 4; round++) {
+        const { version } = (await call(as, "GET", `/items/${id}`)).body;
+        const base = { baseVersion: version, baseCollectionId: place };
+        const query = { baseVersion: `${version}`, baseCollectionId: place };
+        await Promise.all([
+          call(as, "POST", `/items/${id}/versions`, { meta: base, archive: writeZip([file("a.md", `${round}`)]) }),
+          call(as, "POST", `/items/${id}/versions/1/restore`, { json: base }),
+          call(as, "DELETE", `/items/${id}/versions/${version}`, { query }),
+          call(as, "DELETE", `/items/${id}/versions/${version - 1}`, { query }),
+        ]);
+      }
+      const [row] = await rt.db.$queryRaw<{ now: number; highest: number }[]>`
+        SELECT i."currentVersion" AS now, max(v."number") AS highest FROM "Item" i JOIN "Version" v ON v."itemId" = i."id" WHERE i."id" = ${id} GROUP BY i."id"`;
+      expect(row.now).toBe(row.highest);
+      expect(row.now).toBeGreaterThan(1);
+    });
+
+    it("a token names a collection of its own account, and a read link never the personal one", async () => {
+      const other = await person(rt, { canPublish: true });
+      const open = await collection(rt, other.id, { visibility: "public" });
+      const mine = await collection(rt, owner.id);
+      const make = async (role: string, collectionId: string) => {
+        const answer = await call(as, "POST", "/tokens", { json: { name: "t", role, scope: "collection", collectionId } });
+        return answer.error ?? answer.status;
+      };
+      for (const role of ["read", "write", "read_link"]) for (const theirs of [open, other.personal]) expect(await make(role, theirs)).toBe("not_found");
+      expect([await make("read_link", owner.personal), await make("read_link", mine), await make("read", owner.personal)]).toEqual(["personal_collection", 201, 201]);
+      const tokens = await rt.db.apiToken.findMany({ where: { userId: owner.id, collectionId: { not: null } }, include: { collection: true } });
+      expect(tokens.length).toBe(2);
+      for (const { role, collection: place } of tokens) expect([place!.userId, role === "read_link" && place!.isPersonal]).toEqual([owner.id, false]);
+    });
+  });
+
   describe("the admin pages", () => {
     let admin: Person;
     beforeEach(async () => {

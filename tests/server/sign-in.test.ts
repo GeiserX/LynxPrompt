@@ -107,6 +107,15 @@ describe.runIf(base)("the sign-in", () => {
   }
   const accountOf = (email: string) => rt.db.user.findUnique({ where: { email }, include: { collections: true, accounts: true, sessions: true } });
 
+  it("makes one account with one personal collection when the first two sign-ins of an address run together", async () => {
+    const email = someone();
+    const links = [await byMail(email), await byMail(email)];
+    await Promise.all(links.map(({ browser, link }) => browser.go(link!)));
+    expect(await rt.db.user.count({ where: { email } })).toBe(1);
+    expect((await accountOf(email))!.collections.filter((c) => c.isPersonal)).toHaveLength(1);
+    expect(await rt.db.user.count({ where: { collections: { none: { isPersonal: true } } } })).toBe(0);
+  });
+
   it("makes an account by a mail link, with one personal collection", async () => {
     const email = someone();
     const { browser, link } = await byMail(` ${email.toUpperCase()} `);

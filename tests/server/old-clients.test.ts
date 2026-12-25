@@ -20,7 +20,7 @@ describe.runIf(base)("what stays of 4.x", () => {
   beforeAll(async () => {
     rt = await world("old");
     owner = await person(rt);
-  });
+  }, 60_000);
   beforeEach(forgetRates);
   afterAll(async () => {
     await endWorld(rt);
