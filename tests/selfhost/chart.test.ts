@@ -51,7 +51,7 @@ describe.runIf(process.env.IMAGE)("the Helm chart in a cluster", () => {
       const before = state();
       operator.write("new.yaml", values);
       operator.do("helm --namespace lynxprompt get values lynxprompt > old.yaml");
-      for (const [release, more] of [["lynxprompt", "old.yaml"], ["lynxprompt", "new.yaml"], ["lynxprompt", "new.yaml --set fullnameOverride=other"], ["second", "new.yaml"], ["second", "new.yaml --set fullnameOverride=custom"]]) {
+      for (const [release, more] of [["lynxprompt", "old.yaml"], ["lynxprompt", "new.yaml"], ["lynxprompt", "new.yaml --set fullnameOverride=other"], ["lynxprompt", "new.yaml --dry-run=server"], ["second", "new.yaml"], ["second", "new.yaml --set fullnameOverride=custom"]]) {
         const { status, err } = operator.try(`helm upgrade ${release} lynxprompt/lynxprompt --namespace lynxprompt --values ${more}`);
         expect([status, err], `${release} ${more}`).toEqual([1, expect.stringMatching(/Nothing was changed.*UPGRADING\.md/)]);
       }

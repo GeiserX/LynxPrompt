@@ -36,7 +36,7 @@ Remove `ENABLE_AI`, `AI_MODEL` and `ANTHROPIC_API_KEY` from your environment and
 - The final image has no package manager, its files belong to root, and its base image is pinned by digest. The release tag appears on Docker Hub only after the image is checked and signed.
 - The API of 4.x (`/api/v1`, the old CLI login) answers 410 and names the upgrade. An old client can still revoke its own token, and old item addresses lead to the item.
 - **The compose file** has the name `lynxprompt5`, one database, a database network without a way out, and containers with a read-only root file system and no capabilities. Its volumes have fixed names that no volume of 4.x has. It listens on `127.0.0.1:3000`. `LISTEN` changes that. No secret has a default, and a missing setting stops the start with what to do.
-- **Helm chart 1.0.0:** all secrets come from one Secret of yours (`existingSecret`), and all other settings stand under `settings`. It refuses values of chart 0.x, unknown values, secrets under `settings`, and an upgrade of any release that it cannot tell to be version 5. A chart is published only after its lint and tests.
+- **Helm chart 1.0.0:** all secrets come from one Secret of yours (`existingSecret`), and all other settings stand under `settings`. It refuses values of chart 0.x, unknown values, secrets under `settings`, and an upgrade of any release in the cluster that it cannot tell to be version 5. A chart is published only after its lint and tests.
 - In `lynxp wizard`, “Write custom content” now accepts multiple lines for new files, just as it does for existing files. Type `EOF` on a line by itself to finish.
 
 ## [3.4.0] - 2026-12-22

@@ -1,6 +1,8 @@
 // @vitest-environment node
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -73,9 +75,66 @@ describe("the chart and values that it does not use", () => {
 });
 
 describe("the chart and a release that is there already", () => {
-  // Without a cluster no Deployment of version 5 is found. tests/selfhost has the ones that are
-  it.each([[], ["fullnameOverride=other"], ["nameOverride=other"]].map((v) => [v]))("does not replace what it cannot tell to be version 5: %s", (values) => {
-    expect(refused(...GOOD, "--is-upgrade", ...values.flatMap(set))).toMatch(/shows no LynxPrompt 5 in the release it, .*Nothing was changed.*UPGRADING\.md/);
+  type Deployment = { release: string; chart: string };
+  /** An upgrade of the release `it`, rendered against a cluster that has these Deployments. It answers only what Helm asks. */
+  async function upgrade(deployments: Deployment[] | "forbidden", ...values: string[]) {
+    const items = deployments === "forbidden" ? [] : deployments.map(({ release, chart }, i) => ({ apiVersion: "apps/v1", kind: "Deployment", metadata: { name: `d${i}`, namespace: "default", labels: { "helm.sh/chart": chart }, annotations: { "meta.helm.sh/release-name": release } } }));
+    const asked: string[] = [];
+    const server = createServer((request, response) => {
+      const path = request.url!.split("?")[0];
+      asked.push(path);
+      const list = path === "/apis/apps/v1/namespaces/default/deployments";
+      const answers: Record<string, unknown> = {
+        "/version": { major: "1", minor: "34", gitVersion: "v1.34.0" },
+        "/api": { kind: "APIVersions", versions: ["v1"] },
+        "/api/v1": { kind: "APIResourceList", groupVersion: "v1", resources: [] },
+        "/apis": { kind: "APIGroupList", apiVersion: "v1", groups: [{ name: "apps", versions: [{ groupVersion: "apps/v1", version: "v1" }], preferredVersion: { groupVersion: "apps/v1", version: "v1" } }] },
+        "/apis/apps/v1": { kind: "APIResourceList", apiVersion: "v1", groupVersion: "apps/v1", resources: [{ name: "deployments", singularName: "deployment", namespaced: true, kind: "Deployment", verbs: ["get", "list"] }] },
+        "/apis/apps/v1/namespaces/default/deployments": { kind: "DeploymentList", apiVersion: "apps/v1", metadata: { resourceVersion: "1" }, items },
+      };
+      const code = list && deployments === "forbidden" ? 403 : answers[path] ? 200 : 404;
+      response.writeHead(code, { "content-type": "application/json" });
+      response.end(JSON.stringify(code === 200 ? answers[path] : { kind: "Status", apiVersion: "v1", status: "Failure", reason: code === 403 ? "Forbidden" : "NotFound", message: code === 403 ? "deployments.apps is forbidden" : "not found", code }));
+    });
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    const home = mkdtempSync(join(tmpdir(), "cluster-"));
+    try {
+      const { port } = server.address() as AddressInfo;
+      const cluster = ["--kube-apiserver", `http://127.0.0.1:${port}`, "--dry-run=server", "--is-upgrade", "--namespace", "default"];
+      const env = { PATH: process.env.PATH, HOME: home, KUBECONFIG: join(home, "none") } as unknown as NodeJS.ProcessEnv;
+      const ran = await new Promise<{ ok: boolean; stderr: string }>((done) => execFile("helm", ["template", "it", CHART, ...GOOD, ...values.flatMap(set), ...cluster], { env, maxBuffer: 1 << 26 }, (error, _, stderr) => done({ ok: !error, stderr })));
+      expect(asked).toContain("/apis/apps/v1/namespaces/default/deployments");
+      return ran;
+    } finally {
+      server.close();
+      rmSync(home, { recursive: true });
+    }
+  }
+  const five = { release: "it", chart: "lynxprompt-1.0.0" };
+
+  it.each<[string, Deployment[]]>([
+    ["nothing", []],
+    ["chart 0.x", [{ release: "it", chart: "lynxprompt-0.1.16" }]],
+    ["version 5 in another release only", [{ release: "it", chart: "lynxprompt-0.1.16" }, { release: "other", chart: "lynxprompt-1.0.0" }]],
+    ["another chart", [{ release: "it", chart: "postgresql-16.0.0" }]],
+  ])("does not replace a release of which the cluster shows %s, whatever the names are", async (_, deployments) => {
+    for (const values of [[], ["fullnameOverride=other"]]) {
+      const { ok, stderr } = await upgrade(deployments, ...values);
+      expect([ok, stderr]).toEqual([false, expect.stringMatching(/shows no LynxPrompt 5 in the release it, .*Nothing was changed.*UPGRADING\.md.*4\.x never had this release name: run helm uninstall/)]);
+    }
+  });
+
+  it("goes on with a release of version 5, also under another name", async () => {
+    // Helm has rendered it all, and asks for more of the cluster than this one has
+    for (const values of [[], ["fullnameOverride=other"]]) expect((await upgrade([{ release: "other", chart: "lynxprompt-0.1.16" }, five], ...values)).stderr).toMatch(/^Error: unable to build kubernetes objects from release manifest/);
+  });
+
+  it("does not go on when it may not look", async () => {
+    expect(await upgrade("forbidden")).toEqual({ ok: false, stderr: expect.stringContaining("forbidden") });
+  });
+
+  it("renders without a cluster, where nothing can be replaced", () => {
+    expect(helm(...GOOD, "--is-upgrade")).toMatchObject({ status: 0 });
   });
 });
 

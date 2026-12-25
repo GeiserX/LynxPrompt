@@ -4,17 +4,22 @@ Helm renders every file before it changes anything in the cluster.
 */}}
 {{- define "lynxprompt.check" -}}
 {{- $guide := "LynxPrompt 5 is a new installation next to 4.x (chart 0.x), and an upgrade in place would lose data. Nothing was changed. The way: https://github.com/GeiserX/LynxPrompt/blob/main/UPGRADING.md" -}}
-{{- /* An upgrade needs a Deployment of this release that a chart of version 5 made. Names can change between two revisions, so it goes by the owner. */ -}}
+{{- /* An upgrade needs a Deployment of this release that a chart of version 5 made. Names can change between two revisions, so it goes by the owner.
+A cluster always answers with a list, also an empty one. Without a list there is no cluster, as in `helm template`, and nothing to replace. */ -}}
+{{- $seen := dict -}}
 {{- if .Release.IsUpgrade -}}
+{{- $seen = lookup "apps/v1" "Deployment" .Release.Namespace "" -}}
+{{- end -}}
+{{- if $seen -}}
 {{- $five := false -}}
-{{- range (lookup "apps/v1" "Deployment" .Release.Namespace "").items -}}
+{{- range $seen.items -}}
 {{- $chart := dig "metadata" "labels" "helm.sh/chart" "" . -}}
 {{- if and (eq (dig "metadata" "annotations" "meta.helm.sh/release-name" "" .) $.Release.Name) (regexMatch "^lynxprompt-[1-9]" $chart) -}}
 {{- $five = true -}}
 {{- end -}}
 {{- end -}}
 {{- if not $five -}}
-{{- fail (printf "The cluster shows no LynxPrompt 5 in the release %s, so it can be 4.x. %s" .Release.Name $guide) -}}
+{{- fail (printf "The cluster shows no LynxPrompt 5 in the release %s, so it can be 4.x. %s Only when a first install of version 5 failed, and 4.x never had this release name: run helm uninstall and install again. Your Secret and the volume of the database stay." .Release.Name $guide) -}}
 {{- end -}}
 {{- end -}}
 {{- $gone := dict
