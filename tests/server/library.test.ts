@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import contract from "../../spec/database.json";
 import findings from "../../spec/findings.json";
 import { LIMITS, manifestOf, manifestText, openZip, writeZip } from "../../packages/core/src";
+import { sha256 } from "@/server/access";
 import { archiveOf } from "@/server/items";
 import { reviewOf } from "@/server/findings";
 import { handle } from "@/server/api/handler";
@@ -358,6 +359,25 @@ describe.runIf(base)("the library", () => {
       for (let part; !(part = await reader.read()).done; ) chunks.push(part.value!);
       expect(Object.keys(contents(Buffer.concat(chunks)))).toContain(`items/${last}/versions/1/SKILL.md`);
     });
+  });
+
+  it.each(["session", "token"] as const)("a %s that ends while its change waits for the account changes nothing", async (kind) => {
+    const place = await collection(rt, owner.id);
+    const used = kind === "token" ? await token(rt, owner.id, "write") : await signIn(rt, owner.id);
+    const db = await rt.pool.connect();
+    try {
+      await db.query("BEGIN");
+      await db.query(`SELECT 1 FROM "User" WHERE "id" = $1 FOR NO KEY UPDATE`, [owner.id]);
+      const waiting = call(used, "POST", "/items", { meta: { collectionId: place, kind: "skill" }, archive: skill() });
+      await vi.waitFor(async () => expect((await db.query(`SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)).rowCount).toBe(1), 5000);
+      if (kind === "token") await db.query(`UPDATE "ApiToken" SET "revokedAt" = now() WHERE "id" = $1`, [(used as { id: string }).id]);
+      else await db.query(`DELETE FROM "Session" WHERE "tokenHash" = $1`, [sha256(used.cookie!)]);
+      await db.query("COMMIT");
+      expect((await waiting).error).toBe("invalid_credential");
+      expect(await rt.db.item.count({ where: { collectionId: place } })).toBe(0);
+    } finally {
+      db.release();
+    }
   });
 
   // Rules that a wrong write could break without an error of the database
