@@ -4,7 +4,7 @@ import { LIMITS } from "../../core/src";
 import { Problem } from "./problem";
 import { isLoopback } from "./server";
 import type { Env } from "./settings";
-import { line, visible, type Line } from "./text";
+import { holdsAccess, line, visible, type Line } from "./text";
 
 // One command talks to one server. The origin and the token are fixed when
 // `Connection` is made, and nothing in an answer can change either.
@@ -33,7 +33,8 @@ export class Connection {
 
   /** Keeps the token out of a dump of this object. */
   toJSON() { return { origin: this.origin }; }
-  get signedIn(): boolean { return this.token !== null; }
+  /** Whether an account asks. For a read link and without a login nothing is one's own, whatever the server says. */
+  get isAccount(): boolean { return this.token !== null && !this.token.startsWith("lpr_"); }
 
   private agent(url: URL): http.Agent {
     let agent = this.agents.get(url.protocol);
@@ -86,6 +87,7 @@ export class Connection {
   }
 
   private once(path: string, ask: Ask, body: Buffer | undefined, type: string | undefined): Promise<Answer> {
+    if (holdsAccess(path)) throw new Problem("usage", line`This holds the secret of a token or a share link, so it was not sent. Give the address of a share link as it was given to you, in quotes, and as the first argument of lynxp pull.`);
     const url = new URL(path, this.origin);
     if (url.origin !== this.origin) throw new Problem("server_refused", line`${path} leads to another server.`);
     const headers: http.OutgoingHttpHeaders = { accept: "application/json, application/zip", "user-agent": this.userAgent };

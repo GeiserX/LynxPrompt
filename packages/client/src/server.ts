@@ -7,7 +7,7 @@ export const OFFICIAL = "https://lynxprompt.com";
 const SAME = new Map([["https://lynxprompt.geiser.cloud", OFFICIAL]]);
 
 const inPrivateRange = (ip: string): boolean => {
-  if (isIP(ip) === 6) return /^f[cd]/i.test(ip) || /^fe[89ab]/i.test(ip);
+  if (isIP(ip) === 6) return /^(f[cd][0-9a-f]{2}|fe[89ab][0-9a-f]):/i.test(ip);
   const [a, b] = ip.split(".").map(Number);
   return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254);
 };

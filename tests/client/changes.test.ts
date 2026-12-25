@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -50,6 +51,7 @@ describe.skipIf(!base)("changes to files", () => {
   };
   const current = async (id: string) => (await call(me.session, "GET", `/items/${id}`)).body;
   const paths = async (id: string) => (await current(id)).manifest.files.map((f: { path: string }) => f.path);
+  const tree_ = (at: string, files: Record<string, string>) => Object.fromEntries(Object.entries(files).map(([path, text]) => [`${at}/${path}`, text]));
   /** One skill of the person, here at both places. */
   const both = async (...more: FileContent[]) => {
     const id = await make(skill(...more));
@@ -150,6 +152,24 @@ describe.skipIf(!base)("changes to files", () => {
       expect((await push(context(), { ...here(), what: [A] })).pushed[0]).toMatchObject({ version: 2, sent: [] });
       expect([get(folder, `${B}/SKILL.md`), tracked()[0].version, (await current(id)).version]).toEqual([head("tidy", "Two\n"), 2, 2]);
       expect((await status(context(), here())).clean).toBe(true);
+    });
+
+    it("stop it before the save when something of the person is in the way", async () => {
+      const id = await both();
+      put(folder, { [`${A}/notes`]: "a file", [`${B}/notes/own`]: "own" });
+      const refused = await refusal(push(context(), { ...here(), what: [A], yes: true }));
+      expect([refused.code, refused.line.includes(`${B}/notes/own`), (await current(id)).version]).toEqual(["conflict", true, 1]);
+    });
+
+    it("and the server hold what the link says, or nothing is saved", async () => {
+      const id = await both();
+      const other = head("tidy", "Another\n");
+      // The link names version 1, and other files than the ones that version 1 has
+      const [entry] = tracked();
+      const file_1 = { ...entry.files[0], size: other.length, sha256: createHash("sha256").update(other).digest("hex") };
+      put(folder, { ".lynxprompt/items.json": JSON.stringify({ format: 2, server: server.url, items: [{ ...entry, files: [file_1] }] }), [`${A}/SKILL.md`]: head("tidy", "Mine\n"), [`${B}/SKILL.md`]: other });
+      const refused = await refusal(push(context(), { ...here(), what: [A], yes: true }));
+      expect([refused.code, refused.line.includes("--keep"), (await current(id)).version]).toEqual(["conflict", true, 1]);
     });
 
     it("are not finished over a change", async () => {
@@ -343,6 +363,33 @@ describe.skipIf(!base)("changes to files", () => {
         expect((await refusal(push(context(), { ...here(), what: ["docs/CLAUDE.md"] }))).code).toBe("clash");
         expect(await rt.db.item.count()).toBe(1);
       }
+    });
+
+    it("needs a yes for files whose names stand for secrets, and lists what goes up for the first time", async () => {
+      put(folder, tree_(A, { "SKILL.md": head("tidy"), ".env": "DATABASE_URL=x\n", ".env.example": "DATABASE_URL=\n" }));
+      const refused = await refusal(push(context(), { ...here(), what: [A] }));
+      expect([refused.code, refused.line.includes(".env"), refused.line.includes("--yes"), await rt.db.item.count()]).toEqual(["needs_answer", true, true, 0]);
+      fs.rmSync(join(folder, A, ".env"));
+      await push(context(), { ...here(), what: [A] });
+      expect(told.join("\n")).toMatch(/\.env\.example[\s\S]*SKILL\.md/);
+
+      put(folder, tree_(A, { "SKILL.md": head("tidy", "Two\n"), "certs/own.key": "x", "notes.md": "n" }));
+      told = [];
+      expect((await push(context(), here())).refused[0].line).toContain("certs/own.key");
+      answers = [true];
+      await push(context(), { ...here(), what: [A] });
+      expect(asked.at(-1)).toContain("certs/own.key");
+      put(folder, tree_(A, { "more.md": "m", "SKILL.md": head("tidy", "Three\n") }));
+      told = [];
+      await push(context(), { ...here(), what: [A] });
+      // Only what is new there, not every file that changed
+      expect(told.join("\n")).toContain("more.md");
+      expect(told.join("\n")).not.toContain("SKILL.md");
+    });
+    it("asks about a note that looks like a secret", async () => {
+      put(folder, { "AGENTS.md": "a" });
+      const refused = await refusal(push(context(), { ...here(), what: ["AGENTS.md"], note: `for ghp_${"a".repeat(36)}` }));
+      expect([refused.code, refused.line.includes("ghp_"), await rt.db.item.count()]).toEqual(["needs_answer", false, 0]);
     });
 
     it("tells what it saved when the network fails after that", async () => {

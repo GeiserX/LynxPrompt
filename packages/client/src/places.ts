@@ -49,8 +49,9 @@ export class Workspace {
 
   /** A path that a person typed, as a target. Null when it lies outside. */
   target(typed: string): string | null {
-    const isPlace = /^(~|%APPDATA%)\//.test(typed);
-    if (isPlace && this.place === "project") return null;
+    const prefix = /^(~|%APPDATA%)\//.exec(typed)?.[0];
+    const base = prefix && this.root.bases.get(prefix);
+    if (prefix && !base) return null;
     const last = (path: string) => path.slice(dirname(path).length).replace(/^[\\/]/, "");
     const real = (path: string): string => {
       try {
@@ -61,7 +62,7 @@ export class Workspace {
     };
     const isInside = (path: string) => path !== "" && !path.startsWith("..") && resolve(path) !== path;
     // A link below the folder stays in the path, so it is refused when the path is used. A link on the way to the folder is fine
-    const full = isPlace ? resolve(this.root.at(typed)) : resolve(real(this.cwd), typed);
+    const full = base ? resolve(base, typed.slice(prefix!.length)) : resolve(real(this.cwd), typed);
     // %APPDATA% mostly lies below the home folder, and a place in it has only that one name
     for (const [prefix, folder] of [...this.root.bases].sort(([, a], [, b]) => b.length - a.length)) {
       let inside = relative(folder, full);

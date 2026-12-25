@@ -104,12 +104,13 @@ describe("text of others", () => {
     expect(line`Item ${"a\u001b]0;x\u0007\nb"}`).toBe("Item a\\u{1b}]0;x\\u{7}\\u{a}b");
   });
   it("stays the same value in JSON, with nothing hidden and nothing that a CI log obeys", () => {
-    const value = { name: "::error::x\u202e\u{e0041}##[group]\u001b", list: ["a b", "ü"] };
+    const value = { name: "::error::x\u202e\u{e0041}##[group]\u001b##vso[task.setvariable]", list: ["a b", "ü"] };
     for (const ci of [true, false]) {
       const text = json(value, ci);
       expect(JSON.parse(text)).toEqual(value);
       expect(text).toMatch(/^[\n\x20-\x7eü]+$/);
-      if (ci) expect(text).not.toMatch(/::|##\[/);
+      expect(json({ a: [`x lpr_${"0".repeat(64)}`], [`lp_${"0".repeat(64)}`]: 1 }, ci).replace(/\s/g, "")).toBe('{"a":["xlpr_…"],"lp_…":1}');
+      if (ci) expect(text).not.toMatch(/::|##[a-z]*\[/);
     }
   });
 });

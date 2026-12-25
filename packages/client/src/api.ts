@@ -1,4 +1,4 @@
-import { manifestOf, manifestText, readManifest, readZip, writeZip, type FileContent, type FileEntry, type Kind, type Manifest } from "../../core/src";
+import { checkKind, LIMITS, manifestOf, manifestText, readManifest, readZip, writeZip, type FileContent, type FileEntry, type Kind, type Manifest } from "../../core/src";
 import kinds from "../../../spec/kinds.json";
 import { DOWNLOAD_BYTES, type Connection } from "./http";
 import { isProblem, Problem, ruled } from "./problem";
@@ -34,28 +34,36 @@ const list = (v: unknown): v is any[] => Array.isArray(v);
 const role = (v: unknown): v is "read" | "write" => v === "read" || v === "write";
 export const isKind = (v: unknown): v is Kind => text(v) && Object.hasOwn(kinds.kinds, v);
 
+/** A name that an import took over may be longer than the limit. It is cut, so none fills the screen of a person who has to decide. */
+const cut = (value: string, most: number): string => (value.length > most && [...value].length > most ? `${[...value].slice(0, most).join("")}…` : value);
+const named = (v: unknown) => cut(must(v, text), LIMITS.nameCharacters);
+const described = (v: unknown) => (v === null ? null : cut(must(v, text), LIMITS.descriptionCharacters));
+
 const common = (v: any) => ({
-  id: must(v.id, isId), collectionId: must(v.collectionId, isId), kind: must(v.kind, isKind), name: must(v.name, text), description: must(v.description, textOrNull),
+  id: must(v.id, isId), collectionId: must(v.collectionId, isId), kind: must(v.kind, isKind), name: named(v.name), description: described(v.description),
   version: must(v.version, whole), updatedAt: must(v.updatedAt, time), fileCount: must(v.fileCount, whole), size: must(v.size, whole),
 });
-const summary = (v: any): Summary => ({ ...common(v), mine: must(v.mine, flag) });
-const item = (v: any): Item => {
+const summary = (account: boolean) => (v: any): Summary => ({ ...common(v), mine: must(v.mine, flag) && account });
+const item = (account: boolean) => (v: any): Item => {
   let manifest: Manifest;
   try {
     manifest = readManifest(JSON.stringify(v.manifest));
   } catch {
     throw new Unread();
   }
-  return { ...summary(v), files: manifest.files, repositoryPath: must(v.repositoryPath ?? null, textOrNull) };
+  const about = summary(account)(v);
+  // Only the owner sees the place. From anybody else it would be the server that chooses where files go
+  return { ...about, files: manifest.files, repositoryPath: about.mine ? must(v.repositoryPath ?? null, textOrNull) : null };
 };
 const collection = (v: any): Collection => ({
-  id: must(v.id, isId), name: must(v.name, text), personal: must(v.personal, flag), public: must(v.visibility, text) === "public", mine: v.mine === undefined || must(v.mine, flag),
+  id: must(v.id, isId), name: named(v.name), personal: must(v.personal, flag), public: must(v.visibility, text) === "public", mine: v.mine === undefined || must(v.mine, flag),
 });
 
 const PAGES = 30;
 
 export class Api {
-  constructor(readonly connection: Connection) {}
+  private readonly item_: (v: any) => Item;
+  constructor(readonly connection: Connection) { this.item_ = item(connection.isAccount); }
 
   private read<T>(body: unknown, reader: (v: any) => T): T {
     try {
@@ -92,20 +100,20 @@ export class Api {
       : { actor: must(v.actor, (x): x is "read_link" => x === "read_link"), collectionId: must(v.readLink.collectionId, isId), expiresAt: must(v.readLink.expiresAt, time) });
   }
   async item(id: string): Promise<Item> {
-    const got = await this.get(`/items/${this.id(id)}`, item);
+    const got = await this.get(`/items/${this.id(id)}`, this.item_);
     if (got.id !== id) throw new Problem("answer_refused", line`${this.connection.origin} sent another item than ${id}.`);
     return got;
   }
   items(filter: { collection?: string; q?: string; kind?: Kind }, most?: number): Promise<Summary[]> {
-    return this.all("/items", { ...filter, ...(filter.collection !== undefined && { collection: this.id(filter.collection) }) }, summary, most);
+    return this.all("/items", { ...filter, ...(filter.collection !== undefined && { collection: this.id(filter.collection) }) }, summary(this.connection.isAccount), most);
   }
   publicItems(filter: { q?: string; kind?: Kind }, most: number): Promise<PublicSummary[]> {
-    return this.all("/public/items", filter, (v) => ({ ...common(v), collectionName: must(v.collectionName, text) }), most);
+    return this.all("/public/items", filter, (v) => ({ ...common(v), collectionName: named(v.collectionName) }), most);
   }
   collections(): Promise<Collection[]> { return this.all("/collections", {}, collection); }
   collection(id: string): Promise<Collection> { return this.get(`/collections/${this.id(id)}`, collection); }
 
-  /** The current version: what the server says about it, and the files. Nobody gets files that were not checked against the manifest. */
+  /** The current version: what the server says about it, and the files. Nobody gets files that were not checked against the manifest and the rules of the kind. */
   async version(id: string): Promise<{ item: Item; files: FileContent[] }> {
     for (let tries = 0; ; tries++) {
       const about = await this.item(id);
@@ -116,6 +124,8 @@ export class Api {
       if (manifestText(manifestOf(files)) !== manifestText({ format: 1, files: about.files })) {
         throw new Problem("download_refused", line`The files of ${about.name} (${id}) are not the ones that the server lists. Nothing was used. Try again, and tell the operator of ${this.connection.origin} when it stays.`);
       }
+      // An import keeps old versions that break these rules, but never as the current one
+      ruled(about.name, () => checkKind(about.kind, files));
       return { item: about, files };
     }
   }
@@ -127,7 +137,7 @@ export class Api {
     return form;
   }
   create(meta: { collectionId: string; kind: Kind; name?: string; description?: string; repositoryPath?: string; note?: string }, files: FileContent[]): Promise<Item> {
-    return this.write("/items", { method: "POST", form: this.form(meta, files) }, item);
+    return this.write("/items", { method: "POST", form: this.form(meta, files) }, this.item_);
   }
   /**
    * Saves files on top of a version. `wanted` is the whole version that has to
@@ -140,7 +150,7 @@ export class Api {
     let saved: { item: Item; created: boolean };
     for (let tries = 0; ; tries++) {
       try {
-        saved = await this.write(`/items/${this.id(id)}/versions`, { method: "POST", form: this.form({ ...base, ...rest }, files) }, (v) => ({ item: item(v.item), created: must(v.created, flag) }));
+        saved = await this.write(`/items/${this.id(id)}/versions`, { method: "POST", form: this.form({ ...base, ...rest }, files) }, (v) => ({ item: this.item_(v.item), created: must(v.created, flag) }));
         break;
       } catch (error) {
         if (isProblem(error, "network") && tries < 2) continue;
@@ -155,7 +165,7 @@ export class Api {
     return saved;
   }
   async update(id: string, change: { baseUpdatedAt: string; name?: string; description?: string }): Promise<Item> {
-    return this.write(`/items/${this.id(id)}`, { method: "PATCH", json: change }, item);
+    return this.write(`/items/${this.id(id)}`, { method: "PATCH", json: change }, this.item_);
   }
   private async write<T>(path: string, ask: Parameters<Connection["ask"]>[1], reader: (v: any) => T): Promise<T> {
     return this.read((await this.connection.ask(`/api/v2${path}`, ask)).body, reader);

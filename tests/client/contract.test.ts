@@ -6,7 +6,9 @@ import { describe, expect, it } from "vitest";
 import client from "../../spec/client.json";
 import installPaths from "../../spec/install-paths.json";
 import tracking from "../../spec/tracking.json";
-import { AGENTS, manifestOf, whatOf, type FileContent } from "../../packages/core/src";
+import types from "../../spec/migration/types.json";
+import { importedFile, type OldType } from "@/server/import/rules";
+import { AGENTS, kindRule, manifestOf, whatOf, type FileContent } from "../../packages/core/src";
 import { isId, type Item } from "../../packages/client/src/api";
 import { moveOf, oldChecksum, readOldTracking } from "../../packages/client/src/old";
 import { proposePlace, Workspace } from "../../packages/client/src/places";
@@ -74,7 +76,32 @@ describe("tracking.json", () => {
   });
 });
 
+describe("migration/types.json", () => {
+  const { types: known, fitExamples, fitExamplesItemId } = types;
+  it.each(fitExamples as any[])("an owner can still get an imported $type from $oldPath", (c) => expect(kindRule(c.kind, [file(c.file, c.text)])).toBeNull());
+  it("and any type with any text", () => {
+    for (const type of Object.keys(known)) for (const text of ["", "x", "{", "---\nname: a\n---\n", "---\nname: a\ndescription: b\n---\n", '{"mcpServers":{}}']) for (const path of [null, "a.md", "x/a.toml", ".mcp.json", ".claude/agents/a.md", "../a"]) {
+      const { kind, file: name } = importedFile(type as OldType, text, path, fitExamplesItemId);
+      expect(kindRule(kind, [file(name, text)]), `${type} ${path} ${text}`).toBeNull();
+    }
+  });
+});
+
 describe("install-paths.json", () => {
+  it("takes no place outside of the folders of a person", () => {
+    const base_ = fs.realpathSync.native(fs.mkdtempSync(join(tmpdir(), "lynxp-places-")));
+    try {
+      put(base_, { "outside/SKILL.md": "x", "home/x": "" });
+      const home = join(base_, "home");
+      const ws = Workspace.open(home, true, { HOME: home, USERPROFILE: home }, "linux");
+      for (const typed of ["~/../outside", "~/a/../../outside", "../outside", "%APPDATA%/x"]) {
+        expect(ws.target(typed), typed).toBeNull();
+        expect(() => check({ cwd: home, user: true, what: [typed] }, { HOME: home, USERPROFILE: home }, "linux"), typed).toThrow(/lies outside/);
+      }
+    } finally {
+      fs.rmSync(base_, { recursive: true, force: true });
+    }
+  });
   it("finds what lies in the folders of a person on Windows, under one name each", () => {
     const home = fs.realpathSync.native(fs.mkdtempSync(join(tmpdir(), "lynxp-places-")));
     try {

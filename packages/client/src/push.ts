@@ -1,5 +1,5 @@
 import { posix } from "node:path";
-import { asText, checkKind, editFiles, frontmatter, kindRule, mayInstall, pathKey, type FileContent, type FileEntry, type Kind } from "../../core/src";
+import { asText, checkKind, editFiles, frontmatter, holdsSecret, kindRule, mayInstall, pathKey, type FileContent, type FileEntry, type Kind } from "../../core/src";
 import { isId, type Collection, type Item, type Summary } from "./api";
 import { sha256 } from "./files";
 import type { Context } from "./login";
@@ -211,11 +211,12 @@ class Push {
     if (entry.unconfirmed) question.need(line`  It was linked by version 4. This is the first push from that link.`, line`Run this command in a terminal once, because a link of version 4 needs a yes.`, true);
     if (gone.length) question.need(line`  Gone here, and gone from the new version: ${fileList(gone)}.`, line`To delete files from the item, use --yes.`);
     this.secrets(question, findings);
+    const added = send.filter((f) => !old.has(f.path) && !renamed.some((path) => pathKey(path) === pathKey(f.path)));
     const [replaces, deletes] = [plans.flatMap((p) => p.replaces), plans.flatMap((p) => p.deletes)];
     if (replaces.length) question.need(line`  After that, this replaces your own files in the other copies: ${listed(replaces)}.`, line`To replace files in the other copies, use --yes.`);
     if (deletes.length) question.need(line`  After that, this deletes in the other copies: ${listed(deletes)}.`, line`To delete files in the other copies, use --yes.`);
     this.leftOut(copy);
-    await question.settle(work, isSent ? line`Save it?` : line`Bring the other copies up to date?`, about, options.yes);
+    await question.settle(work, isSent ? line`Save it?` : line`Bring the other copies up to date?`, about, options.yes, added.length ? [line`New in ${titleOf(item)}, from ${copy.target}:`, ...describe(item.kind, added).lines] : []);
 
     const main = send.find((f) => old.has(f.path) && (f.path === "SKILL.md" || item.kind === "agent"));
     const before = main && headOf((await api.version(item.id)).files.find((f) => f.path === main.path) ?? main);
@@ -297,7 +298,8 @@ class Push {
     if (twin) question.need(line`  ${collection.name} has an item called ${name} already (${twin.id}). To save on top of it, use --item ${twin.id}.`, line`To make a second item with the same name, use --yes. To save on top of the one that is there, use --item ${twin.id}.`);
     this.secrets(question, findings);
     this.leftOut(copy);
-    if (!options.yes) await question.settle(work, line`Save it as a new item?`, [line`${name} (${kind}), from ${target} to the collection ${collection.name} on ${session.origin}:`, ...lines]);
+    const about = [line`${name} (${kind}), from ${target} to the collection ${collection.name} on ${session.origin}:`, ...lines];
+    await question.settle(work, line`Save it as a new item?`, about, options.yes, about);
     const folder = posix.dirname(target).replace(/^~\/?/, "").replace(/^\.$/, "");
     const placed = kind !== "skill" && mayInstall("project", kind, posix.join(folder, files[0].path)) ? { repositoryPath: folder } : {};
     let item: Item;
@@ -360,6 +362,9 @@ class Push {
   private secrets(question: Question, findings: { path: string; line: number | null; fact: string }[]): void {
     const found = findings.filter((f) => f.fact === "secret_like_text");
     if (found.length) question.need(line`  ${count(found.length, "line looks", "lines look")} like a secret: ${fileList(found.map((f) => `${f.path}:${f.line}`))}.`, line`When the text is no secret, use --yes.`);
+    const names = findings.filter((f) => f.fact === "secret_file_name");
+    if (names.length) question.need(line`  ${count(names.length, "file has a name", "files have names")} that mostly ${names.length === 1 ? "stands" : "stand"} for passwords or keys: ${fileList(names.map((f) => f.path))}.`, line`When everyone who reads the item may have ${names.length === 1 ? "that file" : "those files"}, use --yes. If not, take ${names.length === 1 ? "it" : "them"} out of the folder.`);
+    if (this.options.note !== undefined && holdsSecret(this.options.note)) question.need(line`  The note looks like a secret.`, line`When the note is no secret, use --yes.`);
   }
   private leftOut(copy: Copy): void {
     if (copy.junk.length) this.work.tell(line`Left out, because the system or git made them: ${fileList(copy.junk.map((p) => `${copy.target}/${p}`))}.`);

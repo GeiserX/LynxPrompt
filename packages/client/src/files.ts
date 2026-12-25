@@ -47,8 +47,10 @@ export class Root {
   private split(path: string): { prefix: string; base: string; inside: string } {
     const prefix = /^(~|%APPDATA%)\//.exec(path)?.[0] ?? "";
     const base = this.bases.get(prefix);
-    if (base === undefined) throw new Problem("no_place", line`${path} is not a place in this folder.`);
-    return { prefix, base, inside: path.slice(prefix.length) };
+    const inside = path.slice(prefix.length);
+    // `join` would take a dot segment as a way out
+    if (base === undefined || inside.split(sep === "/" ? "/" : /[\\/]/).some((part) => ["", ".", ".."].includes(part))) throw new Problem("no_place", line`${path} is not a place in this folder.`);
+    return { prefix, base, inside };
   }
   /** The project, or the home folder. */
   get folder(): string { return [...this.bases.values()][0]; }

@@ -64,10 +64,14 @@ function saved(settings: Settings, origin: string): [string | null, From] {
   return old ? [old, "version 4"] : [null, "settings"];
 }
 
+/** Every login of a server that this machine has, in the files of this version and of version 4. */
+const tokensOf = (settings: Settings, origin: string) => new Set([settings.logins().logins[origin]?.token, settings.old().logins.get(origin)].filter(isToken));
+
 /** A share link names a server and holds its own credential. Both are for one command and are not saved. */
 export async function openLink(context: Context, address: string): Promise<Session | null> {
-  const match = /^(https?:\/\/[^/?#\s]+)\/share\/?#(lpr_[0-9a-f]{64})$/.exec(address);
-  if (!match) return null;
+  const match = /^(https?:\/\/[^/?#\s]+)\/share\/?#(lpr_[0-9a-f]{64})$/i.exec(address);
+  // The scheme has no case, and a secret has one
+  if (!match || match[2] !== match[2].toLowerCase()) return null;
   const origin = await confirmed(context, match[1]);
   return { origin, token: match[2], from: "link", api: connect(context, origin, match[2]) };
 }
@@ -82,7 +86,8 @@ export async function login(context: Context, options: LoginOptions = {}): Promi
   if (options.collection !== undefined && !isId(options.collection)) throw new Problem("bad_id", line`${options.collection} is not the id of a collection.`);
   const current = settings.logins();
   const origin = await confirmed(context, options.server ?? (env.LYNXPROMPT_API_URL?.trim() || current.server || settings.old().server || OFFICIAL));
-  const [before] = saved(settings, origin);
+  // Both files can hold a login of this server
+  const before = tokensOf(settings, origin);
 
   const verifier = randomBytes(48).toString("base64url");
   const api = connect(context, origin, null);
@@ -97,7 +102,7 @@ export async function login(context: Context, options: LoginOptions = {}): Promi
     },
   })).body;
   const ends = Date.parse(answer?.expiresAt);
-  if (!isId(answer?.loginId) || !/^[A-Z0-9]{8}$/.test(answer.code) || !(answer.intervalSeconds >= 0 && answer.intervalSeconds <= 60) || Number.isNaN(ends)) {
+  if (!isId(answer?.loginId) || typeof answer.code !== "string" || !/^[A-Z0-9]{8}$/.test(answer.code) || typeof answer.intervalSeconds !== "number" || !(answer.intervalSeconds >= 0 && answer.intervalSeconds <= 60) || typeof answer.expiresAt !== "string" || Number.isNaN(ends)) {
     throw new Problem("answer_refused", line`${origin} sent an answer that this client does not understand. Check that the client and the server are up to date.`);
   }
   const page = `${origin}/signin?cli=${answer.loginId}`;
@@ -139,9 +144,9 @@ export async function login(context: Context, options: LoginOptions = {}): Promi
     await revoke(connect(context, origin, fresh.token)).catch(() => {});
     throw error;
   }
-  if (before && before !== fresh.token) {
-    // The new login works already, so an old one that stays is worth a line and no failure
-    await revoke(connect(context, origin, before)).catch(() => ui.tell(line`The login that this machine had before could not be revoked. Look at ${origin}/settings.`));
+  for (const old of before) if (old !== fresh.token) {
+    // The new login is saved already, so an old one that stays is worth a line and no failure
+    await revoke(connect(context, origin, old)).catch(() => ui.tell(line`An older login of this machine could not be revoked. Look at ${origin}/settings.`));
   }
   if (settings.old().logins.has(origin)) {
     try {
@@ -176,8 +181,7 @@ export async function logout(context: Context, options: { local?: boolean } = {}
   const { origin } = session;
   if (session.from === "environment") throw new Problem("settings", line`The login comes from LYNXPROMPT_TOKEN. Remove the variable, and revoke the token at ${origin}/settings.`);
   if (!session.token) throw new Problem("no_login", line`This machine has no login for ${origin}. Nothing was changed.`);
-  // Both files can hold a login of this server
-  const tokens = new Set([settings.logins().logins[origin]?.token, settings.old().logins.get(origin)].filter(isToken));
+  const tokens = tokensOf(settings, origin);
   let revoked = true;
   for (const token of tokens) {
     try {

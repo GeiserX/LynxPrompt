@@ -118,6 +118,15 @@ describe("the file writer", () => {
     expect(get(project, "agents.md")).toBe("mine");
   });
 
+  it("stays below its folder, whatever a path says", () => {
+    const home = Root.user(project);
+    for (const path of ["~/../outside/SKILL.md", "~/a/../../outside/SKILL.md", "~/./a", "~//a", "~/"]) {
+      expect([code(() => home.read(path)), code(() => home.write([write(path, "x", "outside")])), code(() => home.list(path))], path).toEqual(["no_place", "no_place", "no_place"]);
+    }
+    expect(code(() => root.read("../outside/SKILL.md"))).toBe("no_place");
+    expect(get(outside, "SKILL.md")).toBe("outside");
+  });
+
   it("takes no short name that Windows gives to a folder", () => {
     // LONGFO~1 and longfolder are one folder there, and the rules know only one of the names
     put(project, { "LONGFO~1/AGENTS.md": "mine" });

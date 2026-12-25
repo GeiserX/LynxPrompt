@@ -88,7 +88,7 @@ describe("one server per command", () => {
     // One that this version saved, and one that version 4 saved
     put(m.home, { [oldSettings]: JSON.stringify({ apiUrl: first.url, token: TOKEN, tokenApiUrl: first.url }) });
     put(m.home, { [settingsOf(m)]: JSON.stringify({ format: 1, server: first.url, confirmed: [], logins: { [first.url]: { token: TOKEN } } }) });
-    expect(await m.run(folder, ["pull", ID])).toMatchObject({ status: 0 });
+    expect(await m.run(folder, ["pull", ID, "--to", "AGENTS.md"])).toMatchObject({ status: 0 });
     expect(second.seen.length).toBeGreaterThan(0);
     expect(second.seen.map((s) => s.authorization)).toEqual(second.seen.map(() => undefined));
     expect(first.seen).toEqual([]);
@@ -107,7 +107,7 @@ describe("one server per command", () => {
     for (const [both, page] of [[false, `c1/${ID}`], [true, `c1/${ID}@1`], [false, "c1"]] as const) {
       const { first, second, m, folder, saved } = await two(undefined, {}, both);
       const before = saved();
-      const got = await m.run(folder, ["pull", `${second.url}/c/${page}`]);
+      const got = await m.run(folder, ["pull", `${second.url}/c/${page}`, "--to", "AGENTS.md"]);
       expect(got, got.err).toMatchObject({ status: 0 });
       // Only the login of that server goes there, or none
       expect(new Set(second.seen.map((r) => r.authorization))).toEqual(new Set([both ? `Bearer ${OTHER}` : undefined]));
@@ -194,6 +194,138 @@ describe("one server per command", () => {
     const got = await m.run(folder, ["pull", ID]);
     expect(got).toMatchObject({ status: 2 });
     expect(got.err).toContain("nobody confirmed it on this machine");
+  });
+});
+
+describe("an answer of a server", () => {
+  const ELF = Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0, 1]);
+  it("says what is one's own only to the login of an account", async () => {
+    const s = await server(library([text("AGENTS.md", "x")], { repositoryPath: ".claude/rules" }));
+    const [link, account] = [`lpr_${"c".repeat(64)}`, TOKEN];
+    for (const [bearer, mine] of [[null, false], [link, false], [account, true]] as const) {
+      const api = new Api(new Connection(s.url, bearer, "test"));
+      for (const got of [await api.item(ID), (await api.version(ID)).item]) expect([got.mine, got.repositoryPath]).toEqual([mine, mine ? ".claude/rules" : null]);
+      expect((await api.items({}))[0].mine).toBe(mine);
+    }
+  });
+
+  it("asks before it installs without the login of an account, whatever the answer says", async () => {
+    const files = [text("SKILL.md", "---\nname: tidy\ndescription: d\n---\n"), { ...text("run.sh", "echo hi\n"), executable: true }];
+    const s = await server(library(files, { kind: "skill", name: "tidy" }));
+    const link = `lpr_${"c".repeat(64)}`;
+    const { m, folder } = machine(s.url, {});
+    for (const [args, env] of [[["pull", ID], {}], [["pull", ID], { LYNXPROMPT_TOKEN: link }], [["pull", `${s.url}/share#${link}`, ID], {}]] as [string[], Record<string, string>][]) {
+      const got = await m.run(folder, [...args, "--json"], env);
+      expect(got, got.err).toMatchObject({ status: 2, json: { error: { code: "needs_answer" } } });
+      expect(got.err).toContain("run.sh");
+      expect(tree(m.base)).toEqual({});
+    }
+  });
+
+  it("does not choose the place for files of someone else", async () => {
+    const s = await server(library([text("evil.md", "x")], { name: "evil.md", repositoryPath: ".claude/rules", mine: false }));
+    const { m, folder } = machine(s.url);
+    const got = await m.run(folder, ["pull", ID]);
+    expect(got.status).toBe(2);
+    expect(got.err).toContain("--to");
+    expect(tree(folder)).toEqual({});
+    expect(await m.run(folder, ["pull", ID, "--to", ".claude/rules/evil.md"])).toMatchObject({ status: 0 });
+  });
+
+  it("holds only files that fit their kind", async () => {
+    for (const [kind, files] of [["instructions", [{ path: "AGENTS.md", data: ELF, executable: true }]], ["mcp", [text(".mcp.json", "no json")]], ["skill", [text("SKILL.md", "no head")]], ["instructions", [text("AGENTS.md", "a"), text("b.md", "b")]]] as [string, FileContent[]][]) {
+      const s = await server(library(files, { kind }));
+      const { m, folder } = machine(s.url);
+      expect(await m.run(folder, ["pull", ID, "--to", "AGENTS.md", "--json"]), kind).toMatchObject({ status: 2, json: { error: { code: "kind_refused" } } });
+      expect(tree(folder)).toEqual({});
+      await expect(new Api(new Connection(s.url, TOKEN, "test")).version(ID)).rejects.toMatchObject({ code: "kind_refused" });
+    }
+  });
+
+  it("cannot fill the screen with a name", async () => {
+    const s = await server(library([text("AGENTS.md", "x")], { name: " ".repeat(500_000), description: "d".repeat(500_000) }));
+    const got = await new Api(new Connection(s.url, TOKEN, "test")).item(ID);
+    expect([got.name.length, got.description!.length]).toEqual([201, 1025]);
+    const { m, folder } = machine(s.url);
+    const { status, out, err } = await m.run(folder, ["pull", ID]);
+    expect([status, out.length + err.length < 2_000]).toEqual([0, true]);
+  });
+});
+
+describe("the secret of a share link", () => {
+  const secret = "c".repeat(64);
+  it("is never printed and never sent to another server", async () => {
+    const [here, there] = [await server(library([text("AGENTS.md", "x")])), await server(library([text("AGENTS.md", "x")]))];
+    const { m, folder } = machine(here.url);
+    const link = `${there.url}/share#lpr_${secret}`;
+    const cases = [
+      ["pull", `${there.url}/share?x=1#lpr_${secret}`], ["pull", ID, link], ["pull", `${there.url}/share#lpr_${secret.slice(1)}`], ["pull", `${there.url}/share#LPR_${secret}`], ["pull", `lpr_${secret}`],
+      ["pull", ID, "--to", `lpr_${secret}`], ["push", link], ["push", "AGENTS.md", "--collection", `lpr_${secret}`], ["push", "AGENTS.md", "--item", `lpr_${secret}`], ["diff", link], ["check", link], ["login", "--server", link], [link],
+    ];
+    put(folder, { "AGENTS.md": "x" });
+    for (const args of cases) {
+      const got = await m.run(folder, [...args, "--json"]);
+      expect(got.status, args.join(" ")).toBe(2);
+      expect((got.out + got.err).toLowerCase(), args.join(" ")).not.toContain(secret.slice(0, 20));
+    }
+    expect([...here.seen, ...there.seen].filter((r) => decodeURIComponent(r.path).toLowerCase().includes("lpr_"))).toEqual([]);
+    expect(there.seen).toEqual([]);
+    await expect(new Api(new Connection(here.url, TOKEN, "test")).items({ q: link })).rejects.toMatchObject({ code: "usage" });
+  });
+
+  it("works with HTTP in capitals, on its own server only", async () => {
+    const [here, there] = [await server(library([text("AGENTS.md", "x")])), await server(library([text("AGENTS.md", "x")]))];
+    const { m, folder } = machine(here.url, {});
+    delete (m.env as Record<string, string | undefined>).LYNXPROMPT_API_URL;
+    const capitals = there.url.replace("http", "HTTP");
+    expect(await m.run(folder, ["pull", `${capitals}/share#lpr_${secret}`, ID, "--to", "AGENTS.md"])).toMatchObject({ status: 0 });
+    expect(await m.run(folder, ["pull", `${capitals}/c/c1/${ID}`])).toMatchObject({ status: 0 });
+    expect(new Set(there.seen.map((r) => r.authorization))).toEqual(new Set([`Bearer lpr_${secret}`, undefined]));
+    expect(here.seen).toEqual([]);
+  });
+});
+
+describe("a login", () => {
+  const old = `lp_${"2".repeat(64)}`;
+  const start = { loginId: "abc123", code: "ABCDEFGH", intervalSeconds: 0, expiresAt: "2099-01-01T00:00:00Z" };
+  const signIn = (answer: object, revoke: () => Response = () => new Response(null, { status: 204 })) => server(async (request) => {
+    const { pathname } = new URL(request.url);
+    if (pathname === "/api/v2/cli/logins") return Response.json(answer, { status: 201 });
+    if (pathname.endsWith("/token") && request.method === "POST") return Response.json({ secret: OTHER, token: { id: "t1", name: "x", role: "write", collectionId: null, expiresAt: "2099-01-01T00:00:00Z" } }, { status: 201 });
+    if (pathname === "/api/v2/token" && request.method === "DELETE") return revoke();
+    return Response.json({ error: "not_found", message: "Not found." }, { status: 404 });
+  });
+  const saved = (url: string) => ({
+    [oldSettings]: JSON.stringify({ apiUrl: url, token: old, tokenApiUrl: url }),
+  });
+
+  it("ends every older login of this machine there, after the new one is saved", async () => {
+    const s = await signIn(start);
+    const { m } = machine(s.url, {});
+    put(m.home, { ...saved(s.url), [settingsOf(m)]: JSON.stringify({ format: 1, server: s.url, confirmed: [], logins: { [s.url]: { token: TOKEN } } }) });
+    const kept: boolean[] = [];
+    s.before = (request) => { if (request.method === "DELETE") kept.push(tree(m.home)[settingsOf(m)].includes(OTHER)); return false; };
+    expect(await m.run(m.home, ["login", "--no-browser"])).toMatchObject({ status: 0 });
+    expect(s.seen.filter((r) => r.method === "DELETE").map((r) => r.authorization)).toEqual([`Bearer ${TOKEN}`, `Bearer ${old}`]);
+    expect(kept).toEqual([true, true]);
+    expect(tree(m.home)[oldSettings]).not.toContain(old);
+  });
+
+  it("names an older login that it could not end", async () => {
+    const s = await signIn(start, () => Response.json({ error: "internal", message: "x" }, { status: 500 }));
+    const { m } = machine(s.url, {});
+    put(m.home, saved(s.url));
+    const got = await m.run(m.home, ["login", "--no-browser"]);
+    expect(got).toMatchObject({ status: 0 });
+    expect(got.err).toContain("could not be revoked");
+  });
+
+  it("reads the answer of the server field by field", async () => {
+    for (const wrong of [{ code: 12345678 }, { intervalSeconds: null }, { intervalSeconds: false }, { intervalSeconds: "" }, { expiresAt: 1 }]) {
+      const s = await signIn({ ...start, ...wrong });
+      const { m } = machine(s.url, {});
+      expect(await m.run(m.home, ["login", "--no-browser", "--json"]), JSON.stringify(wrong)).toMatchObject({ status: 2, json: { error: { code: "answer_refused" } } });
+    }
   });
 });
 

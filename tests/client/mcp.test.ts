@@ -77,6 +77,12 @@ describe.skipIf(!base)("lynxp mcp", () => {
       expect(await change({ baseVersion: 1 })).toMatchObject({ failed: false, value: { version: 2 } });
       expect(await change({ baseVersion: 1, files: [{ path: "AGENTS.md", text: "Three\n" }] })).toMatchObject({ failed: true, value: { error: "version_conflict", details: { currentVersion: 2 } } });
       expect(await change({ baseVersion: 2, files: [{ path: "AGENTS.md", text: `ghp_${"a".repeat(36)}\n` }] })).toMatchObject({ failed: true, value: { error: "secret_like_text" } });
+      const secret = `ghp_${"a".repeat(36)}`;
+      expect(await change({ baseVersion: 2, note: `for ${secret}` })).toMatchObject({ failed: true, value: { error: "secret_like_text" } });
+      const folder = (more: object, note?: string) => client.callTool({ name: "save_item", arguments: { kind: "skill", files: [{ path: "SKILL.md", text: "---\nname: b\ndescription: d\n---\n" }, more], ...(note && { note }) } }).then(read);
+      expect(await folder({ path: "blob.txt", text: `\0${secret}` })).toMatchObject({ failed: true, value: { error: "usage" } });
+      expect(await folder({ path: ".env", text: "A=1\n" })).toMatchObject({ failed: true, value: { error: "secret_like_text" } });
+      expect(await folder({ path: `${secret}.md`, text: "x" })).toMatchObject({ failed: true, value: { error: "secret_like_text" } });
       expect(read(await client.callTool({ name: "save_item", arguments: { kind: "instructions", collectionId: open, files: [{ path: "AGENTS.md", text: "x" }] } }))).toMatchObject({ failed: true, value: { error: "not_found" } });
       expect((await call(me.session, "GET", `/items/${made.id}`)).body.version).toBe(2);
       await client.close();

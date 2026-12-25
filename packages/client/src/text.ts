@@ -8,21 +8,30 @@ export type Line = string & { readonly visible: true };
 
 const UNSEEN = new RegExp(`\\p{Cc}|${HIDDEN.source}`, "gu");
 
-/** Control and hidden characters as `\u{hex}`. A normal space stays. */
-export const visible = (text: string): Line => text.replace(UNSEEN, (c) => `\\u{${c.codePointAt(0)!.toString(16)}}`) as Line;
+/** What gives access: the secret of a token, or of a share link. Also one that was cut or typed in capitals. */
+const SECRET = /(?<![a-z])(lpr?_)[0-9a-f]{16,}[0-9a-z]*/gi;
+export const holdsAccess = (text: string): boolean => text.search(SECRET) >= 0;
+const redacted = (text: string): string => text.replace(SECRET, "$1…");
+
+/** Control and hidden characters as `\u{hex}`, and no secret of a token or link. A normal space stays. */
+export const visible = (text: string): Line => redacted(text).replace(UNSEEN, (c) => `\\u{${c.codePointAt(0)!.toString(16)}}`) as Line;
 
 /** Breaks up what a CI log reads as a command. */
-export const forCi = (text: string): string => text.replace(/:(?=:)/g, ": ").replaceAll("##[", "## [");
+export const forCi = (text: string): string => text.replace(/:(?=:)/g, ": ").replace(/##(?=[a-z]*\[)/gi, "## ");
 
 /** A line with every value in it made visible. */
 export const line = (parts: TemplateStringsArray, ...values: (string | number)[]): Line =>
   parts.reduce((out, part, i) => out + visible(String(values[i - 1])) + part) as Line;
 
-/** JSON that a terminal, a pipe and a CI log can take. It parses to the same value. */
-export const json = (value: unknown, ci: boolean): string => {
-  const text = JSON.stringify(value, null, 2).replace(/(?!\n)./gsu, (c) =>
+/**
+ * JSON that a terminal, a pipe and a CI log can take. It parses to the same
+ * value, but for the secrets of tokens and links. `whole` keeps those too.
+ */
+export const json = (value: unknown, ci: boolean, whole = false): string => {
+  const all = JSON.stringify(value, null, 2);
+  const text = (whole ? all : redacted(all)).replace(/(?!\n)./gsu, (c) =>
     c.match(UNSEEN) ? [...c].flatMap((x) => Array.from({ length: x.length }, (_, i) => `\\u${x.charCodeAt(i).toString(16).padStart(4, "0")}`)).join("") : c);
-  return ci ? text.replaceAll("::", ":\\u003a").replaceAll("##[", "##\\u005b") : text;
+  return ci ? text.replaceAll("::", ":\\u003a").replace(/##([a-z]*)\[/gi, "##$1\\u005b") : text;
 };
 
 export const listed = (items: readonly string[]): Line => items.map(visible).join(", ") as Line;

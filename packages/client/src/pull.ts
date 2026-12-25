@@ -7,7 +7,7 @@ import { samePlace } from "./places";
 import { Changes, planAt } from "./plan";
 import { isProblem, Problem } from "./problem";
 import { originOf } from "./server";
-import { count, line, listed, type Line } from "./text";
+import { count, holdsAccess, line, listed, type Line } from "./text";
 import { changeOf, clashes, consentFor, decide, localState, pathsOf, placeOf, seen, serverState, withLocal, type Entry, type Tracked } from "./tracking";
 import { fill, type Values } from "./variables";
 import { describe, fileList, oldText, orNull, Question, titleOf, Work, type Copy, type Old, type Where } from "./work";
@@ -37,6 +37,8 @@ type Job = {
 export async function pull(context: Context, options: PullOptions): Promise<Pulled[]> {
   const what = [...(options.what ?? [])];
   const link = what[0] === undefined ? null : await openLink(context, what[0]);
+  const loose = what.slice(link ? 1 : 0).find(holdsAccess);
+  if (loose !== undefined) throw new Problem("usage", line`${loose} is not a share link that can be used here. It has to be the first thing after lynxp pull, whole, in quotes and only one: https://<server>/share#lpr_….`);
   if (link) what.shift();
   // All of it before a question or a request: one command talks to one server
   const addresses = what.map(addressOf);
@@ -338,8 +340,7 @@ class Pull {
 
     for (const job of jobs) {
       const { item, targets, write, entry, named, leaves } = job;
-      // Without the login of a person nothing is theirs, whatever the server says
-      const mine = item.mine && session.token !== null && session.from !== "link";
+      const { mine } = item;
       const filled = options.values ? fill(job.files, options.values, (text) => work.tell(text)) : null;
       const files = filled ?? job.files;
       const next = item.files.map((f, i) => withLocal(f, sha256(files[i].data)));

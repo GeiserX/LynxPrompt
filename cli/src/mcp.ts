@@ -1,5 +1,5 @@
 import { createInterface } from "node:readline";
-import { asText, checkKind, editFiles, reviewOf, type FileContent } from "../../packages/core/src";
+import { asText, checkKind, editFiles, holdsSecret, reviewOf, type FileContent } from "../../packages/core/src";
 import { isId, isKind, json, line, openSession, Problem, type Api, type Context } from "../../packages/client/src";
 import { ruled } from "../../packages/client/src/problem";
 import { entriesOf } from "../../packages/client/src/work";
@@ -101,7 +101,13 @@ function tools(api: Api, signedIn: boolean, write: boolean): Tool[] {
         Array.isArray(v) && v.every((f) => typeof f === "object" && f !== null && isText(f.path) && isText(f.text) && [undefined, true, false].includes(f.executable)), "a list of files with path and text") ?? [];
       const before = id === undefined ? null : await api.version(id);
       const sent = given.map((f): FileContent => ({ path: f.path, data: Buffer.from(f.text), executable: f.executable ?? before?.files.find((b) => b.path === f.path)?.executable ?? false }));
-      const secret = reviewOf("instructions", sent, { itemId: null, version: null }).findings.find((f) => f.fact === "secret_like_text");
+      const binary = given.find((f) => f.text.includes("\0"));
+      if (binary) throw wrong(`${binary.path} holds a NUL character, so it is not text.`);
+      const { findings } = reviewOf("instructions", sent, { itemId: null, version: null });
+      const name = findings.find((f) => f.fact === "secret_file_name");
+      if (name) throw new Problem("secret_like_text", line`${name.path} is a name that mostly stands for passwords or keys, so nothing was saved. When it holds none, the person can send the file with lynxp push.`);
+      if ([note ?? "", ...given.map((f) => f.path)].some(holdsSecret)) throw new Problem("secret_like_text", line`The note or a path looks like a secret, so nothing was saved. Take it out.`);
+      const secret = findings.find((f) => f.fact === "secret_like_text");
       if (secret) throw new Problem("secret_like_text", line`${secret.path} line ${secret.line ?? 0} looks like a secret, so nothing was saved. Take it out. When it is no secret, the person can send the file with lynxp push.`);
 
       if (!before) {
@@ -171,8 +177,8 @@ export async function serveMcp(context: Context, options: { write: boolean; vers
       const known = Object.keys((tool.inputSchema as { properties: object }).properties);
       const unknown = Object.keys(input).filter((key) => !known.includes(key));
       if (unknown.length) throw wrong(`${tool.name} does not know ${unknown.join(", ")}.`);
-      // Hidden characters are escaped, so a model and its person see that they are there
-      return complete({ content: [{ type: "text", text: json(await tool.run(input), false) }], isError: false });
+      // Hidden characters are escaped, so a model and its person see that they are there. The files stay as they are
+      return complete({ content: [{ type: "text", text: json(await tool.run(input), false, true) }], isError: false });
     } catch (error) {
       if (!(error instanceof Problem)) throw error;
       return complete({ content: [{ type: "text", text: json({ error: error.code, message: error.line, details: error.details }, false) }], isError: true });

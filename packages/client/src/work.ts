@@ -209,10 +209,9 @@ export class Question {
     if (!this.without.includes(without)) this.without.push(without);
     this.firm ||= firm;
   }
-  /** With `yes`, what it agreed to is told and not asked. */
-  async settle(work: Work, ask: Line, context: Line[], yes = false): Promise<void> {
-    if (!this.without.length) return;
-    if (yes && !this.firm) return this.about.forEach((text) => work.tell(text));
+  /** With `yes`, what it agreed to is told and not asked. `anyway` is told also when there is nothing to ask. */
+  async settle(work: Work, ask: Line, context: Line[], yes = false, anyway: Line[] = []): Promise<void> {
+    if (!this.without.length || (yes && !this.firm)) return [...anyway, ...this.about].forEach((text) => work.tell(text));
     const answer = await work.context.ui.ask(ask, [...context, ...this.about]);
     if (answer) return;
     if (answer === false) throw new Problem("declined", line`Nothing was changed.`);
@@ -225,7 +224,8 @@ export function describe(kind: Kind, files: FileContent[]): { lines: Line[]; fin
   const { findings } = reviewOf(kind, files, { itemId: null, version: null });
   const FACTS: Record<string, string> = {
     script: "a script", executable: "can be executed", binary: "not text", hook: "sets a hook", mcp_command: "starts an MCP server", shell_line: "runs a shell line",
-    hidden_character: "hidden characters", secret_like_text: "looks like a secret",
+    hidden_character: "hidden characters", secret_like_text: "looks like a secret", secret_file_name: "a name that stands for passwords or keys",
+    unclear_frontmatter: "a frontmatter that other programs may read in another way",
   };
   const lines = files.map((file) => {
     const facts = [...new Set(findings.filter((f) => f.path === file.path).map((f) => f.fact))].map((fact) => {
