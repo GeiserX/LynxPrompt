@@ -20,7 +20,13 @@
       "value": 6000000,
       "unit": "bytes",
       "from": "design",
-      "note": "The whole body, multipart framing included."
+      "note": "The whole body of an upload, multipart framing included."
+    },
+    "jsonRequestBytes": {
+      "value": 500000,
+      "unit": "bytes",
+      "from": "contract",
+      "note": "The whole body of every other request. A move or a review of itemsPerUser items has room."
     },
     "storedBytesPerUser": {
       "value": 100000000,
@@ -90,7 +96,7 @@
       "value": 1200,
       "unit": "requests",
       "from": "contract",
-      "note": "API v2, per account. Requests without a live credential count per network address."
+      "note": "API v2. The browsers of an account, its tokens and each read link count apart. Requests without a live credential count per network address."
     },
     "signInsPerMinute": {
       "value": 20,
