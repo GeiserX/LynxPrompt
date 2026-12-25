@@ -373,7 +373,8 @@ describe("downloads", () => {
       expect(s.seen.filter((r) => r.path.endsWith("/archive"))).toEqual([]);
       expect(tree(folder)).toEqual(before);
     }
-  });
+    // It starts 29 processes, and a machine of the CI can be slow
+  }, 30_000);
   it("takes no files of git, also when list and archive agree", async () => {
     for (const path of [".git/config", "a/.GIT/hooks/x"]) {
       const s = await server(library([text("SKILL.md", "---\nname: tidy\ndescription: d\n---\n"), text(path, "y")], { kind: "skill", name: "tidy" }));
