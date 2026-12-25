@@ -58,9 +58,16 @@ function entrypointVariables(): Set<string> {
   return vars;
 }
 
+// The server of version 5 takes its settings from an object, which is process.env at its start.
+// The names of the keys stand in spec/sealing.json.
+const version5Settings = () => [
+  "DATA_ENCRYPTION_KEY", "DATA_ENCRYPTION_KEY_PREVIOUS",
+  ...["settings", "runtime"].flatMap((file) => [...read(`src/server/${file}.ts`).matchAll(/(?:\benv\.|need\(")([A-Z][A-Z0-9_]+)/g)].map((m) => m[1])),
+];
+
 // Every variable some code actually reads.
 function variablesRead(): Set<string> {
-  const vars = new Set([...variablesReadIn(["src", "cli/src", "prisma"]), ...entrypointVariables()]);
+  const vars = new Set([...variablesReadIn(["src", "cli/src", "prisma"]), ...entrypointVariables(), ...version5Settings()]);
   // Compose-only variables, read by docker-compose.selfhost.yml itself.
   for (const file of ["docker-compose.selfhost.yml", "docker-compose.mailpit.yml"]) {
     for (const m of read(file).matchAll(/\$\{([A-Z][A-Z0-9_]+)/g)) vars.add(m[1]);
@@ -89,13 +96,13 @@ function documented(): Map<string, string> {
 const NOT_FOR_OPERATORS = new Set([
   "NODE_ENV", // the image sets it
   "NEXT_RUNTIME", // Next.js sets it
+  "NEXT_PHASE", // Next.js sets it
   "APP_REVISION", // baked in by the image build
   "AUTH_SECRET", // fallback name for NEXTAUTH_SECRET
   "MOCK", // development switch that serves sample templates
 ]);
 
-// Read by the commands of version 5 only. The pages describe the running app,
-// which does not know them yet, so the README of the commands has them.
+// Read by version 5 only. The pages still describe 4.x, so src/server/README.md has them.
 const VERSION_5 = ["ALLOW_SIGNUP", "DATABASE_URL"];
 
 // Every variable the server reads that an operator may set.
@@ -139,6 +146,9 @@ describe("self-hosting docs", () => {
     expect(missing, "missing from the self-hosting page").toEqual([]);
     const commands = read("src/server/README.md");
     expect(VERSION_5.filter((name) => !commands.includes(`\`${name}`)), "missing from src/server/README.md").toEqual([]);
+    const settings = version5Settings();
+    expect(settings.length).toBeGreaterThan(15);
+    expect(settings.filter((name) => !commands.includes(`\`${name}\``)), "missing from src/server/README.md").toEqual([]);
   });
 
   it("reads no variable into a feature-flags constant nothing uses", () => {

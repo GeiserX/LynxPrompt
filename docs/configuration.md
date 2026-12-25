@@ -68,7 +68,7 @@ Rate limits and download counts key on the client's address, so the app needs to
 
 | Variable | Default | What it does |
 |---|---|---|
-| `TRUSTED_PROXY` | `1` | How many reverse proxies sit in front of the app. The app reads the X-Forwarded-For entry that many places from the right, the one your outermost proxy wrote; anything to its left came from the client. `cloudflare` reads CF-Connecting-IP instead; set it only when the app cannot be reached except through Cloudflare. With no proxy at all, a client can choose its own X-Forwarded-For, so put the app behind one. |
+| `TRUSTED_PROXY` | empty | How many reverse proxies sit in front of the app. The app reads the X-Forwarded-For entry that many places from the right, the one your outermost proxy wrote; anything to its left came from the client. `cloudflare` reads CF-Connecting-IP instead; set it only when the app cannot be reached except through Cloudflare. Empty means no proxy: the app uses the address of the connection. Behind a proxy, set it, or everybody shares one rate limit. |
 
 ## Features
 

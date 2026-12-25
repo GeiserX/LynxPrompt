@@ -106,11 +106,20 @@ describe("CI jobs", () => {
     expect(build.indexOf("run: npm run typecheck")).toBeLessThan(build.indexOf("run: npm run build"));
   });
 
-  it("CI Summary fails unless the tests and the type check and build pass", () => {
+  it("CI Summary fails unless the tests, the type check and build, and the image pass", () => {
     const summary = job(ci, "summary");
     expect(summary).toContain("name: CI Summary");
-    expect(summary).toContain("needs: [test, build]");
+    expect(summary).toContain("needs: [test, build, image]");
     expect(summary).toContain('"${{ needs.test.result }}" != "success"');
     expect(summary).toContain('"${{ needs.build.result }}" != "success"');
+    expect(summary).toContain('"${{ needs.image.result }}" != "success"');
+  });
+
+  it("runs the test of the image against the image it built, and cannot skip it", () => {
+    const image = job(ci, "image");
+    expect(image).toContain("tags: lynxprompt:test");
+    expect(image).toContain("IMAGE: lynxprompt:test");
+    expect(image).toContain("run: npx vitest run tests/image");
+    expect(readFileSync(resolve(process.cwd(), "tests/image/image.test.ts"), "utf8")).toContain("describe.runIf(process.env.IMAGE)");
   });
 });

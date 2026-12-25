@@ -184,7 +184,7 @@ const READS: [string, string][] = [
 // Write handlers that are not in WRITES, and why the passkey gate does not
 // apply to them. A new write route must go in one list or the other.
 const NOT_GATED: Record<string, string> = {
-  "auth/[...nextauth] POST": "NextAuth's own sign-in and sign-out",
+  "auth/[...nextauth] POST": "the sign-in of version 5, tested in tests/server",
   "auth/accept-terms POST": "a step of signing in (tested below)",
   "auth/passkey/authenticate/options POST": "proving the passkey is what verifies the session",
   "auth/passkey/authenticate/verify POST": "proving the passkey is what verifies the session",
@@ -192,20 +192,14 @@ const NOT_GATED: Record<string, string> = {
   "auth/sso/lookup POST": "runs before sign-in, with no session",
   "blueprints/[id]/download POST": "counts a download, open to visitors who are not signed in",
   "blueprints/[id]/versions POST": "reads one version's content; changes nothing",
-  "cli-auth/init POST": "starts a CLI login, before any session or token",
   "cli-auth/revoke POST": "API token only; revokes the token that calls it",
+  ...Object.fromEntries(["DELETE", "PATCH", "POST", "PUT"].map((method) => [`v2/[[...path]] ${method}`, "version 5 has no passkeys, tested in tests/server"])),
   "contact POST": "public contact form",
   "templates/[id]/download POST": "redirects to /api/blueprints, which is gated",
   "templates/[id]/favorite POST": "redirects to /api/blueprints, which is gated",
   "templates/[id] PUT": "redirects to /api/blueprints, which is gated",
   "templates/[id] DELETE": "redirects to /api/blueprints, which is gated",
   "templates POST": "redirects to /api/blueprints, which is gated",
-  "v1/blueprints/[id] PUT": "API token only; the passkey check is for browser sessions",
-  "v1/blueprints/[id] DELETE": "API token only; the passkey check is for browser sessions",
-  "v1/blueprints POST": "API token only; the passkey check is for browser sessions",
-  "v1/hierarchies/[id] PATCH": "API token only; the passkey check is for browser sessions",
-  "v1/hierarchies/[id] DELETE": "API token only; the passkey check is for browser sessions",
-  "v1/hierarchies POST": "API token only; the passkey check is for browser sessions",
 };
 
 const WRITE_METHODS = ["POST", "PUT", "PATCH", "DELETE"];

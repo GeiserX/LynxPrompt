@@ -1,4 +1,4 @@
-import type { ClientBase } from "pg";
+import { escapeIdentifier, type ClientBase } from "pg";
 import database from "../../spec/database.json";
 import sealing from "../../spec/sealing.json";
 
@@ -31,6 +31,18 @@ export function sameNames(a: string[], b: string[]): boolean {
 export const seeAllOrFail = (db: Queryable) => db.query("SET row_security = off");
 /** The error of PostgreSQL for that, and for a missing right. */
 export const mayNot = (error: unknown) => (error as { code?: string } | null)?.code === "42501";
+
+/** A database address as Prisma takes it. The driver does not know its `schema`, so that comes apart. */
+export function readAddress(address: string): { connectionString: string; schema: string } {
+  const url = new URL(address);
+  const schema = url.searchParams.get("schema") || "public";
+  url.searchParams.delete("schema");
+  return { connectionString: url.toString(), schema };
+}
+/** Every name without a schema means this one, for as long as the connection lives. */
+export async function selectSchema(db: Queryable, schema: string): Promise<void> {
+  await db.query(`SET search_path TO ${escapeIdentifier(schema)}`);
+}
 
 /** What the schema of this connection holds. */
 export async function readSchema(db: Queryable): Promise<Schema> {

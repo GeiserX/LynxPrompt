@@ -1,15 +1,5 @@
 import type { NextConfig } from "next";
 
-function getAppUrlHostname(): string | null {
-  const appUrl = process.env.APP_URL || process.env.NEXTAUTH_URL;
-  if (!appUrl) return null;
-  try {
-    return new URL(appUrl).hostname;
-  } catch {
-    return null;
-  }
-}
-
 const nextConfig: NextConfig = {
   // Enable React strict mode for highlighting potential problems
   reactStrictMode: true,
@@ -22,26 +12,8 @@ const nextConfig: NextConfig = {
   // Enable standalone output for Docker production builds
   output: "standalone",
 
-  // Optimize images from external sources
-  images: {
-    remotePatterns: [
-      {
-        protocol: "https",
-        hostname: "avatars.githubusercontent.com",
-      },
-      {
-        protocol: "https",
-        hostname: "lh3.googleusercontent.com",
-      },
-      {
-        protocol: "https",
-        hostname: "lynxprompt.com",
-      },
-      ...(getAppUrlHostname() && getAppUrlHostname() !== "lynxprompt.com" && getAppUrlHostname() !== "localhost"
-        ? [{ protocol: "https" as const, hostname: getAppUrlHostname()! }]
-        : []),
-    ],
-  },
+  // The server fetches no image and works on none: a browser loads each one as it is
+  images: { unoptimized: true },
 
   // Experimental features
   experimental: {

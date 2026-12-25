@@ -83,14 +83,14 @@ describe.runIf(base)("the import", () => {
       expect((await stopOf(settings({ ...sources, ...change }, await target()))).code).toBe("source_unreachable");
     });
 
-    it("and closes a connection whose schema it cannot use", async () => {
+    it("and closes a connection that it cannot set up", async () => {
       const closed = vi.spyOn(pg.Client.prototype, "end");
+      const query = vi.spyOn(pg.Client.prototype, "query").mockImplementationOnce(() => Promise.reject(new Error("no")));
       try {
-        const address = new URL(base!);
-        address.searchParams.set("schema", "");
-        await expect(connect(address.toString())).rejects.toMatchObject({ code: "42601" });
+        await expect(connect(base!)).rejects.toThrow("no");
         expect(closed).toHaveBeenCalledTimes(1);
       } finally {
+        query.mockRestore();
         closed.mockRestore();
       }
     });

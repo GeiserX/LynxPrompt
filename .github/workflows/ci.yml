@@ -139,6 +139,59 @@ jobs:
           NEXTAUTH_SECRET: "build-time-secret-not-used"
           NEXTAUTH_URL: "http://localhost:3000"
 
+  # The server as it ships: the image, a real PostgreSQL and a mail server.
+  image:
+    name: Image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:18.6-alpine3.23
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build the image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          push: false
+          tags: lynxprompt:test
+          cache-from: type=gha,scope=amd64
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate the Prisma client
+        run: npx prisma generate --config=prisma/prisma.config.ts
+        env:
+          DATABASE_URL: "postgresql://mock:mock@localhost:5432/mock"
+
+      - name: Test the image
+        run: npx vitest run tests/image
+        env:
+          IMAGE: lynxprompt:test
+          MIGRATE_TEST_DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/postgres"
+
   # Checks the dev deployment answers after a push. Retries ride out a short
   # blip; a dev server that stays down turns the run red. It runs only while
   # the DEV_URL repository variable names a development server (none today).
@@ -179,13 +232,14 @@ jobs:
   summary:
     name: CI Summary
     runs-on: ubuntu-latest
-    needs: [test, build]
+    needs: [test, build, image]
     if: always()
     steps:
       - name: Check results
         run: |
           if [ "${{ needs.test.result }}" != "success" ] || \
-             [ "${{ needs.build.result }}" != "success" ]; then
+             [ "${{ needs.build.result }}" != "success" ] || \
+             [ "${{ needs.image.result }}" != "success" ]; then
             echo "❌ CI failed"
             exit 1
           fi

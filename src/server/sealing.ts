@@ -15,7 +15,9 @@ export const SEALED_COLUMNS = spec.sealedColumns as SealedColumn[];
 export type Keys = { current: Buffer; previous?: Buffer };
 
 /** The keys are not usable. The message names the variable and never its value. */
-export class KeyError extends Error {}
+export class KeyError extends Error {
+  name = "KeyError";
+}
 
 /** A stored value does not open. Names the place and nothing else. */
 export class SealError extends Error {
