@@ -1,7 +1,5 @@
 # Security Policy
 
-LynxPrompt takes security seriously. We handle user data, payment information, and authentication credentials, which requires a strong security posture.
-
 ## Reporting Security Issues
 
 **Please do not report security vulnerabilities through public GitHub issues.**
@@ -24,108 +22,29 @@ We will respond within **48 hours** and work with you to understand and address 
 
 ### Supported Versions
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 2.x.x   | ✅ Current release |
-| < 2.0   | ❌ |
+| Version | Supported |
+|---|---|
+| 5.x | Yes, the newest release |
+| 4.x | No. [UPGRADING.md](UPGRADING.md) leads to version 5 |
 
-Only the latest version receives security updates. We recommend always running the latest version.
+Only the newest release gets security updates.
 
-## Security Architecture
+## How LynxPrompt protects data
 
-### Authentication & Authorization
+- **At rest.** File contents, paths and notes are sealed with AES-256-GCM before they go into the database. The key is not in the database. [spec/sealing.md](spec/sealing.md) has the format, and what stays readable, such as names, descriptions and mail addresses.
+- **Sign-in.** By a mail link, GitHub or Google. There are no passwords. A mail link opens a page, and only its button signs in.
+- **Access.** One table, [spec/access.json](spec/access.json), says who may do what. An admin sees no name and no content of an item. Somebody who may not read an item gets the same answer as for one that does not exist.
+- **Tokens.** Sessions and tokens are stored as SHA-256 hashes. A token has a role, a scope and an end.
+- **Files.** A server and a client check paths, zips and sizes against [spec/paths.json](spec/paths.json) and [spec/archive.json](spec/archive.json). A client writes only to the places in [spec/install-paths.json](spec/install-paths.json).
+- **The container.** It runs as a user without rights, with a read-only root file system, without capabilities, and with nothing but the server and the operator's commands in it. The database has no port on the machine and a network of its own.
 
-- **NextAuth.js** for authentication with multiple providers (GitHub, Google, Magic Link, Passkeys)
-- **Role-based access control** (USER, ADMIN, SUPERADMIN)
-- **Session-based authentication** with secure cookies
-- **CSRF protection** via NextAuth.js built-in mechanisms
-- **Passkeys/WebAuthn** for passwordless authentication
+## For people who run a server
 
-### Data Protection
-
-- **Separate databases** for different data types (app, users, blog, support)
-- **Encrypted connections** (TLS) for all database connections in production
-- **No plaintext passwords** - authentication via OAuth or magic links
-- **GDPR compliant** - users can request data deletion
-
-### API Security
-
-- **Rate limiting** via middleware (configurable per-endpoint)
-- **Input validation** with Zod schemas
-- **IDOR prevention** - ownership checks on all user resources
-- **No user enumeration** - consistent responses for login/signup
-
-### Infrastructure Security
-
-- **Self-hosted** - no third-party cloud providers for core services
-- **Docker containers** with non-root users and security options
-- **Reverse proxy** (Caddy) with automatic HTTPS
-- **Cloudflare** for DDoS protection and WAF
-
-## Security Best Practices
-
-### For Contributors
-
-1. **Never commit secrets** - Use environment variables
-2. **Validate all input** - Use Zod schemas for API endpoints
-3. **Check ownership** - Always verify user owns the resource they're accessing
-4. **Sanitize output** - Prevent XSS in user-generated content
-5. **Use parameterized queries** - Prisma handles this automatically
-
-### For Self-Hosters
-
-1. **Use strong secrets** - Generate with `openssl rand -base64 32`
-2. **Enable HTTPS** - Use a reverse proxy with TLS
-3. **Keep updated** - Run the latest version
-4. **Backup regularly** - Especially the users database
-5. **Monitor logs** - Watch for suspicious activity
-
-## Compliance
-
-### GDPR
-
-LynxPrompt is designed for GDPR compliance:
-
-- Physical address disclosed in privacy policy
-- Data processing based on contract and legitimate interest
-- Users can request data export and deletion
-- Cookieless analytics via self-hosted Umami
-- AEPD (Spanish DPA) complaint rights mentioned
-
-### EU Consumer Rights
-
-- 14-day withdrawal right (waived for digital content with consent)
-- Clear pricing in EUR
-- Spanish law applies (Courts of Cartagena)
-
-## Security Changelog
-
-Security-related changes are documented in releases and the main CHANGELOG.
-
-### Recent Security Improvements
-
-- Rate limiting middleware implementation
-- Sensitive data filtering in error tracking
-- Cloudflare integration for edge security
-- Turnstile integration for bot protection
+1. Keep `DATA_ENCRYPTION_KEY` apart from the backups. See [Backup and restore](docs/backup.md).
+2. Put a proxy with HTTPS in front, and set [`TRUSTED_PROXY`](docs/configuration.md#behind-a-proxy) to the right number.
+3. Make sure that nobody reaches the port of the container around the proxy.
+4. Run the newest release.
 
 ## Contact
 
-For security questions that aren't vulnerabilities, contact: security@lynxprompt.com
-
----
-
-*Last updated: December 2025*
-
-
-
-
-
-
-
-
-
-
-
-
-
+For questions about security that are not vulnerabilities: security@lynxprompt.com
