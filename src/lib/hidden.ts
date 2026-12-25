@@ -23,10 +23,3 @@ export function pieces(text: string): Piece[] {
 
 /** For a plain string, like the title of a page. */
 export const visible = (text: string) => pieces(text).map((p) => ("text" in p ? p.text : `[${p.hidden}]`)).join("");
-
-/** Each hidden character costs an element of its own. */
-export function manyHidden(text: string, most: number): boolean {
-  let n = 0;
-  for (const _ of text.matchAll(HIDDEN)) if (++n > most) return true;
-  return false;
-}

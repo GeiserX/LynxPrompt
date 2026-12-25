@@ -1,8 +1,8 @@
 import { Fragment } from "react";
 import type { Token, Tokens } from "marked";
 import { readFrontmatter } from "../../packages/core/src/kinds";
-import { manyHidden } from "@/lib/hidden";
-import { tokensOf } from "@/lib/markdown-tokens";
+import { fits } from "@/lib/room";
+import { MOST_CHARACTERS, tokensOf } from "@/lib/markdown-tokens";
 import { Lines } from "./lines";
 import { Shown } from "./text";
 
@@ -29,10 +29,15 @@ export function webAddress(href: string): string | null {
 const ADDRESS = /[\p{L}\p{N}_-]+(?:[.\u3002\uff0e\uff61][\p{L}\p{N}_-]+)+/gu;
 const wordsOf = (tokens: Token[] | undefined): string => (tokens ?? []).map((t) => ("tokens" in t && t.tokens ? wordsOf(t.tokens) : decode("text" in t ? String(t.text) : t.raw))).join("");
 
+/** As a person reads it. A percent sign can stand there for itself. */
+function readable(path: string): string {
+  try { return decodeURIComponent(path); } catch { return path; }
+}
+
 /** Where a link really leads, when its words name another place, else null. */
 export function realPlace(words: string, to: string): string | null {
   const url = new URL(to);
-  const place = url.protocol === "mailto:" ? decodeURIComponent(url.pathname) : url.host;
+  const place = url.protocol === "mailto:" ? readable(url.pathname) : url.host;
   const said = [...words.normalize("NFKC").matchAll(ADDRESS)].map(([name]) => name.toLowerCase());
   const host = place.slice(place.lastIndexOf("@") + 1).replace(/:\d+$/, "").toLowerCase();
   if (url.protocol === "mailto:") return !/[@.]/.test(words) || words.trim().replace(/^mailto:/i, "") === place ? null : place;
@@ -112,7 +117,8 @@ export function Markdown({ children }: { children: string }) {
   const head = HEAD.exec(children);
   const read = head && readFrontmatter(children);
   const values = read?.value;
-  const tokens = manyHidden(children, 5_000) ? null : tokensOf(head ? children.slice(head[0].length) : children);
+  // The header counts too: it is shown above the text
+  const tokens = children.length > MOST_CHARACTERS || !fits([children]) ? null : tokensOf(head ? children.slice(head[0].length) : children);
   if (!tokens) {
     return (
       <div className="plain-source">
