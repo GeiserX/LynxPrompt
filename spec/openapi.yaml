@@ -252,12 +252,15 @@ paths:
       summary: Revoke the token that sends this request
       description: For `logout`. A read link cannot revoke itself.
       x-access: [ token.revoke_self ]
-      x-errors: [ sign_in_required ]
+      x-errors: [ sign_in_required, origin_refused ]
       security: [ { token: [] } ]
       responses:
         "204": { description: Revoked. }
         "401":
           description: "`sign_in_required`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "403":
+          description: "`origin_refused`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         default: { $ref: "#/components/responses/Common" }
   /cli/logins:
