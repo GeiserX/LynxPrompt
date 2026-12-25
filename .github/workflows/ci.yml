@@ -187,11 +187,22 @@ jobs:
         env:
           DATABASE_URL: "postgresql://mock:mock@localhost:5432/mock"
 
-      - name: Test the image
-        run: npx vitest run tests/image
+      - name: Install the browser
+        run: npx playwright install --with-deps chromium
+
+      - name: Test the image, then the website on it
+        run: npx vitest run tests/image && npx playwright test
         env:
           IMAGE: lynxprompt:test
           MIGRATE_TEST_DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/postgres"
+
+      - name: Keep the traces of failed journeys
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright
+          path: test-results
+          retention-days: 7
 
   # Checks the dev deployment answers after a push. Retries ride out a short
   # blip; a dev server that stays down turns the run red. It runs only while
@@ -212,11 +223,11 @@ jobs:
           echo "$RESPONSE" | jq -e '.status == "ok" and .db == "connected"' > /dev/null
           echo "✅ Health endpoint OK"
 
-      - name: Public config endpoint
+      - name: Session endpoint
         run: |
-          RESPONSE=$($CURL $DEV_URL/api/config/public)
-          echo "$RESPONSE" | jq -e '.enableEmailAuth != null and .appName != null and .appUrl != null' > /dev/null
-          echo "✅ Public config endpoint OK"
+          RESPONSE=$($CURL $DEV_URL/api/auth/session)
+          echo "$RESPONSE" | jq -e 'type == "object"' > /dev/null
+          echo "✅ Session endpoint OK"
 
       - name: Homepage returns 200
         run: |
@@ -226,7 +237,7 @@ jobs:
 
       - name: Login page returns 200
         run: |
-          STATUS=$($CURL -o /dev/null -w '%{http_code}' $DEV_URL/auth/signin)
+          STATUS=$($CURL -o /dev/null -w '%{http_code}' $DEV_URL/signin)
           [ "$STATUS" = 200 ] || { echo "❌ Login page returned $STATUS"; exit 1; }
           echo "✅ Login page returns 200"
 

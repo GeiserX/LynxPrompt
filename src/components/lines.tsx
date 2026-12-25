@@ -1,0 +1,30 @@
+"use client";
+
+import { useState } from "react";
+import { count } from "@/lib/format";
+import { roomFor } from "@/lib/room";
+import { Shown } from "./text";
+
+/** The lines of a text file, with numbers. As text, never as markup. */
+export function Lines({ text, label, rest = "Download it to see the rest." }: { text: string; label: string; /** Where the person finds what does not fit here. */ rest?: string }) {
+  const end = roomFor()(text);
+  // Numbered as a finding counts them: a lone carriage return ends a line too, and stays visible
+  const lines = text.slice(0, end).replace(/\r?\n$/, "").split(/\r?\n|(?<=\r)/);
+  return (
+    <>
+      <pre className="lines" tabIndex={0} aria-label={label}>{lines.map((line, i) => <span key={i}><Shown>{line}</Shown>{"\n"}</span>)}</pre>
+      {end < text.length && <p className="body"><strong>This is only a part of the file.</strong> It goes on for {count(text.length - end, "more character")}. {rest}</p>}
+    </>
+  );
+}
+
+/** Makes what is inside only when it is opened. */
+export function Fold({ summary, open = false, children }: { summary: React.ReactNode; /** Open from the start. */ open?: boolean; children: () => React.ReactNode }) {
+  const [opened, setOpened] = useState(open);
+  return (
+    <details open={open || undefined} onToggle={(event) => { if (event.currentTarget.open) setOpened(true); }}>
+      <summary>{summary}</summary>
+      {opened && children()}
+    </details>
+  );
+}

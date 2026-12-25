@@ -94,3 +94,7 @@ blog-drafts/
 .beads/issues.jsonl
 .beads/interactions.jsonl
 .beads/events.jsonl
+
+# Playwright
+/test-results/
+/playwright-report/

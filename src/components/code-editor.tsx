@@ -1,178 +1,78 @@
 "use client";
 
-import { useRef, useMemo, useState, useCallback } from "react";
-import { GripHorizontal } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef } from "react";
+import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import { highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
+import { Compartment, EditorState } from "@codemirror/state";
+import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers } from "@codemirror/view";
+import spec from "../../spec/findings.json";
+import { codeOf } from "@/lib/hidden";
 
-interface CodeEditorProps {
-  value: string;
-  onChange: (value: string) => void;
-  placeholder?: string;
-  className?: string;
-  minHeight?: number | string;
-  maxHeight?: number;
-}
+/** The nonce of this response: the editor makes its own style sheet. */
+const nonce = () => document.querySelector<HTMLScriptElement>("script[nonce]")?.nonce ?? "";
 
-// Shared text styling to ensure pixel-perfect alignment between layers
-// Using pre (no wrap) to ensure line numbers align correctly
-const TEXT_STYLES: React.CSSProperties = {
-  fontFamily: 'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace',
-  fontSize: "14px",
-  lineHeight: "24px",
-  padding: "16px",
-  margin: 0,
-  border: "none",
-  boxSizing: "border-box",
-  whiteSpace: "pre", // No wrap - use horizontal scroll like real code editors
-  overflowX: "auto",
-  letterSpacing: "normal",
-  tabSize: 2,
-};
+/** While the bar with the save button covers the end of the editor, the line with the cursor stays above it. */
+const aboveTheBar = EditorView.scrollMargins.of((view) => {
+  const top = document.querySelector(".savebar")?.getBoundingClientRect().top ?? Infinity;
+  return top < view.dom.getBoundingClientRect().bottom ? { bottom: window.innerHeight - top } : null;
+});
 
-export function CodeEditor({
-  value,
-  onChange,
-  placeholder = "",
-  className = "",
-  minHeight: minHeightProp = 300,
-  maxHeight = 800,
-}: CodeEditorProps) {
-  // Parse minHeight - accept both numbers and strings like "300px"
-  const minHeight = typeof minHeightProp === 'string' 
-    ? parseInt(minHeightProp.replace('px', ''), 10) || 300 
-    : minHeightProp;
+/** A file keeps the line ends that it came with. When they are mixed, each `\r` stays where it is and is shown. */
+const lineEnd = (text: string) => (/\r\n/.test(text) && !/(^|[^\r])\n|\r(?!\n)/.test(text) ? "\r\n" : "\n");
+// The end of a line too, not only what is hidden inside of one
+const SPECIAL = new RegExp(`\\r|${spec.hiddenInText}`, "gu");
 
-  const containerRef = useRef<HTMLDivElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const lineNumbersRef = useRef<HTMLDivElement>(null);
-  const highlightRef = useRef<HTMLDivElement>(null);
-  const lineCount = useMemo(() => value.split("\n").length, [value]);
-  const [height, setHeight] = useState(minHeight);
-  const [isResizing, setIsResizing] = useState(false);
+type Props = { path: string; value: string; /** Shown, and closed for changes. */ frozen: boolean; onChange: (text: string) => void; onSave: () => void };
 
-  // Sync scroll between textarea, line numbers, and highlight layer
-  const handleScroll = useCallback(() => {
-    if (textareaRef.current) {
-      if (lineNumbersRef.current) {
-        lineNumbersRef.current.scrollTop = textareaRef.current.scrollTop;
-      }
-      if (highlightRef.current) {
-        highlightRef.current.scrollTop = textareaRef.current.scrollTop;
-        highlightRef.current.scrollLeft = textareaRef.current.scrollLeft;
-      }
-    }
-  }, []);
-
-  // Handle resize
-  const handleResizeStart = useCallback((e: React.MouseEvent | React.TouchEvent) => {
-    e.preventDefault();
-    setIsResizing(true);
-    
-    const startY = 'touches' in e ? e.touches[0].clientY : e.clientY;
-    const startHeight = height;
-
-    const handleMove = (moveEvent: MouseEvent | TouchEvent) => {
-      const currentY = 'touches' in moveEvent 
-        ? (moveEvent as TouchEvent).touches[0].clientY 
-        : (moveEvent as MouseEvent).clientY;
-      const delta = currentY - startY;
-      const newHeight = Math.min(maxHeight, Math.max(minHeight, startHeight + delta));
-      setHeight(newHeight);
-    };
-
-    const handleEnd = () => {
-      setIsResizing(false);
-      document.removeEventListener('mousemove', handleMove);
-      document.removeEventListener('mouseup', handleEnd);
-      document.removeEventListener('touchmove', handleMove);
-      document.removeEventListener('touchend', handleEnd);
-    };
-
-    document.addEventListener('mousemove', handleMove);
-    document.addEventListener('mouseup', handleEnd);
-    document.addEventListener('touchmove', handleMove);
-    document.addEventListener('touchend', handleEnd);
-  }, [height, minHeight, maxHeight]);
-
-  // Generate highlighted HTML - variables get amber background
-  const getHighlightedHtml = () => {
-    if (!value) return "\n"; // Need at least a newline for proper height
-    
-    return value
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(
-        /\[\[([A-Za-z_][A-Za-z0-9_]*)(?:\|[^\]]*)?\]\]/g,
-        '<mark class="bg-amber-300 dark:bg-amber-700 text-amber-900 dark:text-amber-100 rounded px-0.5">$&</mark>'
-      ) + "\n";
-  };
-
-  return (
-    <div
-      ref={containerRef}
-      className={`relative rounded-lg border bg-muted/30 overflow-hidden ${className}`}
-      style={{ height: `${height}px` }}
-    >
-      {/* Line Numbers */}
-      <div
-        ref={lineNumbersRef}
-        className="absolute left-0 top-0 w-12 bg-muted/50 border-r overflow-hidden select-none z-10"
-        style={{ height: `${height - 24}px` }} // Account for resize handle
-      >
-        <div 
-          className="text-right text-muted-foreground"
-          style={{
-            ...TEXT_STYLES,
-            paddingRight: "8px",
-          }}
-        >
-          {Array.from({ length: lineCount }, (_, i) => (
-            <div key={i + 1} style={{ height: "24px" }}>
-              {i + 1}
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Syntax Highlight Layer - shows behind textarea */}
-      <div
-        ref={highlightRef}
-        aria-hidden="true"
-        className="absolute left-12 top-0 right-0 overflow-auto pointer-events-none text-foreground"
-        style={{
-          ...TEXT_STYLES,
-          height: `${height - 24}px`, // Account for resize handle
-        }}
-        dangerouslySetInnerHTML={{ __html: getHighlightedHtml() }}
-      />
-
-      {/* Actual Textarea - transparent text, caret visible */}
-      <textarea
-        ref={textareaRef}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        onScroll={handleScroll}
-        placeholder={placeholder}
-        className="absolute left-12 top-0 right-0 resize-none bg-transparent focus:outline-none focus:ring-0 text-transparent caret-foreground selection:bg-primary/30 z-20"
-        style={{
-          ...TEXT_STYLES,
-          height: `${height - 24}px`, // Account for resize handle
-          width: "calc(100% - 3rem)",
-          overflowX: "auto",
-          overflowY: "auto",
-        }}
-        spellCheck={false}
-      />
-
-      {/* Resize Handle */}
-      <div
-        onMouseDown={handleResizeStart}
-        onTouchStart={handleResizeStart}
-        className={`absolute bottom-0 left-0 right-0 h-6 flex items-center justify-center cursor-ns-resize bg-muted/50 border-t hover:bg-muted transition-colors ${isResizing ? 'bg-muted' : ''}`}
-        title="Drag to resize"
-      >
-        <GripHorizontal className="h-4 w-4 text-muted-foreground" />
-      </div>
-    </div>
-  );
+/** One text file. The caller gives each path a `key`. A value from outside gets a new editor too, with its own undo steps. */
+export function CodeEditor({ path, value, frozen, onChange, onSave }: Props) {
+  const box = useRef<HTMLDivElement>(null);
+  const view = useRef<EditorView>(null);
+  const calls = useRef({ onChange, onSave });
+  const known = useRef(value);
+  const lock = useRef(new Compartment());
+  const isFrozen = useRef(frozen);
+  // Before the next key: a save takes what stands here, and nothing is written after it
+  useLayoutEffect(() => { calls.current = { onChange, onSave }; });
+  useLayoutEffect(() => {
+    isFrozen.current = frozen;
+    view.current?.dispatch({ effects: lock.current.reconfigure(EditorState.readOnly.of(frozen)) });
+  }, [frozen]);
+  // In the same commit as the text, so that no key comes in between
+  useLayoutEffect(() => {
+    if (view.current && known.current === value) return;
+    view.current?.destroy();
+    known.current = value;
+    const end = lineEnd(value);
+    view.current = new EditorView({
+      parent: box.current!,
+      state: EditorState.create({
+        doc: value,
+        extensions: [
+          EditorView.cspNonce.of(nonce()),
+          EditorState.lineSeparator.of(end),
+          EditorView.clipboardInputFilter.of((text) => text.replace(/\r\n?|\n/g, end)),
+          lock.current.of(EditorState.readOnly.of(isFrozen.current)),
+          lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(), drawSelection(), history(), search({ top: true }), highlightSelectionMatches(),
+          highlightSpecialChars({
+            specialChars: SPECIAL,
+            render: (code) => Object.assign(document.createElement("span"), { className: "cm-specialChar", textContent: codeOf(String.fromCodePoint(code)), title: code === 13 ? "The end of a line as Windows writes it" : "A character that is not visible" }),
+          }),
+          EditorView.lineWrapping, aboveTheBar,
+          EditorView.contentAttributes.of({ "aria-label": `Text of ${path}`, spellcheck: "false", autocapitalize: "off", autocorrect: "off" }),
+          // Tab moves on to the next control, as everywhere else. Escape first, then Tab, also leaves the search.
+          keymap.of([{ key: "Mod-s", preventDefault: true, run: () => { calls.current.onSave(); return true; } }, ...searchKeymap, ...historyKeymap, ...defaultKeymap]),
+          EditorView.updateListener.of((update) => {
+            if (!update.docChanged) return;
+            known.current = update.state.sliceDoc();
+            calls.current.onChange(known.current);
+          }),
+        ],
+      }),
+    });
+    // `path` stays the same as long as the editor does
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
+  useEffect(() => () => { view.current?.destroy(); view.current = null; }, []);
+  return <div className="editor" ref={box} />;
 }

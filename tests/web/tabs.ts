@@ -91,5 +91,7 @@ export function rows(change?: (store: IDBObjectStore) => void): Promise<Record<s
   });
 }
 const { setTimeout: wait } = globalThis;
-/** Long enough for everything that tabs told each other so far, also while a test holds the clock. */
-export const settled = () => new Promise((done) => wait(done, 30));
+/** Long enough for everything that tabs told each other so far, also while a test holds the clock. It counts turns and not time, because a slow machine gets less done in the same time. */
+export async function settled(): Promise<void> {
+  for (let turn = 0; turn < 30; turn++) await new Promise((done) => wait(done, 1));
+}
