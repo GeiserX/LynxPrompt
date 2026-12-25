@@ -2,9 +2,10 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { expect } from "vitest";
 import { parse } from "yaml";
 import { sha256 } from "@/server/access";
-import { FULL, tok, type Rows } from "../import/fixture";
+import { FULL, tok, uploadFolder, type Rows } from "../import/fixture";
 import { Browser, formOf } from "../server/browser";
 import { checked, ORIGIN, request, type Answer, type As, type Ask } from "../server/world";
 
@@ -63,7 +64,8 @@ export class Operator {
   private readonly bin = join(this.home, ".bin");
   cwd = this.home;
 
-  constructor() {
+  /** `env` is what this person has exported in the terminal. */
+  constructor(private readonly env: Record<string, string> = {}) {
     mkdirSync(this.bin);
     writeFileSync(this.state, "");
     this.shim("curl", `case "$*" in
@@ -81,11 +83,11 @@ set -- "\${args[@]}"`);
     chmodSync(join(this.bin, name), 0o755);
   }
 
-  /** One block in a shell that keeps its folder and its variables. The first command that fails ends it. */
+  /** One block in a terminal that keeps its folder, its variables and its functions. Nothing but the block itself stops it at an error. */
   try(block: string): Ran {
-    const script = `set -eo pipefail\n. "${this.state}"\ncd "${this.cwd}"\n${block}\n{ declare -p OLD NEW 2>/dev/null || true; } > "${this.state}"\npwd > "${this.state}.pwd"\n`;
-    const ran = answer(spawnSync("bash", ["-c", script], { encoding: "utf8", maxBuffer: 1 << 28, env: { ...process.env, HOME: this.home, PATH: `${this.bin}:${process.env.PATH}` } as NodeJS.ProcessEnv }));
-    if (ran.status === 0) this.cwd = readFileSync(`${this.state}.pwd`, "utf8").trim();
+    const script = `. "${this.state}"\ncd "${this.cwd}"\n${block}\nended=$?\n{ declare -p OLD NEW; declare -f old; umask -p; } > "${this.state}" 2>/dev/null\npwd > "${this.state}.pwd"\nexit $ended\n`;
+    const ran = answer(spawnSync("bash", ["-c", script], { encoding: "utf8", maxBuffer: 1 << 28, env: { ...process.env, ...this.env, HOME: this.home, PATH: `${this.bin}:${process.env.PATH}` } as NodeJS.ProcessEnv }));
+    this.cwd = readFileSync(`${this.state}.pwd`, "utf8").trim();
     return ran;
   }
   do(...blocks: string[]): string {
@@ -156,6 +158,20 @@ export const fingerprint = (volume: string) =>
 export const TOKEN = `lp_${"made-up-token".padEnd(40, "x")}`;
 /** The token of the first account goes on after the end of 2026, and the tests know it. */
 export const users: Rows = { ...FULL, ApiToken: FULL.ApiToken.map((t) => (t.id === tok(1) ? { ...t, tokenHash: sha256(TOKEN), expiresAt: "2099-01-01T00:00:00.000Z" } : t)) };
+
+/** The upload folder of 4.x, which everybody may read as in its image. */
+export const uploads = () => {
+  const folder = uploadFolder();
+  chmodSync(folder, 0o755);
+  return folder;
+};
+
+/** What is private to the operator, and what the container of the import has to read. */
+export const modes = (operator: Operator) => {
+  expect(operator.do("stat -c '%a %n' . copy .env copy/users.dump")).toBe("700 .\n700 copy\n600 .env\n600 copy/users.dump\n");
+  // The runner has the same number as the user in the image, so a run alone would not show this
+  expect(operator.do("find copy/uploads -type d ! -perm -o=rx -o -type f ! -perm -o=r")).toBe("");
+};
 
 /** What a person fills in, in the table of step 1. */
 export const decide = (operator: Operator) => {

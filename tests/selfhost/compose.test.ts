@@ -2,9 +2,9 @@
 import { mkdirSync, readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { openZip } from "../../packages/core/src";
-import { fill, FULL, FULL_APP, FULL_BLOG, FULL_SUPPORT, rawRows, tpl, u1, u3, UPLOADS, uploadFolder, using, type Rows } from "../import/fixture";
+import { fill, FULL, FULL_APP, FULL_BLOG, FULL_SUPPORT, rawRows, tpl, u1, u3, UPLOADS, using, type Rows } from "../import/fixture";
 import { file, skill, type As } from "../server/world";
-import { ask, decide, fingerprint, health, OLD, Operator, Page, run, SERVER, signIn, TOKEN, until, users } from "./operator";
+import { ask, decide, fingerprint, health, modes, OLD, Operator, Page, run, SERVER, signIn, TOKEN, until, uploads, users } from "./operator";
 
 // The commands of docs/getting-started.md, docs/backup.md and UPGRADING.md, run
 // as they are written against the image that IMAGE names. CI only: it needs
@@ -27,12 +27,13 @@ describe.runIf(process.env.IMAGE)("a fresh installation with Docker Compose", ()
   const isThere = async () => expect(await texts(me, `/items/${item}/archive`)).toMatchObject({ "a.txt": "made-up text" });
 
   beforeAll(async () => {
-    const [folder, mailbox, begin] = start.take("Install", 3);
-    operator.do(folder, mailbox);
+    const [folder, begin, plain, trial] = start.take("Install", 4);
+    expect(plain.trim()).toBe(up);
+    operator.do(folder);
     // Without the tables the server ends, and says which command makes them
     expect(operator.try(up).status).not.toBe(0);
     expect(operator.do(...trouble.take("Troubleshooting", 1))).toMatch(/run the command `fresh`/);
-    operator.do(begin);
+    operator.do(begin, trial);
   });
   afterAll(() => {
     expect([...start.left, ...backup.left, ...trouble.left]).toEqual([]);
@@ -45,6 +46,13 @@ describe.runIf(process.env.IMAGE)("a fresh installation with Docker Compose", ()
     place = (await ask(me, "POST", "/collections", { json: { name: "Things" } })).body.id;
     item = (await ask(me, "POST", "/items", { meta: { collectionId: place, kind: "skill" }, archive: skill("tidy-notes", file("a.txt", "made-up text")) })).body.id;
     await isThere();
+  });
+
+  it("goes back to the settings of the operator without the try-out mailbox", () => {
+    expect(operator.do("docker compose exec -T lynxprompt printenv SMTP_HOST")).toBe("mailpit\n");
+    operator.do(`${up} --remove-orphans`);
+    expect(operator.try("docker compose exec -T lynxprompt printenv SMTP_HOST").out.trim()).toBe("");
+    expect(operator.do("docker compose ps --services").trim().split("\n").sort()).toEqual(["lynxprompt", "postgres"]);
   });
 
   it("makes the address of the guide an admin", async () => {
@@ -61,6 +69,15 @@ describe.runIf(process.env.IMAGE)("a fresh installation with Docker Compose", ()
     expect(operator.try("docker compose exec -T postgres wget -q -T 5 -O /dev/null https://hub.docker.com").status).not.toBe(0);
   });
 
+  it("gives the server a login that cannot change a table, and not the one of the owner", () => {
+    const env = operator.do("docker compose exec -T lynxprompt env");
+    expect(env).toContain(operator.get("DB_PASSWORD"));
+    expect(env).not.toContain(operator.get("DB_OWNER_PASSWORD"));
+    const asServer = (sql: string) => operator.try(`docker compose exec -T postgres psql -h 127.0.0.1 -U lynxprompt_server -d lynxprompt -tAc '${sql}'`);
+    expect(asServer('SELECT count(*) > 0 FROM "User"').out).toBe("t\n");
+    for (const sql of ["CREATE TABLE x (y int)", 'DROP TABLE "User"', 'TRUNCATE "User"', "DELETE FROM _prisma_migrations"]) expect(asServer(sql), sql).toMatchObject({ status: 1, err: expect.stringMatching(/permission denied|must be owner/) });
+  });
+
   it("keeps everything over a restart, an update and a new start", async () => {
     for (const again of ["docker compose restart lynxprompt postgres", `docker compose down && ${up}`, ...start.take("Update", 1)]) {
       operator.do(again, up);
@@ -74,7 +91,7 @@ describe.runIf(process.env.IMAGE)("a fresh installation with Docker Compose", ()
     await isThere();
   });
 
-  it.each(["DB_PASSWORD", "DATA_ENCRYPTION_KEY", "NEXTAUTH_SECRET", "NEXTAUTH_URL", "TRUSTED_PROXY"])("does not start without %s, and says what to do", async (name) => {
+  it.each(["DB_PASSWORD", "DB_OWNER_PASSWORD", "DATA_ENCRYPTION_KEY", "NEXTAUTH_SECRET", "NEXTAUTH_URL", "TRUSTED_PROXY"])("does not start without %s, and says what to do", async (name) => {
     const value = operator.get(name)!;
     for (const wrong of [null, ""]) {
       operator.set(name, wrong);
@@ -99,22 +116,33 @@ describe.runIf(process.env.IMAGE)("a fresh installation with Docker Compose", ()
     await isThere();
   });
 
-  it("takes a new password of the database with the commands of the page", async () => {
+  it("takes new passwords of the database with the commands of the page", async () => {
+    const migrate = "docker compose run --rm instance migrate";
     operator.set("DB_PASSWORD", "it's a/new@password:5");
     expect(operator.try(up).status).not.toBe(0);
-    operator.do(...trouble.take("`password authentication failed`", 1));
+    expect(operator.do("docker compose logs --tail 20 lynxprompt")).toContain("a new password run `migrate`");
+    operator.do(migrate, up);
+    await isThere();
+    operator.set("DB_OWNER_PASSWORD", "it's/another@one:6");
+    expect(operator.try(migrate)).toMatchObject({ status: 1, err: expect.stringContaining("does not take the login in DATABASE_OWNER_URL") });
+    operator.do(...trouble.take("`The database does not take the login in DATABASE_OWNER_URL`", 1), migrate, up);
     await isThere();
   });
 
-  it("changes the key while the server runs", async () => {
-    const [keys, seal, end] = backup.take("Change the key", 3);
+  it("changes the key while the server is stopped", async () => {
+    const [keys, seal] = backup.take("Change the key", 2);
     const before = operator.get("DATA_ENCRYPTION_KEY")!;
     operator.do(keys);
     expect(operator.get("DATA_ENCRYPTION_KEY_PREVIOUS")).toBe(before);
     expect(operator.get("DATA_ENCRYPTION_KEY")).toMatch(/^(?!0{64})[0-9a-f]{64}$/);
     expect(operator.get("DATA_ENCRYPTION_KEY")).not.toBe(before);
+    expect(await health()).toBe(0);
+    // A second change before the end of the first would lose the old key
+    const both = operator.read(".env");
+    expect(operator.try(keys).status).not.toBe(0);
+    expect(operator.read(".env")).toBe(both);
     expect(ready(operator.do(seal)).ready).toBe(true);
-    operator.do(end);
+    expect(operator.do("stat -c %a .env")).toBe("600\n");
     expect(operator.read(".env")).not.toContain(before);
     await isThere();
   });
@@ -124,6 +152,15 @@ describe.runIf(process.env.IMAGE)("a fresh installation with Docker Compose", ()
     const [restore] = backup.take("Restore", 1);
     expect(operator.try(restore).status).not.toBe(0);
     await isThere();
+    // A database that is not empty: its index has a name that the dump needs, so the restore fails late
+    operator.do("docker compose down --volumes && docker compose up -d --wait postgres");
+    const tables = () => operator.do(`docker compose exec -T postgres psql -U lynxprompt -tAc "SELECT string_agg(relname, ',' ORDER BY relname) FROM pg_class WHERE relnamespace = 'public'::regnamespace"`);
+    operator.do(`docker compose exec -T postgres psql -U lynxprompt -c 'CREATE TABLE other (id int)' -c 'CREATE UNIQUE INDEX "User_pkey" ON other (id)'`);
+    const other = tables();
+    const { status, err } = operator.try(restore);
+    expect([status === 0, err]).toEqual([false, expect.stringContaining("User_pkey")]);
+    expect(tables()).toBe(other);
+    expect(await health()).toBe(0);
     operator.do("docker compose down --volumes", restore);
     await isThere();
   });
@@ -144,7 +181,7 @@ async function old(operator: Operator, compose: string, env: string, edit: (text
   const host = (service: string) => run("docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", run4(`ps -q ${service}`)).trim();
   const urls = Object.fromEntries(Object.entries(databases).map(([name, { service, url }]) => [name, () => url(host(service))]));
   for (const [name, { rows }] of Object.entries(databases)) await using(urls[name](), (db) => fill(db, rows, true));
-  run4(`cp ${uploadFolder()}/. ${app}:/data/uploads`);
+  run4(`cp ${uploads()}/. ${app}:/data/uploads`);
   return { run4, urls };
 }
 
@@ -153,28 +190,41 @@ const throwAway = (operator: Operator, compose: string) => {
   operator.try("docker compose -f lynxprompt5/compose.yml -f lynxprompt5/compose.upgrade.yml --profile instance down --volumes --remove-orphans");
   operator.try(`docker compose -f lynxprompt/${compose} down --volumes`);
 };
-describe.runIf(process.env.IMAGE)(`the upgrade from ${OLD}`, () => {
+describe.runIf(process.env.IMAGE)(`the upgrade from ${OLD}, with one project name for both`, () => {
   const compose = "docker-compose.selfhost.yml";
-  const operator = new Operator();
+  // It wins over the name in the compose file, so both installations are one project
+  const operator = new Operator({ COMPOSE_PROJECT_NAME: "lynxprompt5" });
   let installed: Awaited<ReturnType<typeof old>>;
   let before: Rows;
   let files: string[];
   let load: string;
-  const oldFiles = () => ["lynxprompt_pgdata", "lynxprompt_uploads"].map(fingerprint);
+  let discard: string;
+  const volumes = () => run("docker", "volume", "ls", "-q", "--filter", "name=lynxprompt5-").trim().split("\n").filter(Boolean).sort();
+  const oldFiles = () => ["lynxprompt5_pgdata", "lynxprompt5_uploads"].map(fingerprint);
 
   beforeAll(async () => {
-    installed = await old(operator, compose, "DB_PASSWORD=made-up-password\n", (text) => text.replace(/(drumsergio\/lynxprompt:)\S+/, `$1${OLD}`), {
+    installed = await old(operator, compose, "DB_PASSWORD=made-up-password\nENABLE_BLOG=true\nENABLE_SUPPORT_FORUM=true\n", (text) => text.replace(/(drumsergio\/lynxprompt:)\S+/, `$1${OLD}`), {
       users: { service: "postgres", url: (host) => `postgresql://lynxprompt:made-up-password@${host}:5432/lynxprompt_users`, rows: users },
+      blog: { service: "postgres", url: (host) => `postgresql://lynxprompt:made-up-password@${host}:5432/lynxprompt_blog`, rows: FULL_BLOG },
+      support: { service: "postgres", url: (host) => `postgresql://lynxprompt:made-up-password@${host}:5432/lynxprompt_support`, rows: FULL_SUPPORT },
     }, "lynxprompt");
     before = (await rawRows(installed.urls.users())).rows;
-    [load] = guide.take("4. Import and compare", 2);
+    [load, discard] = guide.take("3. Import and compare", 2);
   });
   afterAll(() => throwAway(operator, compose));
 
   it("copies 4.x without a change to it", () => {
-    operator.do(...guide.take("1. Prepare the new folder", 1));
+    operator.do(...guide.take("1. Prepare the new folder", 2));
     decide(operator);
-    operator.do(...guide.take("2. Freeze 4.x", 1), ...guide.take("3. Copy", 1));
+    for (const name of ["IMPORT_BLOG_URL", "IMPORT_SUPPORT_URL"]) operator.set(name, null);
+    const [copy, ...more] = guide.take("2. Freeze 4.x and copy it", 4);
+    // Under another project name nothing runs, and nothing is noted
+    expect(operator.try(`COMPOSE_PROJECT_NAME=other\n${copy}\n`).status).not.toBe(0);
+    expect(operator.get("IMPORT_CUTOVER_AT")).toBeUndefined();
+    // A second copy takes the place of the first
+    operator.do(copy, copy, ...more);
+    modes(operator);
+    expect(operator.do("cd copy/uploads && find . -type f").trim().split("\n").sort()).toEqual(Object.keys(UPLOADS).map((path) => `./${path}`).sort());
     files = oldFiles();
   });
 
@@ -200,8 +250,24 @@ describe.runIf(process.env.IMAGE)(`the upgrade from ${OLD}`, () => {
     for (const table of ["User", "Account", "ApiToken", "UserTemplate", "UserTemplateVersion", "Hierarchy"]) expect(report.rows[table], table).toBe(FULL[table].length);
   });
 
+  it("throws away an import that did not finish, and no other", () => {
+    const all = volumes();
+    expect(all).toEqual(expect.arrayContaining(["lynxprompt5-export", "lynxprompt5-old", "lynxprompt5-pgdata"]));
+    expect(operator.try(discard).status).not.toBe(0);
+    expect(volumes()).toEqual(all);
+    operator.do(`docker compose exec -T postgres psql -U lynxprompt -c 'UPDATE "Instance" SET "readyAt" = NULL'`, discard);
+    expect(volumes()).toEqual([]);
+    expect(oldFiles()).toEqual(files);
+    expect(ready(operator.do(load)).ready).toBe(true);
+  });
+
   it("opens with the people, their items and their tokens", async () => {
-    operator.do(`curl -fsSL -o compose.override.yml https://raw.githubusercontent.com/GeiserX/LynxPrompt/main/docker-compose.mailpit.yml`, ...guide.take("5. Open version 5", 1));
+    const [open] = guide.take("4. Open version 5", 1);
+    expect(operator.try(open).status).not.toBe(0); // nobody could sign in
+    expect(await health()).toBe(0);
+    operator.set("SMTP_HOST", "mailpit");
+    operator.set("SMTP_PORT", "1025");
+    operator.do(open, "curl -fsSL -o compose.trial.yml https://raw.githubusercontent.com/GeiserX/LynxPrompt/main/docker-compose.mailpit.yml && docker compose -f compose.yml -f compose.trial.yml up -d --wait");
     const me = await signIn("one@example.com");
     expect((await ask(me, "GET", "/me")).body.account).toMatchObject({ id: u1, email: "one@example.com" });
     for (const as of [me, { bearer: TOKEN }]) expect(Object.values(await texts(as, `/items/${tpl(1)}/archive`))).toEqual(["Same\n"]);
@@ -212,14 +278,14 @@ describe.runIf(process.env.IMAGE)(`the upgrade from ${OLD}`, () => {
   });
 
   it("hands out the exports, and takes the copies away", () => {
-    operator.do(...guide.take("6. Save the exports, and tidy up", 1), "mkdir exports && tar -xf exports.tar -C exports");
+    operator.do(...guide.take("5. Save the exports, and tidy up", 1), "mkdir exports && tar -xf exports.tar -C exports");
     const zip = (name: string) => openZip(readFileSync(operator.path("exports/4.x", name)), Infinity);
     expect(operator.do("ls exports/4.x/owners").split("\n")).toEqual(expect.arrayContaining([`${u1}.zip`, `${u3}.zip`]));
     expect(zip(`owners/${u1}.zip`).length).toBeGreaterThan(1);
     const face = zip("operator.zip").find((e) => e.name?.endsWith(`avatars/${u1}/face.png`));
     expect(face?.unpack(1000)).toEqual(UPLOADS[`avatars/${u1}/face.png`]);
     expect(Object.keys(JSON.parse(operator.read("exports/4.x/ids.json")))).toContain("sign_in_lost");
-    expect(run("docker", "volume", "ls", "-q", "--filter", "name=lynxprompt5_").trim().split("\n").sort()).toEqual(["lynxprompt5_pgdata", "lynxprompt5_tmp"]);
+    expect(volumes()).toEqual(["lynxprompt5-pgdata", "lynxprompt5-tmp"]);
   });
 
   it("goes back to 4.x, where nothing has changed", async () => {
@@ -244,21 +310,25 @@ describe.runIf(process.env.IMAGE)(`the upgrade from ${OLD} with four PostgreSQL 
   });
   afterAll(() => throwAway(operator, compose));
 
-  it("brings all four over, also after an import that was thrown away", () => {
-    operator.do(...guide.take("1. Prepare the new folder", 1));
+  it("brings all four over, once", () => {
+    operator.do(...guide.take("1. Prepare the new folder", 2));
     decide(operator);
     for (const name of ["IMPORT_BLOG_URL", "IMPORT_SUPPORT_URL"]) operator.set(name, null);
     operator.set("IMPORT_ACCEPT_LOST", "1");
-    operator.do(...guide.take("Other 4.x setups", 1));
-    const [load, discard] = guide.take("4. Import and compare", 2);
-    for (const again of [false, true]) {
-      if (again) operator.do(discard);
-      const { ready: done, report } = ready(operator.do(load));
-      expect(done).toBe(true);
-      expect(report.rows).toMatchObject({ User: 5, BlogPost: 2, SupportPost: 1, SupportComment: 2 });
-    }
+    operator.do(...guide.take("Other 4.x setups", 2), guide.take("2. Freeze 4.x and copy it", 4)[3]);
+    modes(operator);
+    const [load] = guide.take("3. Import and compare", 2);
+    const { ready: done, report } = ready(operator.do(load));
+    expect(done).toBe(true);
+    expect(report.rows).toMatchObject({ User: 5, BlogPost: 2, SupportPost: 1, SupportComment: 2 });
     // A second import into the same database is refused
     expect(operator.try(load).status).toBe(1);
+  });
+
+  it("goes back with the same commands", async () => {
+    operator.do(...guide.take("Go back to 4.x", 1));
+    await until("4.x answers", async () => (await health()) === 200);
+    expect((await (await fetch(`${SERVER}/api/health`)).json()).version).toBe(OLD);
   });
 
   it("has run every command of the guide, together with the one before", () => {

@@ -60,6 +60,8 @@ echo 'SUPERADMIN_EMAIL=you@example.com' >> .env &&
 docker compose up -d --wait
 ```
 
+With the try-out mailbox, use its start command instead of the second line.
+
 An admin decides who may publish, and whether new people can make an account.
 
 ## Open it to others
