@@ -13,8 +13,6 @@ const answer = (body: object, status = 200, headers = {}) => Response.json(body,
 
 /** `lynxp logout` of 4.x. Only a token in the header counts: no page calls this, so a cookie proves nothing here. */
 export async function revokeFromOldClient(request: Request): Promise<Response> {
-  const wait = takeOne("requestsPerMinute", { address: getClientIP(request) });
-  if (wait !== null) return answer({ error: "Too many requests" }, 429, { "Retry-After": String(wait) });
   try {
     const rt = await runtime();
     const who: Who = request.headers.has("authorization") ? await whoAsks(rt.db, request) : { kind: "nobody" };
@@ -22,7 +20,12 @@ export async function revokeFromOldClient(request: Request): Promise<Response> {
     await revokeThisToken(rt, who);
     return answer({ success: true });
   } catch (error) {
-    if (error instanceof ApiError && error.code === "invalid_credential") return answer({ error: "Invalid or missing API token" }, 401);
+    if (error instanceof ApiError && error.code === "invalid_credential") {
+      // Only these count. The old client throws its token away whatever the answer is, so a live one is always revoked
+      const wait = takeOne("requestsPerMinute", { address: getClientIP(request) });
+      if (wait !== null) return answer({ error: "Too many requests" }, 429, { "Retry-After": String(wait) });
+      return answer({ error: "Invalid or missing API token" }, 401);
+    }
     logError("old token revocation failed", error);
     return answer({ error: "Failed to revoke token" }, 500);
   }

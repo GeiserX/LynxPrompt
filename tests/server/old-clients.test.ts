@@ -53,6 +53,16 @@ describe.runIf(base)("what stays of 4.x", () => {
       for (let i = 0; i < LIMITS.requestsPerMinute; i++) await ask({});
       expect((await ask({})).status).toBe(429);
     });
+
+    it("revokes a live token whatever others at its address did, and counts only the tries that fail", async () => {
+      const [first, second] = [await token(rt, owner.id, "write"), await token(rt, owner.id, "read")];
+      forgetRates();
+      expect(await ask(first)).toEqual(ok);
+      for (let i = 0; i < LIMITS.requestsPerMinute; i++) expect((await ask({ bearer: "lp_nothing" })).status).toBe(401);
+      expect((await ask({ bearer: "lp_nothing" })).status).toBe(429);
+      expect(await ask(second)).toEqual(ok);
+      expect((await rt.db.apiToken.findUniqueOrThrow({ where: { id: second.id } })).revokedAt).not.toBeNull();
+    });
   });
 
   describe("v1.json: old page addresses", () => {
