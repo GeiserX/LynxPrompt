@@ -15,8 +15,8 @@ export function byBytes(a: string, b: string): number {
   return at < 0 ? x.length - y.length : at < y.length ? x[at] - y[at] : 1;
 }
 
-/** The text of name bytes, or null when they are not UTF-8. A byte order mark stays in it. */
-export function asPath(bytes: Uint8Array): string | null {
+/** The text of the bytes, or null when they are not UTF-8. A byte order mark stays in it. */
+export function decodeUtf8(bytes: Uint8Array): string | null {
   try {
     return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
   } catch {
@@ -52,8 +52,8 @@ export function pathRule(path: string): string | null {
   return RULES.find(([, broken]) => broken(path, segments))?.[0] ?? null;
 }
 
-/** Paths with one key are one file on some file system. */
-export const pathKey = (path: string) => path.normalize("NFD").toUpperCase().toLowerCase().normalize("NFC");
+/** Paths with one key are one file on some file system. The second round is for `ẞ`, which becomes `ß` and only then `ss`. */
+export const pathKey = (path: string) => path.normalize("NFD").toUpperCase().toLowerCase().toUpperCase().toLowerCase().normalize("NFC");
 
 const JUNK = new Set(spec.junk.segments.map(pathKey));
 export const isJunk = (path: string) => path.split("/").some((s) => JUNK.has(pathKey(s)));
@@ -91,6 +91,12 @@ export function checkSet(paths: string[]): void {
 
 /** The version that an edit makes: the base, minus `deleted`, plus the uploaded files, in manifest order. */
 export function editFiles(base: FileContent[], deleted: string[], uploaded: FileContent[]): FileContent[] {
+  const names = uploaded.map((f) => f.path);
+  const problems = names.flatMap((path): PathProblem[] => { const rule = pathRule(path); return rule ? [{ path, rule }] : []; });
+  if (problems.length) throw new Refused("path_refused", { paths: problems });
+  const junk = names.filter(isJunk).sort(byBytes);
+  if (junk.length) throw new Refused("junk_files", { paths: junk });
+  if (new Set(names).size !== names.length) checkSet(names);
   const files = new Map(base.map((f) => [f.path, f]));
   const unknown = deleted.filter((p) => !files.has(p));
   if (unknown.length) throw new Refused("edit_refused", { rule: "delete_unknown", paths: unknown });

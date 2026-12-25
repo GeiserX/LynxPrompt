@@ -12,8 +12,7 @@ import { openZip } from "../../packages/core/src";
 import * as reference from "../spec/reference";
 import { base } from "../server/databases";
 import {
-  cleanUp, copy, CUTOVER, fill, FULL, FULL_APP, FULL_BLOG, FULL_SUPPORT, hie, KEYS, LARGE, newRows, prepare, rawRows, settings, SKILL, STORES, tableRules,
-  tok, tpl, u1, u2, u3, u4, u5, uploadFolder, UPLOADS, using, ver, type Rows,
+  again, cleanUp, CUTOVER, full, hie, KEYS, LARGE, newRows, rawRows, SKILL, STORES, tableRules, tok, tpl, u1, u2, u3, u4, u5, UPLOADS, using, ver, type Rows,
 } from "./fixture";
 
 // A date of 4.x has no zone. Reading it as local time must not go unseen.
@@ -39,14 +38,9 @@ describe.runIf(base)("a complete 4.x installation", () => {
   };
 
   beforeAll(async () => {
-    await prepare();
-    for (const [store, rows] of [["users", FULL], ["app", FULL_APP], ["blog", FULL_BLOG], ["support", FULL_SUPPORT]] as const) {
-      sources[store] = await copy(store, `${store}_full`);
-      await using(sources[store], (db) => fill(db, rows, true));
-    }
+    run = await full();
+    Object.assign(sources, run.sources);
     before = await readAll();
-    const signIn = { source: { mail: true, providers: ["github", "google"], sso: false }, target: { mail: true, providers: ["github", "google"] } };
-    run = settings(sources, await copy("new", "new_full"), { signIn, acceptedLost: 1, uploads: [{ root: "images", folder: uploadFolder() }], signupOpen: true });
     report = await runImport(run, KEYS);
     after = await newRows(run.target);
   }, 120_000);
@@ -258,17 +252,17 @@ describe.runIf(base)("a complete 4.x installation", () => {
   });
 
   it("gives the same records and exports a second time", async () => {
-    const again = { ...run, target: await copy("new", "new_again"), exportFolder: settings(sources, "").exportFolder };
-    expect(await runImport(again, KEYS)).toEqual(report);
+    const next = await again(run);
+    expect(await runImport(next, KEYS)).toEqual(report);
     const comparable = (rows: Rows) => ({
       ...rows,
       Instance: rows.Instance.map((i) => ({ ...i, readyAt: null })),
       Version: rows.Version.map((v) => ({ ...v, archive: openZip(v.archive as Buffer).map((e) => [e.name, e.executable, reference.sha256(e.unpack(10_000_000)!)]) })),
     });
-    expect(comparable(await newRows(again.target))).toEqual(comparable(after));
+    expect(comparable(await newRows(next.target))).toEqual(comparable(after));
     for (const name of ["operator.zip", ...readdirSync(join(run.exportFolder, "owners")).map((n) => join("owners", n))]) {
-      expect(unzip(join(again.exportFolder, name)), name).toEqual(unzip(join(run.exportFolder, name)));
+      expect(unzip(join(next.exportFolder, name)), name).toEqual(unzip(join(run.exportFolder, name)));
     }
-    expect(existsSync(join(again.exportFolder, "ids.json"))).toBe(true);
+    expect(existsSync(join(next.exportFolder, "ids.json"))).toBe(true);
   }, 60_000);
 });

@@ -1,15 +1,15 @@
 // @vitest-environment node
-import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import example from "../../spec/migration/example.json";
 import sealing from "../../spec/sealing.json";
-import { checkInstance, lockTarget } from "@/server/instance";
+import { checkInstance } from "@/server/instance";
 import { seal } from "@/server/sealing";
-import { compareDatabase, runImport } from "@/server/import/run";
-import { makePlan } from "@/server/import/plan";
+import { runImport } from "@/server/import/run";
 import { type ImportSettings } from "@/server/import/settings";
-import { readSource } from "@/server/import/source";
-import { openZip, writeZip } from "../../packages/core/src";
+import { verifyImport } from "@/server/import/verify";
+import { openZip, writeZip, ZipWriter } from "../../packages/core/src";
 import { base } from "../server/databases";
 import { cleanUp, changed, KEYS, settings, small, target, uploadFolder, using, usr1, usr2, type Sources } from "./fixture";
 
@@ -26,13 +26,29 @@ describe.runIf(base)("the import", () => {
     const note = (row: string, text: string) => seal(KEYS, "Version.note", row, text);
     const v1 = "ver000000000000000000101";
     const v2 = "ver000000000000000000102";
-    /** Repacks one file of a zip in the export folder. */
-    const rewrite = (run: ImportSettings, name: string, work: (files: Record<string, Buffer>) => void) => {
+    type Entries = [path: string, data: Buffer, executable?: boolean][];
+    /** Repacks one file of a zip in the export folder. The other entries keep their order and their bytes. */
+    const repack = (run: ImportSettings, name: string, work: (entries: Entries) => Entries) => {
       const path = join(run.exportFolder, name);
-      const files = Object.fromEntries(openZip(readFileSync(path)).map((e) => [e.name!, e.unpack(1_000_000)!]));
-      work(files);
-      writeFileSync(path, writeZip(Object.entries(files).map(([p, data]) => ({ path: p, data, executable: false }))));
+      const zip = new ZipWriter();
+      const packed = work(openZip(readFileSync(path)).map((e) => [e.name!, e.unpack(1_000_000)!])).map(([p, data, executable = false]) => zip.file({ path: p, data, executable }));
+      writeFileSync(path, Buffer.concat([...packed, zip.end()]));
     };
+    const changing = (run: ImportSettings, name: string, file: string, work: (data: Buffer) => Buffer) => repack(run, name, (all) => all.map(([p, data]) => [p, p === file ? work(data) : data]));
+    const prepared = async () => settings(
+      await changed(sources,
+        `INSERT INTO "Account" (id, "userId", type, provider, "providerAccountId") VALUES ('acc1', '${usr1}', 'oauth', 'github', '1');
+         UPDATE "UserTemplateVersion" SET variables = jsonb_build_object('N', version) WHERE "templateId" = 'tpl0000000000000000000001'`
+      ),
+      await target(), { uploads: [{ root: "images", folder: uploadFolder() }] }
+    );
+
+    it.each<[string, (entries: Entries) => Entries]>([["the same order", (all) => all], ["another order", (all) => all.reverse()]])("and does not mind a zip that was packed again in %s", async (_name, work) => {
+      const run = await prepared();
+      await runImport(run, KEYS, async (step) => {
+        if (step === "written") for (const name of ["operator.zip", `owners/${usr1}.zip`]) repack(run, name, work);
+      });
+    });
 
     it.each<[string, string[], string | ((run: ImportSettings) => void) | [string, unknown[]]]>([
       ["two owners are swapped", ["Collection hie0000000000000000000002", "Collection hie0000000000000000000003"], `UPDATE "Collection" SET "userId" = CASE id WHEN 'hie0000000000000000000002' THEN '${usr2}' ELSE '${usr1}' END WHERE id IN ('hie0000000000000000000002', 'hie0000000000000000000003')`],
@@ -47,10 +63,10 @@ describe.runIf(base)("the import", () => {
       ["a linked account is missing", ["Account acc1"], `DELETE FROM "Account"`],
       ["there is a row too many", ["Session s1"], `INSERT INTO "Session" (id, "tokenHash", "userId", expires) VALUES ('s1', 'h', '${usr1}', now())`],
       ["the report says something else", ["Instance instance"], `UPDATE "Instance" SET "importReport" = jsonb_set("importReport", '{version_added}', '3')`],
-      ["two variables are swapped", [`owners/${usr1}.zip`], (run) => rewrite(run, `owners/${usr1}.zip`, (files) => {
-        const text = files["UserTemplateVersion.jsonl"].toString();
+      ["two variables are swapped", [`owners/${usr1}.zip`], (run) => changing(run, `owners/${usr1}.zip`, "UserTemplateVersion.jsonl", (data) => {
+        const text = data.toString();
         expect(text).toContain('{\\"N\\": 1}');
-        files["UserTemplateVersion.jsonl"] = Buffer.from(text.replace('{\\"N\\": 1}', "#").replace('{\\"N\\": 2}', '{\\"N\\": 1}').replace("#", '{\\"N\\": 2}'));
+        return Buffer.from(text.replace('{\\"N\\": 1}', "#").replace('{\\"N\\": 2}', '{\\"N\\": 1}').replace("#", '{\\"N\\": 2}'));
       })],
       ["two owner exports are swapped", [`owners/${usr1}.zip`, `owners/${usr2}.zip`], (run) => {
         const at = (n: string) => join(run.exportFolder, "owners", n);
@@ -59,9 +75,17 @@ describe.runIf(base)("the import", () => {
         renameSync(at("x"), at(`${usr2}.zip`));
       }],
       ["an owner export is missing", [`owners/${usr2}.zip`], (run) => rmSync(join(run.exportFolder, "owners", `${usr2}.zip`))],
-      ["an export has a file too many", ["operator.zip"], (run) => rewrite(run, "operator.zip", (files) => { files["More.jsonl"] = Buffer.alloc(0); })],
+      ["an export has a file too many", ["operator.zip"], (run) => repack(run, "operator.zip", (all) => [...all, ["More.jsonl", Buffer.alloc(0)]])],
+      ["an export has a file too few", ["operator.zip"], (run) => repack(run, "operator.zip", (all) => all.filter(([p]) => p !== "Team.jsonl"))],
+      ["an export has a line twice", [`owners/${usr1}.zip`], (run) => changing(run, `owners/${usr1}.zip`, "User.jsonl", (data) => Buffer.concat([data, data]))],
+      ["an export is no zip", ["operator.zip"], (run) => writeFileSync(join(run.exportFolder, "operator.zip"), "x")],
       ["there is an export too many", ["owners/more.zip"], (run) => writeFileSync(join(run.exportFolder, "owners", "more.zip"), "")],
       ["the list of ids is missing", ["ids.json"], (run) => rmSync(join(run.exportFolder, "ids.json"))],
+      ["the list of ids cannot be read", ["ids.json"], (run) => {
+        rmSync(join(run.exportFolder, "ids.json"));
+        mkdirSync(join(run.exportFolder, "ids.json"));
+      }],
+      ["all owner exports are missing", example.source.User.map((u) => `owners/${u.id}.zip`), (run) => rmSync(join(run.exportFolder, "owners"), { recursive: true })],
       ["the list of ids names another row", ["ids.json"], (run) => {
         const path = join(run.exportFolder, "ids.json");
         const text = readFileSync(path, "utf8");
@@ -69,13 +93,11 @@ describe.runIf(base)("the import", () => {
         expect(other).not.toBe(text);
         writeFileSync(path, other);
       }],
-      ["an uploaded file has other bytes", ["operator.zip"], (run) => rewrite(run, "operator.zip", (files) => { files["uploads/images/blog/used.webp"][0] ^= 1; })],
+      ["an uploaded file has other bytes", ["operator.zip"], (run) => changing(run, "operator.zip", "uploads/images/blog/used.webp", (data) => Buffer.concat([Buffer.from([data[0] ^ 1]), data.subarray(1)]))],
+      ["an uploaded file has another mode", ["operator.zip"], (run) => repack(run, "operator.zip", (all) => all.map(([p, data]) => [p, data, p === "uploads/images/blog/used.webp"]))],
+      ["an uploaded file has another name", ["operator.zip"], (run) => repack(run, "operator.zip", (all) => all.map(([p, data]) => [p.replace("used.webp", "other.webp"), data]))],
     ])("and fails when %s", async (_name, wrong, tamper) => {
-      const from = await changed(sources, 
-        `INSERT INTO "Account" (id, "userId", type, provider, "providerAccountId") VALUES ('acc1', '${usr1}', 'oauth', 'github', '1');
-         UPDATE "UserTemplateVersion" SET variables = jsonb_build_object('N', version) WHERE "templateId" = 'tpl0000000000000000000001'`
-      );
-      const run = settings(from, await target(), { uploads: [{ root: "images", folder: uploadFolder() }] });
+      const run = await prepared();
       const error = await runImport(run, KEYS, async (step) => {
         if (step !== "written") return;
         if (typeof tamper === "function") tamper(run);
@@ -90,16 +112,11 @@ describe.runIf(base)("the import", () => {
       const run = settings(sources, await target());
       await runImport(run, KEYS);
       const other = { current: Buffer.from(sealing.testKeys.two.hex, "hex") };
-      const fresh = await target();
-      const plan = await using(fresh, async (db) => {
-        await lockTarget(db);
-        return makePlan(await readSource(sources, db), KEYS.current, run);
-      });
       await using(run.target, async (db) => {
-        // Only the row that has its date now differs from the plan
-        expect(await compareDatabase(db, plan, KEYS, false)).toEqual(["Instance instance"]);
-        const wrong = await compareDatabase(db, plan, other, false);
-        expect(wrong.filter((w) => w.startsWith("Version")).length).toBe(plan.versions.length);
+        // Only the row that has its date now differs from the rules
+        expect(await verifyImport(db, KEYS, run)).toEqual(["Instance instance"]);
+        const { rows } = await db.query(`SELECT 'Version ' || id AS label FROM "Version"`);
+        expect(await verifyImport(db, other, run)).toEqual(expect.arrayContaining(rows.map((r) => r.label)));
         await expect(checkInstance(db, other)).rejects.toMatchObject({ code: "wrong_key" });
       });
     });

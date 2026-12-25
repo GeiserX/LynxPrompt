@@ -8,8 +8,8 @@ import {
 } from "./rules";
 
 export type NewRow = Record<string, unknown> & { id: string };
-/** A version before it is packed and sealed: one file, by its text. */
-export type NewVersion = { id: string; itemId: string; number: number; note: string | null; createdAt: string; path: string; text: string };
+/** A version before it is packed and sealed: one file, by its text. `size` is in bytes. */
+export type NewVersion = { id: string; itemId: string; number: number; size: number; note: string | null; createdAt: string; path: string; text: string };
 
 const COUNTS = Object.keys(rules.report).filter((k) => k !== "about") as Exclude<keyof typeof rules.report, "about">[];
 type Count = (typeof COUNTS)[number] | "passkey_accounts";
@@ -74,7 +74,7 @@ export function makePlan(source: Source, dataKey: Buffer, settings: PlanSettings
   const addresses = newAddresses(old("User").map((u) => u.email));
   const accounts = groupBy(old("Account"), (a) => a.userId);
   old("User").forEach((u, i) => {
-    const mail = u.email === null ? null : addresses[i] === null ? "shared" : "unique";
+    const mail = u.email === null ? null : addresses[i] !== null ? "unique" : u.email.trim() ? "shared" : "blank";
     count("address_shared", mail === "shared", u.id);
     const result = signInResult({ mail, providers: (accounts.get(u.id) ?? []).map((a) => a.provider) }, settings.signIn.source, settings.signIn.target);
     count("sign_in_lost", result === "lost", u.id);
@@ -104,10 +104,10 @@ export function makePlan(source: Source, dataKey: Buffer, settings: PlanSettings
     const { current, added } = repairVersions(t.id, t.currentVersion, t.content, rows as OldVersion[]);
     count("version_added", added, t.id);
     count("pointer_differs", t.currentVersion !== current, t.id);
-    const mine: NewVersion[] = rows.map((v) => ({ id: v.id, itemId: t.id, number: v.version, note: v.changelog, createdAt: v.createdAt, path: file, text: v.content }));
+    const mine: NewVersion[] = rows.map((v) => ({ id: v.id, itemId: t.id, number: v.version, size: Buffer.byteLength(v.content), note: v.changelog, createdAt: v.createdAt, path: file, text: v.content }));
     if (added) {
       const createdAt = latest([t.updatedAt, ...rows.map((v) => v.createdAt)]);
-      mine.push({ id: id("version", `${t.id}:${current}`), itemId: t.id, number: current, note: null, createdAt, path: file, text: t.content });
+      mine.push({ id: id("version", `${t.id}:${current}`), itemId: t.id, number: current, size: Buffer.byteLength(t.content), note: null, createdAt, path: file, text: t.content });
     }
     for (const v of mine) versions.push(v);
 
@@ -171,6 +171,10 @@ export function makePlan(source: Source, dataKey: Buffer, settings: PlanSettings
     if (goesTo(table, "operator export").length) plan.operator[`${table}.jsonl`] = lines(source, table, "operator export", source.rows[table]!);
   }
 
+  for (const t of old("UserTemplate")) {
+    const path: string = t.repositoryPath ?? "";
+    count("above_limit", Buffer.byteLength(path) > LIMITS.pathBytes || path.split("/").some((s) => Buffer.byteLength(s) > LIMITS.pathSegmentBytes), t.id);
+  }
   countLimits(plan, cutoverAt, (rowId) => count("above_limit", true, rowId));
   const ids = Object.fromEntries(Object.entries(found).map(([k, set]) => [k, [...set].sort()])) as Plan["ids"];
   const totals = Object.fromEntries(Object.entries(ids).map(([k, list]) => [k, list.length])) as Record<Count, number>;
@@ -189,7 +193,7 @@ function countLimits({ rows, versions }: Pick<Plan, "rows" | "versions">, cutove
   const itemOwner = new Map(rows.Item.map((i) => [i.id, owner.get(i.collectionId as string)!]));
   const bytes = new Map<string, number>();
   for (const v of versions) {
-    const size = Buffer.byteLength(v.text);
+    const { size } = v;
     over("noteCharacters", characters(v.note), v.id);
     over("unpackedBytesPerVersion", size, v.id);
     const user = itemOwner.get(v.itemId)!;

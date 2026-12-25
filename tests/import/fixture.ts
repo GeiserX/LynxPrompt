@@ -256,6 +256,20 @@ export async function small(): Promise<Sources> {
 }
 export const target = () => copy("new", `new_${copies++}`);
 
+/** An installation with a row in every table, and the settings that import it. */
+export async function full(): Promise<ImportSettings> {
+  await prepare();
+  const sources = {} as Sources;
+  for (const [store, rows] of [["users", FULL], ["app", FULL_APP], ["blog", FULL_BLOG], ["support", FULL_SUPPORT]] as const) {
+    sources[store] = await copy(store, `${store}_full`);
+    await using(sources[store], (db) => fill(db, rows, true));
+  }
+  const signIn = { source: { mail: true, providers: ["github", "google"], sso: false }, target: { mail: true, providers: ["github", "google"] } };
+  return settings(sources, await target(), { signIn, acceptedLost: 1, uploads: [{ root: "images", folder: uploadFolder() }], signupOpen: true });
+}
+/** The same import once more, into a new database and a new folder. */
+export const again = async (run: ImportSettings): Promise<ImportSettings> => ({ ...run, target: await target(), exportFolder: join(newFolder(), "export") });
+
 /** The same installation after somebody changed the users store. */
 export async function changed(sources: Sources, sql: string): Promise<Sources> {
   const users = await copy("users_small", `users_${copies++}`);

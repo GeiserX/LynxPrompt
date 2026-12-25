@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import {
-  asPath, byBytes, checkKind, editFiles, isJunk, kindRule, LIMITS, manifestOf, manifestText, mayInstall, openZip, pathRule, readManifest, readZip, Refused, setProblems, writeZip, ZipWriter,
+  byBytes, checkKind, decodeUtf8, editFiles, frontmatter, isJunk, kindRule, LIMITS, manifestOf, manifestText, mayInstall, openZip, pathRule, readManifest, readZip, Refused, setProblems, writeZip, ZipWriter,
   type FileContent, type Manifest, type PathProblem,
 } from "../../packages/core/src";
 import { buildZip } from "../../spec/archive-build.mjs";
@@ -34,7 +34,7 @@ describe("paths.json", () => {
   it("accepts and refuses single paths", () => {
     for (const p of [...spec.paths.accepted, ...spec.paths.acceptedGenerated.map(make)]) expect(pathRule(p), p).toBeNull();
     for (const c of [...spec.paths.refused, ...spec.paths.refusedGenerated]) expect(pathRule(make(c)), make(c)).toBe(c.rule);
-    for (const c of spec.paths.refusedBytes) expect(asPath(Buffer.from(c.hex, "hex")), c.hex).toBeNull();
+    for (const c of spec.paths.refusedBytes) expect(decodeUtf8(Buffer.from(c.hex, "hex")), c.hex).toBeNull();
   });
 
   it("judges sets", () => {
@@ -62,6 +62,13 @@ describe("paths.json", () => {
   it("takes the uploaded bytes, and keeps the others", () => {
     const got = editFiles([file("a.md", "old"), file("b.md", "keep", true)], [], [file("a.md", "new")]);
     expect(got.map((f) => [f.path, String(f.data), f.executable])).toEqual([["a.md", "new", false], ["b.md", "keep", true]]);
+  });
+
+  it("judges the uploaded files of an edit like the ones of a zip", () => {
+    const edit = (...names: string[]) => result(() => editFiles([file("SKILL.md")], [], names.map((n) => file(n))));
+    expect(edit("../up.md", "a.md", "b.")).toEqual({ error: "path_refused", details: { paths: [{ path: "../up.md", rule: "path_dot_segment" }, { path: "b.", rule: "path_trailing_dot_or_space" }] } });
+    expect(edit("b/.DS_Store", ".git/config")).toEqual({ error: "junk_files", details: { paths: [".git/config", "b/.DS_Store"] } });
+    expect(edit("a.md", "a.md")).toEqual({ error: "path_refused", details: { paths: [{ path: "a.md", rule: "path_duplicate" }] } });
   });
 
   it("knows junk", () => {
@@ -147,6 +154,17 @@ describe("archive.json", () => {
 describe("kinds.json", () => {
   it("judges every example", () => {
     for (const c of spec.kinds.examples) expect(kindRule(c.kind, Object.entries(c.files as Record<string, string>).map(([p, t]) => file(p, t))), JSON.stringify(c.files)).toBe(c.rule);
+    for (const c of spec.kinds.generated.examples) expect(kindRule("skill", [file("SKILL.md", c.before + c.repeat.repeat(c.times) + c.after)]), String(c.times)).toBe(c.rule);
+  });
+
+  it("reads frontmatter in a time that grows with its length only", () => {
+    // As many keys as fit. Comparing each with every other one takes many times as long as reading them
+    const keys = Array.from({ length: 6_500 }, (_, i) => `k${i}: 1\n`).join("");
+    const time = (body: string) => { const from = performance.now(); expect(frontmatter(`---\n${body}---\n`)).not.toBeNull(); return performance.now() - from; };
+    time(keys);
+    expect(Math.min(...[1, 2, 3].map(() => time(keys)))).toBeLessThan(8 * Math.min(...[1, 2, 3].map(() => time(keys.slice(0, keys.indexOf("k1625:"))))));
+    expect(frontmatter(`---\n${"[".repeat(60_000)}\n---\n`)).toBeNull();
+    expect(frontmatter(`---\n${Array.from({ length: 600_000 }, (_, i) => `k${i}: 1\n`).join("")}---\n`)).toBeNull();
   });
 
   it("ends the frontmatter at the first line that is exactly ---", () => {
@@ -163,6 +181,7 @@ describe("manifest.json", () => {
     const { contents, executable, text } = spec.manifests.canonical;
     const files = Object.entries(contents as Record<string, string>).map(([p, t]) => file(p, t, executable.includes(p)));
     expect(manifestText(manifestOf(files.reverse()))).toBe(text);
+    expect(manifestOf(files).files).toEqual(readManifest(text).files);
     expect(manifestText(readManifest(text))).toBe(text);
     expect([...spec.manifests.ordering.input].sort(byBytes)).toEqual(spec.manifests.ordering.sorted);
   });
@@ -174,6 +193,12 @@ describe("manifest.json", () => {
     for (const text of ["null", "[]", '{"format":1,"files":[null]}', '{"format":1,"files":{}}']) expect(() => readManifest(text), text).toThrow("not a manifest");
     for (const text of ["", "private/plan.md"]) expect(() => readManifest(text), text).toThrow(/^not a manifest$/);
   });
+});
+
+it("measures a project path whole, also behind a sign for the home folder", () => {
+  const long = `${"a".repeat(200)}/`.repeat(5) + `${"b".repeat(9)}/AGENTS.md`;
+  expect(mayInstall("project", "instructions", long)).toBe(true);
+  for (const home of ["~/", "%APPDATA%/"]) expect(mayInstall("project", "instructions", home + long), home).toBe(false);
 });
 
 it("allows and refuses the examples of install-paths.json", () => {

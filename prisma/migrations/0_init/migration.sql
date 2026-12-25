@@ -205,7 +205,7 @@ CREATE INDEX "ApiToken_collectionId_idx" ON "ApiToken"("collectionId");
 CREATE INDEX "Collection_userId_idx" ON "Collection"("userId");
 
 -- CreateIndex
-CREATE INDEX "Item_collectionId_idx" ON "Item"("collectionId");
+CREATE INDEX "Item_collectionId_updatedAt_id_idx" ON "Item"("collectionId", "updatedAt" DESC, "id");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "Version_itemId_number_key" ON "Version"("itemId", "number");
@@ -239,8 +239,9 @@ ALTER TABLE "Version" ADD CONSTRAINT "Version_itemId_fkey" FOREIGN KEY ("itemId"
 
 -- What follows is written by hand: Prisma has no words for it.
 
--- An address has one spelling, so it can belong to one account only
-ALTER TABLE "User" ADD CONSTRAINT "User_email_check" CHECK ("email" = lower(btrim("email")));
+-- An address has one spelling, so it can belong to one account only. The characters are the ones that `trim` of JavaScript removes
+ALTER TABLE "User" ADD CONSTRAINT "User_email_check" CHECK ("email" <> '' AND "email" = lower(btrim("email",
+  U&' \0009\000A\000B\000C\000D\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000\FEFF')));
 
 -- One Personal per account, and it is never public
 CREATE UNIQUE INDEX "Collection_userId_personal_key" ON "Collection"("userId") WHERE "isPersonal";
@@ -261,6 +262,7 @@ ALTER TABLE "CliSession" ADD CONSTRAINT "CliSession_token_check" CHECK ("token" 
 -- The place of a skill comes from its name
 ALTER TABLE "Item" ADD CONSTRAINT "Item_repositoryPath_check" CHECK ("kind" <> 'skill' OR "repositoryPath" IS NULL);
 
+ALTER TABLE "Item" ADD CONSTRAINT "Item_currentVersion_check" CHECK ("currentVersion" >= 1);
 ALTER TABLE "Version" ADD CONSTRAINT "Version_number_check" CHECK ("number" >= 1);
 ALTER TABLE "Version" ADD CONSTRAINT "Version_size_check" CHECK ("size" >= 0 AND "fileCount" >= 1);
 

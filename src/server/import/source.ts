@@ -1,8 +1,7 @@
 import pg from "pg";
 import tablesSpec from "../../../spec/migration/tables.json";
 import rules from "../../../spec/migration/rules.json";
-import database from "../../../spec/database.json";
-import { tableWithRows } from "../instance";
+import { readSchema, sameNames, targetProblem, type Column } from "../schema";
 import { ImportStop, TYPES } from "./rules";
 import { STORES, type ImportSettings, type Store } from "./settings";
 
@@ -43,26 +42,7 @@ export async function connect(address: string): Promise<pg.Client> {
   return client;
 }
 
-type Column = { table: string; column: string; type: string; udt: string };
-async function columnsOf(db: pg.Client): Promise<Column[]> {
-  const { rows } = await db.query(
-    `SELECT c.table_name AS "table", c.column_name AS "column", c.data_type AS type, c.udt_name AS udt
-     FROM information_schema.columns c JOIN information_schema.tables t USING (table_schema, table_name)
-     WHERE c.table_schema = current_schema() AND t.table_type = 'BASE TABLE' AND c.table_name <> '_prisma_migrations'`
-  );
-  return rows;
-}
-
-const listed = (columns: { table: string; column: string }[]) => columns.map((c) => `${c.table}.${c.column}`).sort();
-const same = (a: string[], b: string[]) => a.length === b.length && a.every((v, i) => v === b[i]);
-
-/** The finished migrations by name, or null when there are none to trust: no table, or one that failed. */
-async function migrationsOf(db: pg.Client): Promise<string[] | null> {
-  const { rows: [{ found }] } = await db.query(`SELECT to_regclass('"_prisma_migrations"') IS NOT NULL AS found`);
-  if (!found) return null;
-  const { rows } = await db.query(`SELECT "migration_name" AS name, "finished_at" IS NOT NULL AS finished FROM "_prisma_migrations" WHERE "rolled_back_at" IS NULL`);
-  return rows.every((r) => r.finished) ? rows.map((r) => r.name as string).sort() : null;
-}
+const listed = (columns: { table: string; column: string }[]) => columns.map((c) => `${c.table}.${c.column}`);
 
 const ENUM_VALUES: Record<string, string[]> = {
   ...Object.fromEntries(Object.entries(tablesSpec.enums).flatMap(([name, e]) => (typeof e === "object" && "values" in e ? [[name, e.values]] : []))),
@@ -73,20 +53,31 @@ const ENUM_VALUES: Record<string, string[]> = {
 
 /** Whether this is the store that the settings name, of the last 4.x release. */
 async function checkStore(db: pg.Client, store: Store): Promise<Column[]> {
-  const columns = await columnsOf(db);
-  if (!columns.some((c) => c.table in TABLES)) throw new ImportStop("source_unreachable", `The address of ${store} holds no 4.x tables.`);
-  const migrations = await migrationsOf(db);
-  if (!migrations || !same(migrations, [...rules.source.migrations[store]].sort())) {
+  const { tables, columns, enums, migrations } = await readSchema(db);
+  if (!tables.some((t) => t in TABLES)) throw new ImportStop("source_unreachable", `The address of ${store} holds no 4.x tables.`);
+  if (!migrations || !sameNames(migrations, rules.source.migrations[store])) {
     throw new ImportStop("upgrade_first", `${store} is not on the last 4.x release. Upgrade to it first, and check the address.`);
   }
-  const want = TABLE_NAMES.filter((t) => TABLES[t].schema === store)
-    .flatMap((table) => Object.keys(TABLES[table].fields).filter((f) => !targets(TABLES[table].fields[f]).includes("relation")).map((column) => ({ table, column })));
-  if (!same(listed(columns), listed(want))) throw new ImportStop("unknown_schema", `${store} has a table or a column without a rule, or misses one.`);
-  const { rows: values } = await db.query(
-    `SELECT t.typname AS name, e.enumlabel AS value FROM pg_type t JOIN pg_enum e ON e.enumtypid = t.oid JOIN pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname = current_schema()`
-  );
-  if (values.some((v) => !ENUM_VALUES[v.name]?.includes(v.value))) throw new ImportStop("unknown_schema", `${store} has an enum value without a rule.`);
+  const mine = TABLE_NAMES.filter((t) => TABLES[t].schema === store);
+  const want = mine.flatMap((table) => Object.keys(TABLES[table].fields).filter((f) => !targets(TABLES[table].fields[f]).includes("relation")).map((column) => ({ table, column })));
+  if (!sameNames(tables, mine) || !sameNames(listed(columns), listed(want))) throw new ImportStop("unknown_schema", `${store} has a table or a column without a rule, or misses one.`);
+  if (Object.entries(enums).some(([name, values]) => values.some((v) => !ENUM_VALUES[name]?.includes(v)))) throw new ImportStop("unknown_schema", `${store} has an enum value without a rule.`);
   return columns;
+}
+
+/** Dates that PostgreSQL takes and ISO text cannot show. `to_char` makes null of the infinite ones. */
+async function checkDates(db: pg.Client, store: Store, columns: Column[]): Promise<void> {
+  const found: string[] = [];
+  for (const table of TABLE_NAMES.filter((t) => TABLES[t].schema === store)) {
+    const mine = columns.filter((c) => c.table === table);
+    const id = mine.some((c) => c.column === "id") ? `"id"` : "''";
+    for (const { column } of mine.filter((c) => c.type.startsWith("timestamp"))) {
+      const name = pg.escapeIdentifier(column);
+      const { rows } = await db.query(`SELECT ${id} AS id FROM "${table}" WHERE NOT isfinite(${name}) OR ${name} < '0001-01-01' OR ${name} >= '10000-01-01' ORDER BY 1`);
+      found.push(...rows.map((r) => `${table}.${column} ${r.id}`.trim()));
+    }
+  }
+  if (found.length) throw new ImportStop("date_out_of_range", `${store} has dates that are infinite, before the year 1 or after the year 9999.`, found);
 }
 
 /** Values as the exports have them, whatever the driver would make of them. */
@@ -112,11 +103,19 @@ async function readStore(db: pg.Client, store: Store, columns: Column[], into: S
 
 /** The new database: the schema of version 5 from its migrations, and no row. */
 async function checkTarget(db: pg.Client): Promise<void> {
-  const want = Object.entries(database.tables).flatMap(([table, { columns }]) => Object.keys(columns).map((column) => ({ table, column })));
-  if (!same(listed(await columnsOf(db)), listed(want)) || !(await migrationsOf(db))?.length) {
-    throw new ImportStop("unknown_schema", "The new database does not have the schema of version 5. Run db:migrate on an empty one.");
+  const problem = await targetProblem(db);
+  if (problem === "unknown_schema") throw new ImportStop(problem, "The new database does not have the schema of version 5. Run db:migrate on an empty one.");
+  if (problem) throw new ImportStop("target_not_empty", "The new database has rows.");
+}
+
+/** Whatever goes wrong with a store is a reason to stop. The error of the database can quote a row, so only its code is shown. */
+async function reading<T>(store: Store, work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    if (error instanceof ImportStop) throw error;
+    throw new ImportStop("source_unreachable", `${store} cannot be read (${(error as { code?: string }).code ?? "no connection"}).`);
   }
-  if (await tableWithRows(db)) throw new ImportStop("target_not_empty", "The new database has rows.");
 }
 
 /** Reads all stores, each from one moment, after every check of the sources and of the target. The target holds the lock already. */
@@ -127,23 +126,22 @@ export async function readSource(sources: ImportSettings["sources"], target: pg.
       const address = sources[store];
       if (address === "absent" && store !== "users") continue;
       if (!address || address === "absent") throw new ImportStop("source_unreachable", `Nobody said where ${store} is${store === "users" ? "" : ", or that it is absent"}.`);
-      let db: pg.Client;
-      try {
-        db = await connect(address);
-      } catch (error) {
-        throw new ImportStop("source_unreachable", `${store} cannot be read (${(error as { code?: string }).code ?? "no connection"}).`);
-      }
-      open.push({ store, db, columns: [] });
-      await db.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
-      open.at(-1)!.columns = await checkStore(db, store);
-      // The lock belongs to one database, whatever address leads to it
-      const { rows: [{ free }] } = await db.query("SELECT pg_try_advisory_lock_shared(hashtext('lynxprompt'), 5) AS free");
-      if (!free) throw new ImportStop("target_not_empty", `The new database is the one of ${store}.`);
-      await db.query("SELECT pg_advisory_unlock_shared(hashtext('lynxprompt'), 5)");
+      await reading(store, async () => {
+        const db = await connect(address);
+        const mine = { store, db, columns: [] as Column[] };
+        open.push(mine);
+        await db.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
+        mine.columns = await checkStore(db, store);
+        // The lock belongs to one database, whatever address leads to it
+        const { rows: [{ free }] } = await db.query("SELECT pg_try_advisory_lock_shared(hashtext('lynxprompt'), 5) AS free");
+        if (!free) throw new ImportStop("target_not_empty", `The new database is the one of ${store}.`);
+        await db.query("SELECT pg_advisory_unlock_shared(hashtext('lynxprompt'), 5)");
+        await checkDates(db, store, mine.columns);
+      });
     }
     await checkTarget(target);
     const source: Source = { rows: {}, counts: {}, json: {} };
-    for (const { store, db, columns } of open) await readStore(db, store, columns, source);
+    for (const { store, db, columns } of open) await reading(store, () => readStore(db, store, columns, source));
     return source;
   } finally {
     await Promise.all(open.map(({ db }) => db.end().catch(() => {})));

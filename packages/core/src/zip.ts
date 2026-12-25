@@ -1,6 +1,6 @@
 import { crc32, deflateRawSync, inflateRawSync } from "node:zlib";
 import { LIMITS, type Limit } from "./limits";
-import { asPath, byBytes, checkSet, isJunk, pathRule, type FileContent, type PathProblem } from "./paths";
+import { byBytes, checkSet, decodeUtf8, isJunk, pathRule, type FileContent, type PathProblem } from "./paths";
 import { Refused } from "./refused";
 
 const LOCAL = 0x04034b50;
@@ -22,16 +22,17 @@ type Header = {
 };
 type Field = { id: number; data: Buffer };
 
-/** The extra fields of a header, or null when a length runs over the end. */
+/** The extra fields of a header. Null when they do not fill it exactly, or when two ZIP64 fields could disagree. */
 function fieldsOf(extra: Buffer): Field[] | null {
   const out: Field[] = [];
-  for (let at = 0; at + 4 <= extra.length; ) {
+  for (let at = 0; at < extra.length; ) {
+    if (at + 4 > extra.length) return null;
     const end = at + 4 + extra.readUInt16LE(at + 2);
     if (end > extra.length) return null;
     out.push({ id: extra.readUInt16LE(at), data: extra.subarray(at + 4, end) });
     at = end;
   }
-  return out;
+  return out.filter((f) => f.id === 1).length > 1 ? null : out;
 }
 
 /** Each value that is all ones stands in the ZIP64 field, in this order. */
@@ -57,7 +58,7 @@ function readDirectory(zip: Buffer, maxEntries: number): { entries: Header[]; st
   let directoryEnd = end;
   if (end >= 76 && zip.readUInt32LE(end - 20) === LOCATOR64) {
     directoryEnd = end - 76;
-    if (Number(zip.readBigUInt64LE(end - 12)) !== directoryEnd || zip.readUInt32LE(directoryEnd) !== END64 || zip.readUInt32LE(end - 16) !== 0 || zip.readUInt32LE(end - 4) > 1) throw refuse("not_a_zip");
+    if (Number(zip.readBigUInt64LE(end - 12)) !== directoryEnd || zip.readBigUInt64LE(directoryEnd + 4) !== 44n || zip.readUInt32LE(directoryEnd) !== END64 || zip.readUInt32LE(end - 16) !== 0 || zip.readUInt32LE(end - 4) > 1) throw refuse("not_a_zip");
     const wide = [
       ...[16, 20].map((at) => zip.readUInt32LE(directoryEnd + at)),
       ...[24, 32, 40, 48].map((at) => Number(zip.readBigUInt64LE(directoryEnd + at))),
@@ -184,7 +185,7 @@ export function openZip(input: Uint8Array, maxEntries: number = LIMITS.rawZipEnt
   }
 
   return entries.map((e) => ({
-    name: asPath(e.raw),
+    name: decodeUtf8(e.raw),
     shown: e.name,
     executable: (e.mode & 0o100) !== 0,
     unpack(max) {

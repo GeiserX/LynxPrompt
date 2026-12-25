@@ -6,7 +6,7 @@
     "*": "One or more characters inside one segment.",
     "**/": "Any number of folders, also none. None of them starts with a dot. No folder of the path is `node_modules`, compared by the key of `paths.json`, so in any mix of capitals.",
     "/**": "At the end: any file below that folder whose path passes `paths.json`.",
-    "~/": "The home folder of the person. Environment variables that move an agent's folder are not followed.",
+    "~/": "The home folder of the person. In a project a path that starts with `~/` or `%APPDATA%/` is refused. Environment variables that move an agent's folder are not followed.",
     "%APPDATA%/": "The Windows folder of that name. Patterns in `userOnWindows` count on Windows only. Everywhere else such a path is refused."
   },
   "rules": [
@@ -832,9 +832,13 @@
         { "kind": "skill", "name": "tidy-notes", "path": ".agents/skills/other/SKILL.md" },
         { "kind": "skill", "name": "tidy-notes", "path": ".agents/skills/tidy-notes" },
         { "kind": "skill", "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "path": ".agents/skills/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/SKILL.md" },
+        { "kind": "skill", "name": "Tidy", "path": ".agents/skills/Tidy/SKILL.md" },
+        { "kind": "skill", "name": "tidy--notes", "path": ".agents/skills/tidy--notes/SKILL.md" },
         { "kind": "skill", "name": "tidy-notes", "path": ".agents/skills/tidy-notes/../../../run.sh" },
         { "kind": "skill", "name": "tidy-notes", "path": ".agents/skills/tidy-notes/.git/hooks/pre-commit" },
         { "kind": "skill", "name": "tidy-notes", "path": "tidy-notes/SKILL.md" },
+        { "kind": "instructions", "path": "~/AGENTS.md" },
+        { "kind": "instructions", "path": "%APPDATA%/AGENTS.md" },
         { "kind": "instructions", "path": ".github/workflows/build.yml" },
         { "kind": "instructions", "path": ".git/hooks/pre-commit" },
         { "kind": "instructions", "path": ".git/AGENTS.md" },

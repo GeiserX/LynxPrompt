@@ -1,14 +1,16 @@
 // @vitest-environment node
+import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import example from "../../spec/migration/example.json";
+import rules from "../../spec/migration/rules.json";
 import { lockTarget } from "@/server/instance";
 import { runImport } from "@/server/import/run";
 import { readSettings, type ImportSettings } from "@/server/import/settings";
 import { openZip } from "../../packages/core/src";
 import { base } from "../server/databases";
-import { cleanUp, changed, KEYS, newFolder, newRows, rowsIn, settings, small, target, uploadFolder, using, usr1, usr2, type Sources } from "./fixture";
+import { cleanUp, changed, copy, fill, KEYS, newFolder, newRows, rowsIn, settings, small, target, uploadFolder, using, usr1, usr2, type Sources } from "./fixture";
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -88,6 +90,7 @@ describe.runIf(base)("the import", () => {
       const to = await target();
       for (const sql of [
         `CREATE TABLE "Notes" (id text)`,
+        `CREATE TABLE "Notes" (); INSERT INTO "Notes" DEFAULT VALUES`,
         `ALTER TABLE "User" ADD COLUMN "extra" text`,
         `ALTER TABLE "User" DROP COLUMN "persona"`,
         `ALTER TYPE "TemplateType" ADD VALUE 'SOMETHING_NEW'`,
@@ -112,6 +115,11 @@ describe.runIf(base)("the import", () => {
       const pushed = await target();
       await using(pushed, (db) => db.query(`DROP TABLE "_prisma_migrations"`));
       expect((await stopOf(settings(sources, pushed))).code).toBe("unknown_schema");
+      for (const sql of [`ALTER TYPE "ItemKind" ADD VALUE 'future'`, `UPDATE "_prisma_migrations" SET migration_name = '20990101000000_later'`, `CREATE TABLE "Notes" (); INSERT INTO "Notes" DEFAULT VALUES`]) {
+        const later = await target();
+        await using(later, (db) => db.query(sql));
+        expect((await stopOf(settings(sources, later))).code, sql).toBe("unknown_schema");
+      }
     });
 
     it("when another import holds the lock", async () => {
@@ -176,13 +184,110 @@ describe.runIf(base)("the import", () => {
       }
     });
 
-    it("when the export folder holds something", async () => {
+    it("when the export folder exists already, also an empty one", async () => {
       const run = settings(sources, await target(), { exportFolder: newFolder() });
+      await expect(runImport(run, KEYS)).rejects.toThrow("IMPORT_EXPORT_FOLDER exists already");
       writeFileSync(join(run.exportFolder, "operator.zip"), "of another run");
-      await expect(runImport(run, KEYS)).rejects.toThrow("IMPORT_EXPORT_FOLDER is not empty");
+      await expect(runImport(run, KEYS)).rejects.toThrow("IMPORT_EXPORT_FOLDER exists already");
       expect(readFileSync(join(run.exportFolder, "operator.zip"), "utf8")).toBe("of another run");
       expect(await rowsIn(run.target)).toBe(0);
     });
+
+    it("when the exports and the uploads would lie in each other", async () => {
+      const to = await target();
+      const folder = uploadFolder();
+      const link = join(newFolder(), "link");
+      symlinkSync(folder, link);
+      const outer = join(newFolder(), "not", "there");
+      for (const [uploads, exportFolder] of [
+        [folder, join(folder, "exports")],
+        [folder, join(link, "deep", "exports")],
+        [link, join(folder, "blog", "exports")],
+        [outer, outer],
+        [join(outer, "uploads"), outer],
+      ]) {
+        const run = settings(sources, to, { uploads: [{ root: "images", folder: uploads }], exportFolder });
+        await expect(runImport(run, KEYS), exportFolder).rejects.toThrow("IMPORT_EXPORT_FOLDER and the folder images of IMPORT_UPLOADS lie in each other");
+        expect(existsSync(exportFolder)).toBe(false);
+      }
+      expect(await rowsIn(to)).toBe(0);
+      // A folder beside it, whose name only starts the same way
+      await runImport(settings(sources, to, { uploads: [{ root: "images", folder }], exportFolder: `${folder}-exports` }), KEYS);
+    });
+
+    it("when a date has no text that ISO 8601 knows, in any table", async () => {
+      const to = await target();
+      const token = "tok0000000000000000000001";
+      const { examples } = rules.source.dates;
+      for (const { value } of examples.filter((e) => e.expect === "stop")) {
+        const from = await changed(sources, `UPDATE "ApiToken" SET "revokedAt" = '${value}' WHERE id = '${token}'`);
+        expect(await stopOf(settings(from, to)), value).toMatchObject({ code: "date_out_of_range", ids: [`ApiToken.revokedAt ${token}`] });
+      }
+      const several = await changed(sources,
+        `UPDATE "User" SET "lastLoginAt" = 'infinity' WHERE id = '${usr2}'; UPDATE "UserTemplateVersion" SET "createdAt" = '-infinity' WHERE id = 'ver000000000000000000102';
+         UPDATE "CliSession" SET "expiresAt" = 'infinity' WHERE id = 'cli0000000000000000000001';
+         INSERT INTO "VerificationToken" VALUES ('a', 'b', 'infinity')`
+      );
+      expect((await stopOf(settings(several, to))).ids.sort()).toEqual([
+        "CliSession.expiresAt cli0000000000000000000001", `User.lastLoginAt ${usr2}`, "UserTemplateVersion.createdAt ver000000000000000000102", "VerificationToken.expires",
+      ]);
+      const blog = await copy("blog", "blog_dates");
+      await using(blog, (db) => fill(db, { BlogPost: [{ id: "post", status: "DRAFT", publishedAt: null }] }, true));
+      await using(blog, (db) => db.query(`UPDATE "BlogPost" SET "publishedAt" = '-infinity'`));
+      expect(await stopOf(settings({ ...sources, blog }, to))).toMatchObject({ code: "date_out_of_range", ids: ["BlogPost.publishedAt post"] });
+
+      const [first, last] = examples.filter((e) => e.expect === "go").map((e) => e.value);
+      const run = settings(await changed(sources, `UPDATE "ApiToken" SET "createdAt" = '${first}', "expiresAt" = '${last}' WHERE id = '${token}'`), to);
+      await runImport(run, KEYS);
+      const { rows } = await using(to, (db) => db.query(`SELECT ("createdAt" AT TIME ZONE 'UTC')::text AS a, ("expiresAt" AT TIME ZONE 'UTC')::text AS b, "revokedAt" AS c FROM "ApiToken" WHERE id = '${token}'`));
+      expect(rows).toEqual([{ a: first, b: last, c: null }]);
+    });
+
+    it("when the only way in would be mail to a blank address", async () => {
+      const from = await changed(sources, `UPDATE "User" SET email = '   ' WHERE id = '${usr1}'; INSERT INTO "Account" (id, "userId", type, provider, "providerAccountId") VALUES ('acc1', '${usr1}', 'oauth', 'github', '1')`);
+      const signIn = { source: { mail: false, providers: ["github"], sso: false }, target: { mail: true, providers: [] } };
+      const run = settings(from, await target(), { signIn });
+      expect(await stopOf(run)).toMatchObject({ code: "sign_in_lost", ids: [usr1] });
+      await runImport({ ...run, acceptedLost: 1 }, KEYS);
+      expect((await newRows(run.target)).User.find((u) => u.id === usr1)).toMatchObject({ email: null, emailVerified: null });
+    });
+
+    it("when a reader may not see everything", async () => {
+      const users = await copy("users_small", "users_reader");
+      const [role, key] = [`reader_${randomBytes(4).toString("hex")}`, randomBytes(16).toString("hex")];
+      await using(users, async (db) => {
+        await db.query(`CREATE ROLE ${role} LOGIN PASSWORD '${key}'; GRANT SELECT ON ALL TABLES IN SCHEMA public TO ${role}; REVOKE SELECT ON "_prisma_migrations" FROM ${role}`);
+        try {
+          const address = Object.assign(new URL(users), { username: role, password: key }).toString();
+          const run = settings({ ...sources, users: address }, await target());
+          expect(await stopOf(run)).toMatchObject({ code: "source_unreachable", message: "users cannot be read (42501)." });
+          await db.query(`GRANT SELECT ON "_prisma_migrations" TO ${role}; REVOKE SELECT ON "Preference" FROM ${role}`);
+          expect((await stopOf(run)).code).toBe("source_unreachable");
+          await db.query(`GRANT SELECT ON "Preference" TO ${role}`);
+          await runImport(run, KEYS);
+        } finally {
+          await db.query(`DROP OWNED BY ${role}; DROP ROLE ${role}`);
+        }
+      });
+    });
+  });
+
+  it("stops when the new database does not take the last date", async () => {
+    const run = settings(sources, await target());
+    await using(run.target, (db) => db.query(`CREATE FUNCTION nothing() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NULL; END'; CREATE TRIGGER t BEFORE UPDATE ON "Instance" FOR EACH ROW EXECUTE FUNCTION nothing()`));
+    await expect(runImport(run, KEYS)).rejects.toMatchObject({ code: "comparison_failed", ids: ["Instance instance"] });
+  });
+
+  it("reports an old repository path that is over the limits, and keeps it in the export", async () => {
+    const [, item, other] = example.source.UserTemplate;
+    const long = "a".repeat(256);
+    const deep = `${"b/".repeat(200)}${"ü".repeat(60)}/`.repeat(2);
+    const from = await changed(sources, `UPDATE "UserTemplate" SET "repositoryPath" = CASE id WHEN '${item.id}' THEN '${long}' ELSE '${deep}' END WHERE id IN ('${item.id}', '${other.id}')`);
+    const run = settings(from, await target());
+    expect(await runImport(run, KEYS)).toMatchObject({ above_limit: 2 });
+    expect(JSON.parse(readFileSync(join(run.exportFolder, "ids.json"), "utf8")).above_limit).toEqual([item.id, other.id].sort());
+    const owner = openZip(readFileSync(join(run.exportFolder, "owners", `${item.userId}.zip`)));
+    expect(owner.find((e) => e.name === "UserTemplate.jsonl")!.unpack(1_000_000)!.toString()).toContain(`"${long}"`);
   });
 });
 

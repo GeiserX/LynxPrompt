@@ -1,11 +1,13 @@
 // @vitest-environment node
 import { randomBytes } from "node:crypto";
+import { readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import contract from "../../spec/database.json";
 import sealing from "../../spec/sealing.json";
 import { checkInstance, freshStart, lockTarget, rewrap, sealKeyCheck } from "@/server/instance";
+import { MIGRATIONS } from "@/server/schema";
 import { open, seal, SEALED_COLUMNS, type Keys, type SealedColumn } from "@/server/sealing";
 import { base, connect, dropDatabases, migrated, prisma, withClient } from "./databases";
 
@@ -91,7 +93,11 @@ describe.runIf(base)("the database of version 5", () => {
       await user("u3");
       await refused(user("u4", { email: "one@example.com" }), "User_email_key");
       await refused(user("u4", { email: "Two@example.com" }), "User_email_check");
-      await refused(user("u4", { email: " two@example.com" }), "User_email_check");
+      const spaces = Array.from({ length: 0x10000 }, (_, i) => String.fromCharCode(i)).filter((c) => c.trim() === "");
+      expect(spaces.length).toBe(25);
+      for (const c of spaces) for (const email of [`${c}two@example.com`, `two@example.com${c}`]) await refused(user("u4", { email }), "User_email_check");
+      await refused(user("u4", { email: "" }), "User_email_check");
+      await refused(user("u4", { email: " " }), "User_email_check");
     });
 
     it("allows one Personal per account, never a public one", async () => {
@@ -143,11 +149,23 @@ describe.runIf(base)("the database of version 5", () => {
       await version("v1", "i1");
       await refused(item("i3", "c1", { kind: "skill", repositoryPath: bytes }), "Item_repositoryPath_check");
       await refused(item("i3", "nowhere"), "Item_collectionId_fkey");
+      await refused(item("i3", "c1", { currentVersion: 0 }), "Item_currentVersion_check");
       await refused(version("v2", "i1"), "Version_itemId_number_key");
       await refused(version("v2", "i1", { number: 0 }), "Version_number_check");
       await refused(version("v2", "i1", { number: 2, size: -1 }), "Version_size_check");
       await refused(version("v2", "i1", { number: 2, fileCount: 0 }), "Version_size_check");
       await refused(db.query(`DELETE FROM "Collection" WHERE "id" = 'c1'`), "Item_collectionId_fkey");
+    });
+
+    it("reads a page of a collection from an index, without a sort", async () => {
+      await user("u1");
+      await collection("c1", "u1");
+      await db.query(`INSERT INTO "Item" ("id", "collectionId", "kind", "name", "currentVersion", "updatedAt") SELECT 'i' || n, 'c1', 'instructions', 'n', 1, now() - n * interval '1 minute' FROM generate_series(1, 2000) n`);
+      await db.query(`ANALYZE "Item"`);
+      const { rows } = await db.query(`EXPLAIN SELECT * FROM "Item" WHERE "collectionId" = 'c1' ORDER BY "updatedAt" DESC, "id" LIMIT 50`);
+      const plan = rows.map((r) => r["QUERY PLAN"]).join("\n");
+      expect(plan).toContain("Item_collectionId_updatedAt_id_idx");
+      expect(plan).not.toContain("Sort");
     });
 
     it("removes an account with everything it has, once its items are gone", async () => {
@@ -201,6 +219,25 @@ describe.runIf(base)("the database of version 5", () => {
       await freshStart(db, one, false);
       await expect(freshStart(db, two, false)).rejects.toMatchObject({ code: "not_empty" });
       await checkInstance(db, one);
+    });
+
+    it("starts in exactly the schema of version 5 only", async () => {
+      expect(MIGRATIONS).toEqual(readdirSync(resolve("prisma/migrations"), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort());
+      const rename = (from: string, to: string) => `UPDATE "_prisma_migrations" SET migration_name = '${to}' WHERE migration_name = '${from}'`;
+      const changes: [change: string, back: string][] = [
+        [`CREATE TABLE "Retained" (id text)`, `DROP TABLE "Retained"`],
+        [`CREATE TABLE "Retained" ()`, `DROP TABLE "Retained"`],
+        [`ALTER TABLE "User" ADD COLUMN "extra" text`, `ALTER TABLE "User" DROP COLUMN "extra"`],
+        [`ALTER TYPE "ItemKind" RENAME VALUE 'mcp' TO 'other'`, `ALTER TYPE "ItemKind" RENAME VALUE 'other' TO 'mcp'`],
+        [`CREATE TYPE "Extra" AS ENUM ('a')`, `DROP TYPE "Extra"`],
+        [rename("0_init", "20990101_other"), rename("20990101_other", "0_init")],
+      ];
+      for (const [change, back] of changes) {
+        await db.query(change);
+        await expect(freshStart(db, one, true), change).rejects.toMatchObject({ code: "unknown_schema" });
+        await db.query(back);
+      }
+      await freshStart(db, one, true);
     });
 
     it("waits for nobody: a second start at the same time is refused", async () => {
@@ -288,6 +325,40 @@ describe.runIf(base)("the database of version 5", () => {
       } as unknown as pg.Client;
       expect((await rewrap(racing, both))["Item.repositoryPath"]).toBe(0);
       expect((await plain(two)).Item).toMatchObject([{ repositoryPath: "docs" }]);
+    });
+
+    it("runs alone, and gives the lock back", async () => {
+      await fill(one);
+      await db.query("SELECT pg_advisory_unlock_all()");
+      await withClient(url, async (other) => {
+        expect(await lockTarget(other)).toBe(true);
+        await expect(rewrap(db, both)).rejects.toMatchObject({ code: "busy" });
+        await checkInstance(db, one);
+        await other.query("SELECT pg_advisory_unlock_all()");
+        await rewrap(db, both);
+        expect(await lockTarget(other)).toBe(true);
+      });
+    });
+
+    it("leaves an import that did not finish alone", async () => {
+      await fill(one);
+      await db.query(`UPDATE "Instance" SET "readyAt" = NULL`);
+      const before = (await db.query(`SELECT * FROM "Version" ORDER BY 1`)).rows;
+      await expect(rewrap(db, both)).rejects.toMatchObject({ code: "import_unfinished" });
+      expect((await db.query(`SELECT * FROM "Version" ORDER BY 1`)).rows).toEqual(before);
+    });
+
+    it("does not write over a test value that somebody else changed", async () => {
+      await fill(one);
+      const later = sealKeyCheck({ current: randomBytes(32) });
+      const racing = {
+        query: async (text: string, values?: unknown[]) => {
+          if (text.startsWith('UPDATE "Instance"')) await db.query(`UPDATE "Instance" SET "keyCheck" = $1`, [later]);
+          return db.query(text, values);
+        },
+      } as unknown as pg.Client;
+      await expect(rewrap(racing, both)).rejects.toMatchObject({ code: "busy" });
+      expect((await db.query(`SELECT "keyCheck" FROM "Instance"`)).rows[0].keyCheck.equals(later)).toBe(true);
     });
 
     it("stops at a value that does not open and leaves the test value alone", async () => {

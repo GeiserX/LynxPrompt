@@ -6,7 +6,7 @@ export type Manifest = { format: 1; files: FileEntry[] };
 
 export const manifestOf = (files: FileContent[]): Manifest => ({
   format: 1,
-  files: files.map(({ path, data, executable }) => ({
+  files: [...files].sort((a, b) => byBytes(a.path, b.path)).map(({ path, data, executable }) => ({
     path, size: data.length, sha256: createHash("sha256").update(data).digest("hex"), executable,
   })),
 });

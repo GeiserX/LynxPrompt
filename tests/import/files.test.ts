@@ -1,9 +1,9 @@
 // @vitest-environment node
-import fs, { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import fs, { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, expect, it, vi } from "vitest";
-import { compareExports, writeExports } from "@/server/import/files";
+import { writeExports } from "@/server/import/files";
 import type { Plan } from "@/server/import/plan";
 
 const synced = vi.hoisted(() => ({ open: new Map<number, string>(), paths: new Set<string>() }));
@@ -31,13 +31,4 @@ it("has every export file and every new folder on the disk before the database s
   writeExports(folder, plan, []);
   const files = ["owners/u1.zip", "operator.zip", "ids.json"].map((f) => join(folder, f));
   expect([...synced.paths].sort()).toEqual([...files, join(folder, "owners"), folder, dirname(folder), root].sort());
-});
-
-it("names a list of ids that cannot be read as different", () => {
-  const folder = join(root, "unreadable");
-  writeExports(folder, plan, []);
-  expect(compareExports(folder, plan, [])).toEqual([]);
-  rmSync(join(folder, "ids.json"));
-  mkdirSync(join(folder, "ids.json"));
-  expect(compareExports(folder, plan, [])).toEqual(["ids.json"]);
 });

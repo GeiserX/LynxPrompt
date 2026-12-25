@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { publicRepositoryPath } from "../../src/lib/repository-path";
 import {
-  addedVersionDate, checkSource, exportRow, handoffs, importedFile, importId, mayGoOn, mayInstall, nameWasPublic, newAddresses, readJson, repairVersions, ROOT, signInResult, staysPublic,
+  addedVersionDate, checkSource, dateFits, exportRow, handoffs, importedFile, importId, mayGoOn, mayInstall, nameWasPublic, newAddresses, readJson, repairVersions, ROOT, signInResult, staysPublic,
 } from "./reference";
 
 // The schemas of 4.x and `publicRepositoryPath` above. When they leave the
@@ -200,6 +200,10 @@ describe("the examples follow the rules", () => {
       else if (change.extraTable) stores[name].tables.push(change.extraTable);
     }
     expect(checkSource(stores, { rows: 0, sameAs: null, locked: false, ...c.change?.target })).toBe(c.expect);
+  });
+
+  it("dates that have no form", () => {
+    for (const c of rules.source.dates.examples) expect(dateFits(c.value) ? "go" : "stop", c.value).toBe(c.expect);
   });
 
   it("tokens that wait in a login", () => {
