@@ -93,16 +93,19 @@ function text(data: Buffer): string | null {
   return Buffer.from(value, "utf8").equals(data) && !value.includes("\0") ? value : null;
 }
 
+/** The YAML between the first two `---` lines, or null when there is none. Throws when it is not YAML. */
+function frontmatter(value: string): any {
+  const match = /^---\r?\n([\s\S]*?)\r?\n---(\r?\n|$)/.exec(value);
+  return match && YAML.parse(match[1]);
+}
+
 export function kindRule(kind: string, files: Map<string, Buffer>): string | null {
   const [name, data] = [...files][0] ?? ["", Buffer.alloc(0)];
   const checks: Record<string, () => boolean> = {
     skill_file_missing: () => !files.has("SKILL.md"),
     skill_frontmatter_invalid: () => {
-      const match = /^---\r?\n([\s\S]*?)\r?\n---(\r?\n|$)/.exec(text(files.get("SKILL.md")!) ?? "");
-      if (!match) return true;
       try {
-        const front = YAML.parse(match[1]);
-        const { name: id, description } = front ?? {};
+        const { name: id, description } = frontmatter(text(files.get("SKILL.md")!) ?? "") ?? {};
         return !(
           typeof id === "string" && new RegExp(KINDS.skillName).test(id) && id.length <= KINDS.skillNameCharacters &&
           typeof description === "string" && description.length > 0 && [...description].length <= limit("descriptionCharacters")
@@ -351,7 +354,8 @@ export type ServerItem = { id: string; kind: string; version: number; file: stri
 export type Link = { id: string; kind: string; version: number; targets: string[]; files: (FileEntry & { local?: string })[]; unconfirmed?: boolean; filled?: boolean };
 
 export function moveEntry(entry: OldEntry, disk: string | null, server: ServerItem | null, conflictFile = false, linked?: Link) {
-  const skill = server?.kind === "skill" ? /^name: (.+)$/m.exec(server.text)?.[1] : undefined;
+  const skill = server?.kind === "skill" ? (frontmatter(server.text).name as string) : undefined;
+  const target = skill ? entry.file.replace(/\/SKILL\.md$/, "") : entry.file;
   const outcome = (() => {
     if (pathRule(entry.file) !== null) return "ignored";
     if (entry.id.startsWith("sys_")) return "retired";
@@ -359,7 +363,7 @@ export function moveEntry(entry: OldEntry, disk: string | null, server: ServerIt
     if (!mayInstall("project", server.kind, entry.file, skill)) return "no_place";
     if (conflictFile) return "settle";
     if (disk === null) return "missing";
-    if (linked) return sha256(disk) === (linked.files[0].local ?? linked.files[0].sha256) ? "place" : "choose";
+    if (linked) return linked.files.length === 1 && sha256(disk) === (linked.files[0].local ?? linked.files[0].sha256) ? "place" : "choose";
     const untouched = oldChecksum(disk) === (entry.localChecksum ?? entry.checksum);
     const serverSame = !server.moreFiles && oldChecksum(server.text) === entry.checksum;
     if (entry.variables ? untouched && serverSame : !server.moreFiles && oldChecksum(disk) === oldChecksum(server.text)) return "same";
@@ -367,13 +371,13 @@ export function moveEntry(entry: OldEntry, disk: string | null, server: ServerIt
     if (entry.variables) return "choose";
     return serverSame ? "push" : "choose";
   })();
-  if (outcome === "place") return { outcome, link: { ...linked!, targets: [...linked!.targets, entry.file] } };
+  if (outcome === "place") return { outcome, link: { ...linked!, targets: [...linked!.targets, target] } };
   if (outcome !== "same" && outcome !== "push") return { outcome, link: null };
   const keepLocal = outcome === "same" && disk !== server!.text;
   return {
     outcome,
     link: {
-      id: server!.id, kind: server!.kind, version: server!.version, targets: [skill ? entry.file.replace(/\/SKILL\.md$/, "") : entry.file],
+      id: server!.id, kind: server!.kind, version: server!.version, targets: [target],
       files: [{ path: server!.file, size: bytes(server!.text), sha256: sha256(server!.text), executable: false, ...(keepLocal ? { local: sha256(disk!) } : {}) }],
       unconfirmed: true,
       ...(entry.variables ? { filled: true } : {}),

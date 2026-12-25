@@ -151,7 +151,7 @@
       "pull": "The file is as 4.x left it and the server has another text. Linked to the current version as base only when the person takes the pull.",
       "push": "The server still has the text that 4.x recorded and the file has changed. Linked to the current version. A push may follow.",
       "choose": "Both changed. The client shows the comparison. The person keeps the file or takes the server's. Not linked before that.",
-      "place": "The item is already linked at another path, and this file holds the same bytes as that copy. The path is added to `targets`. With other bytes the outcome is `choose`.",
+      "place": "The item is already linked at another path, the link has one file, and this file holds the same bytes as that copy. The path, or the folder of a skill, is added to `targets`. Otherwise the outcome is `choose`.",
       "settle": "A `.remote` file lies next to it. The client asks to settle that first.",
       "missing": "The file is gone. The person may take the current version.",
       "gone": "The server answers 404. The entry stays in the old file and nothing changes.",
@@ -719,6 +719,143 @@
           "moreFiles": true
         },
         "expect": { "outcome": "pull", "link": null }
+      },
+      {
+        "name": "a skill with its name in quotes",
+        "entry": {
+          "id": "bp_tpl0000000000000000000001",
+          "source": "private",
+          "file": ".claude/skills/tidy-notes/SKILL.md",
+          "name": "Example",
+          "pulledAt": "2026-01-02T10:00:00.000Z",
+          "checksum": "1552204c05868f18",
+          "editable": true,
+          "canPull": true
+        },
+        "disk": "---\nname: \"tidy-notes\"\ndescription: Tidies notes.\n---\nSteps.",
+        "server": {
+          "id": "tpl0000000000000000000001",
+          "kind": "skill",
+          "version": 4,
+          "file": "SKILL.md",
+          "text": "---\nname: \"tidy-notes\"\ndescription: Tidies notes.\n---\nSteps."
+        },
+        "expect": {
+          "outcome": "same",
+          "link": {
+            "id": "tpl0000000000000000000001",
+            "kind": "skill",
+            "version": 4,
+            "targets": [".claude/skills/tidy-notes"],
+            "files": [
+              {
+                "path": "SKILL.md",
+                "size": 60,
+                "sha256": "1552204c05868f1871e17e39951ca756eaced40fc07aa326a23b0d8ea46b0baf",
+                "executable": false
+              }
+            ],
+            "unconfirmed": true
+          }
+        }
+      },
+      {
+        "name": "second place of a skill, same bytes",
+        "entry": {
+          "id": "bp_tpl0000000000000000000001",
+          "source": "private",
+          "file": ".agents/skills/tidy-notes/SKILL.md",
+          "name": "Example",
+          "pulledAt": "2026-01-02T10:00:00.000Z",
+          "checksum": "ba25aad4c833690a",
+          "editable": true,
+          "canPull": true
+        },
+        "disk": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.",
+        "server": {
+          "id": "tpl0000000000000000000001",
+          "kind": "skill",
+          "version": 4,
+          "file": "SKILL.md",
+          "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps."
+        },
+        "linked": {
+          "id": "tpl0000000000000000000001",
+          "kind": "skill",
+          "version": 4,
+          "targets": [".claude/skills/tidy-notes"],
+          "files": [
+            {
+              "path": "SKILL.md",
+              "size": 58,
+              "sha256": "ba25aad4c833690af335f808c98cc9f00cf2994fe152a85d4e42169f9f3c4319",
+              "executable": false
+            }
+          ],
+          "unconfirmed": true
+        },
+        "expect": {
+          "outcome": "place",
+          "link": {
+            "id": "tpl0000000000000000000001",
+            "kind": "skill",
+            "version": 4,
+            "targets": [".claude/skills/tidy-notes", ".agents/skills/tidy-notes"],
+            "files": [
+              {
+                "path": "SKILL.md",
+                "size": 58,
+                "sha256": "ba25aad4c833690af335f808c98cc9f00cf2994fe152a85d4e42169f9f3c4319",
+                "executable": false
+              }
+            ],
+            "unconfirmed": true
+          }
+        }
+      },
+      {
+        "name": "second place of a skill that has more files",
+        "entry": {
+          "id": "bp_tpl0000000000000000000001",
+          "source": "private",
+          "file": ".agents/skills/tidy-notes/SKILL.md",
+          "name": "Example",
+          "pulledAt": "2026-01-02T10:00:00.000Z",
+          "checksum": "ba25aad4c833690a",
+          "editable": true,
+          "canPull": true
+        },
+        "disk": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.",
+        "server": {
+          "id": "tpl0000000000000000000001",
+          "kind": "skill",
+          "version": 4,
+          "file": "SKILL.md",
+          "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.",
+          "moreFiles": true
+        },
+        "linked": {
+          "id": "tpl0000000000000000000001",
+          "kind": "skill",
+          "version": 4,
+          "targets": [".claude/skills/tidy-notes"],
+          "unconfirmed": true,
+          "files": [
+            {
+              "path": "SKILL.md",
+              "size": 58,
+              "sha256": "ba25aad4c833690af335f808c98cc9f00cf2994fe152a85d4e42169f9f3c4319",
+              "executable": false
+            },
+            {
+              "path": "scripts/run.sh",
+              "size": 8,
+              "sha256": "4726de74e6ad02ddb5decee701960c06c6fd91a871f95238350941eed7dbb22a",
+              "executable": true
+            }
+          ]
+        },
+        "expect": { "outcome": "choose", "link": null }
       },
       {
         "name": "file outside the known places",
