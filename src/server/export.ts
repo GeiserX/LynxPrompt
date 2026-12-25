@@ -1,5 +1,5 @@
 import { LIMITS, ZipWriter } from "../../packages/core/src";
-import { need, ownId, type Who } from "./access";
+import { need, ownId, stillLive, type Who } from "./access";
 import { ApiError } from "./api/errors";
 import { exportedCollections } from "./collections";
 import { exportedItem, filesOf } from "./items";
@@ -49,6 +49,7 @@ export function exportMe(rt: Runtime, who: Who, versions: "all" | "current"): Re
   const timer = setTimeout(stop, LONGEST_MS, new Error("the export took too long"));
   const work = rt.db.$transaction(
     async (db) => {
+      await stillLive(db, who);
       const { id, name, email, emailVerified, role, canPublish, termsAcceptedAt, termsVersion, privacyAcceptedAt, privacyVersion, lastLoginAt, createdAt, updatedAt } =
         await db.user.findUniqueOrThrow({ where: { id: userId } });
       await json("account.json", {

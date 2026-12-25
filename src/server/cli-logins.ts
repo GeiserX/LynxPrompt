@@ -3,7 +3,7 @@ import type { CliSession } from "@/generated/prisma/client";
 import { LIMITS } from "../../packages/core/src";
 import { need, ownId, stillLive, type Who } from "./access";
 import { ApiError, type Field } from "./api/errors";
-import { change, newId } from "./change";
+import { change, look, newId } from "./change";
 import type { Db, Runtime } from "./runtime";
 import { cliCodeHash, cliCodeMatches, open, seal } from "./sealing";
 import { checkNewToken, endExpiredLogins, insertToken, showToken, type NewToken } from "./tokens";
@@ -52,7 +52,7 @@ function visibleTo(login: CliSession | null, userId: string): CliSession {
 
 export async function getCliLogin(rt: Runtime, who: Who, id: string) {
   need(who, "cli.decide");
-  const login = visibleTo(await rt.db.cliSession.findUnique({ where: { id } }), ownId(who));
+  const login = visibleTo(await look(rt, who, (db) => db.cliSession.findUnique({ where: { id } })), ownId(who));
   const reason = closedBecause(login);
   if (reason) throw closed(reason);
   return {

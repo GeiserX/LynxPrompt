@@ -2,6 +2,7 @@
 import { randomBytes } from "node:crypto";
 import { readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
+import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import contract from "../../spec/database.json";
 import findings from "../../spec/findings.json";
@@ -203,9 +204,9 @@ describe.runIf(base)("the library", () => {
 
     it("read only readable columns", async () => {
       await item(as, owner.personal);
-      const asked = vi.spyOn(rt.pool, "query");
+      const asked = vi.spyOn(pg.Client.prototype, "query");
       for (const [who, path] of [[as, "/items"], [{}, "/public/items"]] as const) expect((await call(who, "GET", path)).status).toBe(200);
-      const texts = asked.mock.calls.map(([q]) => (typeof q === "string" ? q : (q as unknown as { text: string }).text));
+      const texts = (asked.mock.calls as unknown[][]).map(([q]) => (typeof q === "string" ? q : (q as unknown as { text: string }).text));
       asked.mockRestore();
       expect(texts.filter((t) => t.includes('i."description"'))).toHaveLength(2);
       for (const sealed of ["repositoryPath", '"note"', '"manifest"', '"archive"']) expect(texts.join("\n")).not.toContain(sealed);

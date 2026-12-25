@@ -2,7 +2,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { LIMITS } from "../../packages/core/src";
 import { isMine, may, need, ownId, type Action, type Who } from "./access";
 import { ApiError, overLimit } from "./api/errors";
-import { change, later, newId } from "./change";
+import { change, later, look, newId } from "./change";
 import { page, type Paging } from "./pages";
 import type { Db, Runtime } from "./runtime";
 import { open, seal } from "./sealing";
@@ -37,23 +37,26 @@ const detail = (rt: Runtime, who: Who, row: Row) => ({
   ...(may(who, "collection.read_root", placeOf(row)) ? { repositoryRoot: openRoot(rt, row) } : {}),
 });
 
-export function listCollections(rt: Runtime, who: Who, paging: Paging) {
+export async function listCollections(rt: Runtime, who: Who, paging: Paging) {
   need(who, "collection.list");
   const where = [Prisma.sql`c."userId" = ${ownId(who)}`];
   if ("scope" in who && who.scope === "collection") where.push(Prisma.sql`c."id" = ${who.collectionId}`);
-  return page(
-    rt.db, ["collections"], paging,
-    {
-      columns: Prisma.sql`c."id", c."name", c."description", c."visibility"::text AS "visibility", c."isPersonal", c."createdAt", c."updatedAt",
-        (SELECT count(*)::int FROM "Item" i WHERE i."collectionId" = c."id") AS "items"`,
-      from: Prisma.sql`"Collection" c`, where,
-      order: [{ by: Prisma.sql`c."isPersonal"`, down: true, type: "boolean" }, { by: Prisma.sql`lower(c."name")`, type: "text" }, { by: Prisma.sql`c."id"`, type: "text" }],
-    },
-    summary
+  return look(rt, who, (db) =>
+    page(
+      db, ["collections"], paging,
+      {
+        columns: Prisma.sql`c."id", c."name", c."description", c."visibility"::text AS "visibility", c."isPersonal", c."createdAt", c."updatedAt",
+          (SELECT count(*)::int FROM "Item" i WHERE i."collectionId" = c."id") AS "items"`,
+        from: Prisma.sql`"Collection" c`, where,
+        order: [{ by: Prisma.sql`c."isPersonal"`, down: true, type: "boolean" }, { by: Prisma.sql`lower(c."name")`, type: "text" }, { by: Prisma.sql`c."id"`, type: "text" }],
+      },
+      summary
+    )
   );
 }
 
-export const getCollection = async (rt: Runtime, who: Who, id: string) => detail(rt, who, await collectionFor(rt.db, who, "collection.read", id));
+export const getCollection = (rt: Runtime, who: Who, id: string) =>
+  look(rt, who, async (db) => detail(rt, who, await collectionFor(db, who, "collection.read", id)));
 
 type Texts = { name?: string; description?: string | null; repositoryRoot?: string | null };
 

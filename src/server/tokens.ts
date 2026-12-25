@@ -4,7 +4,7 @@ import type { ApiToken } from "@/generated/prisma/client";
 import { LIMITS } from "../../packages/core/src";
 import { need, ownId, sha256, type Who } from "./access";
 import { ApiError, overLimit } from "./api/errors";
-import { change, newId } from "./change";
+import { change, look, newId } from "./change";
 import { page, type Paging } from "./pages";
 import type { Db, Runtime } from "./runtime";
 
@@ -56,7 +56,7 @@ export async function listTokens(rt: Runtime, who: Who, live: boolean, paging: P
   const where = [Prisma.sql`t."userId" = ${ownId(who)}`];
   if (live) where.push(Prisma.sql`t."revokedAt" IS NULL AND t."expiresAt" > ${new Date()}`);
   const order = [{ by: Prisma.sql`t."createdAt"`, down: true, type: "timestamptz" as const }, { by: Prisma.sql`t."id"`, type: "text" as const }];
-  return page(rt.db, ["tokens", live], paging, { columns: COLUMNS, from: Prisma.sql`"ApiToken" t`, where, order }, showToken);
+  return look(rt, who, (db) => page(db, ["tokens", live], paging, { columns: COLUMNS, from: Prisma.sql`"ApiToken" t`, where, order }, showToken));
 }
 
 /**
