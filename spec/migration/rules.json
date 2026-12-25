@@ -593,6 +593,8 @@
   "report": {
     "about": "Counts in `Instance.importReport`, besides the rows of every table. A list of ids per count stays with the operator and never enters the database.",
     "kind_not_kept": "The item did not fit its kind.",
+    "place_not_allowed": "The item has a known place, and `install-paths.json` allows no client to write there. It is for download only.",
+    "place_shared": "Another item of the same collection has the same place, by the key of `paths.json`. A client that is to install both writes neither. The place of a skill is the folder with its name.",
     "public_path_changed": "The item was public and its file name was not.",
     "version_added": "The current text was in no version row.",
     "pointer_differs": "The old pointer is not the number that is current now.",
@@ -611,6 +613,7 @@
     "date_out_of_range": "A date of a source has no form in version 5. See `source.dates`.",
     "target_not_empty": "The new database has rows, or is the same database as a source.",
     "import_running": "Another import holds the lock.",
+    "export_folder": "The export folder exists already, or it and an uploads folder lie in each other.",
     "version_number": "A version number is below 1, above `highestNumber`, or used twice.",
     "sign_in_lost": "Accounts would lose their only way to sign in, and the operator did not name exactly their number.",
     "missing_owner": "A required account, item or project of a row does not exist. Other references that lead nowhere (team, hierarchy, parent, author, favourite) are kept as raw values in the exports.",
