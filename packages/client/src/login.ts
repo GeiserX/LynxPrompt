@@ -1,0 +1,217 @@
+import { spawn } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { hostname } from "node:os";
+import { isAbsolute, join } from "node:path";
+import { LIMITS } from "../../core/src";
+import { Api, isId } from "./api";
+import { Connection } from "./http";
+import { isProblem, Problem } from "./problem";
+import { OFFICIAL, originOf } from "./server";
+import { isToken, Settings, type Env, type Login } from "./settings";
+import { line } from "./text";
+import type { Ui } from "./ui";
+
+export type Context = { ui: Ui; settings: Settings; userAgent: string };
+export type From = "environment" | "settings" | "version 4" | "link";
+export type Session = { origin: string; token: string | null; from: From; api: Api };
+
+const connect = (context: Context, origin: string, token: string | null): Api => {
+  const connection = new Connection(origin, token, context.userAgent, context.settings.env);
+  connection.onWait = (seconds) => context.ui.tell(line`${origin} asks to wait ${seconds} seconds.`);
+  return new Api(connection);
+};
+
+/** Plain http to a private network counts only after the person confirmed that server on this machine. */
+async function confirmed({ ui, settings }: Context, address: string): Promise<string> {
+  const { origin, ask } = originOf(address);
+  if (!ask || settings.logins().confirmed.includes(origin)) return origin;
+  const yes = await ui.ask(line`Use ${origin} anyway?`, [line`${origin} has no https. Everyone in that network can read the token and the files on the way.`]);
+  if (!yes) throw new Problem("not_confirmed", yes === null
+    ? line`${origin} has no https, and nobody confirmed it on this machine. Run lynxp login --server ${origin} in a terminal once.`
+    : line`${origin} was not confirmed. Nothing was sent.`);
+  settings.changeLogins((v) => { if (!v.confirmed.includes(origin)) v.confirmed.push(origin); });
+  return origin;
+}
+
+/**
+ * The server and the token of one command. They are read here once: a command
+ * that runs keeps them when the saved server changes meanwhile.
+ */
+export async function openSession(context: Context): Promise<Session> {
+  const { env } = context.settings;
+  const make = (origin: string, token: string | null, from: From): Session => ({ origin, token, from, api: connect(context, origin, token) });
+  const named = env.LYNXPROMPT_API_URL?.trim();
+  const token = env.LYNXPROMPT_TOKEN?.trim();
+  if (token && !named) throw new Problem("settings", line`LYNXPROMPT_TOKEN is set without LYNXPROMPT_API_URL. Set both, so the token goes to the server it belongs to.`);
+  if (token && !isToken(token)) throw new Problem("settings", line`LYNXPROMPT_TOKEN does not hold a token.`);
+  if (named) {
+    const origin = await confirmed(context, named);
+    if (token) return make(origin, token, "environment");
+    return make(origin, ...saved(context.settings, origin));
+  }
+  const { server } = context.settings.logins();
+  const origin = await confirmed(context, server ?? context.settings.old().server ?? OFFICIAL);
+  return make(origin, ...saved(context.settings, origin));
+}
+
+function saved(settings: Settings, origin: string): [string | null, From] {
+  const login = settings.logins().logins[origin];
+  if (login && isToken(login.token)) return [login.token, "settings"];
+  const old = settings.old().logins.get(origin);
+  return old ? [old, "version 4"] : [null, "settings"];
+}
+
+/** A share link names a server and holds its own credential. Both are for one command and are not saved. */
+export async function openLink(context: Context, address: string): Promise<Session | null> {
+  const match = /^(https?:\/\/[^/?#\s]+)\/share\/?#(lpr_[0-9a-f]{64})$/.exec(address);
+  if (!match) return null;
+  const origin = await confirmed(context, match[1]);
+  return { origin, token: match[2], from: "link", api: connect(context, origin, match[2]) };
+}
+
+export type LoginOptions = { server?: string; readOnly?: boolean; collection?: string; days?: number; browser?: boolean };
+
+export async function login(context: Context, options: LoginOptions = {}): Promise<{ server: string; role: string; collectionId: string | null; expiresAt: string }> {
+  const { ui, settings } = context;
+  const { env } = settings;
+  if (env.LYNXPROMPT_TOKEN) throw new Problem("settings", line`LYNXPROMPT_TOKEN is set, and it wins over a saved login. Remove it first.`);
+  if (options.days !== undefined && !(Number.isInteger(options.days) && options.days >= 1 && options.days <= LIMITS.tokenDaysMax)) throw new Problem("usage", line`A login lives 1 to ${LIMITS.tokenDaysMax} days.`);
+  if (options.collection !== undefined && !isId(options.collection)) throw new Problem("bad_id", line`${options.collection} is not the id of a collection.`);
+  const current = settings.logins();
+  const origin = await confirmed(context, options.server ?? (env.LYNXPROMPT_API_URL?.trim() || current.server || settings.old().server || OFFICIAL));
+  const [before] = saved(settings, origin);
+
+  const verifier = randomBytes(48).toString("base64url");
+  const api = connect(context, origin, null);
+  // A settings folder that cannot be written is told before the person signs in
+  settings.changeLogins(() => {});
+  const answer = (await api.connection.ask("/api/v2/cli/logins", {
+    method: "POST",
+    json: {
+      codeChallenge: createHash("sha256").update(verifier).digest("base64url"), machine: machineName(), role: options.readOnly ? "read" : "write",
+      ...(options.collection === undefined ? { scope: "all" } : { scope: "collection", collectionId: options.collection }),
+      ...(options.days !== undefined && { expiresInDays: options.days }),
+    },
+  })).body;
+  const ends = Date.parse(answer?.expiresAt);
+  if (!isId(answer?.loginId) || !/^[A-Z0-9]{8}$/.test(answer.code) || !(answer.intervalSeconds >= 0 && answer.intervalSeconds <= 60) || Number.isNaN(ends)) {
+    throw new Problem("answer_refused", line`${origin} sent an answer that this client does not understand. Check that the client and the server are up to date.`);
+  }
+  const page = `${origin}/signin?cli=${answer.loginId}`;
+  ui.tell(line`Open this page and type the code:`);
+  ui.tell(line`  ${page}`);
+  ui.tell(line`  Code: ${answer.code.slice(0, 4)}-${answer.code.slice(4)}`);
+  if (options.browser !== false) openBrowser(page, env);
+
+  // The clock of the server and the one here may differ, so the time is counted from now
+  const until = Date.now() + LIMITS.cliLoginMinutes * 60_000 + 10_000;
+  let fresh: Login;
+  for (;;) {
+    await new Promise((r) => setTimeout(r, Math.max(answer.intervalSeconds, 0.05) * 1000));
+    if (Date.now() > until) throw new Problem("login_closed", line`Nobody approved the login in time. Run lynxp login again.`);
+    try {
+      const { status, body } = await api.connection.ask(`/api/v2/cli/logins/${answer.loginId}/token`, { method: "POST", json: { codeVerifier: verifier } });
+      if (status === 202) continue;
+      const { token, secret } = body ?? {};
+      if (!isToken(secret) || !isId(token?.id) || !["read", "write"].includes(token.role) || typeof token.expiresAt !== "string") {
+        throw new Problem("answer_refused", line`${origin} sent a login that this client does not understand. Revoke it at ${origin}/settings.`);
+      }
+      fresh = { token: secret, id: token.id, role: token.role, collectionId: isId(token.collectionId) ? token.collectionId : null, expiresAt: token.expiresAt, name: String(token.name) };
+      break;
+    } catch (error) {
+      // The network of a laptop comes and goes while someone types a code
+      if (isProblem(error, "network", "unavailable")) continue;
+      if (!isProblem(error, "login_closed")) throw error;
+      const why: Record<string, string> = { denied: "It was denied in the browser.", expired: "Nobody approved it in time.", too_many_tries: "The code was wrong too often.", collected: "It was collected already." };
+      throw new Problem("login_closed", line`The login has ended. ${why[String(error.details.reason)] ?? "The server closed it."} Run lynxp login again.`, error.details);
+    }
+  }
+
+  try {
+    settings.changeLogins((v) => {
+      v.logins[origin] = fresh;
+      v.server = origin;
+    });
+  } catch (error) {
+    await revoke(connect(context, origin, fresh.token)).catch(() => {});
+    throw error;
+  }
+  if (before && before !== fresh.token) {
+    // The new login works already, so an old one that stays is worth a line and no failure
+    await revoke(connect(context, origin, before)).catch(() => ui.tell(line`The login that this machine had before could not be revoked. Look at ${origin}/settings.`));
+  }
+  if (settings.old().logins.has(origin)) {
+    try {
+      settings.forgetOld(origin);
+    } catch (error) {
+      if (!(error instanceof Problem)) throw error;
+      ui.tell(error.line);
+    }
+  }
+  api.connection.close();
+  return { server: origin, role: fresh.role!, collectionId: fresh.collectionId ?? null, expiresAt: fresh.expiresAt! };
+}
+
+/** Ends the token on the server. A server of version 4 knows only the old address. */
+async function revoke(api: Api): Promise<"revoked" | "not live"> {
+  try {
+    await api.connection.ask("/api/v2/token", { method: "DELETE" });
+  } catch (error) {
+    if (isProblem(error, "invalid_credential")) return "not live";
+    if (!isProblem(error, "not_lynxprompt", "not_found", "method_not_allowed")) throw error;
+    await api.connection.ask("/api/cli-auth/revoke", { method: "POST" });
+  } finally {
+    api.connection.close();
+  }
+  return "revoked";
+}
+
+/** Revokes on the server first. Only `local` forgets a login that the server did not take back. */
+export async function logout(context: Context, options: { local?: boolean } = {}): Promise<{ server: string; revoked: boolean }> {
+  const { settings } = context;
+  const session = await openSession(context);
+  const { origin } = session;
+  if (session.from === "environment") throw new Problem("settings", line`The login comes from LYNXPROMPT_TOKEN. Remove the variable, and revoke the token at ${origin}/settings.`);
+  if (!session.token) throw new Problem("no_login", line`This machine has no login for ${origin}. Nothing was changed.`);
+  // Both files can hold a login of this server
+  const tokens = new Set([settings.logins().logins[origin]?.token, settings.old().logins.get(origin)].filter(isToken));
+  let revoked = true;
+  for (const token of tokens) {
+    try {
+      await revoke(connect(context, origin, token));
+    } catch (error) {
+      if (!(error instanceof Problem)) throw error;
+      if (!options.local) throw new Problem(error.code, line`The login was not revoked, and it is still saved here. ${error.line} To forget it on this machine only, run lynxp logout --local, and revoke it at ${origin}/settings.`, error.details);
+      revoked = false;
+    }
+  }
+  settings.forget(origin);
+  return { server: origin, revoked };
+}
+
+/** The name of this machine as the page shows it. The server takes no control characters. */
+const machineName = () => [...hostname().replace(/\p{C}/gu, "")].slice(0, LIMITS.nameCharacters).join("").trim() || "computer";
+
+/** Starts the program of the system with the address as one argument. No shell takes part, and nothing depends on it. */
+export function openBrowser(address: string, env: Env = process.env, platform: NodeJS.Platform = process.platform, start: typeof spawn = spawn): void {
+  const windows = env.SystemRoot && isAbsolute(env.SystemRoot) ? env.SystemRoot : "C:\\Windows";
+  const [program, ...rest] =
+    platform === "darwin" ? ["/usr/bin/open"]
+    : platform === "win32" ? [join(windows, "System32", "rundll32.exe"), "url.dll,FileProtocolHandler"]
+    : ["xdg-open"];
+  // Without a screen xdg-open may start a browser inside this terminal
+  if (platform !== "darwin" && platform !== "win32" && (inWsl() || !(env.DISPLAY || env.WAYLAND_DISPLAY))) return;
+  try {
+    const child = start(program, [...rest, address], { stdio: "ignore", detached: true, shell: false });
+    child.on("error", () => {});
+    child.unref();
+  } catch { /* The address is on the screen */ }
+}
+const inWsl = () => {
+  try {
+    return /microsoft/i.test(readFileSync("/proc/version", "utf8"));
+  } catch {
+    return false;
+  }
+};

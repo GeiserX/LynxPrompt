@@ -1,0 +1,149 @@
+import * as http from "node:http";
+import * as https from "node:https";
+import { LIMITS } from "../../core/src";
+import { Problem } from "./problem";
+import { isLoopback } from "./server";
+import type { Env } from "./settings";
+import { line, visible, type Line } from "./text";
+
+// One command talks to one server. The origin and the token are fixed when
+// `Connection` is made, and nothing in an answer can change either.
+
+export type Ask = { method?: string; json?: unknown; form?: FormData; anonymous?: boolean; maxBytes?: number };
+export type Answer = { status: number; body: any; bytes: Buffer; headers: http.IncomingHttpHeaders };
+
+const MB = 1_000_000;
+const SILENCE_MS = 30_000;
+const DEADLINE_MS = 180_000;
+/** The longest wait that a command takes upon itself when the server asks for one. */
+const LONGEST_WAIT_S = 90;
+
+const NETWORK: Record<string, string> = {
+  ENOTFOUND: "its name was not found", EAI_AGAIN: "its name was not found", ECONNREFUSED: "it refused the connection", ECONNRESET: "the connection broke off",
+  ETIMEDOUT: "it did not answer in time", EHOSTUNREACH: "it cannot be reached", ENETUNREACH: "the network cannot be reached", EPIPE: "the connection broke off",
+};
+const isCertificate = (code: string) => /CERT|SIGNATURE|SELF_SIGNED|ALTNAME/.test(code);
+
+export class Connection {
+  /** Told once per wait, so nobody thinks that the command hangs. */
+  onWait: (seconds: number) => void = () => {};
+  private agents = new Map<string, http.Agent>();
+
+  constructor(readonly origin: string, private readonly token: string | null, private readonly userAgent: string, private readonly env: Env = process.env) {}
+
+  /** Keeps the token out of a dump of this object. */
+  toJSON() { return { origin: this.origin }; }
+  get signedIn(): boolean { return this.token !== null; }
+
+  private agent(url: URL): http.Agent {
+    let agent = this.agents.get(url.protocol);
+    if (!agent) {
+      // This computer is never behind a proxy. `proxyEnv` reads HTTP_PROXY, HTTPS_PROXY and NO_PROXY
+      const proxyEnv = isLoopback(url.hostname) ? undefined : this.env;
+      agent = new (url.protocol === "https:" ? https : http).Agent({ keepAlive: true, ...(proxyEnv && { proxyEnv }) } as https.AgentOptions);
+      this.agents.set(url.protocol, agent);
+    }
+    return agent;
+  }
+  /** Idle connections would hold the process open for some seconds. */
+  close(): void { this.agents.forEach((agent) => agent.destroy()); }
+
+  /** An answer below 300, or a `Problem`. Waits when the server asks for a short one. */
+  async ask(path: string, ask: Ask = {}): Promise<Answer> {
+    let body: Buffer | undefined;
+    let type: string | undefined;
+    if (ask.form) {
+      const encoded = new Response(ask.form);
+      [body, type] = [Buffer.from(await encoded.arrayBuffer()), encoded.headers.get("content-type")!];
+    } else if (ask.json !== undefined) [body, type] = [Buffer.from(JSON.stringify(ask.json)), "application/json"];
+    for (let waited = 0; ; ) {
+      const answer = await this.once(path, ask, body, type);
+      if (answer.status < 300) return answer;
+      if (answer.status === 429) {
+        const seconds = Math.max(1, Math.ceil(Number(answer.headers["retry-after"] ?? answer.body?.details?.retryAfterSeconds)) || 1);
+        if (waited + seconds > LONGEST_WAIT_S) throw new Problem("rate_limited", line`${this.origin} takes no more requests for ${seconds} seconds. Try again after that.`, { retryAfterSeconds: seconds });
+        waited += seconds;
+        this.onWait(seconds);
+        await new Promise((r) => setTimeout(r, seconds * 1000));
+        continue;
+      }
+      throw this.problem(answer);
+    }
+  }
+
+  private problem({ status, body, headers }: Answer): Problem {
+    const code = typeof body?.error === "string" && /^[a-z_]{1,40}$/.test(body.error) ? (body.error as string) : null;
+    if (status < 400) return new Problem("redirect", line`${this.origin} answered with another address${headers.location ? ` (${headers.location.slice(0, 200)})` : ""}. This client follows none, because the token belongs to one server. When the server has moved, run lynxp login --server <address>.`);
+    if (status === 410 && code !== "login_closed") return new Problem("server_refused", line`${this.origin} no longer has this address. Install the newest version of this client.`);
+    if (!code || typeof body.message !== "string") {
+      if (status >= 502 && status <= 504) return new Problem("unavailable", line`${this.origin} is not ready (${status}). Try again in a moment.`);
+      return new Problem("not_lynxprompt", line`${this.origin} did not answer like LynxPrompt 5 (${status}). Check the address, and that the server has version 5. A server with version 4 needs the client lynxprompt@4.`);
+    }
+    if (code === "invalid_credential") return new Problem(code, line`${this.origin} does not take the login: it has expired or was revoked. Run lynxp login.`);
+    if (code === "sign_in_required") return new Problem(code, line`This needs a login at ${this.origin}. Run lynxp login.`);
+    if (code === "internal") return new Problem(code, line`${this.origin} failed. Nothing was saved. Try again later.`);
+    return new Problem(code, line`${this.origin}: ${body.message.slice(0, 1000)}`, typeof body.details === "object" && body.details ? body.details : {});
+  }
+
+  private once(path: string, ask: Ask, body: Buffer | undefined, type: string | undefined): Promise<Answer> {
+    const url = new URL(path, this.origin);
+    if (url.origin !== this.origin) throw new Problem("server_refused", line`${path} leads to another server.`);
+    const headers: http.OutgoingHttpHeaders = { accept: "application/json, application/zip", "user-agent": this.userAgent };
+    if (this.token && !ask.anonymous) headers.authorization = `Bearer ${this.token}`;
+    if (body) Object.assign(headers, { "content-type": type, "content-length": body.length });
+    const max = ask.maxBytes ?? 8 * MB;
+
+    return new Promise((done, fail) => {
+      const stop = (reason: Line, code = "network", details: Record<string, unknown> = {}) => {
+        clearTimeout(deadline);
+        fail(new Problem(code, reason, details));
+        request.destroy();
+      };
+      const broken = (error: NodeJS.ErrnoException) => {
+        const why = error.code ?? "";
+        if (isCertificate(why)) return stop(line`The certificate of ${this.origin} is not trusted here (${why}). When your company uses its own certificates, set NODE_EXTRA_CA_CERTS to their file.`, "certificate");
+        const proxy = this.proxy(url);
+        stop(line`${this.origin} was not reached: ${NETWORK[why] ?? visible(error.message || why)}${proxy ? `. The proxy ${proxy} is in use` : ""}. Check the network and the address.`, "network", { sent: request.reusedSocket || request.socket?.bytesWritten !== 0 });
+      };
+      const request = (url.protocol === "https:" ? https : http).request(url, { method: ask.method ?? "GET", headers, agent: this.agent(url) }, (response) => {
+        const parts: Buffer[] = [];
+        let size = 0;
+        response.on("data", (part: Buffer) => {
+          size += part.length;
+          if (size > max) return stop(line`${this.origin} sent more than ${max} bytes. Nothing was used.`, "answer_refused");
+          parts.push(part);
+        });
+        response.on("error", broken);
+        response.on("end", () => {
+          clearTimeout(deadline);
+          if (!response.complete) return stop(line`The answer of ${this.origin} broke off.`);
+          const bytes = Buffer.concat(parts);
+          let value: unknown;
+          if (/^application\/json\b/.test(response.headers["content-type"] ?? "")) {
+            try {
+              value = JSON.parse(bytes.toString("utf8"));
+            } catch { /* An answer without a body that anyone can read */ }
+          }
+          done({ status: response.statusCode ?? 0, body: value, bytes, headers: response.headers });
+        });
+      });
+      const deadline = setTimeout(() => stop(line`${this.origin} took too long to answer.`), DEADLINE_MS);
+      request.setTimeout(SILENCE_MS, () => stop(line`${this.origin} was silent for ${SILENCE_MS / 1000} seconds.`));
+      request.on("error", broken);
+      request.end(body);
+    });
+  }
+
+  /** The proxy of the environment for a message, without a name or password in it. */
+  private proxy(url: URL): string | null {
+    if (isLoopback(url.hostname)) return null;
+    const name = url.protocol === "https:" ? "HTTPS_PROXY" : "HTTP_PROXY";
+    try {
+      return new URL(this.env[name.toLowerCase()] || this.env[name] || "").host;
+    } catch {
+      return null;
+    }
+  }
+}
+
+export const DOWNLOAD_BYTES = LIMITS.requestBytes;

@@ -1,0 +1,30 @@
+import { HIDDEN } from "../../core/src";
+
+// Text that comes from a server or a repository can move the cursor, hide a
+// name or give a command to a CI log. `Line` marks a text where every foreign
+// part went through `visible`, so a caller cannot print one that did not.
+
+export type Line = string & { readonly visible: true };
+
+const UNSEEN = new RegExp(`\\p{Cc}|${HIDDEN.source}`, "gu");
+
+/** Control and hidden characters as `\u{hex}`. A normal space stays. */
+export const visible = (text: string): Line => text.replace(UNSEEN, (c) => `\\u{${c.codePointAt(0)!.toString(16)}}`) as Line;
+
+/** Breaks up what a CI log reads as a command. */
+export const forCi = (text: string): string => text.replace(/:(?=:)/g, ": ").replaceAll("##[", "## [");
+
+/** A line with every value in it made visible. */
+export const line = (parts: TemplateStringsArray, ...values: (string | number)[]): Line =>
+  parts.reduce((out, part, i) => out + visible(String(values[i - 1])) + part) as Line;
+
+/** JSON that a terminal, a pipe and a CI log can take. It parses to the same value. */
+export const json = (value: unknown, ci: boolean): string => {
+  const text = JSON.stringify(value, null, 2).replace(/(?!\n)./gsu, (c) =>
+    c.match(UNSEEN) ? [...c].flatMap((x) => Array.from({ length: x.length }, (_, i) => `\\u${x.charCodeAt(i).toString(16).padStart(4, "0")}`)).join("") : c);
+  return ci ? text.replaceAll("::", ":\\u003a").replaceAll("##[", "##\\u005b") : text;
+};
+
+export const listed = (items: readonly string[]): Line => items.map(visible).join(", ") as Line;
+export const count = (n: number, one: string, many = `${one}s`): Line => `${n} ${n === 1 ? one : many}` as Line;
+export const sizeOf = (bytes: number): Line => (bytes < 1000 ? count(bytes, "byte") : bytes < 1_000_000 ? `${(bytes / 1000).toFixed(1)} kB` : `${(bytes / 1_000_000).toFixed(1)} MB`) as Line;

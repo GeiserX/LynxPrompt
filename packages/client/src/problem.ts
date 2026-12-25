@@ -1,0 +1,51 @@
+import { Refused } from "../../core/src";
+import { count, line, listed, visible, type Line } from "./text";
+
+/**
+ * Why a command stopped. `code` is for scripts, the message says what happened
+ * and what to do next. Codes of the server keep their name.
+ */
+export class Problem extends Error {
+  constructor(readonly code: string, readonly line: Line, readonly details: Record<string, unknown> = {}) {
+    super(line);
+    this.name = "Problem";
+  }
+}
+
+export const isProblem = (error: unknown, ...codes: string[]): error is Problem => error instanceof Problem && codes.includes(error.code);
+
+const RULES: Record<string, string> = {
+  path_not_utf8: "is not UTF-8", path_empty: "is empty", path_too_long: "is too long", path_control_character: "holds a control character",
+  path_hidden_character: "holds a hidden character", path_backslash: "holds a backslash", path_absolute: "is absolute", path_drive_letter: "starts with a drive letter",
+  path_empty_segment: "holds an empty part", path_dot_segment: "holds . or ..", path_segment_too_long: "has a part that is too long",
+  path_reserved_character: "holds a character that Windows reserves", path_trailing_dot_or_space: "has a part that ends in a dot or a space",
+  path_reserved_name: "holds a name that Windows reserves", path_not_nfc: "is not in Unicode form NFC", path_duplicate: "is there twice",
+  path_file_and_folder: "is a file and a folder", path_collision: "is the same file as another one on macOS and Windows",
+  skill_file_missing: "SKILL.md is missing", skill_frontmatter_invalid: "SKILL.md needs a frontmatter with a name (a-z, 0-9 and single hyphens, at most 64 characters) and a description (at most 1024 characters)",
+  not_one_file: "it has to be exactly one file", file_in_folder: "the file may not lie in a folder", not_text: "the file is not text", not_markdown: "the file name has to end in .md",
+  not_mcp_json: "the file has to be JSON with mcpServers as its only key",
+};
+export const ruleText = (rule: string): Line => visible(RULES[rule] ?? rule);
+
+/** What a rule of the contract refused, in words. `of` names the item or folder. */
+export function refusedText(error: Refused, of: string): Line {
+  const { rule, path, paths, limit, max, actual } = error.details as { rule?: string; path?: string; paths?: (string | { path: string; rule: string })[]; limit?: string; max?: number; actual?: number };
+  const names = (paths ?? []).map((p) => (typeof p === "string" ? p : `${p.path} ${ruleText(p.rule)}`));
+  switch (error.code) {
+    case "path_refused": return line`${of}: ${count(names.length, "path")} cannot be used: ${names.join("; ")}.`;
+    case "junk_files": return line`${of} holds files of the system or of git: ${listed(names)}.`;
+    case "kind_refused": return line`${of}: ${ruleText(rule!)}.`;
+    case "limit_exceeded": return line`${of} is over the limit ${limit!}: ${actual!} of at most ${max!}${path ? `, in ${path}` : ""}.`;
+    default: return line`${of} cannot be used: ${rule ?? error.code}${path ? ` (${path})` : ""}.`;
+  }
+}
+
+/** Runs a rule of the contract and turns its refusal into a problem with words. */
+export function ruled<T>(of: string, work: () => T): T {
+  try {
+    return work();
+  } catch (error) {
+    if (!(error instanceof Refused)) throw error;
+    throw new Problem(error.code, refusedText(error, of), error.details);
+  }
+}

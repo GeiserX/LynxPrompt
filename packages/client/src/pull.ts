@@ -1,0 +1,376 @@
+import type { FileContent, Kind } from "../../core/src";
+import { isId, type Item } from "./api";
+import { sha256, type Removal, type Write } from "./files";
+import { openLink, type Context } from "./login";
+import { skillName } from "./old";
+import { samePlace } from "./places";
+import { Problem } from "./problem";
+import { originOf } from "./server";
+import { count, line, listed, type Line } from "./text";
+import { changeOf, clashes, consentFor, decide, localState, pathsOf, placeOf, planUpdate, seen, withLocal, type Entry, type Tracked } from "./tracking";
+import { fill, type Values } from "./variables";
+import { describe, fileList, oldText, orNull, Question, titleOf, Work, type Copy, type Old, type Where } from "./work";
+
+export type PullOptions = Where & {
+  /** Items, collections, names, addresses, or places that are linked. None is everything that is linked. */
+  what?: string[];
+  to?: string[]; agent?: string; values?: Values;
+  replace?: boolean; keep?: boolean; allowCommands?: boolean; yes?: boolean;
+};
+export type Pulled = {
+  id: string; name: string | null; kind: Kind; version: number; targets: string[];
+  result: "installed" | "updated" | "unchanged" | "changed here" | "kept" | "gone"; written: string[]; removed: string[];
+};
+
+/** What the person named: one item, and maybe one of its places, its version, or an entry of 4.x. */
+type Found = { id: string; target?: string; version?: number; old?: Old; byId?: boolean };
+type Job = {
+  item: Item; files: FileContent[]; entry: Entry | null; fresh: boolean;
+  /** Every place after the pull, and the ones that this pull writes. */
+  targets: string[]; write: string[];
+  named: { item: boolean; places: boolean; version: boolean }; guessed: boolean; unconfirmed: boolean; mayReplace: boolean;
+};
+
+export async function pull(context: Context, options: PullOptions): Promise<Pulled[]> {
+  const what = [...(options.what ?? [])];
+  const link = what[0] === undefined ? null : await openLink(context, what[0]);
+  if (link) what.shift();
+  const work = await Work.open(context, options, link ?? undefined);
+  try {
+    return await new Pull(work, options).run(what, link !== null);
+  } finally {
+    work.close();
+  }
+}
+
+class Pull {
+  private readonly out: Pulled[] = [];
+  private readonly jobs: Job[] = [];
+  private readonly versions = new Map<string, Promise<{ item: Item; files: FileContent[] }>>();
+  constructor(private readonly work: Work, private readonly options: PullOptions) {}
+
+  async run(what: string[], link: boolean): Promise<Pulled[]> {
+    const { options } = this;
+    if ((options.to || options.agent || options.keep || options.values) && !what.length && !link) throw new Problem("usage", line`Name the item that this is for.`);
+    if (options.keep && options.replace) throw new Problem("usage", line`--keep and --replace exclude each other.`);
+    if (what.length || link) await this.named(what, link);
+    else await this.everything();
+    if (options.to && this.jobs.length > 1) throw new Problem("usage", line`--to names a place for one item, and this names ${this.jobs.length}.`);
+    await this.carryOut();
+    return this.out;
+  }
+  private version(id: string) {
+    if (!this.versions.has(id)) this.versions.set(id, this.work.api.version(id));
+    return this.versions.get(id)!;
+  }
+
+  // ---- what to do
+
+  private async everything(): Promise<void> {
+    const { work } = this;
+    for (const { outcome, server, target, entry, disk } of await work.takeOver()) {
+      // Values are given per item, so that one is never part of a pull of everything
+      if (outcome === "pull" && !entry.variables) await this.fromOld({ outcome, server, target, entry, disk, link: null });
+    }
+    if (!work.entries.length && !this.jobs.length) return work.tell(line`Nothing is linked here. Get an item with lynxp pull <item or collection>.`);
+    await this.update(work.entries.filter((e) => !this.jobs.some((j) => j.item.id === e.id)), null);
+  }
+
+  /** Links that exist, against the server. `target` is the copy that the person named. */
+  private async update(entries: Entry[], found: Found | null): Promise<void> {
+    const { work, options } = this;
+    const now = await work.now(entries);
+    const refused: Line[] = [];
+    for (const entry of entries) {
+      const at = now.get(entry.id) ?? null;
+      const copies = work.copies(entry, false);
+      const same = copies.every((c) => JSON.stringify(seen(c.files)) === JSON.stringify(seen(copies[0].files)));
+      const local = localState(copies.map((c) => c.states), same);
+      const server = !at ? "gone" : at.version === entry.version ? "same" : "newer";
+      const say = (result: Pulled["result"]) => this.out.push({ id: entry.id, name: at?.name ?? null, kind: entry.kind, version: entry.version, targets: entry.targets, result, written: [], removed: [] });
+      if (at && at.collectionId !== entry.collectionId) work.tell(line`${at.name} was moved to another collection. The next push asks before it follows.`);
+      if (options.keep && at) {
+        await this.keep(entry, found);
+        continue;
+      }
+      const todo = decide("pull", local, server, found?.target !== undefined);
+      const again = found && options.replace;
+      switch (todo) {
+        case "say gone":
+          work.tell(line`${entry.targets[0]}: the server does not show this item to you any more. The files stay as they are.`);
+          say("gone");
+          continue;
+        case "nothing": say("unchanged"); continue;
+        case "say changed":
+          if (!again) {
+            work.tell(line`${entry.targets[0]} is changed here, and the server has nothing newer: ${fileList(changedIn(copies))}.`);
+            say("changed here");
+            continue;
+          }
+          break;
+        case "refuse copies":
+          refused.push(line`${at!.name}: the copies ${listed(entry.targets)} differ. Name the one to write, for example lynxp pull ${worst(copies)}.`);
+          continue;
+        case "refuse":
+          if (!options.replace && (await this.conflicts(entry, copies)).length) {
+            refused.push(line`${at!.name}: changed here and on the server. Here: ${fileList(await this.conflicts(entry, copies))}. Compare with lynxp diff ${entry.targets[0]}. Then lynxp pull ${entry.targets[0]} --replace takes the server's files, and --keep keeps yours for the next push.`);
+            continue;
+          }
+      }
+      const all = todo === "write all" || server === "newer" || (found?.target === undefined);
+      await this.add(entry.id, entry, entry.targets, all ? entry.targets : [found!.target!], found, { mayReplace: todo === "write named" || todo === "write all" });
+    }
+    if (refused.length) throw new Problem("conflict", [...refused, line`Nothing was changed.`].join("\n") as Line, { items: refused.length });
+  }
+  /** The files that a pull of the newest version would lose. */
+  private async conflicts(entry: Entry, copies: Copy[]): Promise<string[]> {
+    const { item, files } = await this.version(entry.id);
+    return copies.flatMap((c) => planUpdate(entry.files, seen(this.work.readAt(entry.kind, c.target, bothPaths(entry, files))), item.files).refuse.map((path) => placeOf(entry.kind, c.target, path)));
+  }
+
+  private async named(what: string[], link: boolean): Promise<void> {
+    const { work, options } = this;
+    const found = (await Promise.all(what.length ? what.map((typed) => this.find(typed, link)) : [this.ofLink()])).flat();
+    for (const one of found.filter((f, i) => found.findIndex((g) => g.id === f.id) === i)) {
+      const entry = work.entries.find((e) => e.id === one.id) ?? null;
+      if (one.old && !entry) {
+        await this.fromOld(one.old, one);
+        continue;
+      }
+      if (entry && !options.to && !options.agent && !options.values) {
+        await this.exact(one);
+        await this.update([entry], one);
+        continue;
+      }
+      if (options.keep) throw new Problem("usage", line`--keep is for a place that is linked already.`);
+      const { item, files } = await this.exact(one);
+      const to = options.to?.map((typed) => this.typedTarget(typed));
+      const wanted = to ? { targets: to, guessed: false } : entry && !options.agent ? { targets: entry.targets, guessed: false } : work.ws.defaults(item, files, options.agent);
+      const news = wanted.targets.filter((t) => !entry?.targets.some((e) => samePlace(e, t)));
+      const targets = [...(entry?.targets ?? []), ...news];
+      const write = entry && entry.version !== item.version ? targets : wanted.targets.map((t) => targets.find((e) => samePlace(e, t))!);
+      await this.add(one.id, entry, targets, write, one, { places: to !== undefined, guessed: wanted.guessed });
+    }
+  }
+  private typedTarget(typed: string): string {
+    const target = this.work.ws.target(typed);
+    if (target === null) throw new Problem("no_place", line`${typed} lies outside of ${this.work.ws.folder}.`);
+    return target;
+  }
+  /** Reads the item, and stops when the person named another version than the current one. */
+  private async exact(found: Found) {
+    const got = await this.version(found.id).catch(orNull);
+    if (!got) throw new Problem("not_found", line`${this.work.session.origin} does not show the item ${found.id} to you. It may be gone, or it needs another login.`);
+    if (found.version !== undefined && found.version !== got.item.version) {
+      throw new Problem("other_version", line`${got.item.name} is at version ${got.item.version} now, not at ${found.version}. Only the current version can be installed. Look at it, and name that one.`, { currentVersion: got.item.version });
+    }
+    return got;
+  }
+
+  private async fromOld(old: Old, found: Found | null = null): Promise<void> {
+    const { work, options } = this;
+    const { server, target, entry, disk } = old;
+    if (!server || target === undefined || !["pull", "choose", "missing"].includes(old.outcome)) throw new Problem("old_link", oldText(entry.file, old.outcome));
+    if (old.outcome === "choose" && !options.replace && !options.keep) throw new Problem("old_link", oldText(entry.file, old.outcome));
+    const { item } = server;
+    this.versions.set(item.id, Promise.resolve(server));
+    const base = { id: item.id, kind: item.kind, version: item.version, collectionId: item.collectionId, updatedAt: item.updatedAt, targets: [target], unconfirmed: true as const };
+    if (options.keep) {
+      if (entry.variables) throw new Problem("filled", line`${entry.file} holds values that were filled in, so it cannot be the base of a push. Take the server's file with --replace.`);
+      work.put({ ...base, files: item.files });
+      this.out.push({ id: item.id, name: item.name, kind: item.kind, version: item.version, targets: [target], result: "kept", written: [], removed: [] });
+      return;
+    }
+    // What 4.x left there is the base: the pull may replace that file and no other one
+    const main = item.files.find((f) => f.path === "SKILL.md") ?? item.files[0];
+    const known: Tracked[] = old.outcome === "pull" ? [withLocal({ ...main, executable: this.executableAt(entry.file) }, sha256(disk!))] : [];
+    await this.add(item.id, { ...base, files: known }, [target], [target], found, { fresh: true, needsValues: entry.variables });
+  }
+  private executableAt(path: string): boolean { return this.work.ws.root.read(path)?.executable ?? false; }
+
+  private async add(
+    id: string, entry: Entry | null, targets: string[], write: string[], found: Found | null,
+    more: { places?: boolean; guessed?: boolean; mayReplace?: boolean; fresh?: boolean; needsValues?: boolean } = {}
+  ): Promise<void> {
+    const { item, files } = await this.version(id);
+    if (entry && entry.kind !== item.kind) throw new Problem("tracking", line`${item.name} is of the kind ${item.kind}, and the tracking file says ${entry.kind}. Repair ${this.work.ws.tracking}, or take it back from git.`);
+    if ((entry?.filled || more.needsValues) && !this.options.values) throw new Problem("filled", line`${item.name} was written with values of your own. Give them again, for example lynxp pull ${targets[0]} --vars NAME=value.`);
+    const skill = item.kind === "skill" ? skillName(files) : undefined;
+    for (const target of targets) this.work.ws.check(item, files, target, skill);
+    this.jobs.push({
+      item, files, entry, fresh: more.fresh ?? entry === null, targets, write, guessed: more.guessed ?? false, unconfirmed: entry?.unconfirmed ?? false, mayReplace: more.mayReplace ?? entry === null,
+      named: { item: found?.byId ?? false, places: more.places ?? false, version: found?.version !== undefined },
+    });
+  }
+
+  /** Links to the current version and leaves the files as they are. The next push saves them on top of it. */
+  private async keep(entry: Entry, found: Found | null): Promise<void> {
+    if (!found) return;
+    const { item } = await this.version(entry.id);
+    if (entry.filled) throw new Problem("filled", line`${item.name} holds values that were filled in, so it cannot be the base of a push.`);
+    this.work.put({ ...entry, version: item.version, updatedAt: item.updatedAt, files: item.files });
+    this.out.push({ id: item.id, name: item.name, kind: item.kind, version: item.version, targets: entry.targets, result: "kept", written: [], removed: [] });
+  }
+
+  // ---- names
+
+  private async ofLink(): Promise<Found[]> {
+    const me = await this.work.api.me();
+    return (await this.work.api.items({ collection: me.collectionId! })).map(({ id }) => ({ id }));
+  }
+
+  private async find(typed: string, link: boolean): Promise<Found[]> {
+    const { work } = this;
+    const { api, session } = work;
+    const address = /^(https?:\/\/[^/?#]+)\/c\/([^/?#]+)(?:\/([^/?#@]+))?\/?(?:@(\d+))?$/.exec(typed);
+    if (/^https?:/.test(typed)) {
+      if (!address) throw new Problem("usage", line`${typed} is not the address of an item, a collection or a share link.`);
+      const { origin } = originOf(address[1]);
+      if (origin !== session.origin) throw new Problem("other_server", line`${typed} is on ${origin}, and this command is set up for ${session.origin}. Run lynxp login --server ${origin}, or set LYNXPROMPT_API_URL for one command.`);
+      if (address[3] !== undefined) return [{ id: address[3], byId: true, ...(address[4] && { version: Number(address[4]) }) }];
+      return this.ofCollection(address[2]);
+    }
+    const target = work.ws.target(typed);
+    if (target !== null) {
+      const inside = (e: Entry) => e.targets.find((t) => samePlace(t, target) || (e.kind === "skill" && samePlace(t, target.slice(0, t.length)) && target[t.length] === "/"));
+      const entry = work.entries.find(inside);
+      if (entry) return [{ id: entry.id, target: inside(entry) }];
+      const [old] = await work.old((e) => samePlace(e.file, target) || samePlace(e.file, `${target}/SKILL.md`));
+      if (old?.link) {
+        work.put(old.link);
+        work.tell(oldText(old.entry.file, old.outcome));
+        return [{ id: old.link.id, target: old.target }];
+      }
+      if (old) return [{ id: old.server?.item.id ?? old.entry.id, target, old }];
+    }
+    const [, name, version] = /^(.+?)(?:@(\d+))?$/s.exec(typed)!;
+    const more = version ? { version: Number(version) } : {};
+    if (isId(name)) {
+      if (work.entries.some((e) => e.id === name) || (await this.version(name).catch(orNull))) return [{ id: name, byId: true, ...more }];
+      this.versions.delete(name);
+      const items = await this.ofCollection(name).catch(orNull);
+      if (items) return items;
+    }
+    if (!session.token) throw new Problem("not_found", line`${session.origin} shows nothing called ${typed} without a login. Give the id or the address of a public item, or run lynxp login.`);
+    const items = await api.items({ q: name, ...(link && { collection: (await api.me()).collectionId! }) });
+    const collections = link ? [] : await api.collections();
+    const hits = [...items.filter((i) => i.name === name).map((i) => ({ ...i, what: i.kind as string })), ...collections.filter((c) => c.name === name).map((c) => ({ ...c, what: "collection" }))];
+    if (!hits.length) throw new Problem("not_found", line`Nothing here is linked as ${typed}, and ${session.origin} has no item or collection with that name or id for this login.`);
+    if (hits.length > 1) throw new Problem("ambiguous", line`${hits.length} things are called ${name}. Name one by its id: ${hits.map((h) => `${h.id} (${h.what})`).join(", ")}.`);
+    return hits[0].what === "collection" ? this.ofCollection(hits[0].id) : [{ id: hits[0].id, ...more }];
+  }
+  /** With `-g` a collection gives only skills and agents. Instructions go there when the person names the item. */
+  private async ofCollection(id: string): Promise<Found[]> {
+    const { api, ws } = this.work;
+    await api.collection(id);
+    const items = await api.items({ collection: id });
+    const wanted = items.filter((i) => ws.place === "project" || i.kind === "skill" || (i.kind === "agent" && this.options.agent !== undefined));
+    if (items.length && !wanted.length) throw new Problem("no_place", line`Nothing in this collection goes to the home folder by itself. Name the item, and the agent with --for.`);
+    if (!items.length) this.work.tell(line`The collection is empty.`);
+    if (wanted.length < items.length) this.work.tell(line`${count(items.length - wanted.length, "item is", "items are")} left out: with -g a collection gives skills, and agents with --for.`);
+    return wanted.map((i) => ({ id: i.id }));
+  }
+
+  // ---- ask, then write
+
+  private async carryOut(): Promise<void> {
+    const { work, jobs, options } = this;
+    const { ws, session } = work;
+    const linked = work.entries.filter((e) => !jobs.some((j) => j.item.id === e.id));
+    const clash = clashes([...linked.map((e) => ({ id: e.id, paths: pathsOf(e, e.files) })), ...jobs.map((j) => ({ id: j.item.id, paths: pathsOf({ kind: j.item.kind, targets: j.targets }, j.files) }))]);
+    if (clash.ids.length) {
+      const names = clash.ids.map((id) => `${jobs.find((j) => j.item.id === id)?.item.name ?? "an item that is linked here"} (${id})`);
+      throw new Problem("clash", line`${names.join(" and ")} would share ${listed(clash.paths)}. Nothing was changed. Pull one of them, or give it another place with --to.`, clash);
+    }
+
+    const writes: Write[] = [];
+    const removals: Removal[] = [];
+    const question = new Question();
+    const shown: Line[] = [];
+    const answers: Parameters<Work["approve"]>[0] = [];
+    const after: Entry[] = [];
+    const results: Pulled[] = [];
+
+    for (const job of jobs) {
+      const { item, targets, write, entry, named } = job;
+      const { mine } = item;
+      const filled = options.values ? fill(job.files, options.values, (text) => work.tell(text)) : null;
+      const files = filled ?? job.files;
+      const next = item.files.map((f, i) => withLocal(f, sha256(files[i].data)));
+      const isFilled = next.some((f) => f.local !== undefined);
+      const replaces: string[] = [];
+      const removes: string[] = [];
+      const written: string[] = [];
+      const fresh: FileContent[] = [];
+      for (const target of write) {
+        const disk = work.readAt(item.kind, target, bothPaths(entry, files));
+        const there = seen(disk);
+        // A new place of a linked item holds nothing that the link covers
+        const base = entry && entry.targets.includes(target) ? entry.files : [];
+        const plan = planUpdate(base, there, next);
+        const digest = (path: string) => there.find((f) => f.path === path)?.sha256 ?? null;
+        const goes = new Set(next.map((f) => f.path));
+        for (const path of [...plan.write, ...plan.refuse.filter((p) => goes.has(p))]) {
+          const file = files.find((f) => f.path === path)!;
+          writes.push({ path: placeOf(item.kind, target, path), data: file.data, executable: file.executable, before: digest(path) });
+          written.push(placeOf(item.kind, target, path));
+          if (!fresh.includes(file)) fresh.push(file);
+        }
+        replaces.push(...plan.refuse.map((p) => placeOf(item.kind, target, p)));
+        for (const path of [...plan.remove, ...plan.refuse.filter((p) => !goes.has(p))]) {
+          removals.push({ path: placeOf(item.kind, target, path), before: digest(path)! });
+          removes.push(placeOf(item.kind, target, path));
+        }
+      }
+      const isWork = written.length > 0 || removes.length > 0;
+      const title = titleOf(item, item.version);
+      const about: Line[] = [];
+
+      if (isWork) {
+        const agreed = write.map((t) => work.approval(item.id, t));
+        // The place came with the repository, and nobody here said yes to it
+        const unknown = entry && !job.unconfirmed && !(named.item && named.places) ? write.filter((t, i) => entry.targets.includes(t) && !agreed[i].receive) : [];
+        const changes = agreed.map((a) => changeOf(a.agreed ?? null, item.version));
+        const change = changes.find((c) => c === "first") ?? changes.find((c) => c === "newer") ?? "none";
+        const skill = item.kind === "skill" ? skillName(job.files) : undefined;
+        const groups = new Set(write.flatMap((t) => files.map((f) => ws.what(item.kind, placeOf(item.kind, t, f.path), skill)!)));
+        const consent = [...groups].map((group) => consentFor({ mine, kind: item.kind, group, change, terminal: true, exact: named.version && Boolean(options.allowCommands) }));
+        // Someone who agrees to files of others sees all of them, not only the new ones
+        about.push(line`${title}${mine ? "" : `, from someone else on ${session.origin}`}, to ${listed(write)}:`, ...describe(item.kind, consent.includes("ask") ? files : fresh).lines);
+        if (unknown.length) question.need(line`  ${title} is linked by a file of this folder. This machine never agreed that it writes to ${listed(unknown)}.`,
+          line`Name the item and its place: lynxp pull ${item.id} --to ${unknown[0]}.`);
+        if (consent.includes("ask")) question.need(line`  ${title} belongs to someone else, and programs run or follow what lies there.${change === "newer" ? " You agreed to another version of it." : ""}`,
+          line`To install files of someone else, name the exact version: lynxp pull ${session.from === "link" ? "<share link> " : ""}${item.id}@${item.version} --allow-commands.`);
+        if (job.unconfirmed) question.need(line`  ${title} was linked by version 4. This is the first write from that link.`, line`Run this command in a terminal once, because a link of version 4 needs a yes.`);
+        if (job.guessed) question.need(line`  Nobody knows the place of ${title}. ${listed(write)} is a guess.`, line`Name the place with --to.`);
+        if (replaces.length && !options.replace) {
+          if (!job.mayReplace) throw new Problem("conflict", line`${item.name}: ${fileList(replaces)} would be replaced, and the link does not cover what is in there. Nothing was changed. To replace, use --replace.`);
+          question.need(line`  This replaces files that are here already: ${fileList(replaces)}.`, line`To replace files that are there, use --replace.`);
+        }
+        const gone = removes.filter((p) => !replaces.includes(p));
+        if (gone.length && !options.yes) question.need(line`  The new version no longer has ${fileList(gone)}. ${gone.length === 1 ? "It is" : "They are"} deleted here.`, line`To delete files that the new version no longer has, use --yes.`);
+      }
+      shown.push(...about);
+      const { unconfirmed: _, filled: __, ...kept } = entry ?? { unconfirmed: undefined, filled: undefined };
+      const stays = entry && !isWork && entry.unconfirmed;
+      after.push({
+        ...(kept as Partial<Entry>), id: item.id, kind: item.kind, version: item.version, collectionId: job.fresh ? item.collectionId : entry!.collectionId, updatedAt: item.updatedAt,
+        targets, files: next, ...(isFilled && { filled: true as const }), ...(stays && { unconfirmed: true as const }),
+      });
+      // Someone's own item may also be sent from here. An item of others is only received
+      if (isWork || job.fresh) answers.push({ id: item.id, targets: write, approval: { receive: true, ...(mine && (job.fresh || !entry) && { send: true as const }), ...(!mine && { agreed: item.version }) } });
+      results.push({ id: item.id, name: item.name, kind: item.kind, version: item.version, targets, result: job.fresh ? "installed" : isWork ? "updated" : "unchanged", written, removed: removes });
+    }
+
+    await question.settle(work, line`Write these files?`, shown);
+    after.forEach((entry) => work.put(entry));
+    await work.write(writes, removals);
+    if (answers.length) work.approve(answers);
+    this.out.push(...results);
+  }
+}
+
+const bothPaths = (entry: Entry | null, files: { path: string }[]) => [...new Set([...(entry?.files ?? []), ...files].map((f) => f.path))];
+const changedIn = (copies: Copy[]) => [...new Set(copies.flatMap((c) => c.states.filter((s) => s.state === "changed" || s.state === "missing").map((s) => s.path)))];
+/** The copy that a pull most likely has to write: one that is gone or changed. */
+const worst = (copies: Copy[]) => (copies.find((c) => c.states.every((s) => s.state === "missing")) ?? copies.find((c) => c.states.some((s) => s.state !== "unchanged")) ?? copies[0]).target;

@@ -1,0 +1,163 @@
+import { manifestOf, manifestText, readManifest, readZip, writeZip, type FileContent, type FileEntry, type Kind, type Manifest } from "../../core/src";
+import kinds from "../../../spec/kinds.json";
+import { DOWNLOAD_BYTES, type Connection } from "./http";
+import { isProblem, Problem, ruled } from "./problem";
+import { line } from "./text";
+
+// The calls of API v2 that a client needs. Every answer is read field by
+// field: what this file returns has the shape that its type says.
+
+export type Summary = { id: string; collectionId: string; mine: boolean; kind: Kind; name: string; description: string | null; version: number; updatedAt: string; fileCount: number; size: number };
+/** `repositoryPath`: the folder in a project, `""` is its root, null is unknown. */
+export type Item = Summary & { files: FileEntry[]; repositoryPath: string | null };
+export type Collection = { id: string; name: string; public: boolean; personal: boolean; mine: boolean };
+export type PublicSummary = Omit<Summary, "mine"> & { collectionName: string };
+export type Me =
+  | { actor: "token"; name: string | null; role: "read" | "write"; collectionId: string | null; expiresAt: string }
+  | { actor: "read_link"; collectionId: string; expiresAt: string };
+
+const ID = /^[A-Za-z0-9_-]{1,64}$/;
+export const isId = (value: unknown): value is string => typeof value === "string" && ID.test(value);
+
+class Unread extends Error {}
+const must = <T>(value: unknown, good: (v: unknown) => v is T): T => {
+  if (!good(value)) throw new Unread();
+  return value;
+};
+const text = (v: unknown): v is string => typeof v === "string";
+const flag = (v: unknown): v is boolean => typeof v === "boolean";
+const whole = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
+const textOrNull = (v: unknown): v is string | null => v === null || text(v);
+const idOrNull = (v: unknown): v is string | null => v === null || isId(v);
+const time = (v: unknown): v is string => text(v) && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(v);
+const list = (v: unknown): v is any[] => Array.isArray(v);
+const role = (v: unknown): v is "read" | "write" => v === "read" || v === "write";
+export const isKind = (v: unknown): v is Kind => text(v) && Object.hasOwn(kinds.kinds, v);
+
+const common = (v: any) => ({
+  id: must(v.id, isId), collectionId: must(v.collectionId, isId), kind: must(v.kind, isKind), name: must(v.name, text), description: must(v.description, textOrNull),
+  version: must(v.version, whole), updatedAt: must(v.updatedAt, time), fileCount: must(v.fileCount, whole), size: must(v.size, whole),
+});
+const summary = (v: any): Summary => ({ ...common(v), mine: must(v.mine, flag) });
+const item = (v: any): Item => {
+  let manifest: Manifest;
+  try {
+    manifest = readManifest(JSON.stringify(v.manifest));
+  } catch {
+    throw new Unread();
+  }
+  return { ...summary(v), files: manifest.files, repositoryPath: must(v.repositoryPath ?? null, textOrNull) };
+};
+const collection = (v: any): Collection => ({
+  id: must(v.id, isId), name: must(v.name, text), personal: must(v.personal, flag), public: must(v.visibility, text) === "public", mine: v.mine === undefined || must(v.mine, flag),
+});
+
+const PAGES = 30;
+
+export class Api {
+  constructor(readonly connection: Connection) {}
+
+  private read<T>(body: unknown, reader: (v: any) => T): T {
+    try {
+      return reader(body);
+    } catch (error) {
+      if (!(error instanceof Unread) && !(error instanceof TypeError)) throw error;
+      throw new Problem("answer_refused", line`${this.connection.origin} sent an answer that this client does not understand. Check that the client and the server are up to date.`);
+    }
+  }
+  private async get<T>(path: string, reader: (v: any) => T): Promise<T> {
+    return this.read((await this.connection.ask(`/api/v2${path}`)).body, reader);
+  }
+  private async all<T>(path: string, query: Record<string, string | undefined>, reader: (v: any) => T, most = PAGES * 100): Promise<T[]> {
+    const out: T[] = [];
+    let cursor: string | null = null;
+    for (let pages = 0; pages < PAGES && out.length < most; pages++) {
+      const search = new URLSearchParams({ limit: String(Math.min(100, most)) });
+      for (const [key, value] of Object.entries({ ...query, cursor: cursor ?? undefined })) if (value !== undefined) search.set(key, value);
+      const page = await this.get(`${path}?${search}`, (v) => ({ data: must(v.data, list).map(reader), next: must(v.nextCursor, textOrNull) }));
+      out.push(...page.data);
+      if (!(cursor = page.next)) break;
+    }
+    return out.slice(0, most);
+  }
+  /** Every id goes through here before it is part of an address. */
+  private id(value: string): string {
+    if (isId(value)) return value;
+    throw new Problem("bad_id", line`${value} is not an id.`);
+  }
+
+  me(): Promise<Me> {
+    return this.get("/me", (v): Me => v.actor === "token"
+      ? { actor: "token", name: must(v.account.name, textOrNull), role: must(v.token.role, role), collectionId: must(v.token.collectionId, idOrNull), expiresAt: must(v.token.expiresAt, time) }
+      : { actor: must(v.actor, (x): x is "read_link" => x === "read_link"), collectionId: must(v.readLink.collectionId, isId), expiresAt: must(v.readLink.expiresAt, time) });
+  }
+  async item(id: string): Promise<Item> {
+    const got = await this.get(`/items/${this.id(id)}`, item);
+    if (got.id !== id) throw new Problem("answer_refused", line`${this.connection.origin} sent another item than ${id}.`);
+    return got;
+  }
+  items(filter: { collection?: string; q?: string; kind?: Kind }, most?: number): Promise<Summary[]> {
+    return this.all("/items", { ...filter, ...(filter.collection !== undefined && { collection: this.id(filter.collection) }) }, summary, most);
+  }
+  publicItems(filter: { q?: string; kind?: Kind }, most: number): Promise<PublicSummary[]> {
+    return this.all("/public/items", filter, (v) => ({ ...common(v), collectionName: must(v.collectionName, text) }), most);
+  }
+  collections(): Promise<Collection[]> { return this.all("/collections", {}, collection); }
+  collection(id: string): Promise<Collection> { return this.get(`/collections/${this.id(id)}`, collection); }
+
+  /** The current version: what the server says about it, and the files. Nobody gets files that were not checked against the manifest. */
+  async version(id: string): Promise<{ item: Item; files: FileContent[] }> {
+    for (let tries = 0; ; tries++) {
+      const about = await this.item(id);
+      const answer = await this.connection.ask(`/api/v2/items/${this.id(id)}/archive`, { maxBytes: DOWNLOAD_BYTES });
+      // Someone saved in between: read both again
+      if (answer.headers["x-item-version"] !== String(about.version) && tries < 3) continue;
+      const files = ruled(about.name, () => readZip(answer.bytes, "edit"));
+      if (manifestText(manifestOf(files)) !== manifestText({ format: 1, files: about.files })) {
+        throw new Problem("download_refused", line`The files of ${about.name} (${id}) are not the ones that the server lists. Nothing was used. Try again, and tell the operator of ${this.connection.origin} when it stays.`);
+      }
+      return { item: about, files };
+    }
+  }
+
+  private form(meta: object, files: FileContent[]): FormData {
+    const form = new FormData();
+    form.set("meta", JSON.stringify(meta));
+    if (files.length) form.set("archive", new Blob([new Uint8Array(writeZip(files))]), "files.zip");
+    return form;
+  }
+  create(meta: { collectionId: string; kind: Kind; name?: string; description?: string; repositoryPath?: string; note?: string }, files: FileContent[]): Promise<Item> {
+    return this.write("/items", { method: "POST", form: this.form(meta, files) }, item);
+  }
+  /**
+   * Saves files on top of a version. `wanted` is the whole version that has to
+   * result. An answer that got lost is asked for again, and a version that is
+   * there already counts as saved.
+   */
+  async save(id: string, base: { baseVersion: number; baseCollectionId: string }, edit: { files: FileContent[]; deleted: string[]; note?: string }, wanted: FileEntry[]): Promise<{ item: Item; created: boolean }> {
+    const same = (got: Item) => manifestText({ format: 1, files: got.files }) === manifestText({ format: 1, files: wanted });
+    const { files, ...rest } = edit;
+    let saved: { item: Item; created: boolean };
+    for (let tries = 0; ; tries++) {
+      try {
+        saved = await this.write(`/items/${this.id(id)}/versions`, { method: "POST", form: this.form({ ...base, ...rest }, files) }, (v) => ({ item: item(v.item), created: must(v.created, flag) }));
+        break;
+      } catch (error) {
+        if (isProblem(error, "network") && tries < 2) continue;
+        if (!isProblem(error, "version_conflict")) throw error;
+        const now = await this.item(id);
+        if (!same(now)) throw error;
+        saved = { item: now, created: false };
+        break;
+      }
+    }
+    if (!same(saved.item)) throw new Problem("answer_refused", line`${this.connection.origin} saved other files than the ones that were sent. Compare them with lynxp diff before you go on.`);
+    return saved;
+  }
+  async update(id: string, change: { baseUpdatedAt: string; name?: string; description?: string }): Promise<Item> {
+    return this.write(`/items/${this.id(id)}`, { method: "PATCH", json: change }, item);
+  }
+  private async write<T>(path: string, ask: Parameters<Connection["ask"]>[1], reader: (v: any) => T): Promise<T> {
+    return this.read((await this.connection.ask(`/api/v2${path}`, ask)).body, reader);
+  }
+}
