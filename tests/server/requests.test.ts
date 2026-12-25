@@ -513,7 +513,10 @@ describe.runIf(base)("the form of a request", () => {
       // An account is counted apart, and so is another address
       expect(await tries(1, who.session, "GET", "/me")).toEqual([200]);
       expect(await tries(1, {}, "GET", "/me", { headers: { "x-forwarded-for": "192.0.2.2" } })).toEqual([401]);
-      // Guessing a credential counts too
+      // Guessing a credential counts too. A browser forgets its dead cookie also then
+      const dead = await handle(request({ cookie: "gone" }, "GET", "/me"));
+      expect([dead.status, dead.headers.get("set-cookie")]).toEqual([429, expect.stringMatching(/^next-auth\.session-token=; .*Max-Age=0/)]);
+      expect((await handle(request({ cookie: "gone", bearer: "lp_no" }, "GET", "/me"))).headers.has("set-cookie")).toBe(false);
       expect(await tries(1, { bearer: "lp_no" }, "GET", "/me")).toEqual([429]);
       const start = { json: { codeChallenge: "a".repeat(43), machine: "m", role: "read", scope: "all" }, headers: { "x-forwarded-for": "192.0.2.3" } };
       expect(await tries(LIMITS.cliLoginsPerMinute + 1, {}, "POST", "/cli/logins", start)).toEqual([...Array(LIMITS.cliLoginsPerMinute).fill(201), 429]);
