@@ -430,7 +430,7 @@ export function serverCheck(address: string): "ok" | "ask" | "refused" {
   const four = /^\d+\.\d+\.\d+\.\d+$/.test(host) ? host.split(".").map(Number) : null;
   const near = four
     ? four[0] === 10 || (four[0] === 172 && four[1] >= 16 && four[1] < 32) || (four[0] === 192 && four[1] === 168) || (four[0] === 100 && four[1] >= 64 && four[1] < 128)
-    : /^\[(f[cd]|fe[89ab])/.test(host) || (!host.includes(".") && !host.startsWith("[")) || /\.(local|internal|home\.arpa)$/.test(host);
+    : /^\[(f[cd][0-9a-f]{2}|fe[89ab][0-9a-f]):/.test(host) || (!host.includes(".") && !host.startsWith("[")) || /\.(local|internal|home\.arpa)$/.test(host);
   return near ? "ask" : "refused";
 }
 
@@ -444,12 +444,17 @@ export function consent(c: { mine: boolean; kind: string; group: string; change:
 export const changeOf = (agreed: number | null, version: number) => (agreed === null ? "first" : agreed === version ? "none" : "newer");
 
 export function shown(value: string, ci: boolean): string {
-  const visible = [...value].map((c) => (/\p{Cc}/u.test(c) || HIDDEN.test(c) ? `\\u{${c.codePointAt(0)!.toString(16)}}` : c)).join("");
-  return ci ? visible.replace(/:(?=:)/g, ": ").replace(/##\[/g, "## [") : visible;
+  const visible = [...value].map((c) => (/\p{Cc}/u.test(c) || HIDDEN.test(c) ? `\\u{${c.codePointAt(0)!.toString(16)}}` : c)).join("").replace(/(lpr?_)[0-9a-f]{16}[0-9a-z]*/gi, "$1…");
+  return ci ? visible.replace(/:(?=:)/g, ": ").replace(/##(?=[a-z]*\[)/gi, "## ") : visible;
 }
 
-type Entry = { path: string; sha256: string; local?: string; executable?: boolean };
-export function planUpdate(tracked: Entry[], disk: Entry[], next: Entry[]) {
+type Entry = { path: string; sha256: string; local?: string; executable?: boolean; also?: string[] };
+export function planUpdate(old: Entry[], files: Entry[], next: Entry[]) {
+  // Two names of one file become the new one, which then counts as another file than the same bytes under the old one
+  const nameOf = (path: string) => next.find((n) => files.some((f) => [f.path, ...(f.also ?? [])].includes(path) && [f.path, ...(f.also ?? [])].includes(n.path)))?.path ?? path;
+  const tracked = old.map((f) => ({ ...f, path: nameOf(f.path) }));
+  const disk = files.map((f) => ({ ...f, path: nameOf(f.path) }));
+  const isRespelled = (p: string) => files.some((f) => nameOf(f.path) === p && f.path !== p) && !old.some((f) => f.path === p);
   const at = (list: Entry[], path: string) => {
     const file = list.find((f) => f.path === path);
     return file && `${file.local ?? file.sha256} ${file.executable ?? false}`;
@@ -457,7 +462,7 @@ export function planUpdate(tracked: Entry[], disk: Entry[], next: Entry[]) {
   const paths = [...new Set([...tracked, ...next].map((f) => f.path))];
   const changed = (p: string) => at(disk, p) !== undefined && at(disk, p) !== at(tracked, p) && at(disk, p) !== at(next, p);
   return {
-    write: paths.filter((p) => at(next, p) !== undefined && at(disk, p) !== at(next, p) && !changed(p)),
+    write: paths.filter((p) => at(next, p) !== undefined && (at(disk, p) !== at(next, p) || isRespelled(p)) && !changed(p)),
     remove: paths.filter((p) => at(next, p) === undefined && at(disk, p) !== undefined && !changed(p)),
     refuse: paths.filter(changed),
   };
@@ -567,27 +572,38 @@ export function findFacts(kind: string, files: ReadFile[]): Finding[] {
   const out: Finding[] = [];
   for (const { path, data, executable } of files) {
     const add = (fact: string, yes: boolean, line: number | null = null) => { if (yes) out.push({ path, line, fact }); };
-    const content = text(data);
+    const content = text(data)?.replace(/^\ufeff/, "") ?? null;
     add("executable", executable);
     add("binary", content === null);
-    add("script", FACTS.scriptEndings.some((e: string) => path.toLowerCase().endsWith(e)) || (content !== null && data.subarray(0, 2).toString("latin1") === "#!"));
+    add("secret_file_name", FACTS.secretNames.some((n: string) => new RegExp(n).test(path.toLowerCase())) && !new RegExp(FACTS.noSecretNames).test(path.toLowerCase()));
+    add("script", FACTS.scriptEndings.some((e: string) => path.toLowerCase().endsWith(e)) || (content?.startsWith("#!") ?? false));
     if (content === null) continue;
     const has = (value: unknown, key: string) => typeof value === "object" && value !== null && key in value;
     let head: unknown;
-    try {
-      if (path.endsWith(".md")) head = frontmatter(content);
-    } catch {
-      // Broken frontmatter gives no fact of its own. The lines are still read.
+    if (/\.md$/i.test(path) && new RegExp(FACTS.frontmatterStart).test(content)) {
+      const [whole] = /^---\r?\n(?:---(?:\r?\n|$)|[\s\S]*?\n---(?:\r?\n|$))/.exec(content) ?? [];
+      let good = whole !== undefined && !/\r(?!\n)/.test(whole);
+      try {
+        head = whole && !/^---\r?\n---/.test(whole) ? frontmatter(whole) : null;
+      } catch {
+        good = false;
+      }
+      add("unclear_frontmatter", !good || has(head, "<<"));
     }
     add("hook", has(head, "hooks"));
     let servers: unknown[] = [];
     try {
-      if (kind === "mcp") servers = Object.values(JSON.parse(content).mcpServers);
+      if (kind === "mcp") {
+        const list = JSON.parse(content).mcpServers;
+        // YAML takes this JSON too, and its parser refuses a key that stands twice
+        YAML.parse(content);
+        servers = typeof list === "object" && list !== null && !Array.isArray(list) ? Object.values(list) : [{ command: "unknown" }];
+      }
     } catch {
-      // Refused by the kind rules.
+      servers = [{ command: "unknown" }];
     }
     add("mcp_command", has(head, "mcpServers") || has(head, "mcp-servers") || servers.some((s) => has(s, "command")));
-    content.split(/\r\n|\n/).forEach((l, i) => {
+    content.split(/\r\n|\r|\n/).forEach((l, i) => {
       add("shell_line", new RegExp(FACTS.shellLine).test(l), i + 1);
       add("hidden_character", new RegExp(FACTS.hiddenInText, "u").test(l), i + 1);
       add("secret_like_text", FACTS.secretPatterns.some((p: string) => new RegExp(p).test(l)), i + 1);
@@ -726,7 +742,7 @@ export const oldChecksum = (content: string) => sha256(content.replace(/\r\n?/g,
 
 export type OldEntry = { id: string; file: string; checksum: string; localChecksum?: string; variables?: Record<string, string> };
 export type ServerItem = { id: string; kind: string; version: number; collectionId: string; updatedAt: string; file: string; text: string; moreFiles?: boolean };
-export type Link = { id: string; kind: string; version: number; collectionId: string; updatedAt: string; targets: string[]; files: (FileEntry & { local?: string })[]; unconfirmed?: boolean; filled?: boolean };
+export type Link = { id: string; kind: string; version: number; collectionId: string; updatedAt: string; targets: string[]; files: (FileEntry & { local?: string })[]; unconfirmed?: boolean; filled?: string[] };
 
 export function moveEntry(entry: OldEntry, disk: string | null, server: ServerItem | null, conflictFile = false, linked?: Link, linkedDisk?: string | null) {
   const skill = server?.kind === "skill" ? (frontmatter(server.text).name as string) : undefined;
@@ -759,7 +775,7 @@ export function moveEntry(entry: OldEntry, disk: string | null, server: ServerIt
       id: server!.id, kind: server!.kind, version: server!.version, collectionId: server!.collectionId, updatedAt: server!.updatedAt, targets: [target],
       files: [{ path: server!.file, size: bytes(server!.text), sha256: sha256(server!.text), executable: false, ...(keepLocal ? { local: sha256(disk!) } : {}) }],
       unconfirmed: true,
-      ...(entry.variables ? { filled: true } : {}),
+      ...(entry.variables ? { filled: [target] } : {}),
     },
   };
 }

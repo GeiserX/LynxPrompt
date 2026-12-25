@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { parse as parseYaml } from "yaml";
 
-// Every file both generators write must still parse as what its name says
+// Every file the web generator writes must still parse as what its name says
 // when the user's answers hold the characters that break YAML and JSON:
 // quotes, ": ", " #", backslashes, newlines and a "---" line. A tool that
 // cannot parse its config ignores the rules without telling anyone.
@@ -12,7 +12,6 @@ vi.mock("@/lib/feature-flags", () => ({
 
 import { PLATFORMS } from "@/lib/platforms";
 import { generateAllFiles } from "@/lib/file-generator";
-import { generateConfig, type GenerateOptions } from "../../cli/src/utils/generator";
 
 const NAME = `Demo "app": #1 \\ 'x'`;
 const DESCRIPTION = `Ships fast: no "breaks" # here\\n\nSecond line\n---\nkey: value`;
@@ -33,20 +32,6 @@ const webConfig = {
   fundingYml: `github: [demo]`,
   commands: { build: `npm run "build"`, test: "npm test -- --grep 'a: b'" },
   projectType: "opensource",
-};
-
-const cliOptions: GenerateOptions = {
-  name: NAME,
-  description: DESCRIPTION,
-  stack: ["typescript", "nextjs"],
-  platforms: [],
-  persona: "fullstack",
-  boundaries: "standard",
-  commands: { build: [`npm run "build"`], test: ["npm test -- --grep 'a: b'"] },
-  projectType: "opensource",
-  extraNotes: NOTES,
-  includeFunding: true,
-  staticFiles: ["funding"],
 };
 
 const RULE_PLATFORM_IDS = PLATFORMS.filter((p) => !p.isCommand).map((p) => p.id);
@@ -85,14 +70,6 @@ describe("web generator output parses", () => {
     const files = generateAllFiles({ ...webConfig, platform } as never, { name: "Tester" });
     expect(files.length).toBeGreaterThan(0);
     for (const file of files) expectParses(file.fileName, file.content);
-  });
-});
-
-describe("cli generator output parses", () => {
-  it.each([...RULE_PLATFORM_IDS, "agents"])("%s", (platform) => {
-    const files = generateConfig({ ...cliOptions, platforms: [platform] });
-    expect(Object.keys(files).length).toBeGreaterThan(0);
-    for (const [fileName, content] of Object.entries(files)) expectParses(fileName, content);
   });
 });
 

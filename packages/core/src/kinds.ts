@@ -4,7 +4,10 @@ import { LIMITS } from "./limits";
 import { decodeUtf8, type FileContent } from "./paths";
 import { Refused } from "./refused";
 
-export type Kind = keyof typeof spec.kinds;
+// Written out, because a published type cannot read a JSON file. The type check fails if the two differ.
+export type Kind = "skill" | "instructions" | "agent" | "mcp";
+type Same<A, B> = [A, B] extends [B, A] ? true : never;
+true satisfies Same<Kind, keyof typeof spec.kinds>;
 
 /** The text of a file, or null when it is not UTF-8 or holds a NUL character. */
 export function asText(data: Uint8Array): string | null {
@@ -13,7 +16,10 @@ export function asText(data: Uint8Array): string | null {
 }
 
 /** What the YAML between the first two `---` lines holds. Null without such lines, or when it breaks `frontmatter` of kinds.json. */
-export function frontmatter(text: string): unknown {
+export const frontmatter = (text: string): unknown => readFrontmatter(text)?.value ?? null;
+
+/** The same, and an empty frontmatter is not the same as none. */
+export function readFrontmatter(text: string): { value: unknown } | null {
   const lines = text.split("\n");
   const isEnd = (line: string) => line === "---" || line === "---\r";
   const end = lines.findIndex((line, i) => i > 0 && isEnd(line));
@@ -33,7 +39,7 @@ export function frontmatter(text: string): unknown {
         return visit.BREAK;
       },
     });
-    return good ? doc.toJS() : null;
+    return good ? { value: doc.toJS() } : null;
   } catch {
     return null;
   }

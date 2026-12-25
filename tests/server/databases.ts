@@ -5,7 +5,8 @@ import pg from "pg";
 
 /** The server of the migration tests. CI provides it, elsewhere the tests that need it are skipped. */
 export const base = process.env.MIGRATE_TEST_DATABASE_URL;
-const PRISMA = resolve(process.cwd(), "node_modules/.bin/prisma");
+// Run with this Node, because Windows starts no script by its name
+const PRISMA = resolve(process.cwd(), "node_modules/prisma/build/index.js");
 const made = new Set<string>();
 
 const run = randomBytes(4).toString("hex");
@@ -64,7 +65,7 @@ export async function dropDatabases(): Promise<void> {
 /** Runs the Prisma command line, as an operator does. */
 export function prisma(args: string[], env: Record<string, string>): Promise<{ status: number | null; output: string }> {
   return new Promise((done) => {
-    const child = spawn(PRISMA, args, { env: { ...process.env, ...env } });
+    const child = spawn(process.execPath, [PRISMA, ...args], { env: { ...process.env, ...env } });
     let output = "";
     child.stdout.on("data", (d) => (output += d));
     child.stderr.on("data", (d) => (output += d));
