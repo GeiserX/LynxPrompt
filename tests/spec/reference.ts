@@ -576,7 +576,7 @@ export function findFacts(kind: string, files: ReadFile[]): Finding[] {
     add("executable", executable);
     add("binary", content === null);
     add("secret_file_name", FACTS.secretNames.some((n: string) => new RegExp(n).test(path.toLowerCase())) && !new RegExp(FACTS.noSecretNames).test(path.toLowerCase()));
-    add("script", FACTS.scriptEndings.some((e: string) => path.toLowerCase().endsWith(e)) || (content !== null && data.subarray(0, 2).toString("latin1") === "#!"));
+    add("script", FACTS.scriptEndings.some((e: string) => path.toLowerCase().endsWith(e)) || (content?.startsWith("#!") ?? false));
     if (content === null) continue;
     const has = (value: unknown, key: string) => typeof value === "object" && value !== null && key in value;
     let head: unknown;
@@ -597,7 +597,7 @@ export function findFacts(kind: string, files: ReadFile[]): Finding[] {
         const list = JSON.parse(content).mcpServers;
         // YAML takes this JSON too, and its parser refuses a key that stands twice
         YAML.parse(content);
-        servers = list?.constructor === Object ? Object.values(list) : [{ command: "unknown" }];
+        servers = typeof list === "object" && list !== null && !Array.isArray(list) ? Object.values(list) : [{ command: "unknown" }];
       }
     } catch {
       servers = [{ command: "unknown" }];
