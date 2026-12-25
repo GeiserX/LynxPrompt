@@ -21,6 +21,7 @@ build/
 
 # Production
 dist/
+cli/binaries/
 
 # Misc
 .DS_Store

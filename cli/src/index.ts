@@ -1,275 +1,335 @@
-import { Command } from "commander";
-import chalk from "chalk";
-import { loginCommand } from "./commands/login.js";
-import { logoutCommand } from "./commands/logout.js";
-import { whoamiCommand } from "./commands/whoami.js";
-import { listCommand } from "./commands/list.js";
-import { pullCommand } from "./commands/pull.js";
-import { pushCommand } from "./commands/push.js";
-import { wizardCommand } from "./commands/wizard.js";
-import { searchCommand } from "./commands/search.js";
-import { statusCommand } from "./commands/status.js";
-import { checkCommand } from "./commands/check.js";
-import { diffCommand } from "./commands/diff.js";
-import { syncCommand } from "./commands/sync.js";
-import { linkCommand, unlinkCommand } from "./commands/link.js";
-import { analyzeCommand } from "./commands/analyze.js";
-import { convertCommand } from "./commands/convert.js";
-import { mergeCommand } from "./commands/merge.js";
-import { importCommand } from "./commands/import.js";
-import { hierarchiesCommand } from "./commands/hierarchies.js";
-import { configCommand } from "./commands/config.js";
+import { parseArgs, styleText, type ParseArgsConfig } from "node:util";
+import { check, commandText, diff, forCi, json, line, listed, login, logout, Problem, pull, push, PushStopped, Settings, status, visible, count, type Checked, type ItemDiff, type ItemStatus, type Line, type Pushed, type Ui, type Values } from "../../packages/client/src";
+import { serveMcp } from "./mcp";
 
-// CLI version injected at build time via tsup.config.ts define option
-const CLI_VERSION = process.env.CLI_VERSION || "0.0.0";
+export const VERSION = process.env.LYNXP_VERSION ?? "0.0.0";
+const USER_AGENT = `lynxp/${VERSION}`;
 
-const program = new Command();
+type Flags = NonNullable<ParseArgsConfig["options"]>;
+type Values_ = Record<string, string | boolean | (string | boolean)[] | undefined>;
+type Command = {
+  about: string;
+  usage: string;
+  flags: Record<string, Flags[string] & { about: string; value?: string }>;
+  /** How many arguments it takes. */
+  most?: number;
+  run(args: string[], flags: Values_, out: Out): Promise<number>;
+};
 
-program
-  .name("lynxprompt")
-  .description("CLI for LynxPrompt - Generate AI IDE configuration files")
-  .version(CLI_VERSION);
+const EXIT = { clean: 0, differences: 1, failed: 2 };
+const GLOBAL = {
+  json: { type: "boolean", about: "Print the result as JSON" },
+  help: { type: "boolean", short: "h", about: "Show this help" },
+} as const satisfies Command["flags"];
+const USER = { user: { type: "boolean", short: "g", about: "The files of your own agents in your home folder, not a project" } } as const;
+const YES = { type: "boolean", short: "y" } as const;
 
-// ============================================
-// Primary Commands (most users need these)
-// ============================================
+// ---- output
 
-// Wizard - the main command for most users
-program
-  .command("wizard")
-  .description("Generate AI IDE configuration (recommended for most users)")
-  .option("-n, --name <name>", "Project name")
-  .option("-d, --description <description>", "Project description")
-  .option("-s, --stack <stack>", "Tech stack (comma-separated)")
-  .option("-f, --format <format>", "Output format: agents, cursor, or comma-separated for multiple")
-  .option("-p, --platforms <platforms>", "Alias for --format (deprecated)")
-  .option("--persona <persona>", "AI persona (fullstack, backend, frontend, devops, data, security)")
-  .option("--boundaries <level>", "Boundary preset (conservative, standard, permissive)")
-  .option("-y, --yes", "Skip prompts, use defaults (generates AGENTS.md)")
-  // New arguments
-  .option("-o, --output <dir>", "Output directory (default: current directory)")
-  .option("--repo-url <url>", "Analyze remote repository URL (GitHub/GitLab supported)")
-  .option("--blueprint", "Generate with [[VARIABLE|default]] placeholders for templates")
-  .option("--license <type>", "License type (mit, apache-2.0, gpl-3.0, etc.)")
-  .option("--ci-cd <platform>", "CI/CD platform (github_actions, gitlab_ci, jenkins, etc.)")
-  .option("--project-type <type>", "Project type (work, leisure, opensource, learning)")
-  .option("--detect-only", "Only detect project info, don't generate files")
-  .option("--load-draft <name>", "Load a saved wizard draft")
-  .option("--save-draft <name>", "Save wizard state as a draft (auto-saves at end)")
-  .option("--vars <values>", "Fill variables: VAR1=value1,VAR2=value2")
-  .option("--no-pointers", "Give every picked tool its own full rules file instead of one shared AGENTS.md")
-  .action(wizardCommand);
+const isOn = (value: string | undefined) => value !== undefined && value !== "" && value !== "0" && value.toLowerCase() !== "false";
+const CI = ["CI", "GITHUB_ACTIONS", "TF_BUILD"].some((name) => isOn(process.env[name]));
+const COLOR = Boolean(process.stdout.isTTY) && !process.env.NO_COLOR && process.env.TERM !== "dumb";
 
-// Check - validation for CI/CD
-program
-  .command("check")
-  .description("Validate AI configuration files (for CI/CD)")
-  .option("--ci", "CI mode - exit codes only (0=pass, 1=fail)")
-  .option("-j, --json", "Output as JSON (for scripting)")
-  .action(checkCommand);
+/** Results go to stdout. Questions, progress and errors go to stderr, so `--json` stays JSON. */
+class Out {
+  constructor(readonly json: boolean) {}
+  say(text: Line): void { if (!this.json) process.stdout.write(`${CI ? forCi(text) : text}\n`); }
+  note(text: Line): void { process.stderr.write(`${CI ? forCi(text) : text}\n`); }
+  result(value: object): void { if (this.json) process.stdout.write(`${json({ ok: true, ...value }, CI)}\n`); }
+  readonly ui: Ui = {
+    tell: (text) => this.note(text),
+    ask: async (question, about) => {
+      if (!process.stdin.isTTY || !process.stderr.isTTY) return null;
+      about.forEach((text) => this.note(text));
+      const { createInterface } = await import("node:readline");
+      const prompt = createInterface({ input: process.stdin, output: process.stderr });
+      return new Promise((done) => {
+        // Ctrl-C and the end of the input are a no
+        prompt.on("close", () => done(false));
+        prompt.question(`${question} [y/N] `, (answer) => {
+          done(/^y(es)?$/i.test(answer.trim()));
+          prompt.close();
+        });
+      });
+    },
+  };
+}
+const contextOf = (out: Out) => ({ ui: out.ui, settings: new Settings(), userAgent: USER_AGENT });
+const colored = (color: "red" | "green" | "cyan" | "bold", text: Line): Line => (COLOR ? (styleText(color, text) as Line) : text);
 
-// Analyze - standalone project analyzer
-program
-  .command("analyze")
-  .description("Analyze project configuration without generating files")
-  .option("-r, --remote <url>", "Analyze a remote repository (GitHub/GitLab)")
-  .option("-j, --json", "Output as JSON (for scripting)")
-  .action(analyzeCommand);
+// ---- commands
 
-// Convert - format conversion
-program
-  .command("convert <source> [target]")
-  .description("Convert AI config between formats (e.g., AGENTS.md → cursor); with one argument it is the target")
-  .option("-o, --output <file>", "Output filename")
-  .option("-f, --force", "Overwrite existing output file")
-  .action(convertCommand);
+const whereOf = (flags: Values_) => ({ cwd: process.cwd(), user: flags.user === true });
 
-// Merge - combine multiple configs
-program
-  .command("merge <files...>")
-  .description("Merge multiple AI configuration files into one")
-  .option("-o, --output <file>", "Output filename (default: merged.md)")
-  .option("-s, --strategy <type>", "Merge strategy: concat, sections, smart (default: smart)")
-  .option("-f, --force", "Overwrite existing output file")
-  .option("-i, --interactive", "Review and select sections to include")
-  .action(mergeCommand);
+function valuesOf(given: unknown): Values | undefined {
+  if (!Array.isArray(given)) return undefined;
+  return Object.fromEntries(given.map((pair: string) => {
+    const at = pair.indexOf("=");
+    const name = pair.slice(0, at).toUpperCase();
+    if (at < 1 || !/^[A-Z_][A-Z0-9_]*$/.test(name)) throw new Problem("usage", line`--vars takes NAME=value, not ${pair}. Repeat it for more names.`);
+    return [name, pair.slice(at + 1)];
+  }));
+}
 
-// Import - scan for existing AGENTS.md files (monorepo support)
-program
-  .command("import [path]")
-  .description("Scan and import AGENTS.md files from a repository")
-  .option("--dry-run", "Preview what would be imported without changes")
-  .option("--no-recursive", "Don't scan subdirectories")
-  .option("--depth <n>", "Max directory depth to scan", "10")
-  .option("--pattern <file>", "Custom config filename to look for")
-  .option("-v, --verbose", "Show detailed section information")
-  .option("-j, --json", "Output as JSON")
-  .action(importCommand);
+const COMMANDS: Record<string, Command> = {
+  login: {
+    about: "Sign in this machine", usage: "login [--server <address>]", most: 0,
+    flags: {
+      server: { type: "string", value: "address", about: "The server, for example https://lynxprompt.example. It is kept for later commands" },
+      "read-only": { type: "boolean", about: "This machine may only read" },
+      collection: { type: "string", value: "id", about: "This machine may use one collection only" },
+      days: { type: "string", value: "number", about: "How long the login lives, 30 by default and 365 at most" },
+      "no-browser": { type: "boolean", about: "Print the address and do not open a browser" },
+    },
+    async run(_, flags, out) {
+      const done = await login(contextOf(out), {
+        server: flags.server as string | undefined, readOnly: flags["read-only"] === true, collection: flags.collection as string | undefined,
+        ...(flags.days !== undefined && { days: Number(flags.days) }), browser: flags["no-browser"] !== true,
+      });
+      out.say(line`Signed in at ${done.server}. This machine may ${done.role === "read" ? "read" : "read and write"} ${done.collectionId ? `the collection ${done.collectionId}` : "all collections"} until ${done.expiresAt.slice(0, 10)}.`);
+      out.result(done);
+      return EXIT.clean;
+    },
+  },
+  logout: {
+    about: "End the login of this machine, on the server first", usage: "logout", most: 0,
+    flags: { local: { type: "boolean", about: "Forget the login here also when the server cannot be reached" } },
+    async run(_, flags, out) {
+      const done = await logout(contextOf(out), { local: flags.local === true });
+      out.say(done.revoked ? line`Signed out of ${done.server}. The login no longer works.` : line`The login is forgotten on this machine, but it still works. Revoke it at ${done.server}/settings.`);
+      out.result(done);
+      return EXIT.clean;
+    },
+  },
+  pull: {
+    about: "Bring linked files up to date, or install something", usage: "pull [<item, collection, address or linked place> ...]",
+    flags: {
+      ...USER,
+      to: { type: "string", multiple: true, value: "place", about: "Where the item goes: the folder of the skill, or the file. Repeat it for copies" },
+      for: { type: "string", value: "agent", about: "Take the place that this agent reads, for example claude-code, codex or cursor" },
+      vars: { type: "string", multiple: true, value: "NAME=value", about: "Fill in [[NAME]] on this machine. Repeat it for more names" },
+      replace: { type: "boolean", about: "Take the server's files over the ones that are here" },
+      keep: { type: "boolean", about: "Keep the files that are here, as a change on top of the server's version" },
+      "allow-commands": { type: "boolean", about: "Together with <item>@<version>: install files of someone else without a question" },
+      yes: { ...YES, about: "Delete files that the new version no longer has, and move the link of a skill that got another name" },
+    },
+    async run(what, flags, out) {
+      const items = await pull(contextOf(out), {
+        ...whereOf(flags), what, to: flags.to as string[] | undefined, agent: flags.for as string | undefined, values: valuesOf(flags.vars),
+        replace: flags.replace === true, keep: flags.keep === true, allowCommands: flags["allow-commands"] === true, yes: flags.yes === true,
+      });
+      for (const { result, name, kind, version, targets, written, removed } of items) {
+        const title = line`${name ?? targets[0]} (${kind}, version ${version})`;
+        if (result === "installed" || result === "updated") {
+          out.say(line`${result === "installed" ? "Installed" : "Updated"} ${title}`);
+          written.forEach((path) => out.say(line`  ${path}`));
+          removed.forEach((path) => out.say(line`  ${path} (deleted)`));
+        } else if (result === "kept") out.say(line`Kept your files of ${title}. The next push sends them.`);
+      }
+      const same = items.filter((i) => i.result === "unchanged").length;
+      if (same) out.say(line`${count(same, "item is", "items are")} up to date.`);
+      out.result({ items });
+      return EXIT.clean;
+    },
+  },
+  push: {
+    about: "Save changed files as a new version, or send something new", usage: "push [<folder of a skill or file> ...]",
+    flags: {
+      ...USER,
+      collection: { type: "string", value: "name or id", about: "The collection for a new item, Personal by default" },
+      item: { type: "string", value: "id", about: "The item that this place belongs to, when it is not linked" },
+      note: { type: "string", short: "m", value: "text", about: "A note for the new version" },
+      yes: { ...YES, about: "Say yes to deleted files, to text and file names that look like a secret, to a moved item, and to changes in the other copies" },
+    },
+    async run(what, flags, out) {
+      const { pushed, refused } = await push(contextOf(out), {
+        ...whereOf(flags), what, item: flags.item as string | undefined, collection: flags.collection as string | undefined, note: flags.note as string | undefined, yes: flags.yes === true,
+      });
+      sayPushed(pushed, out);
+      if (!pushed.length && !refused.length) out.say(line`Nothing to push.`);
+      refused.forEach((problem) => out.note(problem.line));
+      if (out.json) process.stdout.write(`${json({ ok: !refused.length, items: pushed, refused: refused.map(errorOf) }, CI)}\n`);
+      return refused.length ? EXIT.failed : EXIT.clean;
+    },
+  },
+  status: {
+    about: "Show what differs between here and the server", usage: "status", most: 0, flags: { ...USER },
+    async run(_, flags, out) {
+      const found = await status(contextOf(out), whereOf(flags));
+      out.say(line`${found.server}${found.signedIn ? "" : ", without a login"}`);
+      found.items.forEach((item) => sayStatus(item, out));
+      found.old.forEach((o) => out.say(o.note));
+      if (!found.items.length && !found.old.length) out.say(line`Nothing is linked here. Get an item with ${commandText("pull", { user: flags.user === true, what: ["<item or collection>"] })}, or send one with ${commandText("push", { user: flags.user === true, what: ["<place>"] })}.`);
+      out.result(found);
+      return found.clean ? EXIT.clean : EXIT.differences;
+    },
+  },
+  diff: {
+    about: "Compare files here with the current version on the server", usage: "diff [<linked place or item> ...]", flags: { ...USER },
+    async run(what, flags, out) {
+      const items = await diff(contextOf(out), { ...whereOf(flags), what });
+      items.forEach((item) => sayDiff(item, out));
+      if (!items.length) out.say(line`No differences.`);
+      out.result({ items });
+      return EXIT.clean;
+    },
+  },
+  check: {
+    about: "Check files here without the network", usage: "check [<place> ...]", flags: { ...USER },
+    async run(what, flags, out) {
+      const places = check({ ...whereOf(flags), what });
+      const bad = places.filter((p) => p.problems.length);
+      places.filter((p) => p.problems.length || p.notes.length).forEach((place) => sayChecked(place, out));
+      out.say(places.length ? line`${count(places.length, "place", "places")} checked, ${count(bad.length, "problem place", "places with problems")}.` : line`No agent reads anything here.`);
+      out.result({ clean: !bad.length, places });
+      return bad.length ? EXIT.differences : EXIT.clean;
+    },
+  },
+  mcp: {
+    about: "Serve your library to an agent over MCP, on stdin and stdout", usage: "mcp [--write]", most: 0,
+    flags: { write: { type: "boolean", about: "Also offer save_item" } },
+    async run(_, flags, out) {
+      await serveMcp(contextOf(out), { write: flags.write === true, version: VERSION });
+      return EXIT.clean;
+    },
+  },
+};
 
-// Status - show what's configured
-program
-  .command("status")
-  .description("Show current AI configuration and tracked blueprints")
-  .action(statusCommand);
+function sayPushed(pushed: Pushed[], out: Out): void {
+  for (const { result, id, name, kind, version, sent, deleted } of pushed) {
+    out.say(line`${result === "created" ? "Created" : result === "saved" ? "Saved" : "Nothing to send for"} ${name} (${kind}, version ${version}, ${id})`);
+    sent.forEach((path) => out.say(line`  ${path}`));
+    deleted.forEach((path) => out.say(line`  ${path} (deleted)`));
+  }
+}
+function sayStatus({ name, kind, targets, version, currentVersion, local, server, files, notes, clean }: ItemStatus, out: Out): void {
+  const states: string[] = [];
+  if (local === "copies differ") states.push("the copies differ");
+  else if (local !== "unchanged") states.push(local === "missing" ? "gone here" : "changed here");
+  if (server === "newer") states.push(`version ${currentVersion} on the server, ${version} here`);
+  if (server === "older") states.push(`only version ${currentVersion} on the server, ${version} here`);
+  if (server === "gone") states.push("not shown by the server");
+  out.say(line`${clean ? "=" : "!"} ${name ?? targets[0]} (${kind}): ${states.join(", ") || "up to date"}`);
+  if (name !== null) out.say(line`    at ${targets.join(", ")}`);
+  files.forEach((f) => out.say(line`    ${f.path} (${f.state})`));
+  notes.forEach((note) => out.say(line`    ${note}`));
+}
+function sayDiff({ name, version, target, files, unavailable }: ItemDiff, out: Out): void {
+  if (unavailable) return out.say(line`${target}: not compared, because the server does not show this item to you.`);
+  out.say(colored("bold", line`${name!}, version ${version!} on the server against ${target} here`));
+  for (const { path, state, facts, hunks } of files) {
+    out.say(line`${path}: ${state}`);
+    if (facts) out.say(facts);
+    if (state === "execute bit") continue;
+    if (!hunks) out.say(line`    not text, or too different to show line by line`);
+    for (const { from, to, lines } of hunks ?? []) {
+      out.say(colored("cyan", line`@@ -${from} +${to} @@`));
+      for (const { sign, text, noNewline } of lines) {
+        const shown = line`${sign}${text}`;
+        out.say(sign === " " ? shown : colored(sign === "-" ? "red" : "green", shown));
+        if (noNewline) out.say("\\ No newline at end of file" as Line);
+      }
+    }
+  }
+}
+function sayChecked({ target, kind, problems, notes }: Checked, out: Out): void {
+  out.say(line`${problems.length ? "!" : "="} ${target} (${kind})`);
+  problems.forEach((text) => out.say(line`    ${text}`));
+  notes.forEach((text) => out.say(line`    ${text.trim()}`));
+}
 
-// ============================================
-// Blueprint Commands (marketplace integration)
-// ============================================
+// ---- names of 4.x
 
-program
-  .command("pull <ids...>")
-  .description("Download blueprints (bp_xxx) or entire hierarchies (ha_xxx), one or several")
-  .option("-o, --output <path>", "Output directory", ".")
-  .option("-y, --yes", "Overwrite existing files without prompting")
-  .option("--preview", "Preview content without downloading")
-  .option("--no-track", "Don't track the blueprint for future syncs")
-  .option("--vars <values>", "Fill [[VARIABLES]]: VAR1=value1,VAR2=value2 (others get their defaults)")
-  .action(pullCommand);
+const OLD: Record<string, string> = {
+  wizard: "The wizard is gone. Write the file yourself or with your agent, then send it with lynxp push <file>.",
+  init: "There is nothing to set up. Send a file with lynxp push <file>, or get one with lynxp pull <item>.",
+  analyze: "analyze is gone. lynxp check looks at the files that agents read here.",
+  convert: "convert is gone. Most agents read AGENTS.md and .agents/skills, so one file is enough.",
+  merge: "merge is gone. Bring the files together by hand, then send them with lynxp push <file>.",
+  import: "import is now lynxp push <file or folder>.",
+  search: "search is now on the web page of your server, and for agents in lynxp mcp.",
+  list: "list is now lynxp status for what is linked here, and the library on the web page for the rest.",
+  hierarchies: "Hierarchies are collections now. Get a whole one with lynxp pull <collection>.",
+  link: "link is now lynxp push <place> --item <id>, or lynxp pull <id> --to <place>.",
+  unlink: "unlink is gone. Remove the entry from .lynxprompt/items.json.",
+  sync: "sync is now lynxp pull, then lynxp push.",
+  whoami: "whoami is gone. lynxp status names the server and whether this machine is signed in.",
+  config: "config is gone. Choose a server with lynxp login --server <address>.",
+};
 
-program
-  .command("search <query>")
-  .description("Search public blueprints in the marketplace")
-  .option("-l, --limit <number>", "Number of results", "20")
-  .option("-j, --json", "Output as JSON (for scripting)")
-  .action(searchCommand);
+// ---- start
 
-program
-  .command("list")
-  .description("List your blueprints")
-  .option("-l, --limit <number>", "Number of results", "20")
-  .option("-v, --visibility <visibility>", "Filter: PRIVATE, TEAM, PUBLIC, or all")
-  .option("-j, --json", "Output as JSON (for scripting)")
-  .action(listCommand);
+const errorOf = ({ code, line: message, details }: Problem) => ({ code, message, details });
 
-program
-  .command("push [file]")
-  .description("Push local file to LynxPrompt cloud as a blueprint")
-  .option("-a, --all", "Scan recursively and push ALL AI config files (40+ types)")
-  .option("-n, --name <name>", "Blueprint name")
-  .option("-d, --description <desc>", "Blueprint description")
-  .option("-v, --visibility <vis>", "Visibility: PRIVATE, TEAM, or PUBLIC (default: PRIVATE)")
-  .option("-t, --tags <tags>", "Tags (comma-separated)")
-  .option("-y, --yes", "Skip prompts")
-  .option("-f, --force", "Force push (overwrite remote changes)")
-  .option("--allow-sensitive", "Push public content or MCP configs even if they look like they hold secrets")
-  .action(pushCommand);
+function help(name?: string): Line {
+  const rows = (list: [string, string][]) => {
+    const width = Math.max(...list.map(([left]) => left.length));
+    return list.map(([left, right]) => `  ${left.padEnd(width)}  ${right}`).join("\n");
+  };
+  const flags = (all: Command["flags"]) => rows(Object.entries(all).map(([key, f]) => [`${f.short ? `-${f.short}, ` : ""}--${key}${f.value ? ` <${f.value}>` : ""}`, f.about]));
+  if (name) return `Usage: lynxp ${COMMANDS[name].usage}\n\n${COMMANDS[name].about}.\n\n${flags({ ...COMMANDS[name].flags, ...GLOBAL })}` as Line;
+  return `lynxp ${VERSION}: keep, version and share the files that steer coding agents
 
-program
-  .command("hierarchies")
-  .description("List your blueprint hierarchies (monorepo groupings)")
-  .option("-l, --limit <number>", "Number of results", "50")
-  .option("-j, --json", "Output as JSON")
-  .action(hierarchiesCommand);
+Usage: lynxp <command> [options]
 
-// Link/Unlink - connect local files to cloud blueprints
-program
-  .command("link [file] [blueprint-id]")
-  .description("Link a local file to a cloud blueprint for tracking")
-  .option("--list", "List all tracked blueprints")
-  .action(linkCommand);
+${rows(Object.entries(COMMANDS).map(([key, c]) => [key, c.about]))}
 
-program
-  .command("unlink [file]")
-  .description("Disconnect a local file from its cloud blueprint")
-  .action(unlinkCommand);
+lynxp <command> --help shows the options of a command. All commands but mcp take --json.
+Exit codes: 0 clean, 1 check or status found differences, 2 failed or stopped at a question that nobody answered.
+Settings from the environment: LYNXPROMPT_API_URL with LYNXPROMPT_TOKEN, LYNXPROMPT_CONFIG_DIR.` as Line;
+}
 
-// Diff - compare local with remote
-program
-  .command("diff [file-or-id]")
-  .description("Compare tracked files with their cloud blueprints")
-  .option("--local", "Compare .lynxprompt/rules/ with exported files")
-  .action(diffCommand);
+function sayHelp(name: string | undefined, out: Out): void {
+  out.say(help(name));
+  out.result({ help: help(name) });
+}
 
-// Sync - three-way: local file, tracked base, cloud
-program
-  .command("sync [file]")
-  .description("Pull cloud changes and push local ones for tracked files; conflicts go to <file>.remote")
-  .option("--dry-run", "Show what would change without writing or pushing")
-  .action(syncCommand);
+async function main(argv: string[]): Promise<number> {
+  const [name, ...rest] = argv[0] === "--json" ? argv.slice(1) : argv;
+  // Before anything can go wrong, so an error comes as JSON too
+  const out = new Out(argv.includes("--json") && name !== "mcp");
+  try {
+    if (name === undefined || name === "help" || name === "--help" || name === "-h") {
+      if (name === undefined && out.json) throw new Problem("usage", line`No command was named. lynxp has ${listed(Object.keys(COMMANDS))}.`);
+      sayHelp(rest[0] !== undefined && Object.hasOwn(COMMANDS, rest[0]) ? rest[0] : undefined, out);
+      return name === undefined ? EXIT.failed : EXIT.clean;
+    }
+    if (name === "--version" || name === "-V" || name === "-v" || name === "version") {
+      out.say(line`${VERSION}`);
+      out.result({ version: VERSION });
+      return EXIT.clean;
+    }
+    if (Object.hasOwn(OLD, name)) throw new Problem("old_command", visible(OLD[name]));
+    if (!Object.hasOwn(COMMANDS, name)) throw new Problem("usage", line`${name} is not a command. lynxp has ${listed(Object.keys(COMMANDS))}.`);
+    const command = COMMANDS[name];
+    let parsed: { values: Values_; positionals: string[] };
+    try {
+      parsed = parseArgs({ args: rest, options: { ...command.flags, ...GLOBAL }, allowPositionals: true, strict: true }) as typeof parsed;
+    } catch (error) {
+      throw new Problem("usage", line`${(error as Error).message.split(". ")[0]}. See lynxp ${name} --help.`);
+    }
+    if (parsed.values.help) {
+      sayHelp(name, out);
+      return EXIT.clean;
+    }
+    if (parsed.positionals.length > (command.most ?? Infinity)) throw new Problem("usage", line`lynxp ${name} takes no ${parsed.positionals[0]}. See lynxp ${name} --help.`);
+    if (parsed.positionals.includes("")) throw new Problem("usage", line`An argument is empty. See lynxp ${name} --help.`);
+    return await command.run(parsed.positionals, parsed.values, out);
+  } catch (error) {
+    const problem = error instanceof Problem ? error : new Problem("internal", line`lynxp failed in a way that it did not expect: ${error instanceof Error ? error.message : String(error)}. Please report it at https://github.com/GeiserX/LynxPrompt/issues.`);
+    // What was done before it stopped is part of the answer
+    const partial = problem instanceof PushStopped ? { at: problem.at, items: problem.pushed, refused: problem.refused.map(errorOf) } : {};
+    if (problem instanceof PushStopped) {
+      sayPushed(problem.pushed, out);
+      problem.refused.forEach((r) => out.note(r.line));
+      out.note(line`Stopped at ${problem.at ?? ""}:`);
+    }
+    problem.line.split("\n").forEach((text) => out.note(text as Line));
+    if (out.json) process.stdout.write(`${json({ ok: false, error: errorOf(problem), ...partial }, CI)}\n`);
+    return EXIT.failed;
+  }
+}
 
-// ============================================
-// Auth Commands
-// ============================================
-
-program
-  .command("login")
-  .description("Authenticate with LynxPrompt (opens browser)")
-  .action(loginCommand);
-
-program
-  .command("logout")
-  .description("Log out and remove stored credentials")
-  .action(logoutCommand);
-
-program
-  .command("whoami")
-  .description("Show current authenticated user")
-  .option("-j, --json", "Output as JSON (for scripting)")
-  .action(whoamiCommand);
-
-program
-  .command("config [action] [value]")
-  .description("View or change CLI settings (set-url, reset-url, path)")
-  .action(configCommand);
-
-// ============================================
-// Help formatting
-// ============================================
-
-program.addHelpText(
-  "beforeAll",
-  `
-${chalk.cyan("🐱 LynxPrompt CLI")} ${chalk.gray("(also available as: lynxp)")}
-${chalk.gray("Generate AI IDE configuration files from your terminal")}
-`
-);
-
-program.addHelpText(
-  "after",
-  `
-${chalk.cyan("Quick Start:")}
-  ${chalk.white("$ lynxp wizard")}                ${chalk.gray("Generate config interactively")}
-  ${chalk.white("$ lynxp wizard -y")}             ${chalk.gray("Generate AGENTS.md with defaults")}
-  ${chalk.white("$ lynxp wizard -f cursor")}      ${chalk.gray("Generate .cursor/rules/")}
-  ${chalk.white("$ lynxp wizard --blueprint")}    ${chalk.gray("Generate with [[VAR|default]] placeholders")}
-
-${chalk.cyan("Analysis & Tools:")}
-  ${chalk.white("$ lynxp analyze")}               ${chalk.gray("Analyze project tech stack")}
-  ${chalk.white("$ lynxp analyze -r <url>")}      ${chalk.gray("Analyze remote repository")}
-  ${chalk.white("$ lynxp import")}                ${chalk.gray("Scan repo for AGENTS.md files")}
-  ${chalk.white("$ lynxp import --dry-run")}      ${chalk.gray("Preview monorepo hierarchy")}
-  ${chalk.white("$ lynxp convert AGENTS.md cursor")} ${chalk.gray("Convert to Cursor format")}
-  ${chalk.white("$ lynxp merge a.md b.md -o out.md")} ${chalk.gray("Merge multiple configs")}
-
-${chalk.cyan("Marketplace:")}
-  ${chalk.white("$ lynxp search nextjs")}         ${chalk.gray("Search blueprints")}
-  ${chalk.white("$ lynxp pull bp_abc123")}        ${chalk.gray("Download and track a blueprint")}
-  ${chalk.white("$ lynxp pull ha_xyz789")}        ${chalk.gray("Download entire hierarchy")}
-  ${chalk.white("$ lynxp pull bp_a bp_b")}        ${chalk.gray("Download several at once")}
-  ${chalk.white("$ lynxp push")}                  ${chalk.gray("Push local file to cloud")}
-  ${chalk.white("$ lynxp push --all")}             ${chalk.gray("Push ALL config files recursively")}
-  ${chalk.white("$ lynxp hierarchies")}           ${chalk.gray("List your hierarchies")}
-  ${chalk.white("$ lynxp link --list")}           ${chalk.gray("Show tracked blueprints")}
-
-${chalk.cyan("Blueprint Tracking:")}
-  ${chalk.white("$ lynxp link AGENTS.md bp_xyz")} ${chalk.gray("Link existing file to blueprint")}
-  ${chalk.white("$ lynxp unlink AGENTS.md")}      ${chalk.gray("Disconnect from cloud")}
-  ${chalk.white("$ lynxp diff bp_abc123")}        ${chalk.gray("Show changes vs cloud version")}
-  ${chalk.white("$ lynxp sync")}                  ${chalk.gray("Pull cloud changes, push local ones")}
-  ${chalk.white("$ lynxp pull bp_x --vars A=1")}  ${chalk.gray("Download with [[A]] filled in")}
-
-${chalk.cyan("CI/CD:")}
-  ${chalk.white("$ lynxp check --ci")}            ${chalk.gray("Validate config (exit code)")}
-  ${chalk.white("$ lynxp check --json")}          ${chalk.gray("Validation result as JSON")}
-
-${chalk.cyan("Configuration:")}
-  ${chalk.white("$ lynxp config")}                 ${chalk.gray("Show current settings")}
-  ${chalk.white("$ lynxp config set-url <url>")}   ${chalk.gray("Point CLI to a self-hosted instance")}
-  ${chalk.white("$ lynxp config reset-url")}       ${chalk.gray("Reset to https://lynxprompt.com")}
-  ${chalk.white("$ lynxp config path")}            ${chalk.gray("Show config file location")}
-
-${chalk.gray("Docs: https://lynxprompt.com/docs/cli")}
-`
-);
-
-program.parse();
+// A reader that has seen enough closes the pipe, as `| head` does
+process.stdout.on("error", (error: NodeJS.ErrnoException) => { if (error.code === "EPIPE") process.exit(EXIT.clean); });
+main(process.argv.slice(2)).then((code) => { process.exitCode = code; });

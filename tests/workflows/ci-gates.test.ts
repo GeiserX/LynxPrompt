@@ -38,14 +38,12 @@ describe("CI gates can fail", () => {
 
   it("CLI tests build the CLI once and test that build", () => {
     const workflow = read("cli-tests.yml");
-    expect(workflow.match(/npm run build/g)).toHaveLength(1);
-    expect(job(workflow, "build-test")).toMatch(/upload-artifact[\s\S]*name: cli-dist/);
-    for (const name of ["public-tests", "authenticated-tests"]) {
-      const steps = job(workflow, name);
-      expect(steps, name).toMatch(/needs: \[build-test\]/);
-      expect(steps, name).toMatch(/download-artifact[\s\S]*name: cli-dist/);
-      expect(steps, name).toContain("npm ci --omit=dev");
-    }
+    expect(workflow.match(/npm run build$/gm)).toHaveLength(1);
+    expect(job(workflow, "build-test")).toMatch(/package\.sh "\$RUNNER_TEMP\/packed"[\s\S]*upload-artifact[\s\S]*packed\/\*\.tgz/);
+    const systems = job(workflow, "systems");
+    expect(systems).toContain("needs: [build-test]");
+    expect(systems).toMatch(/download-artifact[\s\S]*npm install [^\n]*\.\.\/packed\/\*\.tgz[\s\S]*LYNXP_BIN=\$RUNNER_TEMP\/installed\/[\s\S]*vitest run tests\/client/);
+    expect(systems).not.toMatch(/npm run build/);
   });
 
   it("the smoke job fails when dev does not answer", () => {

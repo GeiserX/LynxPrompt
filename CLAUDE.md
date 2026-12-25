@@ -66,7 +66,8 @@ npx vitest run             # one pass (npm test is watch mode)
 npm run typecheck
 npm run build
 cd cli && npm run build && npm run typecheck
-bash cli/test/regression.sh lynxp   # CLI regressions, after `npm link` in cli/
+npx vitest run tests/client             # the built CLI against the server; build it first, and set MIGRATE_TEST_DATABASE_URL
+bash cli/test/package.sh /tmp/packed    # packs the npm package, installs it and uses it
 ```
 
 `tests/workflows/` tests the workflows, the Dockerfile, `entrypoint.sh` and this file itself, so a change to any of them needs those tests green too.
@@ -82,7 +83,7 @@ bash cli/test/regression.sh lynxp   # CLI regressions, after `npm link` in cli/
   if (!canPerform(caller, "blueprints:write")) { /* 403 */ }
   ```
 - Never reveal whether an email exists, check ownership on every user resource, and accept only relative or same-origin `callbackUrl` values.
-- The CLI and the web wizard keep feature parity: same options, same generated files. The platform table (`packages/shared/src/platforms.ts`) and rules formatting (`packages/shared/src/rules-format.ts`) are shared; change a platform there. Wizard code lives in `src/app/wizard/` and `cli/src/commands/wizard.ts` / `cli/src/utils/generator.ts`.
+- `packages/client` is the one client for the CLI, the editor extension and the Action, and `spec/` is its contract. The checks are inside its functions, so no caller has to remember one. The CLI bundles it and publishes it as `lynxprompt/client`. `cli/src` holds the arguments, the output and the MCP server only.
 - Cursor configs are `.cursor/rules/*.mdc`; `.cursorrules` is deprecated. Generate the `.mdc` form only.
 - There is no billing. `TemplateTier` is the blueprint length class, not a plan. Add no pricing, plan checks or checkout.
 - Feature flags are the `ENABLE_*` variables in `src/lib/feature-flags.ts`; `env.example` lists every variable.
