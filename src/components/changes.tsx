@@ -54,7 +54,7 @@ export function Changes({ kind, before, after }: { kind: Kind; before: FileConte
   return (
     <div className="stack">
       <section className="panel" aria-label="What is new">
-        <h3>{count(changes.length, "file")}: {counts.map(([what, n]) => `${n} ${words[what]}`).join(", ")}</h3>
+        <h3>{counts.length === 1 ? `${count(changes.length, "file")} ${words[counts[0][0]]}` : `${count(changes.length, "file")}: ${counts.map(([what, n]) => `${n} ${words[what]}`).join(", ")}`}</h3>
         {facts.length ? <><p>New in the later version:</p><Findings findings={facts} /></> : <p className="muted">No new script, hook, command, hidden character or secret-like text was found. This list knows only what it looks for, so read the changes.</p>}
       </section>
       {changes.slice(0, MOST_FILES).map((change) => <Change1 key={change.path} change={change} />)}
