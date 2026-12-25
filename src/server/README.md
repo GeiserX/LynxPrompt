@@ -4,13 +4,14 @@
 
 [docs/configuration.md](../../docs/configuration.md) lists every setting and every command, and [env.example](../../env.example) has a line for each setting. `tests/workflows/selfhost-docs.test.ts` compares both with this folder, so a new `env.NAME` needs its line there.
 
-The server reads the settings at its start. It ends with a message when one is wrong or missing, when a migration is missing, when the database was never made ready, or when the key is another one. It never changes a table itself. `GET /api/health` answers 200 when the server is ready.
+The server reads the settings at its start. It ends with a message when one is wrong or missing, when a migration is missing, when the database was never made ready, when the key is another one, or when its database login may do more than read and write rows. It never changes a table itself. `GET /api/health` answers 200 when the server is ready.
 
 `command.ts` holds the commands. `npm run build:instance` bundles it into one file, which the image runs as `node instance.cjs <command>`. From a checkout it is `npm run instance -- <command>`. A command prints counts and ids as JSON, never content, an address of a person or a key. A command that stops exits with 1, and the reason goes to standard error.
 
 - `fresh`, `import`, `migrate` and `rewrap` hold one lock on the database, so two of them cannot run at once. The lock does not work through a pooler that shares connections between transactions.
 - `migrate.ts` applies `prisma/migrations` in one transaction, and writes the same history as Prisma. So `prisma migrate deploy` finds nothing left to do. It refuses a database with other tables, or with a migration that this version does not know or that did not finish. It does not notice that a file of an old migration was changed.
 - `fresh` and `import` begin with `migrate`.
+- `migrate` also makes the login of the server, the one in `DATABASE_URL`, and gives it exactly the rights in `login.ts`: it reads and writes rows, and it cannot change a table, a migration or the state of the instance. A new table needs no line there, because the list comes from `spec/database.json`. The server checks its own login at the start, and ends when it may do more. Only the commands use `DATABASE_OWNER_URL`.
 - `rewrap` works while servers run that have both keys. The steps are in [spec/sealing.md](../../spec/sealing.md).
 
 ## Sign-in by mail

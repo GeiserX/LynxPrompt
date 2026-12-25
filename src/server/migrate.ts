@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { escapeIdentifier, type ClientBase } from "pg";
 import { InstanceError, lockTarget } from "./instance";
-import { isMigrated, MIGRATIONS, readSchema, selectSchema } from "./schema";
+import { letServerIn, type Login } from "./login";
+import { isMigrated, mayNot, MIGRATIONS, readSchema, selectSchema } from "./schema";
 
 type Queryable = Pick<ClientBase, "query">;
 
@@ -35,10 +36,12 @@ async function pending(db: Queryable): Promise<string[]> {
 
 /**
  * Makes the tables, or brings them to this version, and says which migrations
- * ran. All of them are one transaction, so an error leaves the database as it was.
+ * ran. Then it gives the login of the server its rights, also when no migration ran:
+ * a restored dump brings none. All of it is one transaction, so an error leaves the
+ * database as it was.
  * The files are the ones of the folder that the command starts in.
  */
-export async function migrate(db: Queryable, schema: string): Promise<string[]> {
+export async function migrate(db: Queryable, schema: string, server: Login): Promise<string[]> {
   if (!(await lockTarget(db))) throw new InstanceError("busy", "Another start, import, migration or rewrap is running on this database.");
   await db.query("BEGIN");
   try {
@@ -58,10 +61,11 @@ export async function migrate(db: Queryable, schema: string): Promise<string[]> 
     }
     // A row of a migration that failed can be all that a database holds
     if (!(await isMigrated(db))) throw refuse(OTHER);
+    await letServerIn(db, server);
     await db.query("COMMIT");
     return names;
   } catch (error) {
     await db.query("ROLLBACK").catch(() => {});
-    throw error;
+    throw mayNot(error) ? refuse("The login in DATABASE_OWNER_URL does not own this database and its tables.") : error;
   }
 }

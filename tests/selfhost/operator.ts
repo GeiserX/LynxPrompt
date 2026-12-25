@@ -58,7 +58,7 @@ export class Page {
 }
 
 export class Operator {
-  readonly home = mkdtempSync(join(tmpdir(), "lynxprompt-operator-"));
+  readonly home = mkdtempSync(join(tmpdir(), "operator-"));
   private readonly state = join(this.home, ".state");
   private readonly bin = join(this.home, ".bin");
   cwd = this.home;

@@ -8,13 +8,13 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { checkInstance, lockTarget } from "@/server/instance";
 import { migrate } from "@/server/migrate";
 import { MIGRATIONS, readSchema } from "@/server/schema";
-import { base, connect, database, dropDatabases, migrated, prisma, withClient, withSchema } from "./databases";
+import { base, connect, database, dropDatabases, logins, migrated, prisma, serverOf, withClient, withSchema } from "./databases";
 
 vi.setConfig({ testTimeout: 60_000 });
 const KEY = "c1".repeat(32);
 
 describe.runIf(base)("the command that makes the tables", () => {
-  const folder = mkdtempSync(join(tmpdir(), "lynxprompt-instance-"));
+  const folder = mkdtempSync(join(tmpdir(), "instance-bundle-"));
   const bundle = join(folder, "instance.cjs");
   // The file of the image, as its build makes it
   beforeAll(() => void execFileSync("npm", ["run", "--silent", "build:instance", "--", `--outfile=${bundle}`, "--log-level=error"]));
@@ -31,7 +31,7 @@ describe.runIf(base)("the command that makes the tables", () => {
 
   it("makes what the migration tool makes, and the tool sees nothing left to do", async () => {
     const [url, other] = [await database("mine"), await migrated("prisma")];
-    expect(command(["migrate"], { DATABASE_URL: url })).toMatchObject({ status: 0, stderr: "", stdout: `${JSON.stringify({ migrated: MIGRATIONS }, null, 2)}\n` });
+    expect(command(["migrate"], { ...logins(url) })).toMatchObject({ status: 0, stderr: "", stdout: `${JSON.stringify({ migrated: MIGRATIONS }, null, 2)}\n` });
     const [one, two] = [await withClient(url, history), await withClient(other, history)];
     expect(one.rows).toEqual(two.rows);
     const shape = async (at: string) => withClient(at, async (db) => {
@@ -49,7 +49,7 @@ describe.runIf(base)("the command that makes the tables", () => {
 
   it("changes nothing the second time, also with rows in the database", async () => {
     const url = await database("twice");
-    const env = { DATABASE_URL: url, DATA_ENCRYPTION_KEY: KEY };
+    const env = { ...logins(url), DATA_ENCRYPTION_KEY: KEY };
     expect(command(["fresh"], env)).toMatchObject({ status: 0, stderr: "" });
     const before = await withClient(url, async (db) => [(await history(db)).rows, (await db.query(`SELECT * FROM "Instance"`)).rows]);
     expect(command(["migrate"], env)).toMatchObject({ status: 0, stdout: `${JSON.stringify({ migrated: [] }, null, 2)}\n` });
@@ -59,7 +59,7 @@ describe.runIf(base)("the command that makes the tables", () => {
 
   it("makes the schema that the address names", async () => {
     const url = withSchema(await database("schema"), "Lynx 5");
-    expect(command(["fresh"], { DATABASE_URL: url, DATA_ENCRYPTION_KEY: KEY })).toMatchObject({ status: 0, stderr: "" });
+    expect(command(["fresh"], { ...logins(url), DATA_ENCRYPTION_KEY: KEY })).toMatchObject({ status: 0, stderr: "" });
     const { rows } = await withClient(url.replace(/\?.*/, ""), (db) => db.query("SELECT schemaname FROM pg_tables WHERE tablename IN ('User', '_prisma_migrations')"));
     expect(rows).toEqual([{ schemaname: "Lynx 5" }, { schemaname: "Lynx 5" }]);
   });
@@ -76,7 +76,7 @@ describe.runIf(base)("the command that makes the tables", () => {
     const all = (db: pg.Client) => db.query("SELECT c.relname, c.xmin::text FROM pg_class c WHERE c.relnamespace = current_schema()::regnamespace ORDER BY 1").then((r) => r.rows);
     const before = await withClient(url, all);
     for (const name of ["migrate", "fresh"]) {
-      expect(command([name], { DATABASE_URL: url, DATA_ENCRYPTION_KEY: KEY }), name).toMatchObject({ status: 1, stderr: expect.stringMatching(/^unknown_schema: .*Nothing was changed\.\n$/) });
+      expect(command([name], { ...logins(url), DATA_ENCRYPTION_KEY: KEY }), name).toMatchObject({ status: 1, stderr: expect.stringMatching(/^unknown_schema: .*Nothing was changed\.\n$/) });
     }
     expect(await withClient(url, all)).toEqual(before);
   });
@@ -85,8 +85,8 @@ describe.runIf(base)("the command that makes the tables", () => {
     const url = await database("busy");
     await withClient(url, async (db) => {
       expect(await lockTarget(db)).toBe(true);
-      expect(command(["migrate"], { DATABASE_URL: url })).toMatchObject({ status: 1, stderr: expect.stringContaining("busy") });
-      await migrate(db, "public");
+      expect(command(["migrate"], { ...logins(url) })).toMatchObject({ status: 1, stderr: expect.stringContaining("busy") });
+      await migrate(db, "public", serverOf(url).login);
     });
   });
 
@@ -96,7 +96,7 @@ describe.runIf(base)("the command that makes the tables", () => {
     const db = await connect(url);
     try {
       await expect(checkInstance(db, keys)).rejects.toMatchObject({ code: "not_migrated", message: expect.stringMatching(/fresh.*import.*migrate/) });
-      await migrate(db, "public");
+      await migrate(db, "public", serverOf(url).login);
       await expect(checkInstance(db, keys)).rejects.toMatchObject({ code: "not_started" });
       await db.query(`UPDATE "_prisma_migrations" SET migration_name = 'another'`);
       await expect(checkInstance(db, keys)).rejects.toMatchObject({ code: "not_migrated" });
@@ -107,15 +107,15 @@ describe.runIf(base)("the command that makes the tables", () => {
 
   it("asks for the settings of an import before it makes a table", async () => {
     const url = await database("asks");
-    expect(command(["import"], { DATABASE_URL: url, DATA_ENCRYPTION_KEY: KEY })).toMatchObject({ status: 1, stderr: expect.stringContaining("IMPORT_") });
+    expect(command(["import"], { ...logins(url), DATA_ENCRYPTION_KEY: KEY })).toMatchObject({ status: 1, stderr: expect.stringContaining("IMPORT_") });
     expect((await withClient(url, readSchema)).tables).toEqual([]);
   });
 
   it("asks for TLS when the server would", async () => {
     // The PostgreSQL of the tests has none, so asking shows as a refusal
     const url = await database("tls");
-    expect(command(["migrate"], { DATABASE_URL: url, DB_SSL: "true" })).toMatchObject({ status: 1 });
-    expect(command(["migrate"], { DATABASE_URL: url })).toMatchObject({ status: 0 });
+    expect(command(["migrate"], { ...logins(url), DB_SSL: "true" })).toMatchObject({ status: 1 });
+    expect(command(["migrate"], { ...logins(url) })).toMatchObject({ status: 0 });
   });
 });
 

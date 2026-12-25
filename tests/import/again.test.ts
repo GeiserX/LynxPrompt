@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import example from "../../spec/migration/example.json";
 import { checkInstance } from "@/server/instance";
 import { runImport, type ImportStep } from "@/server/import/run";
-import { base } from "../server/databases";
+import { base, logins } from "../server/databases";
 import { cleanUp, KEYS, newRows, rowsIn, settings, small, target, uploadFolder, using, type Sources } from "./fixture";
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -60,7 +60,7 @@ describe.runIf(base)("the import", () => {
     it("imports, changes the key, and prints counts only", async () => {
       const run = settings(sources, await target());
       const env = {
-        DATABASE_URL: run.target, DATA_ENCRYPTION_KEY, IMPORT_USERS_URL: sources.users, IMPORT_APP_URL: sources.app, IMPORT_BLOG_URL: "absent", IMPORT_SUPPORT_URL: "absent",
+        ...logins(run.target), DATA_ENCRYPTION_KEY, IMPORT_USERS_URL: sources.users, IMPORT_APP_URL: sources.app, IMPORT_BLOG_URL: "absent", IMPORT_SUPPORT_URL: "absent",
         IMPORT_UPLOADS: `images=${uploadFolder()}`, IMPORT_CUTOVER_AT: "2026-02-01T00:00:00Z", IMPORT_OLD_SIGN_IN: "mail,github", IMPORT_NEW_SIGN_IN: "none", IMPORT_OLD_SIGN_UP: "closed",
         IMPORT_EXPORT_FOLDER: run.exportFolder,
       };
@@ -83,18 +83,18 @@ describe.runIf(base)("the import", () => {
       const old = { current: Buffer.from(DATA_ENCRYPTION_KEY, "hex") };
       await expect(runImport(run, old, interrupted("written"))).rejects.toThrow("interrupted");
       const before = await newRows(run.target, old);
-      const env = { DATABASE_URL: run.target, DATA_ENCRYPTION_KEY: "d2".repeat(32), DATA_ENCRYPTION_KEY_PREVIOUS: DATA_ENCRYPTION_KEY };
+      const env = { ...logins(run.target), DATA_ENCRYPTION_KEY: "d2".repeat(32), DATA_ENCRYPTION_KEY_PREVIOUS: DATA_ENCRYPTION_KEY };
       expect(command("rewrap", env)).toMatchObject({ status: 1, stdout: "", stderr: expect.stringMatching(/^import_unfinished: /) });
       expect(await newRows(run.target, old)).toEqual(before);
     }, 60_000);
 
     it("starts a new installation, and says nothing of a row or an address when the database fails", async () => {
       const url = await target();
-      expect(command("fresh", { DATABASE_URL: url, DATA_ENCRYPTION_KEY, ALLOW_SIGNUP: "false" })).toMatchObject({ status: 0, stdout: '{\n  "ready": true\n}\n' });
+      expect(command("fresh", { ...logins(url), DATA_ENCRYPTION_KEY, ALLOW_SIGNUP: "false" })).toMatchObject({ status: 0, stdout: '{\n  "ready": true\n}\n' });
       expect((await newRows(url, { current: Buffer.from(DATA_ENCRYPTION_KEY, "hex") })).Instance).toMatchObject([{ signupOpen: false, startedAs: "fresh" }]);
-      expect(command("fresh", { DATABASE_URL: "postgresql://name:hidden@127.0.0.1:1/x", DATA_ENCRYPTION_KEY }).stderr).toMatch(/^failed \w*Error ECONNREFUSED\n$/);
+      expect(command("fresh", { ...logins("postgresql://name:hidden@127.0.0.1:1/x"), DATA_ENCRYPTION_KEY }).stderr).toMatch(/^failed \w*Error ECONNREFUSED\n$/);
       expect(command("toString", {})).toMatchObject({ status: 1, stderr: "Name one command: fresh, import, migrate, rewrap, admin\n" });
-      expect(command("fresh", { DATABASE_URL: url }).stderr).toBe("DATA_ENCRYPTION_KEY is not set (openssl rand -hex 32)\n");
+      expect(command("fresh", { ...logins(url) }).stderr).toBe("DATA_ENCRYPTION_KEY is not set (openssl rand -hex 32)\n");
     }, 60_000);
   });
 });

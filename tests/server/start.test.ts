@@ -121,7 +121,7 @@ describe.runIf(base)("npm run instance -- admin <user id>", () => {
   beforeAll(async () => void (rt = await world("admin")), 60_000);
   afterAll(() => endWorld(rt));
   const command = (...args: string[]) =>
-    spawnSync(resolve("node_modules/.bin/tsx"), ["src/server/command.ts", "admin", ...args], { encoding: "utf8", env: { PATH: process.env.PATH, DATABASE_URL: urlOf("admin") } as unknown as NodeJS.ProcessEnv });
+    spawnSync(resolve("node_modules/.bin/tsx"), ["src/server/command.ts", "admin", ...args], { encoding: "utf8", env: { PATH: process.env.PATH, DATABASE_OWNER_URL: urlOf("admin") } as unknown as NodeJS.ProcessEnv });
 
   it("gives the role to that account alone, while the server runs", async () => {
     const [chosen, other] = [await person(rt), await person(rt)];

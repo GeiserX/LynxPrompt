@@ -9,7 +9,7 @@ const CHECK = sealing.keyCheck;
 
 /** Why this server may not serve, or why a command stopped. */
 export class InstanceError extends Error {
-  constructor(readonly code: "not_migrated" | "not_started" | "import_unfinished" | "wrong_key" | "unknown_schema" | "not_empty" | "busy" | "old_key_left", message: string) {
+  constructor(readonly code: "not_migrated" | "not_started" | "import_unfinished" | "wrong_key" | "unknown_schema" | "not_empty" | "busy" | "old_key_left" | "server_login", message: string) {
     super(message);
     this.name = "InstanceError";
   }
