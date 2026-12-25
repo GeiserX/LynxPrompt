@@ -248,7 +248,7 @@ describe("tracking.json", () => {
     expect([...new Set(spec.move.cases.map((c: any) => c.expect.outcome))].sort()).toEqual(Object.keys(spec.move.outcomes).sort());
     const rows = new Set(spec.v5.states.rows.map((r: any) => `${r.local}/${r.server}`));
     for (const local of ["unchanged", "changed", "missing", "copies differ"]) for (const server of ["same", "newer"]) expect(rows).toContain(`${local}/${server}`);
-    expect(rows).toContain("any/gone");
+    for (const row of ["any/gone", "any/older"]) expect(rows).toContain(row);
     // Every refusal of both commands for copies has a way out.
     for (const r of spec.v5.states.rows) expect(Boolean(r.withTarget), `${r.local}/${r.server}`).toBe(r.local === "copies differ");
   });

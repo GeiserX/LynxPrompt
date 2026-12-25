@@ -440,8 +440,13 @@ export function shown(value: string, ci: boolean): string {
   return ci ? visible.replace(/:(?=:)/g, ": ").replace(/##\[/g, "## [") : visible;
 }
 
-type Entry = { path: string; sha256: string; local?: string; executable?: boolean };
-export function planUpdate(tracked: Entry[], disk: Entry[], next: Entry[]) {
+type Entry = { path: string; sha256: string; local?: string; executable?: boolean; also?: string[] };
+export function planUpdate(old: Entry[], files: Entry[], next: Entry[]) {
+  // Two names of one file become the new one, which then counts as another file than the same bytes under the old one
+  const nameOf = (path: string) => next.find((n) => files.some((f) => [f.path, ...(f.also ?? [])].includes(path) && [f.path, ...(f.also ?? [])].includes(n.path)))?.path ?? path;
+  const tracked = old.map((f) => ({ ...f, path: nameOf(f.path) }));
+  const disk = files.map((f) => ({ ...f, path: nameOf(f.path) }));
+  const isRespelled = (p: string) => files.some((f) => nameOf(f.path) === p && f.path !== p) && !old.some((f) => f.path === p);
   const at = (list: Entry[], path: string) => {
     const file = list.find((f) => f.path === path);
     return file && `${file.local ?? file.sha256} ${file.executable ?? false}`;
@@ -449,7 +454,7 @@ export function planUpdate(tracked: Entry[], disk: Entry[], next: Entry[]) {
   const paths = [...new Set([...tracked, ...next].map((f) => f.path))];
   const changed = (p: string) => at(disk, p) !== undefined && at(disk, p) !== at(tracked, p) && at(disk, p) !== at(next, p);
   return {
-    write: paths.filter((p) => at(next, p) !== undefined && at(disk, p) !== at(next, p) && !changed(p)),
+    write: paths.filter((p) => at(next, p) !== undefined && (at(disk, p) !== at(next, p) || isRespelled(p)) && !changed(p)),
     remove: paths.filter((p) => at(next, p) === undefined && at(disk, p) !== undefined && !changed(p)),
     refuse: paths.filter(changed),
   };
