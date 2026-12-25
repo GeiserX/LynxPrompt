@@ -1,34 +1,12 @@
 name: CLI Integration Tests
 
 on:
-  # On main, release.yml runs this on every push.
-  push:
-    branches: [develop]
-    # The same list as in "Did the CLI change?"
-    paths:
-      - 'cli/**'
-      - 'packages/client/**'
-      - 'packages/core/**'
-      - 'spec/**'
-      - 'src/server/**'
-      - 'src/lib/auth-cookies.ts'
-      - 'src/lib/client-ip.ts'
-      - 'prisma/**'
-      - 'tests/client/**'
-      - 'tests/server/**'
-      - 'tests/setup.ts'
-      - 'vitest.config.ts'
-      - 'tsconfig.json'
-      - 'package.json'
-      - 'package-lock.json'
-      - '.github/scripts/start-postgres.sh'
-      - '.github/workflows/cli-tests.yml'
   # No path filter on pull requests: "Build CLI from Source" and "Public CLI
   # Tests" are required checks, and a required check that never starts blocks
   # the PR forever.
   pull_request:
     branches: [main, develop, v5]
-  # release.yml runs all of it before it tags a release.
+  # On main, release.yml runs all of it on every push, before it tags a release.
   workflow_call:
   workflow_dispatch:
 

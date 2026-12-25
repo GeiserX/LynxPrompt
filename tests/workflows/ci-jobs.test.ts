@@ -66,11 +66,13 @@ describe("CLI test jobs on pull requests", () => {
     }
   });
 
-  it("run on a push for the same paths", () => {
-    const selector = /grep -qE '\^\((.*)\)'/.exec(changeScript())![1].split("|").map((one) => (one.endsWith("$") ? one.slice(0, -1) : `${one}**`).replaceAll("\\", ""));
-    const push = read("cli-tests.yml").split("pull_request:")[0].split("paths:")[1];
-    expect([...push.matchAll(/^ {6}- '(.*)'$/gm)].map((m) => m[1])).toEqual(selector);
-    expect(selector).toContain("cli/**");
+  it("do not run again after a merge, except in the release", () => {
+    expect(read("cli-tests.yml").split("\njobs:")[0]).not.toMatch(/^ {2}push:/m);
+  });
+
+  it("are started with inputs that they have", () => {
+    expect(read("cli-tests.yml")).toMatch(/^ {2}workflow_dispatch:\n(?! {4})/m);
+    expect(read("selfhost-pins.yml")).toMatch(/gh workflow run cli-tests\.yml --ref "\$BRANCH"$/m);
   });
 
   it("are skipped when the PR changes none of them", () => {
