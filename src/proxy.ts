@@ -70,12 +70,13 @@ export function buildCSP(nonce: string, { pathname, host }: { pathname: string; 
   ].join("; ");
 }
 
-function addSecurityHeaders(response: NextResponse, csp: string): NextResponse {
+function addSecurityHeaders(response: NextResponse, csp: string, pathname: string): NextResponse {
   response.headers.set("X-Frame-Options", "DENY");
   response.headers.set("X-Content-Type-Options", "nosniff");
   // Other sites do not learn the address of an item. `no-referrer` would also
-  // take the `Origin` from the forms that the server checks.
-  response.headers.set("Referrer-Policy", "same-origin");
+  // take the `Origin` from the forms that the server checks. The token in the
+  // address of the confirm page does not go to this server's own logs either.
+  response.headers.set("Referrer-Policy", CONFIRM_PAGE.test(pathname) ? "strict-origin" : "same-origin");
   response.headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()");
   response.headers.set("Content-Security-Policy", csp);
   if (process.env.NODE_ENV === "production") {
@@ -93,18 +94,18 @@ export function proxy(request: NextRequest) {
 
   // Clients of 4.x, before any credential is read
   if (GONE.some((path) => path.test(pathname))) {
-    return addSecurityHeaders(NextResponse.json(v1.gone.body, { status: v1.gone.status, headers: v1.gone.headers }), csp);
+    return addSecurityHeaders(NextResponse.json(v1.gone.body, { status: v1.gone.status, headers: v1.gone.headers }), csp, pathname);
   }
   const moved = MOVED.find(([path]) => path.test(pathname));
   if (moved) {
     const to = new URL(moved[1], request.url);
     // What the old address asked for goes along, but not to another server
     if (moved[1].startsWith("/")) to.search = request.nextUrl.search;
-    return addSecurityHeaders(NextResponse.redirect(to, 307), csp);
+    return addSecurityHeaders(NextResponse.redirect(to, 307), csp, pathname);
   }
   const served = SERVED.some((path) => path.test(pathname));
   if (!served && pathname.startsWith("/api/")) {
-    return addSecurityHeaders(NextResponse.json(errors.errors.not_found.body, { status: 404, headers: { "Cache-Control": "no-store" } }), csp);
+    return addSecurityHeaders(NextResponse.json(errors.errors.not_found.body, { status: 404, headers: { "Cache-Control": "no-store" } }), csp, pathname);
   }
 
   const requestHeaders = new Headers(request.headers);
@@ -112,7 +113,7 @@ export function proxy(request: NextRequest) {
   requestHeaders.set("Content-Security-Policy", csp);
   const init = { request: { headers: requestHeaders } };
   // No route has this address, so Next.js shows the common 404 page
-  return addSecurityHeaders(served ? NextResponse.next(init) : NextResponse.rewrite(new URL("/_nothing/here", request.url), init), csp);
+  return addSecurityHeaders(served ? NextResponse.next(init) : NextResponse.rewrite(new URL("/_nothing/here", request.url), init), csp, pathname);
 }
 
 // Next.js holds the whole body of a request that passes here in memory, so

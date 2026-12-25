@@ -106,6 +106,9 @@ describe("the addresses of version 5", () => {
     expect(headers.get("X-Frame-Options")).toBe("DENY");
     expect(headers.get("X-Content-Type-Options")).toBe("nosniff");
     expect(headers.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
+    // The address of the confirm page holds a token. `no-referrer` would take the Origin from its form
+    expect(headers.get("Referrer-Policy")).toBe("same-origin");
+    expect(ask("/signin/confirm?token=t&email=e").headers.get("Referrer-Policy")).toBe("strict-origin");
   });
 });
 

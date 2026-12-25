@@ -42,7 +42,7 @@ A link in a mail opens a page, and only the button on that page signs in. Many p
 |---|---|---|
 | `token` | yes | `token` of the page, unchanged |
 | `email` | yes | `email` of the page, unchanged |
-| `callbackUrl` | no | `callbackUrl` of the page, unchanged. An address on another server is not followed |
+| `callbackUrl` | no | `callbackUrl` of the page, unchanged. An address on another server, or one that is none, leads to the start page |
 
 The answer is always a 302. When the link is good, it sets the session cookie and leads to `callbackUrl`. Otherwise it leads to `/signin?error=<code>`:
 
@@ -58,7 +58,7 @@ What a new version of the page has to keep:
 - It is a plain form that the browser sends itself, so that the browser follows the 302 and sends `Origin`. The page may not have `Referrer-Policy: no-referrer`, because the browser then sends `Origin: null`.
 - It shows `email` as text, so that a person sees whose account this is. A link can come from someone else.
 - It never sends the form by itself.
-- It loads nothing from another server, because its address holds the token. The proxy sets a stricter content policy for exactly this path.
+- It loads nothing from another server, because its address holds the token. For exactly this path the proxy sets a stricter content policy, and `Referrer-Policy: strict-origin`, so no request names the token as the page that it came from.
 
 ## Export
 
