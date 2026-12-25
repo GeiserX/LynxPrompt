@@ -26,7 +26,7 @@ async function openInstance(db: Queryable, keys: Keys): Promise<{ keyCheck: Buff
   try {
     text = open(keys, "Instance.keyCheck", CHECK.rowId, rows[0].keyCheck).toString("utf8");
   } catch {
-    throw new InstanceError("wrong_key", "The data key is not the one this database was written with.");
+    throw new InstanceError("wrong_key", "DATA_ENCRYPTION_KEY is not the key that this database was written with. Put that key back.");
   }
   if (text !== CHECK.plainText) throw new InstanceError("wrong_key", "The stored test value holds another text.");
   return rows[0];

@@ -50,7 +50,7 @@ describe("the start of the server", () => {
   });
 
   it.runIf(base)("says once that it counts by the connection, unless it knows the proxies", async () => {
-    const rt = await world("proxies");
+    const rt = await world("proxies", { SMTP_HOST: "localhost" });
     vi.useFakeTimers({ toFake: ["setInterval"] });
     try {
       const said: string[] = [];
@@ -61,6 +61,28 @@ describe("the start of the server", () => {
         await start();
         expect(said.length, setting).toBe(lines);
         if (lines) expect(said[0]).toMatch(/TRUSTED_PROXY.*connection.*proxy/);
+      }
+    } finally {
+      vi.useRealTimers();
+      await endWorld(rt);
+    }
+  }, 60_000);
+
+  it.runIf(base)("says that nobody can sign in while no way is set up", async () => {
+    const rt = await world("nobody", { SMTP_HOST: "localhost" });
+    vi.useFakeTimers({ toFake: ["setInterval"] });
+    try {
+      const said: string[] = [];
+      vi.spyOn(console, "warn").mockImplementation((line) => void said.push(line));
+      vi.stubEnv("TRUSTED_PROXY", "0");
+      const { secret } = rt.signIn;
+      const way = { clientId: "a", clientSecret: "b" };
+      for (const [ways, lines] of [[{}, 1], [{ github: way }, 0], [{ google: way }, 0], [{ mail: rt.signIn.mail }, 0]] as const) {
+        said.length = 0;
+        useRuntime({ ...rt, signIn: { secret, ...ways } });
+        await start();
+        expect(said.length, Object.keys(ways).join()).toBe(lines);
+        if (lines) expect(said[0]).toMatch(/Nobody can sign in.*SMTP_HOST/);
       }
     } finally {
       vi.useRealTimers();

@@ -12,7 +12,10 @@ const UPGRADE_GUIDE = "https://github.com/GeiserX/LynxPrompt/blob/main/UPGRADING
 export async function start(): Promise<void> {
   noteConnections();
   try {
-    await runtime();
+    const { signIn } = await runtime();
+    if (!signIn.mail && !signIn.github && !signIn.google) {
+      console.warn("[lynxprompt] Nobody can sign in: no way is set up. Set SMTP_HOST, or ENABLE_GITHUB_OAUTH or ENABLE_GOOGLE_OAUTH with the id and the secret.");
+    }
   } catch (error) {
     // These name a setting or a state of the database, never a value
     if (error instanceof SettingError || error instanceof KeyError || error instanceof InstanceError) console.error(`[lynxprompt] ${error.message}`);
