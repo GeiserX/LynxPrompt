@@ -50,8 +50,9 @@ export const test = base.extend<Fixtures>({
       const context = await browser.newContext({ baseURL: ORIGIN, colorScheme: "dark", extraHTTPHeaders: { "x-forwarded-for": address }, ...options });
       contexts.push(context);
       context.on("console", (message) => {
-        // An answer of 4xx is what several journeys want to see
-        if (["error", "warning"].includes(message.type()) && !/status of 4\d\d/.test(message.text())) errors.push(`${message.page()?.url()}: ${message.text()}`);
+        // Several journeys want to see a page or the API answer 4xx. A missing picture, script or font is an error.
+        const wanted = /status of 4\d\d/.test(message.text()) && !/\.\w+$|\/_next\//.test(new URL(message.location().url, ORIGIN).pathname);
+        if (["error", "warning"].includes(message.type()) && !wanted) errors.push(`${message.page()?.url()}: ${message.text()} ${message.location().url}`);
       });
       context.on("weberror", (error) => errors.push(`${error.page()?.url()}: ${error.error().message}`));
       return context.newPage();

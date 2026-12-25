@@ -5,7 +5,8 @@ import { accessible, expect, file, skill, test, type Person } from "./journey";
 // Every page, narrow and wide, dark and light: nothing sticks out, axe finds
 // nothing serious, and the console stays empty.
 
-const LONG = `${"a-name-without-any-space-".repeat(6)} دليل كتابة التقارير`;
+// Without a hyphen or a space, at which a browser could break the line by itself
+const LONG = `${"a_name_without_any_space_".repeat(6)} دليل كتابة التقارير`;
 
 async function filled({ collection, item, save, promote }: Person) {
   await promote();
