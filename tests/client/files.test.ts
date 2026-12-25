@@ -9,11 +9,15 @@ import { endedPid, get, lockName, put, tree } from "./serve";
 
 // The one place that writes files. It runs on Linux, macOS and Windows.
 
-const hook = vi.hoisted(() => ({ rename: null as null | ((to: string) => void), real: null as null | ((path: string) => string | undefined) }));
+const hook = vi.hoisted(() => ({ rename: null as null | ((to: string) => void), real: null as null | ((path: string) => string | undefined), noProc: false }));
 vi.mock("node:fs", async (original) => {
   const real = await original<typeof import("node:fs")>();
   const realpathSync = Object.assign((path: string) => real.realpathSync(path), { native: (path: string) => hook.real?.(path) ?? real.realpathSync.native(path) });
-  return { ...real, realpathSync, renameSync: (from: string, to: string) => { hook.rename?.(to); real.renameSync(from, to); } };
+  const readlinkSync = (path: string) => {
+    if (hook.noProc) throw Object.assign(new Error("EACCES"), { code: "EACCES" });
+    return real.readlinkSync(path);
+  };
+  return { ...real, realpathSync, readlinkSync, renameSync: (from: string, to: string) => { hook.rename?.(to); real.renameSync(from, to); } };
 });
 
 const windows = process.platform === "win32";
@@ -39,6 +43,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   hook.rename = hook.real = null;
+  hook.noProc = false;
   fs.rmSync(base, { recursive: true, force: true });
 });
 
@@ -301,6 +306,25 @@ describe("the file writer", () => {
       fs.utimesSync(join(project, locks, folder), made, made);
       expect(await update()).toMatchObject({ got: "none" });
       expect(tree(project)).toEqual({ [`${locks}/${folder}/x`]: "", "a.md": "a" });
+    });
+
+    it("clears no lock when Linux does not tell which processes belong together", async () => {
+      const platform = vi.spyOn(process, "platform", "get").mockReturnValue("linux");
+      hook.noProc = true;
+      try {
+        // Two commands, and the first one was killed
+        const command = async () => {
+          vi.resetModules();
+          return (await import("../../packages/client/src/lock")).tryLock(project);
+        };
+        expect(await command()).toHaveProperty("release");
+        const [left] = fs.readdirSync(project);
+        fs.renameSync(join(project, left), join(project, left.replace(`-${process.pid}-`, `-${await endedPid()}-`)));
+        expect(await command()).toMatchObject({ text: expect.stringContaining("a command on another computer") });
+        expect(fs.readdirSync(project)).toHaveLength(1);
+      } finally {
+        platform.mockRestore();
+      }
     });
 
     it("does not wait for a command that has ended", async () => {
