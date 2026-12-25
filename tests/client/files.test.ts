@@ -98,7 +98,7 @@ describe("the file writer", () => {
       got = error as typeof got;
     }
     expect(got.details).toEqual({ done: ["a.md"] });
-    expect(got.line).toContain("The disk is full (ENOSPC). 1 file is in place already: a.md.");
+    expect(got.line).toContain("The disk is full (ENOSPC). 1 file was changed already: a.md.");
     expect(tree(project)).toEqual({ "a.md": "new a", "b.md": "old b", "gone.md": "gone" });
   });
 
@@ -200,9 +200,41 @@ describe("the file writer", () => {
     expect(tree(project)).toEqual({ "s/notes": "n" });
   });
 
-  it("lists plain files, names junk, and does not see its own unfinished files", () => {
+  it("looks at every file again right before its own change", () => {
+    put(project, { "a.md": "a", "b.md": "b", "gone.md": "gone" });
+    const late = (path: string) => { hook.rename = (to) => { if (to.endsWith("a.md")) put(project, { [path]: "late" }); }; };
+    const run = () => {
+      try {
+        root.write([write("a.md", "a2", get(project, "a.md")), write("b.md", "b2", "b")], [{ path: "gone.md", before: was("gone") }], write("items.json", "{}"));
+      } catch (error) {
+        return [(error as { code: string }).code, (error as { details: unknown }).details];
+      }
+    };
+    late("b.md");
+    expect(run()).toEqual(["changed_meanwhile", { done: ["a.md"] }]);
+    expect(tree(project)).toEqual({ "a.md": "a2", "b.md": "late", "gone.md": "gone" });
+    put(project, { "b.md": "b" });
+    late("gone.md");
+    expect(run()).toEqual(["changed_meanwhile", { done: ["a.md", "b.md"] }]);
+    expect(tree(project)).toEqual({ "a.md": "a2", "b.md": "b2", "gone.md": "late" });
+  });
+
+  it("removes no temporary file that it did not make", () => {
+    const own = "s/notes/.lynxp-0123456789abcdef.tmp";
+    put(project, { "s/notes/a": "a", [own]: "mine" });
+    let got: { code?: string; line?: string } = {};
+    try {
+      root.write([write("s/notes", "n")], [{ path: "s/notes/a", before: was("a") }]);
+    } catch (error) {
+      got = error as typeof got;
+    }
+    expect([got.code, got.line?.includes(own), got.line?.includes("may be deleted")]).toEqual(["in_the_way", true, true]);
+    expect(tree(project)).toEqual({ "s/notes/a": "a", [own]: "mine" });
+  });
+
+  it("lists plain files, and names junk and what a stopped command left", () => {
     put(project, { "s/SKILL.md": "x", "s/.DS_Store": "x", "s/.git/config": "x", "s/.lynxp-0123456789abcdef.tmp": "x" });
-    expect(root.list("s")).toEqual({ files: ["SKILL.md"], junk: [".DS_Store", ".git"] });
+    expect(root.list("s")).toEqual({ files: ["SKILL.md"], junk: [".DS_Store", ".git", ".lynxp-0123456789abcdef.tmp"] });
     folderLink(outside, join(project, "s", "away"));
     expect(code(() => root.list("s"))).toBe("link_refused");
   });
@@ -212,8 +244,8 @@ describe("the file writer", () => {
     const lock = (name: string) => put(project, { [`.lynxprompt/${name}`]: "" });
     const update = async () => {
       const start = performance.now();
-      const got = await root.update([write("a.md", "a")]).then(() => "none", (error) => error.code as string);
-      return { got, ms: performance.now() - start };
+      const error = await root.alone(() => root.write([write("a.md", "a")])).then(() => null, (e) => e as { code: string; line: string });
+      return { got: error?.code ?? "none", line: error?.line, ms: performance.now() - start };
     };
 
     it("and leaves nothing of that behind", async () => {
@@ -225,36 +257,32 @@ describe("the file writer", () => {
       expect(fs.existsSync(join(project, locks))).toBe(false);
     });
 
-    it("waits for another command, and refuses when that does not end", async () => {
+    it("waits for another command", async () => {
       const held = lockName(process.pid);
       lock(held);
       setTimeout(() => fs.rmSync(join(project, locks, held)), 300);
-      const first = await update();
-      expect([first.got, first.ms > 250]).toEqual(["none", true]);
+      const { got, ms } = await update();
+      expect([got, ms > 250]).toEqual(["none", true]);
+    });
 
-      lock(lockName(1, "another machine"));
-      fs.rmSync(join(project, "a.md"));
-      const second = await update();
-      expect([second.got, second.ms > 4_000, second.ms < 9_000]).toEqual(["busy", true, true]);
-      expect(fs.existsSync(join(project, "a.md"))).toBe(false);
+    it.each([["a process that lives", () => lockName(process.pid)], ["another computer", () => lockName(1, "another machine")]])("takes no lock from %s, however old it is", async (_, name) => {
+      const held = name();
+      lock(held);
+      const made = new Date(Date.now() - 48 * 3_600_000);
+      fs.utimesSync(join(project, locks, held), made, made);
+      // The clock of the day goes back while it waits
+      const now = vi.spyOn(Date, "now").mockImplementation(() => 0);
+      const { got, line, ms } = await update().finally(() => now.mockRestore());
+      expect([got, ms > 4_000, ms < 9_000]).toEqual(["busy", true, true]);
+      for (const part of [held, made.toISOString(), "delete that file"]) expect(line).toContain(part);
+      expect(tree(project)).toEqual({ [`${locks}/${held}`]: "" });
     }, 20_000);
 
     it("does not wait for a command that has ended", async () => {
       lock(lockName(await endedPid()));
-      // One of another machine tells nothing about its process, so there it is the time that counts
-      const old = lockName(1, "another machine");
-      lock(old);
-      fs.utimesSync(join(project, locks, old), new Date(), new Date(Date.now() - 2 * 3_600_000));
       const { got, ms } = await update();
       expect([got, ms < 1_000]).toEqual(["none", true]);
       expect(fs.readdirSync(join(project, locks))).toEqual([]);
-    });
-
-    it("stops before the next file when somebody else took over", async () => {
-      hook.rename = (to) => { if (to.endsWith("a.md")) for (const name of fs.readdirSync(join(project, locks))) fs.rmSync(join(project, locks, name)); };
-      const got = await root.update([write("a.md", "a"), write("b.md", "b")]).catch((error) => error);
-      expect([got.code, got.details]).toEqual(["busy", { done: ["a.md"] }]);
-      expect(fs.existsSync(join(project, "b.md"))).toBe(false);
     });
   });
 

@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
-import { nextTry, PATIENCE_MS, tryLock, type Lock } from "./lock";
+import { nextTry, patience, tryLock, type Lock } from "./lock";
 import { Problem } from "./problem";
 import { OFFICIAL, originOf } from "./server";
 import { line } from "./text";
@@ -20,8 +20,11 @@ export type Logins = {
   confirmed: string[];
   logins: Record<string, Login>;
 };
-/** What a person agreed to for one place: to receive, to send, and the last version of someone else that may lie there. */
-export type Approval = { receive?: true; send?: true; agreed?: number };
+/**
+ * What this machine knows about one place. The person agreed to receive, to send, and to a version of someone else.
+ * `filled`: a value that was filled in may lie there. The values themselves are never kept.
+ */
+export type Approval = { receive?: true; send?: true; agreed?: number; filled?: true };
 /** By server, item and place on this machine. */
 export type Approvals = { format: 1; places: Record<string, Record<string, Record<string, Approval>>> };
 
@@ -96,15 +99,15 @@ export class Settings {
     let lock: Lock | undefined;
     try {
       fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
-      for (const end = Date.now() + PATIENCE_MS; !lock; ) {
+      for (const isEnough = patience(); !lock; ) {
         const got = tryLock(folder);
-        if (!("by" in got)) lock = got;
-        else if (Date.now() > end) throw new Problem("settings", line`Another command holds ${got.by}. Try again, or delete that file when no other command runs.`);
+        if (!("text" in got)) lock = got;
+        else if (isEnough()) throw new Problem("settings", line`Another command changes the settings. ${got.text}`);
         else pause(nextTry());
       }
       const value = read();
       change(value);
-      fs.writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`, { flag: "wx", mode: 0o600 });
+      fs.writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`, { flag: "wx", mode: 0o600, flush: true });
       renamed(temporary, join(folder, name));
     } catch (error) {
       if (error instanceof Problem) throw error;

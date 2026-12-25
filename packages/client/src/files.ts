@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { isJunk, LIMITS, pathKey, type FileContent } from "../../core/src";
-import { nextTry, PATIENCE_MS, tryLock, type Lock } from "./lock";
+import { nextTry, patience, tryLock, type Lock } from "./lock";
 import { Problem } from "./problem";
 import { renamed } from "./settings";
 import { count, line, listed, type Line } from "./text";
@@ -12,11 +12,16 @@ import { count, line, listed, type Line } from "./text";
 
 export const sha256 = (data: Uint8Array): string => createHash("sha256").update(data).digest("hex");
 const codeOf = (error: unknown) => (error as NodeJS.ErrnoException).code ?? "unknown";
-const TEMPORARY = /^\.lynxp-[0-9a-f]{16}\.tmp$/;
+const TEMPORARY = /(^|\/)\.lynxp-[0-9a-f]{16}\.tmp$/;
+/** Said about files in the way. A file of a run that was killed looks like any other: only the run that made it may remove it. */
+export const leftBehind = (paths: string[]): Line => {
+  const own = paths.filter((p) => TEMPORARY.test(p));
+  return own.length ? line` ${listed(own)} was left behind by a command that was stopped, and may be deleted.` : line``;
+};
 
 /** What the plan saw at a place: the bytes and the execute bit. */
 export type Before = { sha256: string; executable: boolean };
-/** A file that has to be there after the write. `from` is the name that the file has now, when that differs in capitals only. */
+/** A file that has to be there after the write. `from` is the name that the file, or the folder that it goes to, has now, when that differs in capitals only. */
 export type Write = { path: string; data: Uint8Array; executable: boolean; before: Before | null; from?: string };
 export type Removal = { path: string; before: Before };
 export const beforeOf = (file: FileContent | null): Before | null => file && { sha256: sha256(file.data), executable: file.executable };
@@ -33,7 +38,6 @@ const realFolder = (folder: string): string => {
 
 /** `""` for a project, `~/` and `%APPDATA%/` for the folders of a person, each with its real place. */
 export class Root {
-  private lock: Lock | null = null;
   private constructor(readonly bases: ReadonlyMap<string, string>) {}
 
   /** The folder itself may be a link: the person chose it. Everything below may not. */
@@ -78,23 +82,24 @@ export class Root {
     const { prefix, base } = this.split(path);
     return prefix + relative(base, fs.realpathSync.native(this.at(path))).split(sep).join("/");
   }
-  /** The path with the last `parts` as the disk spells them. On some disks `Log.txt` opens `log.txt`. */
-  spelled(path: string, parts: number): string {
-    const [asked, real] = [path.split("/"), this.real(path).split("/")];
-    return [...asked.slice(0, -parts), ...real.slice(-parts)].join("/");
-  }
-
-  /** The path with every folder on the way as the disk spells it, so one folder has one name in a tracking file. */
-  withRealFolders(path: string): string {
+  /** The path as the disk spells it, as far as it exists. On some disks `Log.txt` opens `log.txt`. `parts` leaves the ones before the last few as they are. */
+  spelled(path: string, parts = Infinity): string {
     const { prefix, inside } = this.split(path);
-    const parts = inside.split("/");
-    for (let i = 0; i < parts.length - 1; i++) {
-      const folder = prefix + parts.slice(0, i + 1).join("/");
-      if (!fs.lstatSync(this.at(folder), { throwIfNoEntry: false })?.isDirectory()) break;
-      const name = this.real(folder).split("/").at(-1)!;
-      if (pathKey(name) === pathKey(parts[i])) parts[i] = name;
+    const names = inside.split("/");
+    for (let i = 0; i < names.length; i++) {
+      const here = prefix + names.slice(0, i + 1).join("/");
+      const stat = fs.lstatSync(this.at(here), { throwIfNoEntry: false });
+      if (!stat || stat.isSymbolicLink()) break;
+      const name = this.real(here).split("/").at(-1)!;
+      if (i >= names.length - parts && pathKey(name) === pathKey(names[i])) names[i] = name;
+      if (!stat.isDirectory()) break;
     }
-    return prefix + parts.join("/");
+    return prefix + names.join("/");
+  }
+  /** So one folder has one name in a tracking file. The last name stays as it was given. */
+  withRealFolders(path: string): string {
+    const at = path.lastIndexOf("/");
+    return at < 0 || this.bases.has(path.slice(0, at + 1)) ? path : `${this.spelled(path.slice(0, at))}${path.slice(at)}`;
   }
 
   /** What lies at a place. `inTheWay` names the files that have to go before a file can lie there: one that stands where a folder has to be, or all below a folder. */
@@ -106,7 +111,7 @@ export class Root {
   }
   /** Every entry below a folder that is no folder itself, also the ones that `list` leaves out. */
   private below(folder: string): string[] {
-    return fs.readdirSync(this.at(folder), { withFileTypes: true }).filter((e) => !TEMPORARY.test(e.name))
+    return fs.readdirSync(this.at(folder), { withFileTypes: true })
       .flatMap((e) => (e.isDirectory() ? this.below(`${folder}/${e.name}`) : [`${folder}/${e.name}`]));
   }
 
@@ -145,7 +150,7 @@ export class Root {
     return this.bases.has(path) || (this.exists(path) && fs.lstatSync(this.at(path)).isDirectory());
   }
 
-  /** Every file below a folder, relative to it. Links are refused, junk is named and left out. */
+  /** Every file below a folder, relative to it. Links are refused. Junk and what a killed command left there are named and left out. */
   list(folder: string): { files: string[]; junk: string[] } {
     const files: string[] = [];
     const junk: string[] = [];
@@ -160,8 +165,7 @@ export class Root {
       }
       for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
         const path = inside ? `${inside}/${entry.name}` : entry.name;
-        if (TEMPORARY.test(entry.name)) continue;
-        if (isJunk(entry.name)) junk.push(path);
+        if (isJunk(entry.name) || TEMPORARY.test(entry.name)) junk.push(path);
         else if (entry.isSymbolicLink()) throw new Problem("link_refused", line`${folder}/${path} is a link. This client does not follow links. Replace it with a plain file, or remove it.`);
         else if (entry.isDirectory()) walk(path);
         else if (entry.isFile()) files.push(path);
@@ -174,36 +178,34 @@ export class Root {
   }
 
   /**
-   * `write`, with nobody else writing here from its last check to its end. A
-   * second command waits for some seconds. The lock is never held while someone
-   * is asked or a server answers.
+   * Runs `work`, which never waits, while no other command writes here. A
+   * second command waits for some seconds. The lock is never held while
+   * someone is asked or a server answers.
    */
-  async update(writes: Write[], removals: Removal[] = [], last?: Write): Promise<{ stopped: boolean }> {
+  async alone(work: () => void): Promise<{ stopped: boolean }> {
     const place = `${[...this.bases.keys()][0]}.lynxprompt`;
     const { there } = this.folders(`${place}/x`);
     const folder = this.at(place);
     const lock = await this.locked(folder);
-    this.lock = lock;
     try {
-      return await untilWritten(() => this.write(writes, removals, last));
+      return await untilWritten(work);
     } finally {
-      this.lock = null;
       lock.release();
       // It was made for the lock only, when nothing was written into it
       if (there === 0) try { fs.rmdirSync(folder); } catch { /* It is in use */ }
     }
   }
   private async locked(folder: string): Promise<Lock> {
-    for (const end = Date.now() + PATIENCE_MS; ; ) {
+    for (const isEnough = patience(); ; ) {
       try {
         fs.mkdirSync(folder, { recursive: true });
         const lock = tryLock(folder);
-        if (!("by" in lock)) return lock;
-        if (Date.now() > end) throw new Problem("busy", line`Another command writes in ${this.folder} right now. Nothing was changed. Try again in a moment. When no other command runs, delete ${lock.by}.`);
+        if (!("text" in lock)) return lock;
+        if (isEnough()) throw new Problem("busy", line`Another command writes in ${this.folder} right now. Nothing was changed. Try again in a moment. ${lock.text}`);
       } catch (error) {
         if (error instanceof Problem) throw error;
         // The other command removed the folder that it had made
-        if (codeOf(error) !== "ENOENT" || Date.now() > end) throw new Problem("not_written", line`${this.why(error)} Nothing was changed.`);
+        if (codeOf(error) !== "ENOENT" || isEnough()) throw new Problem("not_written", line`${this.why(error)} Nothing was changed.`);
       }
       await new Promise((r) => setTimeout(r, nextTry()));
     }
@@ -219,7 +221,7 @@ export class Root {
   write(writes: Write[], removals: Removal[] = [], last?: Write): void {
     const made: string[] = [];
     const staged: { at: string; write: Write }[] = [];
-    const done: string[] = [];
+    const done = new Set<string>();
     const goes = new Set(removals.map((r) => pathKey(r.path)));
     const folderFor = (path: string) => {
       const { all, there } = this.folders(path);
@@ -233,7 +235,7 @@ export class Root {
       for (const write of last ? [...writes, last] : writes) {
         const { inTheWay } = this.look(write.path);
         const stays = inTheWay.filter((path) => !goes.has(pathKey(path)));
-        if (stays.length) throw new Problem("in_the_way", line`${listed(stays)} ${stays.length === 1 ? "is" : "are"} in the way of ${write.path}.`);
+        if (stays.length) throw new Problem("in_the_way", line`${listed(stays)} ${stays.length === 1 ? "is" : "are"} in the way of ${write.path}.${leftBehind(stays)}`);
         // A file that has to go first still stands where the folder has to be, so this one waits beside it
         const { file } = this.folders(write.path);
         if (file === undefined) folderFor(write.path);
@@ -251,24 +253,23 @@ export class Root {
           fs.closeSync(fd);
         }
       }
-      for (const { path, before } of [...staged.map((s) => s.write), ...removals]) {
+      const same = ({ path, before }: Write | Removal) => {
         if (!isSame(beforeOf(this.look(path).file), before)) throw new Problem("changed_meanwhile", line`${path} changed while this command ran. Nothing was written there. Run the command again.`);
-      }
-      const alone = () => {
-        if (this.lock && !this.lock.held()) throw new Problem("busy", line`Another command took over in ${this.folder}, because this one stood still for too long.`);
       };
+      [...staged.map((s) => s.write), ...removals].forEach(same);
+      // Once more for each one, because editors know nothing of the lock
       const put = ({ at, write }: (typeof staged)[number]) => {
-        alone();
-        if (write.from !== undefined) this.respell(write.from, write.path);
-        else folderFor(write.path);
+        same(write);
+        if (write.from !== undefined) this.respell(write.from, write.path, () => done.add(write.path));
+        folderFor(write.path);
         renamed(at, this.at(write.path));
-        done.push(write.path);
+        done.add(write.path);
       };
-      const remove = ({ path }: Removal) => {
-        alone();
-        fs.unlinkSync(this.at(path));
-        done.push(path);
-        this.removeEmpty(path);
+      const remove = (removal: Removal) => {
+        same(removal);
+        fs.unlinkSync(this.at(removal.path));
+        done.add(removal.path);
+        this.removeEmpty(removal.path);
       };
       // Where a file becomes a folder, or a folder a file, the old one goes first
       const first = removals.filter((r) => writes.some((w) => isBelow(w.path, r.path) || isBelow(r.path, w.path)));
@@ -279,11 +280,11 @@ export class Root {
       staged.filter((s) => s.write === last).forEach(put);
     } catch (error) {
       const why: Line = error instanceof Problem ? error.line : this.why(error);
-      const after: Line = done.length ? line`${count(done.length, "file is", "files are")} in place already: ${listed(done)}. Every other file is as it was. Run the same command again to finish.` : line`Nothing was changed.`;
-      throw new Problem(error instanceof Problem ? error.code : "not_written", line`${why} ${after}`, { done });
+      const after: Line = done.size ? line`${count(done.size, "file was", "files were")} changed already: ${listed([...done])}. Every other file is as it was. Run the same command again to finish.` : line`Nothing was changed.`;
+      throw new Problem(error instanceof Problem ? error.code : "not_written", line`${why} ${after}`, { done: [...done] });
     } finally {
       for (const { at } of staged) fs.rmSync(at, { force: true });
-      if (!done.length) for (const folder of made.reverse()) try { fs.rmdirSync(this.at(folder)); } catch { /* Someone uses it already */ }
+      if (!done.size) for (const folder of made.reverse()) try { fs.rmdirSync(this.at(folder)); } catch { /* Someone uses it already */ }
     }
   }
 
@@ -298,18 +299,17 @@ export class Root {
   }
 
   /** Gives a file, or the folder that it lies in, the same name with other capitals. The disk keeps the old one when a file is only replaced. */
-  private respell(from: string, to: string): void {
+  private respell(from: string, to: string, changed: () => void): void {
     const [a, b] = [from.split("/"), to.split("/")];
     b.forEach((part, i) => {
-      if (a[i] !== part) renamed(this.at([...b.slice(0, i), a[i]].join("/")), this.at(b.slice(0, i + 1).join("/")));
+      if (a[i] === part) return;
+      renamed(this.at([...b.slice(0, i), a[i]].join("/")), this.at(b.slice(0, i + 1).join("/")));
+      changed();
     });
   }
-  /** Removes a folder that holds no file any more, but maybe folders, or what a command that was killed left there. */
+  /** Removes a folder that holds only empty folders. A file that turned up meanwhile stops it. */
   private clear(folder: string): void {
-    for (const e of fs.readdirSync(this.at(folder), { withFileTypes: true })) {
-      if (e.isDirectory()) this.clear(`${folder}/${e.name}`);
-      else if (TEMPORARY.test(e.name)) fs.unlinkSync(this.at(`${folder}/${e.name}`));
-    }
+    for (const e of fs.readdirSync(this.at(folder), { withFileTypes: true })) if (e.isDirectory()) this.clear(`${folder}/${e.name}`);
     fs.rmdirSync(this.at(folder));
   }
 
