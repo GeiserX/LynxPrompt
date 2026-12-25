@@ -1,7 +1,8 @@
 // @vitest-environment node
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import example from "../../spec/migration/example.json";
 import rules from "../../spec/migration/rules.json";
@@ -27,6 +28,19 @@ describe.runIf(base)("the import", () => {
     if (rows >= 0) expect(await rowsIn(run.target)).toBe(rows);
     expect(existsSync(run.exportFolder)).toBe(false);
     return error;
+  }
+
+  /** A role of its own, with this right on every table. */
+  async function withRole(url: string, right: "SELECT" | "ALL", work: (owner: pg.Client, role: string, address: string) => Promise<void>): Promise<void> {
+    const [role, key] = [`role_${randomBytes(4).toString("hex")}`, randomBytes(16).toString("hex")];
+    await using(url, async (db) => {
+      await db.query(`CREATE ROLE ${role} LOGIN PASSWORD '${key}'; GRANT ${right} ON ALL TABLES IN SCHEMA public TO ${role}`);
+      try {
+        await work(db, role, Object.assign(new URL(url), { username: role, password: key }).toString());
+      } finally {
+        await db.query(`DROP OWNED BY ${role}; DROP ROLE ${role}`);
+      }
+    });
   }
 
   describe("the small example of the contract", () => {
@@ -78,6 +92,8 @@ describe.runIf(base)("the import", () => {
         await changed(sources, `UPDATE "_prisma_migrations" SET finished_at = NULL WHERE migration_name = '${last}'`),
         await changed(sources, `UPDATE "_prisma_migrations" SET rolled_back_at = now() WHERE migration_name = '${last}'`),
         await changed(sources, `DROP TABLE "_prisma_migrations"`),
+        // One twice and another one missing: as many as there should be
+        await changed(sources, `UPDATE "_prisma_migrations" SET migration_name = '0_init' WHERE migration_name = '20261028120000_recount_template_counters'`),
       ];
       const to = await target();
       for (const c of cases) expect((await stopOf(settings(c, to))).code).toBe("upgrade_first");
@@ -186,11 +202,18 @@ describe.runIf(base)("the import", () => {
 
     it("when the export folder exists already, also an empty one", async () => {
       const run = settings(sources, await target(), { exportFolder: newFolder() });
-      await expect(runImport(run, KEYS)).rejects.toThrow("IMPORT_EXPORT_FOLDER exists already");
+      await expect(runImport(run, KEYS)).rejects.toMatchObject({ code: "export_folder", message: "IMPORT_EXPORT_FOLDER exists already." });
       writeFileSync(join(run.exportFolder, "operator.zip"), "of another run");
-      await expect(runImport(run, KEYS)).rejects.toThrow("IMPORT_EXPORT_FOLDER exists already");
+      await expect(runImport(run, KEYS)).rejects.toMatchObject({ code: "export_folder", message: "IMPORT_EXPORT_FOLDER exists already." });
       expect(readFileSync(join(run.exportFolder, "operator.zip"), "utf8")).toBe("of another run");
       expect(await rowsIn(run.target)).toBe(0);
+    });
+
+    it("when somebody makes the export folder after the check", async () => {
+      const run = settings(sources, await target());
+      const made = runImport(run, KEYS, async (step) => { if (step === "planned") mkdirSync(run.exportFolder); });
+      await expect(made).rejects.toMatchObject({ code: "export_folder", message: "IMPORT_EXPORT_FOLDER exists already." });
+      expect([await rowsIn(run.target), readdirSync(run.exportFolder)]).toEqual([0, []]);
     });
 
     it("when the exports and the uploads would lie in each other", async () => {
@@ -207,7 +230,7 @@ describe.runIf(base)("the import", () => {
         [join(outer, "uploads"), outer],
       ]) {
         const run = settings(sources, to, { uploads: [{ root: "images", folder: uploads }], exportFolder });
-        await expect(runImport(run, KEYS), exportFolder).rejects.toThrow("IMPORT_EXPORT_FOLDER and the folder images of IMPORT_UPLOADS lie in each other");
+        await expect(runImport(run, KEYS), exportFolder).rejects.toMatchObject({ code: "export_folder", message: "IMPORT_EXPORT_FOLDER and the folder images of IMPORT_UPLOADS lie in each other." });
         expect(existsSync(exportFolder)).toBe(false);
       }
       expect(await rowsIn(to)).toBe(0);
@@ -254,20 +277,28 @@ describe.runIf(base)("the import", () => {
 
     it("when a reader may not see everything", async () => {
       const users = await copy("users_small", "users_reader");
-      const [role, key] = [`reader_${randomBytes(4).toString("hex")}`, randomBytes(16).toString("hex")];
-      await using(users, async (db) => {
-        await db.query(`CREATE ROLE ${role} LOGIN PASSWORD '${key}'; GRANT SELECT ON ALL TABLES IN SCHEMA public TO ${role}; REVOKE SELECT ON "_prisma_migrations" FROM ${role}`);
-        try {
-          const address = Object.assign(new URL(users), { username: role, password: key }).toString();
-          const run = settings({ ...sources, users: address }, await target());
-          expect(await stopOf(run)).toMatchObject({ code: "source_unreachable", message: "users cannot be read (42501)." });
-          await db.query(`GRANT SELECT ON "_prisma_migrations" TO ${role}; REVOKE SELECT ON "Preference" FROM ${role}`);
-          expect((await stopOf(run)).code).toBe("source_unreachable");
-          await db.query(`GRANT SELECT ON "Preference" TO ${role}`);
-          await runImport(run, KEYS);
-        } finally {
-          await db.query(`DROP OWNED BY ${role}; DROP ROLE ${role}`);
-        }
+      await withRole(users, "SELECT", async (db, role, address) => {
+        await db.query(`REVOKE SELECT ON "_prisma_migrations" FROM ${role}`);
+        const run = settings({ ...sources, users: address }, await target());
+        expect(await stopOf(run)).toMatchObject({ code: "source_unreachable", message: "users cannot be read (42501)." });
+        await db.query(`GRANT SELECT ON "_prisma_migrations" TO ${role}; REVOKE SELECT ON "Preference" FROM ${role}`);
+        expect((await stopOf(run)).code).toBe("source_unreachable");
+        await db.query(`GRANT SELECT ON "Preference" TO ${role}`);
+        // A policy leaves out rows without an error, unless the reader asks for one
+        await db.query(`ALTER TABLE "UserTemplateVersion" ENABLE ROW LEVEL SECURITY; CREATE POLICY part ON "UserTemplateVersion" TO ${role} USING (id <> 'ver000000000000000000102')`);
+        expect(await stopOf(run)).toMatchObject({ code: "source_unreachable", message: "users cannot be read (42501)." });
+        await db.query(`ALTER TABLE "UserTemplateVersion" DISABLE ROW LEVEL SECURITY`);
+        await runImport(run, KEYS);
+      });
+    });
+
+    it("when a policy hides the rows of the new database", async () => {
+      const to = await target();
+      await using(to, (db) => db.query(`INSERT INTO "User" (id, "updatedAt") VALUES ('hidden', now())`));
+      await withRole(to, "ALL", async (db, role, address) => {
+        await db.query(`ALTER TABLE "User" ENABLE ROW LEVEL SECURITY; CREATE POLICY part ON "User" TO ${role} USING (id <> 'hidden')`);
+        expect(await stopOf(settings(sources, address), -1)).toMatchObject({ code: "unknown_schema", message: expect.stringContaining("this role may not read all of it") });
+        expect(await rowsIn(to)).toBe(1);
       });
     });
   });

@@ -16,7 +16,16 @@ export type Schema = {
 export const MIGRATIONS = ["0_init"];
 
 const TOOL = "_prisma_migrations";
-export const sameNames = (a: string[], b: string[]) => a.length === b.length && new Set([...a, ...b]).size === a.length;
+/** The same names in any order, each as often. */
+export function sameNames(a: string[], b: string[]): boolean {
+  const [one, two] = [[...a].sort(), [...b].sort()];
+  return one.length === two.length && one.every((name, i) => name === two[i]);
+}
+
+/** From here on a query fails when a policy would hide rows from this role. It gives no right to see them. */
+export const seeAllOrFail = (db: Queryable) => db.query("SET row_security = off");
+/** The error of PostgreSQL for that, and for a missing right. */
+export const mayNot = (error: unknown) => (error as { code?: string } | null)?.code === "42501";
 
 /** A database address as Prisma takes it. The driver does not know its `schema`, so that comes apart. */
 export function readAddress(address: string): { connectionString: string; schema: string } {
@@ -57,6 +66,15 @@ export async function readSchema(db: Queryable): Promise<Schema> {
 
 /** Why this is no empty database of version 5, or null when it is one. A fresh start and an import both need one. */
 export async function targetProblem(db: Queryable): Promise<"unknown_schema" | "not_empty" | null> {
+  try {
+    return await problemOf(db);
+  } catch (error) {
+    if (mayNot(error)) return "unknown_schema";
+    throw error;
+  }
+}
+
+async function problemOf(db: Queryable): ReturnType<typeof targetProblem> {
   const { tables, columns, enums, migrations } = await readSchema(db);
   const want = Object.entries(database.tables).flatMap(([table, t]) => Object.entries(t.columns).map(([column, { type }]) => ({ name: `${table}.${column}`, type })));
   // The values of an enum are the ones of all its columns together

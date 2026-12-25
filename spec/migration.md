@@ -36,7 +36,7 @@ A missing, extra, repeated or misplaced record is `comparison_failed`. Equal tot
 
 ## Run it again
 
-An interrupted run leaves `readyAt` empty. The operator throws the target away and starts again. A second run gives the same records when it has the same copy, data key, cutover time and sign-in configuration. So none of the four changes between a rehearsal and its repetition. With another data key it is a different run, with other ids for the rows that 4.x did not have. A later `rewrap` changes no id and no date.
+An interrupted run leaves `readyAt` empty. The operator throws the target away and starts again. The export folder of that run goes too: it can be incomplete, and it holds private data. The next run takes a new one, and stops with `export_folder` when the folder exists already. A second run gives the same records when it has the same copy, data key, cutover time and sign-in configuration. So none of the four changes between a rehearsal and its repetition. With another data key it is a different run, with other ids for the rows that 4.x did not have. A later `rewrap` changes no id and no date.
 
 Expiry is judged at the cutover time in the report, and at the real time by the server.
 
@@ -46,6 +46,7 @@ Expiry is judged at the cutover time in the report, and at the real time by the 
 
 - **Kind and file name** come from [types.json](migration/types.json). They are decided from the old path and the current text, before a name is made up.
 - **What does not fit** becomes private `instructions` for download only. Its file name is one that no pattern of [install-paths.json](install-paths.json) takes, so a client cannot install it by accident. No extra field marks it.
+- **What no client may write** where 4.x had it keeps its kind and its place, and is for download only. `place_not_allowed` in the report counts these items, and `place_shared` those that have one place with another item of their collection. The ids are in the list of the operator.
 - **The repository path** of 4.x is a whole file path. Its folder becomes `Item.repositoryPath` and its last segment the file name. A skill gets no `repositoryPath`, because its place comes from its name. The old path is always in the owner export.
 - **Commands** stay the file they were. Nothing turns them into skills.
 - **Placeholders** such as `[[NAME|default]]` stay as text. Saved values go to the owner export.

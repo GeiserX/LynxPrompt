@@ -49,11 +49,9 @@ function widen(extra: Buffer, values: number[]): number[] {
 
 /** The directory of a zip and where it starts. Nothing in it is trusted yet. */
 function readDirectory(zip: Buffer, maxEntries: number): { entries: Header[]; start: number } {
-  // A comment may hold the signature too: the record is the last one whose comment ends with the file
-  let end = zip.length - 22;
-  const lowest = Math.max(0, end - 0xffff);
-  while (end >= lowest && (zip.readUInt32LE(end) !== END || end + 22 + zip.readUInt16LE(end + 20) !== zip.length)) end--;
-  if (end < lowest) throw refuse("not_a_zip");
+  // The last mark in the file, or none: with a second one in the comment, other readers would open another zip
+  const end = zip.lastIndexOf(u32(END));
+  if (end < 0 || end + 22 > zip.length || end + 22 + zip.readUInt16LE(end + 20) !== zip.length) throw refuse("not_a_zip");
   let [disk, startDisk, here, count] = [4, 6, 8, 10].map((at) => zip.readUInt16LE(end + at));
   let [length, start] = [12, 16].map((at) => zip.readUInt32LE(end + at));
   let directoryEnd = end;
@@ -156,6 +154,9 @@ export type ZipEntry = { name: string | null; shown: string; executable: boolean
 export function openZip(input: Uint8Array, maxEntries: number = LIMITS.rawZipEntries): ZipEntry[] {
   const zip = Buffer.from(input.buffer, input.byteOffset, input.byteLength);
   const { entries, start } = readDirectory(zip, maxEntries);
+
+  // The place of an entry can stand in its extra fields, so they come before the places
+  for (const e of entries) if (!fieldsOf(e.extra)) throw refuse("broken", e.name);
 
   // The entries fill the file from its first byte to the directory.
   const data = new Map<Header, Buffer>();
