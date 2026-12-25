@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { openZip } from "../../packages/core/src";
 import { fill, FULL, FULL_APP, FULL_BLOG, FULL_SUPPORT, rawRows, tpl, u1, u3, UPLOADS, uploadFolder, using, type Rows } from "../import/fixture";
 import { file, skill, type As } from "../server/world";
-import { ask, decide, fingerprint, health, OLD, Operator, Page, run, SERVER, signIn, TOKEN, users } from "./operator";
+import { ask, decide, fingerprint, health, OLD, Operator, Page, run, SERVER, signIn, TOKEN, until, users } from "./operator";
 
 // The commands of docs/getting-started.md, docs/backup.md and UPGRADING.md, run
 // as they are written against the image that IMAGE names. CI only: it needs
@@ -140,7 +140,7 @@ async function old(operator: Operator, compose: string, env: string, edit: (text
   operator.write("lynxprompt/.env", `NEXTAUTH_SECRET=made-up-secret-of-4x\n${env}`);
   const run4 = (command: string) => operator.do(`docker compose -f lynxprompt/${compose} ${command}`).trim();
   run4("up -d --wait");
-  await expect.poll(health, { timeout: 120_000, interval: 1000 }).toBe(200);
+  await until("4.x answers", async () => (await health()) === 200);
   const host = (service: string) => run("docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", run4(`ps -q ${service}`)).trim();
   const urls = Object.fromEntries(Object.entries(databases).map(([name, { service, url }]) => [name, () => url(host(service))]));
   for (const [name, { rows }] of Object.entries(databases)) await using(urls[name](), (db) => fill(db, rows, true));
@@ -225,7 +225,7 @@ describe.runIf(process.env.IMAGE)(`the upgrade from ${OLD}`, () => {
   it("goes back to 4.x, where nothing has changed", async () => {
     expect(oldFiles()).toEqual(files);
     operator.do(...guide.take("Go back to 4.x", 1));
-    await expect.poll(health, { timeout: 120_000, interval: 1000 }).toBe(200);
+    await until("4.x answers", async () => (await health()) === 200);
     expect((await (await fetch(`${SERVER}/api/health`)).json()).version).toBe(OLD);
     expect((await rawRows(installed.urls.users())).rows).toEqual(before);
   });

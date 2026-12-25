@@ -2,7 +2,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { fill, tpl, u1, UPLOADS, uploadFolder, using } from "../import/fixture";
-import { compose, decide, OLD, Operator, Page, TOKEN, users } from "./operator";
+import { compose, decide, OLD, Operator, Page, TOKEN, until, users } from "./operator";
 
 // The commands of docs/kubernetes.md, run as they are written in a cluster of
 // kind with the image that IMAGE names. CI only.
@@ -35,7 +35,7 @@ describe.runIf(process.env.IMAGE)("the Helm chart in a cluster", () => {
       const password = kubectl("get secret lynxprompt -o jsonpath='{.data.db-password}' | base64 -d");
       children.push(spawn("kubectl", ["--kubeconfig", `${operator.home}/.kube/config`, "--namespace", "lynxprompt", "port-forward", "service/lynxprompt-postgresql", "5999:5432"], { stdio: "ignore" }));
       const url = `postgresql://lynxprompt:${password}@127.0.0.1:5999/lynxprompt_users`;
-      await expect.poll(() => using(url, async () => true).catch(() => false), { timeout: 60_000, interval: 1000 }).toBe(true);
+      await until("the port of the old database", () => using(url, async () => true).catch(() => false), 60);
       await using(url, (db) => fill(db, users, true));
       operator.do(`tar -C ${uploadFolder()} -cf - . | kubectl --namespace lynxprompt exec -i deployment/lynxprompt -c lynxprompt -- tar -C /data/uploads -xf -`);
     });

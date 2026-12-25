@@ -114,6 +114,14 @@ set -- "\${args[@]}"`);
 export const SERVER = "http://127.0.0.1:3000";
 export const health = () => fetch(`${SERVER}/api/health`).then((r) => r.status, () => 0);
 
+/** Waits until something is so. `expect.poll` works in a test only, and the installations start in hooks. */
+export async function until(what: string, done: () => Promise<boolean>, seconds = 120): Promise<void> {
+  for (const end = Date.now() + seconds * 1000; !(await done()); ) {
+    if (Date.now() > end) throw new Error(`Not after ${seconds} s: ${what}`);
+    await new Promise((next) => setTimeout(next, 1000));
+  }
+}
+
 /** Signs in by the mail that the try-out mailbox has caught. */
 export async function signIn(email: string): Promise<As> {
   const browser = new Browser(SERVER);
