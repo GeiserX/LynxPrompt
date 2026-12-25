@@ -134,7 +134,7 @@ describe("details of an existing blueprint", () => {
   it("applies them to a blueprint found on the server by its path", async () => {
     write("AGENTS.md", LOCAL);
     rows.bp_1 = row("AGENTS.md");
-    await pushCommand(path.join(dir, "AGENTS.md"), { yes: true, visibility: "PRIVATE" });
+    await pushCommand(path.join(dir, "AGENTS.md"), { force: true, yes: true, visibility: "PRIVATE" });
     expect(rows.bp_1).toMatchObject({ visibility: "PRIVATE", name: "Name of AGENTS.md", content: LOCAL.trim() });
   });
 
@@ -143,7 +143,7 @@ describe("details of an existing blueprint", () => {
     write("web/AGENTS.md", LOCAL); // known to the server only
     rows.bp_2 = row("web/AGENTS.md");
     write("api/AGENTS.md", LOCAL); // new
-    await pushCommand(undefined, { all: true, yes: true, name: "Monorepo", visibility: "PRIVATE", description: "d", tags: "t" });
+    await pushCommand(undefined, { all: true, yes: true, force: true, name: "Monorepo", visibility: "PRIVATE", description: "d", tags: "t" });
 
     expect(writes.find((w) => w.url.includes("/hierarchies"))!.body.name).toBe("Monorepo");
     expect(rows.bp_1.name).toBe("Name of AGENTS.md");
@@ -164,7 +164,7 @@ describe("details of an existing blueprint", () => {
 describe("the link to a blueprint found on the server", () => {
   beforeEach(() => {
     write("AGENTS.md", LOCAL);
-    rows.bp_1 = row("AGENTS.md");
+    rows.bp_1 = { ...row("AGENTS.md"), visibility: "PRIVATE" };
   });
 
   for (const status of [422, 403, 500]) {
@@ -255,6 +255,47 @@ describe("a link that came with the repository", () => {
       expect(approved.size).toBe(0);
     });
   });
+});
+
+describe("a blueprint found on the server by the file's path", () => {
+  const push = (options: Record<string, unknown>, all: boolean) =>
+    pushCommand(all ? undefined : path.join(dir, "AGENTS.md"), { yes: true, ...options, ...(all ? { all } : {}) }).catch(() => {
+      process.exitCode = 1; // process.exit
+    });
+  beforeEach(() => {
+    write("AGENTS.md", LOCAL);
+    rows.bp_1 = { ...row("AGENTS.md"), visibility: "PRIVATE" };
+    terminal(false);
+  });
+
+  it.each([["push", false], ["push --all", true]])("%s does not publish or replace a public one with --yes alone", async (_, all) => {
+    await push({ visibility: "PUBLIC" }, all);
+    expect([uploads().length, process.exitCode, approved.size]).toEqual([0, 1, 0]);
+    expect(rows.bp_1.visibility).toBe("PRIVATE");
+
+    rows.bp_1.visibility = "PUBLIC";
+    await push({}, all);
+    expect(uploads()).toEqual([]);
+
+    await push({ force: true }, all);
+    expect(rows.bp_1.content).toBe(LOCAL.trim());
+  });
+
+  it.each([["push", false], ["push --all", true]])("%s replaces a private one with --yes", async (_, all) => {
+    await push({}, all);
+    expect(rows.bp_1.content).toBe(LOCAL.trim());
+  });
+});
+
+it.each([["push", false], ["push --all", true]])("%s that makes a public blueprint private lets sync push it", async (_, all) => {
+  await trackAgents();
+  await trackBlueprint(dir, { id: "bp_1", name: "Rules", file: "AGENTS.md", content: CLOUD, source: "marketplace" });
+  await pushCommand(all ? undefined : path.join(dir, "AGENTS.md"), { yes: true, visibility: "PRIVATE", ...(all ? { all } : {}) });
+  expect((await loadBlueprints(dir)).blueprints[0]).toMatchObject({ source: "private", editable: true });
+
+  write("AGENTS.md", `${LOCAL}\nMore.\n`);
+  await syncCommand(undefined, {});
+  expect(rows.bp_1.content).toContain("More.");
 });
 
 describe("links in the project", () => {
@@ -411,6 +452,16 @@ describe("a skill with more files than its SKILL.md", () => {
     await expect(push()).rejects.toThrow("exit 1");
     expect(writes).toEqual([]);
     expect(printed()).toContain(".agents/skills/pdf-tools/scripts/fill.py");
+  });
+
+  it("is not pushed through a link when the files are beside the real SKILL.md", async () => {
+    write("defs/deploy/SKILL.md", "---\nname: deploy\ndescription: Deploy\n---\nRun it.\n");
+    write("defs/deploy/run.sh", "true\n");
+    fs.mkdirSync(path.join(dir, ".agents/skills/deploy"), { recursive: true });
+    fs.symlinkSync("../../../defs/deploy/SKILL.md", path.join(dir, ".agents/skills/deploy/SKILL.md"));
+    await expect(pushCommand(path.join(dir, ".agents/skills/deploy/SKILL.md"), { yes: true })).rejects.toThrow("exit 1");
+    expect(uploads()).toEqual([]);
+    expect(out.join("\n")).toContain("defs/deploy/run.sh");
   });
 
   it("is pushed with --only-skill-md, which still names the files", async () => {

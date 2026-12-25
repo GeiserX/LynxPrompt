@@ -85,8 +85,8 @@ interface CliConfig {
   getUser(): User | undefined;
   setUser(user: User): void;
   isAuthenticated(): boolean;
-  isFileApproved(blueprintId: string, file: string): boolean;
-  approveFile(blueprintId: string, file: string): void;
+  isFileApproved(blueprintId: string, file: string, use?: "both" | "receive"): boolean;
+  approveFile(blueprintId: string, file: string, use?: "both" | "receive"): void;
 }
 
 async function loadConfig(): Promise<CliConfig> {
@@ -134,6 +134,17 @@ describe("CLI config", () => {
     expect(config.isFileApproved("bp_1", "/p/CLAUDE.md")).toBe(false);
     config.setApiUrl("https://other.example.com");
     expect(config.isFileApproved("bp_1", "/p/AGENTS.md")).toBe(false);
+  });
+
+  it("does not take a yes to receive a blueprint as a yes to send the file", async () => {
+    const config = await loadConfig();
+    config.approveFile("bp_1", "/p/AGENTS.md", "receive");
+    expect(config.isFileApproved("bp_1", "/p/AGENTS.md", "receive")).toBe(true);
+    expect(config.isFileApproved("bp_1", "/p/AGENTS.md")).toBe(false);
+    config.approveFile("bp_1", "/p/AGENTS.md");
+    expect(config.isFileApproved("bp_1", "/p/AGENTS.md")).toBe(true);
+    config.approveFile("bp_2", "/p/AGENTS.md");
+    expect(config.isFileApproved("bp_2", "/p/AGENTS.md", "receive")).toBe(true);
   });
 
   it("stops sending the token after set-url points at another server", async () => {

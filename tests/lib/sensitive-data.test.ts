@@ -183,6 +183,15 @@ describe("quoted names, as in JSON", () => {
     }
   });
 
+  it("finds a password that starts with true, false or null", () => {
+    for (const line of ["password=true-pass9", "password=null!safe9", "DB_PASS=false.friend7"]) {
+      expect(detectSensitiveData(line).map((m) => m.type), line).toContain("Password");
+    }
+    for (const line of ["password: false, user: 1", "password=false}", "if (password === null) {", '{"password":false}}', "Set password: false."]) {
+      expect(detectSensitiveData(line), line).toEqual([]);
+    }
+  });
+
   it("reports the line of a key in an MCP config", () => {
     const config = JSON.stringify({ mcpServers: { docs: { command: "npx", env: { DOCS_TOKEN: value } } } }, null, 2);
     expect(detectSensitiveData(config)[0].line).toBe(config.split("\n").findIndex((l) => l.includes("DOCS_TOKEN")) + 1);

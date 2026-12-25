@@ -58,7 +58,7 @@ const SENSITIVE_PATTERNS = [
   // PASSWORDS
   // ===================
   { type: "Password", regex: /(?:password\d*|passwd\d*|pwd\d*|(?<!by|com|sur|tres)pass\d*|pw\d*)["']?\s*[:=]\s*["']([^"']{4,})["']/gi },
-  { type: "Password", regex: /(?:password\d*|passwd\d*|pwd\d*|(?<!by|com|sur|tres)pass\d*|pw\d*)["']?\s*[:=]\s*(?!(?:true|false|null)\b|""|'')([^\s,;]{6,})/gi },
+  { type: "Password", regex: /(?:password\d*|passwd\d*|pwd\d*|(?<!by|com|sur|tres)pass\d*|pw\d*)["']?\s*[:=]\s*(?!(?:true|false|null)["'`)\]}.]*(?:[\s,;]|$)|""|'')([^\s,;]{6,})/gi },
   
   // ===================
   // TOKENS

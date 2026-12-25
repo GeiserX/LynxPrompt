@@ -189,18 +189,22 @@ export function clearToken(): void {
   setLogins(logins);
 }
 
-function approvalKey(blueprintId: string, file: string): string {
-  return `${normalizeUrl(getApiUrl())} ${blueprintId} ${file}`;
+/** "both": blueprint and file may replace each other. "receive": the blueprint may only replace the file. */
+export type ApprovedUse = "both" | "receive";
+
+function approvalKey(blueprintId: string, file: string, use: ApprovedUse): string {
+  return `${use === "receive" ? "receive " : ""}${normalizeUrl(getApiUrl())} ${blueprintId} ${file}`;
 }
 
-/** Whether the user already let this blueprint write this file (an absolute path). */
-export function isFileApproved(blueprintId: string, file: string): boolean {
-  return (config.get("approvedFiles") ?? []).includes(approvalKey(blueprintId, file));
+/** Whether the user already linked this blueprint and this file (an absolute path) for `use`. */
+export function isFileApproved(blueprintId: string, file: string, use: ApprovedUse = "both"): boolean {
+  const approved = config.get("approvedFiles") ?? [];
+  return approved.includes(approvalKey(blueprintId, file, "both")) || approved.includes(approvalKey(blueprintId, file, use));
 }
 
-export function approveFile(blueprintId: string, file: string): void {
-  if (isFileApproved(blueprintId, file)) return;
-  config.set("approvedFiles", [...(config.get("approvedFiles") ?? []), approvalKey(blueprintId, file)]);
+export function approveFile(blueprintId: string, file: string, use: ApprovedUse = "both"): void {
+  if (isFileApproved(blueprintId, file, use)) return;
+  config.set("approvedFiles", [...(config.get("approvedFiles") ?? []), approvalKey(blueprintId, file, use)]);
 }
 
 export function getApiUrl(): string {

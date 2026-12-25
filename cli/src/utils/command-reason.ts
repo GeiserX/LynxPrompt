@@ -74,6 +74,15 @@ function frontmatterReason(content: string, fields: Set<string>): string | null 
     if (fields.has(fieldName(key))) return `its frontmatter sets ${key}`;
   }
 
+  try {
+    return yamlReason(yaml, fields);
+  } catch {
+    return "its frontmatter cannot be read"; // Nested too deep for the parser
+  }
+}
+
+/** What in the YAML of a frontmatter can run commands, or keeps it from being read for certain. */
+function yamlReason(yaml: string, fields: Set<string>): string | null {
   // Cursor writes "globs: *.ts" bare, which YAML reads as an alias. As text it
   // hides nothing: an alias only means something with an anchor, refused below.
   const documents = parseAllDocuments(

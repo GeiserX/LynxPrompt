@@ -73,6 +73,11 @@ describe("commandReason", () => {
     }
   });
 
+  it("asks about frontmatter nested too deep to read", () => {
+    const deep = `---\ndescription: ${"[".repeat(5000)}x${"]".repeat(5000)}\n---\nText\n`;
+    expect(commandReason("AGENTS.md", deep)).toBe("its frontmatter cannot be read");
+  });
+
   it("leaves ordinary frontmatter and prose alone", () => {
     // Cursor's own way to write globs, which YAML reads as an alias
     expect(commandReason("a.mdc", "---\nglobs: *.ts, **/*.tsx\nalwaysApply: false\n---\nx")).toBeNull();

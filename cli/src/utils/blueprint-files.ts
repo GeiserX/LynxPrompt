@@ -456,7 +456,7 @@ const NOT_SKILL_FILES = new Set([".git", ".lynxprompt", "node_modules", "__pycac
 
 /**
  * The files that belong to a skill besides its SKILL.md (scripts, references),
- * in its folder or in that of a copy, as paths relative to `root`. A blueprint
+ * in its folder, in that of a copy or in that of the file it links to, as paths relative to `root`. A blueprint
  * holds the SKILL.md only. At most `max` files, so a SKILL.md at the root of a
  * large project does not list all of it.
  */
@@ -484,7 +484,16 @@ export function otherSkillFiles(root: string, relativePath: string, max = 11): s
     }
   };
   const copies = assetCopies(relativePath, "", ALL_ASSET_TOOLS).map((c) => c.path);
-  for (const copy of [relativePath, ...copies]) visit(path.posix.dirname(copy), true);
+  for (const copy of [relativePath, ...copies]) {
+    visit(path.posix.dirname(copy), true);
+    // The SKILL.md itself can be a link to one in a folder with scripts
+    try {
+      const real = path.relative(fs.realpathSync(root), fs.realpathSync(path.resolve(root, copy)));
+      if (path.basename(real).toLowerCase() === "skill.md") visit(path.dirname(real).replace(/\\/g, "/"), true);
+    } catch {
+      // No such copy
+    }
+  }
   return found;
 }
 

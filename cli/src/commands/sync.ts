@@ -189,7 +189,7 @@ async function syncOne(cwd: string, tracked: TrackedBlueprint, options: SyncOpti
     }
     if (!dry) {
       warnHiddenUnicode(file, rendered);
-      const ask = !isFileApproved(tracked.id, target.realPath) && !(await isOwn(tracked.id));
+      const ask = !isFileApproved(tracked.id, target.realPath, "receive") && !(await isOwn(tracked.id));
       if (ask) {
         console.log(chalk.yellow(`⚠ ${file}: linked to "${safeText(name)}" (${safeText(tracked.id)}), a blueprint you do not own.`));
         if (!options.yes && !(await askYesNo(`Replace ${file} with it, now and on later syncs?`, "--yes"))) {
@@ -198,7 +198,7 @@ async function syncOne(cwd: string, tracked: TrackedBlueprint, options: SyncOpti
         }
       }
       const text = withFinalNewline(fileText);
-      const copies = await planAssetCopies(cwd, file, fileText, { onlyExisting: true });
+      const copies = await planAssetCopies(cwd, file, fileText, { onlyExisting: true, previous: localFile });
       if (!(await mayWriteCommands([{ target, text }, ...copies.files], options.allowCommands))) {
         console.log(chalk.yellow(`● ${file}: kept as it is`));
         return process.stdin.isTTY ? "kept" : "error";
@@ -206,7 +206,9 @@ async function syncOne(cwd: string, tracked: TrackedBlueprint, options: SyncOpti
       await replaceFile(filePath, text);
       await record(cwd, tracked, remote, wanted);
       await writePlanned(copies.files);
-      if (ask) approveFile(tracked.id, target.realPath);
+      for (const copy of copies.kept) console.log(chalk.yellow(`● ${copy}: kept, it is not the same as ${file} was`));
+      // A yes to receive is no yes to send this file to someone else's blueprint
+      if (ask) approveFile(tracked.id, target.realPath, "receive");
     }
     console.log(chalk.cyan(`↓ ${file}: ${dry ? "would update from the cloud" : "updated from the cloud"}`));
     return "pulled";

@@ -1361,6 +1361,13 @@ async function runWizardWithDraftProtection(options: WizardOptions): Promise<voi
         }
       }
 
+      // The cloud copy is saved before the file is written
+      const notLinked = () => {
+        if (!savedBlueprintId || syncedFile?.file !== generatedName) return;
+        console.log(chalk.yellow(`     The new blueprint ${savedBlueprintId} is saved, but ${filename} is not linked to it.`));
+        console.log(chalk.gray(`     To link them: lynxp link ${filename} ${savedBlueprintId}`));
+      };
+
       // --yes answers the wizard's questions; only --force replaces a file that is there
       if (exists && !merged && !options.force) {
         if (options.yes) {
@@ -1369,6 +1376,7 @@ async function runWizardWithDraftProtection(options: WizardOptions): Promise<voi
             continue;
           }
           console.log(chalk.yellow(`     ⏭️  Kept: ${filename} already exists. Use --force to replace it.`));
+          notLinked();
           process.exitCode = 1;
           continue;
         }
@@ -1381,6 +1389,7 @@ async function runWizardWithDraftProtection(options: WizardOptions): Promise<voi
         
         if (!response.overwrite) {
           console.log(chalk.yellow(`     ⏭️  Skipped: ${filename}`));
+          notLinked();
           continue;
         }
       }

@@ -222,9 +222,11 @@ export async function hasLocalChanges(cwd: string, tracked: TrackedBlueprint): P
 }
 
 /**
- * Update checksum after a push: the cloud now holds exactly this content.
+ * Update checksum after a push: the cloud now holds exactly this content. A
+ * blueprint tracked as a public one that the push made private or team is the
+ * user's own to edit, so sync may push it too.
  */
-export async function updateChecksum(cwd: string, file: string, content: string): Promise<void> {
+export async function updateChecksum(cwd: string, file: string, content: string, visibility?: string): Promise<void> {
   const config = await loadBlueprints(cwd);
   const blueprint = config.blueprints.find(b => sameFile(cwd, b.file, file));
   
@@ -232,6 +234,10 @@ export async function updateChecksum(cwd: string, file: string, content: string)
     blueprint.checksum = calculateChecksum(content);
     delete blueprint.variables;
     delete blueprint.localChecksum;
+    if (blueprint.source === "marketplace" && (visibility === "PRIVATE" || visibility === "TEAM")) {
+      blueprint.source = visibility === "TEAM" ? "team" : "private";
+      blueprint.editable = true;
+    }
     blueprint.pulledAt = new Date().toISOString();
     await saveBlueprints(cwd, config);
   }

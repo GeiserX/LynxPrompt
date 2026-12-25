@@ -15,8 +15,8 @@ vi.mock("../../cli/src/config.js", () => ({
   isAuthenticated: () => true,
   getToken: () => "lp_test",
   getApiUrl: () => "https://lynxprompt.test",
-  isFileApproved: (id: string, file: string) => approved.has(`${id} ${file}`),
-  approveFile: (id: string, file: string) => void approved.add(`${id} ${file}`),
+  isFileApproved: (id: string, file: string, use = "both") => approved.has(`${id} ${file}`) || approved.has(`${use} ${id} ${file}`),
+  approveFile: (id: string, file: string, use = "both") => void approved.add(`${use === "both" ? "" : `${use} `}${id} ${file}`),
 }));
 
 vi.mock("ora", () => ({
@@ -557,6 +557,13 @@ describe("entries that came with the repository", () => {
     await syncCommand(undefined, {});
     expect(read(file())).toBe(`${NEW} Again.\n`);
     expect(prompt).toHaveBeenCalledTimes(2);
+
+    // That yes was to receive: sending the file to their blueprint is asked again
+    fs.writeFileSync(file(), "# Rules\n\nMine.\n");
+    prompt.mockResolvedValueOnce({ ok: false });
+    await syncCommand(undefined, {});
+    expect(puts).toHaveLength(0);
+    expect(prompt).toHaveBeenCalledTimes(3);
   });
 
   // The entry holds the current cloud checksum, so the file reads as the newer side
@@ -654,6 +661,23 @@ describe("entries that came with the repository", () => {
     await syncCommand(undefined, {});
     expect(read(file())).toBe(BASE);
     expect(process.exitCode).toBe(1);
+  });
+
+  it("updates the .claude copy of a skill with the shared one, unless it was edited", async () => {
+    const skill = (more: string) => `---\nname: review\ndescription: Review\n${more}---\nText.\n`;
+    const claude = path.join(dir, ".claude/skills/review/SKILL.md");
+    await commit(".agents/skills/review/SKILL.md", skill(""));
+    fs.mkdirSync(path.dirname(claude), { recursive: true });
+    fs.writeFileSync(claude, skill(""));
+    server.bp_1 = { content: skill("disable-model-invocation: true\n").trim(), visibility: "PRIVATE" };
+    await syncCommand(undefined, {});
+    expect(read(claude)).toBe(skill("disable-model-invocation: true\n"));
+
+    fs.writeFileSync(claude, skill("model: opus\n"));
+    server.bp_1.content = skill("user-invocable: false\n").trim();
+    await syncCommand(undefined, {});
+    expect(read(claude)).toBe(skill("model: opus\n"));
+    expect(out.join("\n")).toContain(".claude/skills/review/SKILL.md: kept");
   });
 
   it("asks about the copies an update changes, before it writes any file", async () => {

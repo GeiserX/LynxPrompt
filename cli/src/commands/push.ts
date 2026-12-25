@@ -126,6 +126,21 @@ async function mayPushTracked(cwd: string, tracked: TrackedBlueprint, options: P
   return mayReplaceBlueprint(target, { ...blueprint, id: tracked.id }, options);
 }
 
+/**
+ * The same question for a blueprint found on the server by the file's path: the
+ * user named a file, not that blueprint, and --visibility could publish it.
+ */
+async function mayPushMatch(
+  cwd: string,
+  file: string,
+  match: { id: string; name: string; visibility: string },
+  options: PushOptions
+): Promise<boolean> {
+  const absolute = path.resolve(cwd, file);
+  const target = resolveInRoot(cwd, toTrackedPath(cwd, file)) ?? { file, path: absolute, realPath: fs.realpathSync(absolute) };
+  return mayReplaceBlueprint(target, match, options);
+}
+
 /** A scan takes files of the project only: a link can name any file on the computer. */
 function skipLink(entry: fs.Dirent, relativePath: string): boolean {
   if (!entry.isSymbolicLink()) return false;
@@ -309,7 +324,7 @@ async function findExistingBlueprintOnServer(
   repositoryPath: string | null,
   hierarchyId: string | null,
   known?: Blueprint[]
-): Promise<{ id: string; name: string } | null> {
+): Promise<{ id: string; name: string; visibility: string } | null> {
   if (!repositoryPath || !hierarchyId) return null;
 
   let blueprints = known;
@@ -324,7 +339,7 @@ async function findExistingBlueprintOnServer(
   const match = blueprints.find(
     (bp) => bp.repository_path === repositoryPath && bp.hierarchy_id === hierarchyId
   );
-  return match ? { id: match.id, name: match.name } : null;
+  return match ? { id: match.id, name: match.name, visibility: match.visibility } : null;
 }
 
 /**
@@ -560,7 +575,7 @@ async function updateBlueprint(
     spinner.succeed("Blueprint updated!");
 
     // Update local tracking with new checksum
-    await updateChecksum(cwd, file, content);
+    await updateChecksum(cwd, file, content, options.visibility);
     approveLink(cwd, file, blueprintId);
     await refreshCopies(cwd, file, content);
 
@@ -726,6 +741,10 @@ async function createOrLinkBlueprint(
   if (existingBlueprint) {
     console.log(chalk.cyan(`\nℹ Linked to existing blueprint "${existingBlueprint.name}" (${existingBlueprint.id}).`));
     console.log(chalk.gray("   Pushing as an update. Only details given as options (--visibility, --tags...) change."));
+    if (!(await mayPushMatch(cwd, file, existingBlueprint, options))) {
+      console.log(chalk.yellow(`⚠ Not pushed: ${file}`));
+      process.exit(1);
+    }
 
     // Exits when the server refuses the upload. The link is recorded after it:
     // a tracked checksum says the cloud took this content, and sync relies on it.
@@ -920,7 +939,7 @@ async function pushHierarchy(
             ),
           confirmSensitive(options, spinner)
         );
-        await updateChecksum(cwd, file.path, content);
+        await updateChecksum(cwd, file.path, content, options.visibility);
         approveLink(cwd, file.path, tracked.id);
         await refreshCopies(cwd, file.path, content);
 
@@ -933,6 +952,13 @@ async function pushHierarchy(
       // 2. Check if exists on server with same repository_path → re-link & update
       const existing = await findExistingBlueprintOnServer(file.path, hierarchyId, serverBlueprints);
       if (existing) {
+        spinner.stop(); // It can ask
+        if (!(await mayPushMatch(cwd, file.path, existing, options))) {
+          spinner.warn(`${file.path} → skipped: ${existing.id} was not replaced`);
+          process.exitCode = 1;
+          continue;
+        }
+        spinner.start();
         const updateData = { content, ...givenDetails(options) };
         await withSensitiveDataAck(
           (acknowledged) =>

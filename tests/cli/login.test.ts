@@ -45,6 +45,8 @@ vi.mock("ora", () => ({
     return s;
   },
 }));
+// A kernel name with "microsoft" means WSL: these tests can run there
+vi.mock("node:os", async (actual) => ({ ...(await actual<typeof import("node:os")>()), release: () => "6.8.0-generic" }));
 vi.mock("child_process", () => ({ ...run, default: run }));
 vi.mock("node:child_process", () => ({ ...run, default: run }));
 
