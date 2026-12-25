@@ -27,11 +27,15 @@ The release workflow owns every tag and package. Version bumps exist only in the
 The branch `v5` is a rebuild. `spec/` is the contract: when code and contract differ, the code is wrong. `src/server/` is the new server, with one database (`prisma/schema.prisma`) and its settings and commands in `src/server/README.md`.
 
 - Who may do what is decided in `src/server/access.ts`, from `spec/access.json`. A route parses, calls the service and answers. A new operation is one entry in `src/server/api/operations.ts`.
-- `src/proxy.ts` lists the addresses that are served. A page or route of 4.x that is still in the tree answers 404, and a new page comes into that list.
+- `src/proxy.ts` lists the addresses that are served, and everything else answers 404. A new page comes into that list. It also sends the strict Content-Security-Policy: no inline script, no `style` attribute, nothing from other hosts.
+- The pages in `src/app/` read through `src/server/web.ts` and the services, and write only through `/api/v2` (`src/lib/api.ts`). They never repeat a rule about who may do what. Links are plain `<a>` elements, because each page is a document of its own.
+- Text from a file or a person is shown with `Shown` or `Name` (`src/components/text.tsx`), which make hidden characters visible. `src/components/markdown.tsx` builds React elements and never sets HTML. No page calls an item safe.
+- `src/app/globals.css` is the one stylesheet, dark by default.
 - `src/server/log.ts` is the only way to write to the log, never with a message of a foreign error.
 - `tests/server/` runs against a real PostgreSQL (`MIGRATE_TEST_DATABASE_URL`), and `tests/image/` in CI against the built image.
+- `tests/web/*.e2e.ts` are the journeys through the website: `npx playwright test`, with `MIGRATE_TEST_DATABASE_URL`. They start the development server, or the image that `IMAGE` names.
 
-The rest of this file describes 4.x, whose pages the rebuild replaces step by step.
+The rest of this file describes 4.x, whose web app is gone from the tree. What is left of it: the databases and their migrations, the CLI, the compose files, the Helm chart and most of `docs/`.
 
 ## Databases and migrations
 
@@ -73,26 +77,15 @@ bash cli/test/regression.sh lynxp   # CLI regressions, after `npm link` in cli/
 
 ## Code rules
 
-- API routes authenticate through `src/lib/api-auth.ts`, never a bare `getServerSession`. The helpers also enforce the passkey second factor on writes. Add every new write route to `tests/api/auth/passkey-write-gate.test.ts`. The v1 API (`/api/v1/*`) authenticates with `validateApiToken` and checks `hasPermission` per route.
-  ```typescript
-  const auth = await requireSession(request);       // browser-only route
-  if (auth instanceof NextResponse) return auth;
-  const caller = await requireUser(request);        // also takes an API token
-  if (caller instanceof NextResponse) return caller;
-  if (!canPerform(caller, "blueprints:write")) { /* 403 */ }
-  ```
 - Never reveal whether an email exists, check ownership on every user resource, and accept only relative or same-origin `callbackUrl` values.
-- The CLI and the web wizard keep feature parity: same options, same generated files. The platform table (`packages/shared/src/platforms.ts`) and rules formatting (`packages/shared/src/rules-format.ts`) are shared; change a platform there. Wizard code lives in `src/app/wizard/` and `cli/src/commands/wizard.ts` / `cli/src/utils/generator.ts`.
+- The CLI wizard is in `cli/src/commands/wizard.ts` and `cli/src/utils/generator.ts`, with the platform table (`packages/shared/src/platforms.ts`) and rules formatting (`packages/shared/src/rules-format.ts`).
 - Cursor configs are `.cursor/rules/*.mdc`; `.cursorrules` is deprecated. Generate the `.mdc` form only.
-- There is no billing. `TemplateTier` is the blueprint length class, not a plan. Add no pricing, plan checks or checkout.
-- Feature flags are the `ENABLE_*` variables in `src/lib/feature-flags.ts`; `env.example` lists every variable.
-- Account deletion (`src/lib/account-deletion.ts`) and `/privacy` describe the same data; change them together.
+- There is no billing. Add no pricing, plan checks or checkout.
 - Docker images use pinned semver tags, never `:latest`.
 
 ## Traps
 
-- `useSearchParams` in a client component needs a Suspense boundary, and a page that reads the database needs `export const dynamic = "force-dynamic"` or the build tries to query it.
-- React 19 hydration recovery (error #418) remounts the tree and drops `data-precedence` CSS links. The `MutationObserver` script in `src/app/layout.tsx` keeps the styles; leave it in place.
+- The root layout has `export const dynamic = "force-dynamic"`. Without it the build tries to query the database.
 - Chocolatey: depend on `nodejs-lts`, never `nodejs`, which hangs in Chocolatey's test VMs.
 - ArtifactHub reads `artifacthub-repo.yml` from the `gh-pages` branch, not from `charts/lynxprompt/`.
 
