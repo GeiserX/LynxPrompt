@@ -47,16 +47,24 @@ function widen(extra: Buffer, values: number[]): number[] {
 
 /** The directory of a zip and where it starts. Nothing in it is trusted yet. */
 function readDirectory(zip: Buffer, maxEntries: number): { entries: Header[]; start: number } {
-  const end = zip.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6]));
-  if (end < 0 || end + 22 > zip.length || end + 22 + zip.readUInt16LE(end + 20) !== zip.length) throw refuse("not_a_zip");
+  // A comment may hold the signature too: the record is the last one whose comment ends with the file
+  let end = zip.length - 22;
+  const lowest = Math.max(0, end - 0xffff);
+  while (end >= lowest && (zip.readUInt32LE(end) !== END || end + 22 + zip.readUInt16LE(end + 20) !== zip.length)) end--;
+  if (end < lowest) throw refuse("not_a_zip");
   let [disk, startDisk, here, count] = [4, 6, 8, 10].map((at) => zip.readUInt16LE(end + at));
   let [length, start] = [12, 16].map((at) => zip.readUInt32LE(end + at));
   let directoryEnd = end;
   if (end >= 76 && zip.readUInt32LE(end - 20) === LOCATOR64) {
     directoryEnd = end - 76;
     if (Number(zip.readBigUInt64LE(end - 12)) !== directoryEnd || zip.readUInt32LE(directoryEnd) !== END64 || zip.readUInt32LE(end - 16) !== 0 || zip.readUInt32LE(end - 4) > 1) throw refuse("not_a_zip");
-    [disk, startDisk] = [16, 20].map((at) => zip.readUInt32LE(directoryEnd + at));
-    [here, count, length, start] = [24, 32, 40, 48].map((at) => Number(zip.readBigUInt64LE(directoryEnd + at)));
+    const wide = [
+      ...[16, 20].map((at) => zip.readUInt32LE(directoryEnd + at)),
+      ...[24, 32, 40, 48].map((at) => Number(zip.readBigUInt64LE(directoryEnd + at))),
+    ];
+    // What the end record says itself has to be the same
+    if ([disk, startDisk, here, count, length, start].some((v, i) => v !== (i < 4 ? 0xffff : ONES) && v !== wide[i])) throw refuse("not_a_zip");
+    [disk, startDisk, here, count, length, start] = wide;
   }
   if (disk !== 0 || startDisk !== 0 || here !== count) throw refuse("not_a_zip");
   if (count > maxEntries) throw overLimit("rawZipEntries", count);
@@ -122,7 +130,7 @@ function readEntry(zip: Buffer, e: Header, limit: number): { packed: Buffer; nex
   const agrees = (value: number, real: number) => value === real || (streamed && (value === 0 || value === ONES));
   if (!agrees(zip.readUInt32LE(e.at + 14), e.crc) || !agrees(packed, e.packed) || !agrees(size, e.size)) throw wrong;
   const data = zip.subarray(from, to);
-  if (e.name.endsWith("/") && (e.size > 0 || hasContent(e.method, data))) throw wrong;
+  if (e.name.endsWith("/") && (e.size > 0 || e.crc !== 0 || hasContent(e.method, data))) throw wrong;
   if (!streamed) return { packed: data, next: to };
 
   // `limit` is the start of the next entry here, so the descriptor fills the rest.

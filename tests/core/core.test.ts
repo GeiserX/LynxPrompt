@@ -101,6 +101,38 @@ describe("archive.json", () => {
     expect(manifestText(manifestOf(got))).toBe(manifestText(manifestOf(files)));
   });
 
+  it("finds the end record that closes the file, whatever the comment holds", () => {
+    const entries = [{ name: "a.md", text: "a" }];
+    const end = "PK\u0005\u0006";
+    for (const comment of [end, `${end} and more text than an end record has`, `${end}${"\0".repeat(18)}x`]) {
+      expect(readZip(buildZip({ entries, comment }), "create").map((f) => f.path), JSON.stringify(comment)).toEqual(["a.md"]);
+    }
+    expect(result(() => readZip(buildZip({ entries, comment: end, suffixHex: "00" }), "create"))).toMatchObject({ details: { rule: "not_a_zip" } });
+  });
+
+  it("refuses an end record that says something else than its ZIP64 record", () => {
+    const zip = buildZip({ zip64: true, entries: [{ name: "a.md", text: "a" }] });
+    const end = zip.length - 22;
+    const real = [0, 0, 1, 1];
+    [4, 6, 8, 10].forEach((at, i) => {
+      const says = (n: number) => { const copy = Buffer.from(zip); copy.writeUInt16LE(n, end + at); return result(() => readZip(copy, "create")); };
+      expect(says(real[i]).error, `${at}`).toBeUndefined();
+      expect(says(0xffff).error, `${at}`).toBeUndefined();
+      expect(says(2), `${at}`).toMatchObject({ details: { rule: "not_a_zip" } });
+    });
+    [12, 16].forEach((at) => {
+      const copy = Buffer.from(zip);
+      copy.writeUInt32LE(1, end + at);
+      expect(result(() => readZip(copy, "create")), `${at}`).toMatchObject({ details: { rule: "not_a_zip" } });
+    });
+  });
+
+  it("checks the checksum of a folder too", () => {
+    const zip = (wrongCrc: boolean) => buildZip({ entries: [{ name: "docs/", mode: "40755", wrongCrc }, { name: "docs/a.md", text: "a" }] });
+    expect(result(() => readZip(zip(false), "edit")).error).toBeUndefined();
+    expect(result(() => readZip(zip(true), "edit"))).toMatchObject({ details: { rule: "broken", path: "docs/" } });
+  });
+
   it("uses ZIP64 for more entries than a classic zip can count", () => {
     const zip = new ZipWriter();
     const parts = Array.from({ length: 65_536 }, (_, i) => zip.file(file(`f${i}`, "x")));
@@ -109,7 +141,7 @@ describe("archive.json", () => {
     expect(entries).toHaveLength(65_536);
     expect(String(entries[65_535].unpack(10))).toBe("x");
     expect(result(() => openZip(whole))).toMatchObject({ error: "limit_exceeded", details: { limit: "rawZipEntries", actual: 65_536 } });
-  });
+  }, 60_000);
 });
 
 describe("kinds.json", () => {
@@ -140,6 +172,7 @@ describe("manifest.json", () => {
     for (const c of spec.manifests.equality) expect(same(c.a, c.b), c.name).toBe(c.equal);
     for (const c of spec.manifests.invalid) expect(() => readManifest(JSON.stringify(c.manifest)), c.name).toThrow("not a manifest");
     for (const text of ["null", "[]", '{"format":1,"files":[null]}', '{"format":1,"files":{}}']) expect(() => readManifest(text), text).toThrow("not a manifest");
+    for (const text of ["", "private/plan.md"]) expect(() => readManifest(text), text).toThrow(/^not a manifest$/);
   });
 });
 

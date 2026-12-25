@@ -22,7 +22,13 @@ export const manifestText = (manifest: Manifest): string =>
 
 /** Reads a manifest and refuses anything that manifest.md does not name. The errors hold no path. */
 export function readManifest(text: string): Manifest {
-  const value = JSON.parse(text) as Manifest;
+  let value: Manifest;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    // Its own error would show a part of the text
+    throw new Error("not a manifest");
+  }
   const keys = (v: object, want: string) => typeof v === "object" && v !== null && Object.keys(v).sort().join() === want;
   const entry = (f: FileEntry) =>
     keys(f, "executable,path,sha256,size") && typeof f.path === "string" && pathRule(f.path) === null &&
