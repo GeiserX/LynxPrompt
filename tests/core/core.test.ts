@@ -29,7 +29,7 @@ it("takes every number from limits.json", () => {
 });
 
 describe("paths.json", () => {
-  const make = (c: any): string => c.path ?? c.segments.map((s: any) => s.repeat.repeat(s.times)).join("/");
+  const make = (c: any): string => c.path ?? (c.utf16 && String.fromCharCode(...c.utf16)) ?? c.segments.map((s: any) => s.repeat.repeat(s.times)).join("/");
 
   it("accepts and refuses single paths", () => {
     for (const p of [...spec.paths.accepted, ...spec.paths.acceptedGenerated.map(make)]) expect(pathRule(p), p).toBeNull();
