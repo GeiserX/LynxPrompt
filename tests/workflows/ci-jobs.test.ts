@@ -61,9 +61,16 @@ afterEach(() => {
 
 describe("CLI test jobs on pull requests", () => {
   it("run when the PR changes the CLI, what it is built from, its server or the workflow", () => {
-    for (const path of ["cli/src/index.ts", "packages/client/src/pull.ts", "packages/core/src/paths.ts", "spec/client.json", "src/server/items.ts", "prisma/schema.prisma", "tests/client/serve.ts", "tests/server/world.ts", "package-lock.json", ".github/scripts/start-postgres.sh", ".github/workflows/cli-tests.yml"]) {
+    for (const path of ["cli/src/index.ts", "packages/client/src/pull.ts", "packages/core/src/paths.ts", "spec/client.json", "src/server/items.ts", "prisma/schema.prisma", "tests/client/serve.ts", "tests/server/world.ts", "vitest.config.ts", "tests/setup.ts", "tsconfig.json", "src/lib/client-ip.ts", "package-lock.json", ".github/scripts/start-postgres.sh", ".github/workflows/cli-tests.yml"]) {
       expect(cliChanged("pull_request", [path]), path).toEqual({ status: 0, output: "cli=true" });
     }
+  });
+
+  it("run on a push for the same paths", () => {
+    const selector = /grep -qE '\^\((.*)\)'/.exec(changeScript())![1].split("|").map((one) => (one.endsWith("$") ? one.slice(0, -1) : `${one}**`).replaceAll("\\", ""));
+    const push = read("cli-tests.yml").split("pull_request:")[0].split("paths:")[1];
+    expect([...push.matchAll(/^ {6}- '(.*)'$/gm)].map((m) => m[1])).toEqual(selector);
+    expect(selector).toContain("cli/**");
   });
 
   it("are skipped when the PR changes none of them", () => {

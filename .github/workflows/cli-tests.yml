@@ -4,11 +4,24 @@ on:
   # On main, release.yml runs this on every push.
   push:
     branches: [develop]
+    # The same list as in "Did the CLI change?"
     paths:
       - 'cli/**'
       - 'packages/client/**'
       - 'packages/core/**'
       - 'spec/**'
+      - 'src/server/**'
+      - 'src/lib/auth-cookies.ts'
+      - 'src/lib/client-ip.ts'
+      - 'prisma/**'
+      - 'tests/client/**'
+      - 'tests/server/**'
+      - 'tests/setup.ts'
+      - 'vitest.config.ts'
+      - 'tsconfig.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/scripts/start-postgres.sh'
       - '.github/workflows/cli-tests.yml'
   # No path filter on pull requests: "Build CLI from Source" and "Public CLI
   # Tests" are required checks, and a required check that never starts blocks
@@ -43,8 +56,8 @@ jobs:
           fetch-depth: 2
 
       # A pull request that changes neither the CLI, nor the packages and rules
-      # it is built from, nor the server it talks to cannot change what the
-      # other jobs check. They are skipped there. This job stays, because it is
+      # it is built from, nor the server it talks to, nor its tests and their
+      # setup cannot change what the other jobs check. They are skipped there. This job stays, because it is
       # the required check. Every other event tests.
       - name: Did the CLI change?
         id: changes
@@ -55,7 +68,7 @@ jobs:
           fi
           # Fails the job, rather than skipping the tests, if the diff cannot be read.
           files=$(git diff --name-only HEAD^1 HEAD)
-          if grep -qE '^(cli/|packages/(client|core)/|spec/|src/server/|prisma/|tests/(client|server)/|package(-lock)?\.json$|\.github/scripts/start-postgres\.sh$|\.github/workflows/cli-tests\.yml$)' <<< "$files"; then
+          if grep -qE '^(cli/|packages/client/|packages/core/|spec/|src/server/|src/lib/auth-cookies\.ts$|src/lib/client-ip\.ts$|prisma/|tests/client/|tests/server/|tests/setup\.ts$|vitest\.config\.ts$|tsconfig\.json$|package\.json$|package-lock\.json$|\.github/scripts/start-postgres\.sh$|\.github/workflows/cli-tests\.yml$)' <<< "$files"; then
             echo "cli=true" >> "$GITHUB_OUTPUT"
           else
             echo "cli=false" >> "$GITHUB_OUTPUT"
@@ -91,7 +104,7 @@ jobs:
           npm run build:bundle
           npm run pkg:bundle -- --targets node22-linux-x64 --output binaries/lynxprompt
           [ "$(./binaries/lynxprompt --version)" = "$(node -p 'require("./package.json").version')" ]
-          (cd "$(mktemp -d)" && "$GITHUB_WORKSPACE/cli/binaries/lynxprompt" check --json)
+          (cd "$(mktemp -d)" && echo "# Notes" > AGENTS.md && "$GITHUB_WORKSPACE/cli/binaries/lynxprompt" check --json)
 
       - name: Upload the package
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
