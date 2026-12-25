@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
+import { nextTry, PATIENCE_MS, tryLock, type Lock } from "./lock";
 import { Problem } from "./problem";
 import { OFFICIAL, originOf } from "./server";
 import { line } from "./text";
@@ -91,24 +92,15 @@ export class Settings {
   /** Reads again behind a lock, so two commands at once do not lose what the other one wrote. */
   private change<T>(name: string, read: () => T, change: (value: T) => void): void {
     const folder = this.folder();
-    const lock = join(folder, `${name}.lock`);
     const temporary = join(folder, `${name}.${randomBytes(6).toString("hex")}.tmp`);
-    let locked = false;
+    let lock: Lock | undefined;
     try {
       fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
-      for (let tries = 0; !locked; tries++) {
-        try {
-          fs.closeSync(fs.openSync(lock, "wx", 0o600));
-          locked = true;
-        } catch (error) {
-          // On Windows a lock that is just being removed answers EPERM
-          if (codeOf(error) !== "EEXIST" && !(codeOf(error) === "EPERM" && tries < 40)) throw error;
-          const made = fs.statSync(lock, { throwIfNoEntry: false })?.mtimeMs;
-          // Nobody holds it for longer than a moment: this one belongs to a command that was killed
-          if (made !== undefined && Date.now() - made > 10_000) fs.rmSync(lock, { force: true });
-          else if (tries >= 100) throw new Problem("settings", line`Another command holds ${lock}. Try again, or delete that file when no other command runs.`);
-          else pause(50);
-        }
+      for (const end = Date.now() + PATIENCE_MS; !lock; ) {
+        const got = tryLock(folder);
+        if (!("by" in got)) lock = got;
+        else if (Date.now() > end) throw new Problem("settings", line`Another command holds ${got.by}. Try again, or delete that file when no other command runs.`);
+        else pause(nextTry());
       }
       const value = read();
       change(value);
@@ -119,7 +111,7 @@ export class Settings {
       throw new Problem("settings", line`The settings in ${folder} cannot be written (${codeOf(error) ?? "unknown"}).`);
     } finally {
       fs.rmSync(temporary, { force: true });
-      if (locked) fs.rmSync(lock, { force: true });
+      lock?.release();
     }
   }
 

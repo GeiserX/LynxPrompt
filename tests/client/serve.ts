@@ -1,8 +1,9 @@
 import { spawn } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { handle } from "@/server/api/handler";
 import { revokeFromOldClient } from "@/server/old-clients";
@@ -83,6 +84,14 @@ export class Machine {
   }
   remove(): void { fs.rmSync(this.base, { recursive: true, force: true, maxRetries: 5 }); }
 }
+
+/** The name of the file with which a process holds a folder. */
+export const lockName = (pid: number, host = hostname()): string => `.lock-${createHash("sha256").update(host).digest("hex").slice(0, 8)}-${pid}-${randomBytes(6).toString("hex")}`;
+/** The number of a process that has just ended. */
+export const endedPid = (): Promise<number> => new Promise((done) => {
+  const child = spawn(process.execPath, ["-e", ""]);
+  child.on("close", () => done(child.pid!));
+});
 
 export function put(folder: string, files: Record<string, string | Uint8Array>): void {
   for (const [path, data] of Object.entries(files)) {

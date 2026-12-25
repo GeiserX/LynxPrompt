@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openBrowser } from "../../packages/client/src/login";
 import { Settings, settingsFolder } from "../../packages/client/src/settings";
 import { json, line } from "../../packages/client/src/text";
-import { CLI, get, put } from "./serve";
+import { CLI, endedPid, get, lockName, put } from "./serve";
 
 const windows = process.platform === "win32";
 let home: string, env: Record<string, string>;
@@ -52,11 +52,15 @@ describe("the settings of a person", () => {
 
   it("lose nothing when several commands write at once", async () => {
     const script = `import(${JSON.stringify(pathToFileURL(join(dirname(CLI), "client.js")).href)}).then(({ Settings }) => { const s = new Settings(); while (Date.now() < process.argv[2]); for (let i = 0; i < 25; i++) s.changeApprovals((v) => { (v.places[process.argv[1]] ??= {})["i" + i] = {}; }); })`;
+    // What a command left that was killed. All of them find it at the same time
+    fs.mkdirSync(settingsFolder(env), { recursive: true });
+    fs.writeFileSync(join(settingsFolder(env), lockName(await endedPid())), "");
     // All of them are up by then, so they write at the same moment
     const start = String(Date.now() + 1500);
     await Promise.all(["a", "b", "c", "d"].map((name) => promisify(execFile)(process.execPath, ["-e", script, name, start], { env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, ...env } as unknown as NodeJS.ProcessEnv })));
     const { places } = new Settings(env).approvals();
     expect(Object.fromEntries(Object.entries(places).map(([k, v]) => [k, Object.keys(v).length]))).toEqual({ a: 25, b: 25, c: 25, d: 25 });
+    expect(fs.readdirSync(settingsFolder(env))).toEqual(["approvals.json"]);
   }, 30_000);
 });
 
