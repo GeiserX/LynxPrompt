@@ -11,6 +11,12 @@ import { codeOf } from "@/lib/hidden";
 /** The nonce of this response: the editor makes its own style sheet. */
 const nonce = () => document.querySelector<HTMLScriptElement>("script[nonce]")?.nonce ?? "";
 
+/** While the bar with the save button covers the end of the editor, the line with the cursor stays above it. */
+const aboveTheBar = EditorView.scrollMargins.of((view) => {
+  const top = document.querySelector(".savebar")?.getBoundingClientRect().top ?? Infinity;
+  return top < view.dom.getBoundingClientRect().bottom ? { bottom: window.innerHeight - top } : null;
+});
+
 /** A file keeps the line ends that it came with. When they are mixed, each `\r` stays where it is and is shown. */
 const lineEnd = (text: string) => (/\r\n/.test(text) && !/(^|[^\r])\n|\r(?!\n)/.test(text) ? "\r\n" : "\n");
 // The end of a line too, not only what is hidden inside of one
@@ -52,7 +58,7 @@ export function CodeEditor({ path, value, frozen, onChange, onSave }: Props) {
             specialChars: SPECIAL,
             render: (code) => Object.assign(document.createElement("span"), { className: "cm-specialChar", textContent: codeOf(String.fromCodePoint(code)), title: code === 13 ? "The end of a line as Windows writes it" : "A character that is not visible" }),
           }),
-          EditorView.lineWrapping,
+          EditorView.lineWrapping, aboveTheBar,
           EditorView.contentAttributes.of({ "aria-label": `Text of ${path}`, spellcheck: "false", autocapitalize: "off", autocorrect: "off" }),
           // Tab moves on to the next control, as everywhere else. Escape first, then Tab, also leaves the search.
           keymap.of([{ key: "Mod-s", preventDefault: true, run: () => { calls.current.onSave(); return true; } }, ...searchKeymap, ...historyKeymap, ...defaultKeymap]),

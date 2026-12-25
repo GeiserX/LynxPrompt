@@ -45,6 +45,16 @@ describe("the zip reader of the browser", () => {
     await expect(openZip(large)).rejects.toMatchObject({ code: "limit_exceeded" });
   });
 
+  it("refuses a zip whose last end mark does not close the file, as the server does", async () => {
+    const zip = Buffer.from(writeZip([{ path: "a.md", data: Buffer.from("a\n"), executable: false }]));
+    const comment = (text: Buffer) => { const out = Buffer.concat([zip, text]); out.writeUInt16LE(text.length, zip.length - 2); return out; };
+    expect(plain(await openZip(comment(Buffer.from("made by hand"))))).toEqual([["a.md", "610a", false]]);
+    for (const bad of [Buffer.concat([zip, Buffer.from("more")]), comment(Buffer.from("PK\x05\x06")), comment(Buffer.concat([zip, Buffer.from("x")]))]) {
+      const refused = { code: "archive_refused", details: { rule: "not_a_zip" } };
+      expect(() => openOnServer(bad)).toThrow(expect.objectContaining(refused));
+      await expect(openZip(bad)).rejects.toMatchObject(refused);
+    }
+  });
   it("refuses a file whose bytes are not the ones that went in", async () => {
     const zip = new Uint8Array(await makeZip([file("a.md", "hello")]).arrayBuffer());
     zip[zip.indexOf(0x68, 30)] ^= 1;

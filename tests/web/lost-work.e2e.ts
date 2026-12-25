@@ -184,6 +184,24 @@ test("a file that somebody renamed meanwhile is one choice", async ({ person }) 
   expect(await files(made)).toEqual({ "AGENTS.md": "Old\nMine" });
 });
 
+test("the line that is typed stays above the bar with the save button", async ({ person }) => {
+  const { page, item, collection } = await person();
+  const place = await collection("Long");
+  const long = await item(place.id, skill("long", file("lines.md", "One more line\n".repeat(80))));
+  for (const height of [700, 860]) {
+    await page.setViewportSize({ width: 1280, height });
+    await page.goto(`/c/${place.id}/${long.id}/edit`);
+    await page.getByRole("button", { name: "lines.md" }).click();
+    await page.locator(".cm-content").click();
+    await page.keyboard.press("ControlOrMeta+End");
+    await page.keyboard.type("The last line");
+    await expect.poll(async () => {
+      const [line, bar] = [await page.locator(".cm-activeLine").boundingBox(), await page.locator(".savebar").boundingBox()];
+      return bar!.y - (line!.y + line!.height);
+    }).toBeGreaterThanOrEqual(0);
+  }
+});
+
 test("undo stays in its file", async ({ person }) => {
   const { page, item, collection } = await person();
   const made = await item((await collection("Things")).id, skill("undo", file("a.txt", "same"), file("b.txt", "sameX")));
