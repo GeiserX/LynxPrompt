@@ -1,5 +1,6 @@
-import spec from "../../spec/findings.json";
-import { asText, byBytes, frontmatter, type FileContent, type Kind } from "../../packages/core/src";
+import spec from "../../../spec/findings.json";
+import { asText, frontmatter, type Kind } from "./kinds";
+import { byBytes, type FileContent } from "./paths";
 
 // The facts that a review shows, as spec/findings.json defines them. A fact is
 // no verdict, and the text that matched is never repeated.

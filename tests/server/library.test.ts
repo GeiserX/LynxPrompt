@@ -2,10 +2,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import contract from "../../spec/database.json";
 import findings from "../../spec/findings.json";
-import { LIMITS, manifestOf, manifestText, openZip, writeZip } from "../../packages/core/src";
+import { LIMITS, manifestOf, manifestText, openZip, writeZip, reviewOf } from "../../packages/core/src";
 import { sha256 } from "@/server/access";
 import { archiveOf } from "@/server/items";
-import { reviewOf } from "@/server/findings";
 import { handle } from "@/server/api/handler";
 import { grantFirstAdmin, useRuntime, type Runtime } from "@/server/runtime";
 import { base, dropDatabases } from "./databases";

@@ -24,7 +24,8 @@ export function decodeUtf8(bytes: Uint8Array): string | null {
   }
 }
 
-const HIDDEN = /[\p{Cf}\u2028\u2029\ufe00-\ufe0f\u{e0100}-\u{e01ef}\u115f\u1160\u3164\uffa0\u2800]|(?! )\p{Zs}/u;
+/** What `path_hidden_character` finds. */
+export const HIDDEN = /[\p{Cf}\u2028\u2029\ufe00-\ufe0f\u{e0100}-\u{e01ef}\u115f\u1160\u3164\uffa0\u2800]|(?! )\p{Zs}/u;
 const DEVICE = /^(con|prn|aux|nul|conin\$|conout\$|(com|lpt)[0-9¹²³]) *(\.|$)/i;
 
 /** In the order of `rules` in paths.json. */

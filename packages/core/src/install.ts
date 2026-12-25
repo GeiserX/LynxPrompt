@@ -5,8 +5,18 @@ import { isJunk, pathKey, pathRule } from "./paths";
 
 export type Place = "project" | "user" | "user on Windows";
 
-type Group = { kind: string; project: string[]; user: string[]; userOnWindows?: string[] };
-const GROUPS: Group[] = Object.values(spec.agents).flatMap((agent) => agent.groups as Group[]);
+/** What a program does with the files of a group. */
+export type What = "skill" | "instructions" | "command" | "agent" | "mcp";
+type Group = { kind: Kind; what: What; project: string[]; user: string[]; userOnWindows?: string[] };
+const patternsOf = (g: Group, place: Place) =>
+  place === "project" ? g.project : place === "user" ? g.user : [...g.user, ...(g.userOnWindows ?? [])];
+
+export type Agent = { name: string; patterns(place: Place, kind: Kind): { what: What; pattern: string }[] };
+/** Every agent by its key in install-paths.json, with the patterns in the order of the file. */
+export const AGENTS = new Map<string, Agent>(Object.entries(spec.agents).map(([key, { name, groups }]) => [key, {
+  name,
+  patterns: (place, kind) => (groups as Group[]).filter((g) => g.kind === kind).flatMap((g) => patternsOf(g, place).map((pattern) => ({ what: g.what, pattern }))),
+}]));
 
 const literal = (text: string) => text.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
 
@@ -21,15 +31,20 @@ function matches(pattern: string, path: string, skill?: string): boolean {
   return new RegExp(`^${source}$`).test(path);
 }
 
-/** Whether a client may write this path for an item of this kind. `skill` is the name in the frontmatter. */
-export function mayInstall(place: Place, kind: Kind, path: string, skill?: string): boolean {
+/** Programs run what lies in the later ones, so a path in two groups counts as the later one. */
+const CAUTION: What[] = ["instructions", "skill", "command", "agent", "mcp"];
+
+/** The group that takes this path for an item of this kind, or null when no client may write it. `skill` is the name in the frontmatter. */
+export function whatOf(place: Place, kind: Kind, path: string, skill?: string): What | null {
   // `~/` and `%APPDATA%/` stand in front of every place of a person, and of none in a project
   const relative = path.replace(/^(~|%APPDATA%)\//, "");
-  if ((relative === path) !== (place === "project")) return false;
-  if (pathRule(relative) !== null || isJunk(relative)) return false;
-  if (skill !== undefined && !(new RegExp(kinds.skillName).test(skill) && skill.length <= kinds.skillNameCharacters)) return false;
-  if (place !== "project" && (kind === "mcp" || path.startsWith("~/.claude/skills/synced/"))) return false;
-  const patterns = (g: Group) =>
-    place === "project" ? g.project : place === "user" ? g.user : [...g.user, ...(g.userOnWindows ?? [])];
-  return GROUPS.some((g) => g.kind === kind && patterns(g).some((p) => matches(p, path, skill)));
+  if ((relative === path) !== (place === "project")) return null;
+  if (pathRule(relative) !== null || isJunk(relative)) return null;
+  if (skill !== undefined && !(new RegExp(kinds.skillName).test(skill) && skill.length <= kinds.skillNameCharacters)) return null;
+  if (place !== "project" && (kind === "mcp" || path.startsWith("~/.claude/skills/synced/"))) return null;
+  const found = [...AGENTS.values()].flatMap((agent) => agent.patterns(place, kind)).filter(({ pattern }) => matches(pattern, path, skill));
+  return found.reduce<What | null>((most, { what }) => (most && CAUTION.indexOf(most) >= CAUTION.indexOf(what) ? most : what), null);
 }
+
+/** Whether a client may write this path for an item of this kind. */
+export const mayInstall = (place: Place, kind: Kind, path: string, skill?: string): boolean => whatOf(place, kind, path, skill) !== null;
