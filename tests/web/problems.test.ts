@@ -29,6 +29,13 @@ describe("the text of a refusal", () => {
     expect(text).toMatch(/2,?000|2 kB/);
   });
   it("names an unknown limit by its numbers", () => expect(explain("limit_exceeded", { limit: "new", max: 5, actual: 1200 })).toBe("This goes over a limit: 1,200 of 5."));
+  it("shows what is hidden in every name, wherever the server puts one", () => {
+    const name = "a\u202eb";
+    for (const details of [
+      ["invalid_request", { fields: [{ field: name, reason: "value" }] }], ["path_refused", { paths: [{ path: name, rule: "path_reserved_character" }] }], ["archive_refused", { rule: "link", path: name }],
+      ["junk_files", { paths: [name] }], ["kind_refused", { kind: "skill", rule: "skill_file_missing", path: name }], ["limit_exceeded", { limit: "x", max: 1, actual: 2, path: name }], ["other_account", { who: name }],
+    ] as [string, any][]) expect(explain(...details), details[0]).not.toContain("\u202e");
+  });
   it("names every field that does not fit", () =>
     expect(explain("invalid_request", { fields: [{ field: "meta.name", reason: "missing" }, { field: "note", reason: "limit" }, { field: "sort", reason: "invalid" }] })).toBe("The name is missing. The note is too long or too large. The field sort is not valid."));
   it("says where a field stands that is one of many, and every problem of one request", () =>
