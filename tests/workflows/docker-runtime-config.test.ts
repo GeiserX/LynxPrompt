@@ -35,7 +35,7 @@ describe("runtime-only public config", () => {
   );
 
   // A prerendered page keeps the build's APP_URL in its canonical and
-  // Open Graph URLs, and the build's feature flags.
+  // Open Graph URLs.
   it("renders the root layout per request", () => {
     expect(read("src/app/layout.tsx")).toMatch(/^export const dynamic = "force-dynamic";$/m);
   });
@@ -57,16 +57,11 @@ describe("Dockerfile", () => {
 });
 
 // A dynamic fs path makes Turbopack trace the whole project (docs, cli,
-// charts, tests) into the standalone output. The blog upload directory is a
-// runtime volume, so these reads are marked to be ignored by the tracer.
-describe("blog upload routes", () => {
-  it.each([
-    ["src/app/api/upload/blog/route.ts", ["existsSync("]],
-    ["src/app/api/uploads/blog/[filename]/route.ts", ["existsSync(", "stat(", "readFile("]],
-  ])("%s keeps its runtime paths out of the build trace", (file, calls) => {
-    const source = read(file);
-    for (const call of calls) {
-      expect(source, call).toContain(`${call}/*turbopackIgnore: true*/`);
-    }
+// charts, tests) into the standalone output.
+describe("the texts of the operator", () => {
+  it("are read without a trace of their paths", () => {
+    const calls = read("src/server/settings.ts").match(/readFileSync\([^)]*/g)!;
+    expect(calls.length).toBeGreaterThan(0);
+    for (const call of calls) expect(call).toContain("/*turbopackIgnore: true*/");
   });
 });

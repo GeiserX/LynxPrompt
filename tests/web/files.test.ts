@@ -1,0 +1,172 @@
+// @vitest-environment node
+import { describe, expect, it } from "vitest";
+import { openZip as openOnServer, readZip, writeZip } from "../../packages/core/src";
+import { buildZip } from "../../spec/archive-build.mjs";
+import archive from "../../spec/archive.json";
+import { diff } from "@/lib/diff";
+import { editOf, join, problemsOf, sortFiles } from "@/lib/files";
+import { pieces, visible } from "@/lib/hidden";
+import { KINDS, starter } from "@/lib/kinds";
+import { makeZip, MOST_BYTES, openZip } from "@/lib/zip";
+import { file } from "../server/world";
+
+const SKILL = "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nText\n";
+const paths = (files: { path: string }[]) => files.map((f) => f.path);
+const plain = (files: { path: string; data: Uint8Array; executable: boolean }[]) => files.map((f) => [f.path, Buffer.from(f.data).toString("hex"), f.executable]);
+
+describe("the zip reader of the browser", () => {
+  // The browser sends what it has read as a new zip, so it need not know every broken zip.
+  // But it never shows other files than the server would have read from the same bytes.
+  const small = (archive.cases as any[]).filter((c) => !c.recipe?.entries.some((e: any) => e.repeat));
+  const bytesOf = (c: any): Buffer => (c.bytesHex ? Buffer.from(c.bytesHex, "hex") : buildZip(c.recipe));
+  it.each(small.map((c) => [c.name, c]))("%s: shows what the server reads, or refuses", async (_, c) => {
+    const mine = await openZip(bytesOf(c)).catch((error) => error.code as string);
+    if (c.expect.files) expect(typeof mine, mine as string).toBe("object");
+    if (typeof mine === "string") return expect(mine).toMatch(/^(archive_refused|limit_exceeded|path_refused)$/);
+    let theirs;
+    try {
+      theirs = openOnServer(bytesOf(c)).filter((e) => !e.shown.endsWith("/")).map((e) => ({ path: e.shown, executable: e.executable, data: e.unpack(5_000_000)! }));
+    } catch {
+      return;
+    }
+    expect(plain(mine)).toEqual(plain(theirs));
+  });
+
+  it.each(["encrypted", "link", "special_file", "duplicate_entry", "size_mismatch"])("refuses a zip for %s", async (rule) => {
+    const cases = small.filter((c) => c.expect.details?.rule === rule);
+    expect(cases.length).toBeGreaterThan(0);
+    for (const c of cases) await expect(openZip(bytesOf(c)), c.name).rejects.toMatchObject({ code: expect.stringMatching(/^(archive_refused|limit_exceeded)$/) });
+  });
+
+  it("stops at the size that the zip states, and at its own limit", async () => {
+    const bomb = buildZip({ entries: [{ name: "a", repeat: { byte: 0, times: 3_000_000 }, method: "deflate", claimSize: 10 }] });
+    await expect(openZip(bomb)).rejects.toMatchObject({ code: "archive_refused", details: { rule: "size_mismatch", path: "a" } });
+    const large = buildZip({ entries: [{ name: "a", text: "x", claimSize: MOST_BYTES + 1 }] });
+    await expect(openZip(large)).rejects.toMatchObject({ code: "limit_exceeded" });
+  });
+
+  it("writes zips that the server takes, with every byte and switch", async () => {
+    const files = [file("SKILL.md", SKILL), file("run ✓.sh", "echo", true), file("empty", ""), file("b.bin", new Uint8Array([0, 255, 1]))];
+    const zip = new Uint8Array(await makeZip(files).arrayBuffer());
+    expect(plain(readZip(zip, "edit")).sort()).toEqual(plain(files).sort());
+    expect(plain(await openZip(zip))).toEqual(plain(files));
+    expect(plain(await openZip(writeZip(files))).sort()).toEqual(plain(files).sort());
+  });
+});
+
+describe("what a drop holds", () => {
+  it("finds every skill of a folder, and keeps nested ones inside", () => {
+    const { items, junk, rest } = sortFiles([
+      file("skills/a/SKILL.md", SKILL), file("skills/a/x/SKILL.md", SKILL), file("skills/a/.DS_Store", ""), file("skills/b/SKILL.md", SKILL.replace("tidy-notes", "b")), file("skills/README.txt", "hi"),
+    ]);
+    expect(items.map((i) => [i.kind, i.name, i.description, paths(i.files)])).toEqual([
+      ["skill", "tidy-notes", "Tidies notes.", ["SKILL.md", "x/SKILL.md"]], ["skill", "b", "Tidies notes.", ["SKILL.md"]],
+    ]);
+    expect([junk, rest]).toEqual([["skills/a/.DS_Store"], ["skills/README.txt"]]);
+  });
+
+  it("does not take the folder abc for a part of the skill in ab", () => {
+    const { items } = sortFiles([file("ab/SKILL.md", SKILL), file("abc/SKILL.md", SKILL), file("abc/a", "")]);
+    expect(items.map((i) => paths(i.files))).toEqual([["SKILL.md"], ["SKILL.md", "a"]]);
+  });
+
+  it("knows the files of a repository by their places", () => {
+    const { items, rest } = sortFiles([
+      file("repo/AGENTS.md", "a"), file("repo/packages/web/AGENTS.md", "b"), file("repo/.claude/agents/r.md", "c"), file("repo/.mcp.json", "{}"), file("repo/src/index.ts", ""),
+      file("repo/.claude/skills/s/SKILL.md", SKILL),
+    ]);
+    expect(items.map((i) => [i.kind, i.files[0].path, i.repositoryPath]).sort()).toEqual([
+      ["agent", "r.md", ".claude/agents"], ["instructions", "AGENTS.md", undefined], ["instructions", "AGENTS.md", "packages/web"], ["mcp", ".mcp.json", undefined], ["skill", "SKILL.md", undefined],
+    ]);
+    expect(rest).toEqual(["repo/src/index.ts"]);
+    expect(sortFiles([file(".claude/agents/r.md", "c"), file(".claude/commands/go.md", "d")]).items).toMatchObject([
+      { kind: "agent", repositoryPath: ".claude/agents" }, { kind: "instructions", repositoryPath: ".claude/commands" },
+    ]);
+  });
+
+  it.each([
+    ["notes.md", "just text", "instructions"], ["helper.md", "---\nname: a\ndescription: b\n---\n", "agent"], ["x.json", '{"mcpServers":{}}', "mcp"], ["SKILL.md", SKILL, "skill"],
+  ])("guesses the kind of %s alone", (path, text, kind) => {
+    expect(sortFiles([file(path, text)]).items).toMatchObject([{ kind, files: [{ path }] }]);
+    expect(sortFiles([file(`folder/${path}`, text)]).items[0].kind).toBe(kind);
+  });
+
+  it("joins the Unicode forms of macOS", () => {
+    expect(sortFiles([file("s/SKILL.md", SKILL), file("s/e\u0301.md", "")]).items[0].files[1].path).toBe("\u00e9.md");
+  });
+});
+
+describe("problems before an upload", () => {
+  it.each(KINDS)("finds none in the starter for %s", (kind) => expect(problemsOf(kind, starter(kind))).toEqual([]));
+  it("names the file and what to do", () => {
+    const problems = problemsOf("skill", [file("skill.md", SKILL), file("a?.md", ""), file("A.md", ""), file("a.md", "")]);
+    expect(problems.map((p) => p.path)).toEqual(["a?.md", "A.md", "a.md", undefined]);
+    expect(problems.at(-1)!.text).toContain("SKILL.md");
+  });
+});
+
+describe("edits", () => {
+  const base = [file("a", "1"), file("b", "1"), file("c", "1")];
+  it("sends only what changed, a switch included", () => {
+    const { changed, deleted } = editOf(base, [file("a", "1"), file("b", "1", true), file("d", "new")]);
+    expect([paths(changed), deleted]).toEqual([["b", "d"], ["c"]]);
+    expect(editOf(base, [...base])).toEqual({ changed: [], deleted: [] });
+  });
+
+  it("joins two edits, and asks only where both changed one file", () => {
+    const mine = [file("a", "mine"), file("b", "1"), file("c", "mine"), file("new", "same")];
+    const theirs = [file("a", "1"), file("b", "theirs"), file("c", "theirs"), file("new", "same")];
+    const { files, clashes } = join(base, mine, theirs);
+    expect(files.map((f) => [f.path, Buffer.from(f.data).toString()])).toEqual([["a", "mine"], ["b", "theirs"], ["new", "same"]]);
+    expect(paths(clashes)).toEqual(["c"]);
+  });
+
+  it("asks when one side deleted what the other one changed, and keeps other deletions", () => {
+    const { files, clashes } = join(base, [file("b", "1"), file("c", "1")], [file("a", "theirs"), file("b", "1")]);
+    expect(clashes).toMatchObject([{ path: "a", mine: undefined, theirs: { path: "a" } }]);
+    expect(paths(files)).toEqual(["b"]);
+  });
+});
+
+describe("the comparison of lines", () => {
+  const shown = (a: string, b: string) => diff(a, b).hunks.map((h) => h.map((l) => ({ same: " ", add: "+", del: "-" })[l.type] + l.text).join("\n"));
+  it("shows a change with three lines around it, and far changes apart", () => {
+    const lines = Array.from({ length: 30 }, (_, i) => `${i}`);
+    const next = lines.map((l) => (l === "5" ? "five" : l === "25" ? "more" : l));
+    expect(shown(lines.join("\n"), next.join("\n"))).toEqual([" 2\n 3\n 4\n-5\n+five\n 6\n 7\n 8", " 22\n 23\n 24\n-25\n+more\n 26\n 27\n 28"]);
+  });
+
+  it("rebuilds both texts from its lines, whatever they are", () => {
+    let seed = 7;
+    const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    for (let round = 0; round < 300; round++) {
+      const [a, b] = [0, 1].map(() => Array.from({ length: random(12) }, () => "abc"[random(3)]));
+      const { hunks, added, removed } = diff(a.join("\n"), b.join("\n"));
+      expect(a.length - removed + added).toBe(b.length);
+      // Walks along both sides, and the lines between two hunks are the same
+      let [i, j] = [0, 0];
+      for (const line of hunks.flat()) {
+        while (i < (line.old ?? a.length + 1) - 1 && line.type !== "add") { expect(a[i++]).toBe(b[j++]); }
+        while (line.type === "add" && j < line.new! - 1) { expect(a[i++]).toBe(b[j++]); }
+        if (line.type !== "add") expect(a[i++]).toBe(line.text);
+        if (line.type !== "del") expect(b[j++]).toBe(line.text);
+      }
+      expect(a.slice(i)).toEqual(b.slice(j));
+    }
+  });
+
+  it("says so when it gives up, and stays fast", () => {
+    const [a, b] = ["a", "b"].map((c) => Array.from({ length: 20_000 }, (_, i) => `${c}${i}`).join("\n"));
+    const start = Date.now();
+    expect(diff(a, b)).toMatchObject({ whole: true, added: 20_000, removed: 20_000 });
+    expect(Date.now() - start).toBeLessThan(2_000);
+  });
+});
+
+describe("hidden characters", () => {
+  it("cuts them out as pieces with their code", () => {
+    expect(pieces("a\u202eb\u200b")).toEqual([{ text: "a" }, { hidden: "U+202E" }, { text: "b" }, { hidden: "U+200B" }]);
+    expect(visible("x\u{e0041}")).toBe("x[U+E0041]");
+    expect(pieces("שלום 👩‍💻\n\t")).toEqual([{ text: "שלום 👩‍💻\n\t" }]);
+  });
+});

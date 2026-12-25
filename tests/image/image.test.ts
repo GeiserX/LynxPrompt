@@ -142,7 +142,7 @@ describe.runIf(process.env.IMAGE)("the image", () => {
     expect(sent).toBeLessThan(LIMITS.requestBytes * 3);
   }, 60_000);
 
-  it("answers old clients and old addresses as v1.json says, and shows no page of 4.x", async () => {
+  it("answers old clients and old addresses as v1.json says", async () => {
     for (const path of ["/api/v1/blueprints", "/api/cli-auth/init"]) {
       const gone = await fetch(SERVER + path, { method: "POST", body: "{}" });
       expect([gone.status, await gone.json()]).toEqual([v1.gone.status, v1.gone.body]);
@@ -151,7 +151,11 @@ describe.runIf(process.env.IMAGE)("the image", () => {
     const mine = await old(me);
     expect([mine.status, mine.headers.get("location")]).toEqual([307, `/c/${place}/${thing.id}`]);
     expect((await old({})).status).toBe(404);
-    for (const path of ["/", "/dashboard", "/blog", "/api/teams", "/api/user/profile/avatar/a/b.png"]) expect((await fetch(SERVER + path)).status, path).toBe(404);
+    for (const [path, to] of [["/dashboard", "/library"], ["/auth/signin", "/signin"], ["/settings/billing", "/settings"]]) {
+      const answer = await fetch(SERVER + path, { redirect: "manual" });
+      expect([answer.status, answer.headers.get("location")], path).toEqual([307, to]);
+    }
+    for (const path of ["/blog", "/api/teams", "/api/user/profile/avatar/a/b.png"]) expect((await fetch(SERVER + path)).status, path).toBe(404);
   });
 
   it("revokes the token of an old client", async () => {

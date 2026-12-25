@@ -1,0 +1,26 @@
+// @vitest-environment node
+import { describe, expect, it } from "vitest";
+import archive from "../../spec/archive.json";
+import errors from "../../spec/errors.json";
+import kinds from "../../spec/kinds.json";
+import paths from "../../spec/paths.json";
+import { explain, pathText, ruleText } from "@/lib/problems";
+
+const DETAILS: Record<string, any> = {
+  collection_not_empty: { itemCount: 2 }, login_closed: { reason: "expired" }, request_too_large: { limit: "requestBytes", max: 6e6 }, invalid_request: { fields: [{ field: "meta.name", reason: "limit", limit: "nameCharacters" }] },
+  limit_exceeded: { limit: "itemsPerUser", max: 1000, actual: 1001 }, path_refused: { paths: [{ path: "a?", rule: "path_reserved_character" }] }, archive_refused: { rule: "link", path: "a" }, junk_files: { paths: [".DS_Store"] },
+  kind_refused: { kind: "skill", rule: "skill_file_missing" }, wrong_code: { triesLeft: 1 }, rate_limited: { retryAfterSeconds: 3 },
+};
+const VAGUE = [explain("no such code"), ruleText("no such rule"), pathText("no such rule")];
+
+describe("the text of a refusal", () => {
+  // A program sends these two, a page never does
+  it.each(Object.keys(errors.errors).filter((code) => !["method_not_allowed", "unsupported_media_type"].includes(code)))("%s says what to do", (code) => {
+    const text = explain(code, DETAILS[code]);
+    expect(VAGUE).not.toContain(text);
+    expect(text).not.toMatch(/undefined|NaN|\[object/);
+    expect(text).toMatch(/[.?/]$|DS_Store$/);
+  });
+  it.each([...Object.keys(kinds.rules), ...archive.rules.map((r) => r.id)])("the rule %s has a text", (rule) => expect(VAGUE).not.toContain(ruleText(rule)));
+  it.each([...paths.rules, ...paths.setRules].map((r: any) => r.id))("the rule %s has a text", (rule) => expect(VAGUE).not.toContain(pathText(rule)));
+});
