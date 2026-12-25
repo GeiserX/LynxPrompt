@@ -24,6 +24,11 @@ const NETWORK: Record<string, string> = {
 };
 const isCertificate = (code: string) => /CERT|SIGNATURE|SELF_SIGNED|ALTNAME/.test(code);
 
+/** A secret goes into the `Authorization` header and into no address. */
+export function noSecretIn(text: string): void {
+  if (holdsAccess(text)) throw new Problem("usage", line`This holds the secret of a token or a share link, so it was not sent. Give the address of a share link as it was given to you, in quotes, and as the first argument of lynxp pull.`);
+}
+
 export class Connection {
   /** Told once per wait, so nobody thinks that the command hangs. */
   onWait: (seconds: number) => void = () => {};
@@ -92,7 +97,7 @@ export class Connection {
   }
 
   private once(path: string, ask: Ask, body: Buffer | undefined, type: string | undefined): Promise<Answer> {
-    if (holdsAccess(path)) throw new Problem("usage", line`This holds the secret of a token or a share link, so it was not sent. Give the address of a share link as it was given to you, in quotes, and as the first argument of lynxp pull.`);
+    noSecretIn(path);
     const url = new URL(path, this.origin);
     if (url.origin !== this.origin) throw new Problem("server_refused", line`${path} leads to another server.`);
     const headers: http.OutgoingHttpHeaders = { accept: "application/json, application/zip", "user-agent": this.userAgent };
