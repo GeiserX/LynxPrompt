@@ -286,7 +286,7 @@ export class ZipWriter {
     return local;
   }
 
-  /** The same for a file that comes in pieces, of less than 4 GB. Take all of it before the next file. */
+  /** The same for a file that comes in pieces, of less than 4 GB, and never an executable one. Take all of it before the next file. */
   async *stream(path: string, pieces: AsyncIterable<Uint8Array>): AsyncGenerator<Buffer> {
     const [name, start] = [Buffer.from(path, "utf8"), this.at];
     let [crc, packed, size] = [0, 0, 0];

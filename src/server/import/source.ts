@@ -1,7 +1,7 @@
 import pg from "pg";
 import tablesSpec from "../../../spec/migration/tables.json";
 import rules from "../../../spec/migration/rules.json";
-import { readSchema, sameNames, seeAllOrFail, targetProblem, type Column } from "../schema";
+import { readAddress, readSchema, sameNames, seeAllOrFail, selectSchema, targetProblem, type Column } from "../schema";
 import { ImportStop, TYPES } from "./rules";
 import { STORES, type ImportSettings, type Store } from "./settings";
 
@@ -31,15 +31,13 @@ export const goesTo = (table: OldTable, place: string) => Object.keys(TABLES[tab
 
 /** A connection that honours the `schema` of a Prisma address, and never leaves out a row in silence. */
 export async function connect(address: string): Promise<pg.Client> {
-  const url = new URL(address);
-  const schema = url.searchParams.get("schema") ?? "public";
-  url.searchParams.delete("schema");
-  const client = new pg.Client({ connectionString: url.toString(), connectionTimeoutMillis: 10_000 });
+  const { connectionString, schema } = readAddress(address);
+  const client = new pg.Client({ connectionString, connectionTimeoutMillis: 10_000 });
   // A connection that breaks between two queries: the next query says so
   client.on("error", () => {});
   await client.connect();
   try {
-    await client.query(`SET search_path TO ${pg.escapeIdentifier(schema)}`);
+    await selectSchema(client, schema);
     await seeAllOrFail(client);
     return client;
   } catch (error) {

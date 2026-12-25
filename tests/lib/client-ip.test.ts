@@ -1,57 +1,60 @@
-import { describe, it, expect, afterEach, vi } from "vitest";
-import { getClientIP } from "@/lib/client-ip";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { getClientIP, noteConnections } from "@/lib/client-ip";
 
-function req(headers: Record<string, string>) {
-  return { headers: new Headers(headers) };
+const LOCAL = "127.0.0.1";
+let server: Server;
+
+// What the server counts by for a request over a real connection
+async function seen(headers: Record<string, string> = {}): Promise<string> {
+  const answer = await fetch(`http://${LOCAL}:${(server.address() as AddressInfo).port}`, { headers });
+  return answer.text();
 }
+const direct = (headers: Record<string, string>) => getClientIP({ headers: new Headers(headers) });
 
 describe("getClientIP", () => {
-  afterEach(() => {
-    vi.unstubAllEnvs();
+  beforeAll(async () => {
+    server = createServer((request, response) => response.end(getClientIP({ headers: new Headers(request.headers as Record<string, string>) })));
+    await new Promise<void>((done) => server.listen(0, LOCAL, done));
+  });
+  afterAll(() => server.close());
+  // The hook stays for the whole process, so what a request finds without it is read before
+  let before: string;
+  beforeAll(async () => {
+    before = await seen({ "x-lynxprompt-connection": "6.6.6.6", "x-forwarded-for": "6.6.6.6" });
+    noteConnections();
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("believes no header before the start hook runs", async () => {
+    expect(before).toBe("unknown");
+    expect(await seen()).toBe(LOCAL);
   });
 
-  it("takes the entry the proxy appended, not the client-supplied left ones", () => {
-    expect(getClientIP(req({ "x-forwarded-for": "6.6.6.6, 203.0.113.9" }))).toBe("203.0.113.9");
+  it.each(["", "0", "yes", "-1"])("counts by the connection when TRUSTED_PROXY is %j", async (setting) => {
+    vi.stubEnv("TRUSTED_PROXY", setting);
+    const written = { "x-forwarded-for": "6.6.6.6", "cf-connecting-ip": "6.6.6.6", "x-real-ip": "6.6.6.6", "x-lynxprompt-connection": "6.6.6.6" };
+    expect(await seen(written)).toBe(LOCAL);
   });
 
-  it("ignores CF-Connecting-IP and X-Real-IP unless Cloudflare is trusted", () => {
-    expect(
-      getClientIP(req({
-        "cf-connecting-ip": "1.2.3.4",
-        "x-real-ip": "5.6.7.8",
-        "x-forwarded-for": "203.0.113.9",
-      })),
-    ).toBe("203.0.113.9");
-  });
-
-  it("counts TRUSTED_PROXY hops from the right", () => {
+  it("takes the entry that the proxy appended, not the ones that the client wrote", () => {
+    vi.stubEnv("TRUSTED_PROXY", "1");
+    expect(direct({ "x-forwarded-for": "6.6.6.6, 203.0.113.9", "cf-connecting-ip": "6.6.6.6" })).toBe("203.0.113.9");
     vi.stubEnv("TRUSTED_PROXY", "2");
-    expect(getClientIP(req({ "x-forwarded-for": "6.6.6.6, 203.0.113.9, 10.0.0.2" }))).toBe("203.0.113.9");
+    expect(direct({ "x-forwarded-for": "6.6.6.6, 203.0.113.9, 10.0.0.2" })).toBe("203.0.113.9");
   });
 
-  it("uses the leftmost entry when there are fewer entries than hops", () => {
-    vi.stubEnv("TRUSTED_PROXY", "3");
-    expect(getClientIP(req({ "x-forwarded-for": "203.0.113.9, 10.0.0.2" }))).toBe("203.0.113.9");
+  it("counts by the connection when a request did not come through every proxy", async () => {
+    vi.stubEnv("TRUSTED_PROXY", "2");
+    expect(await seen({ "x-forwarded-for": "6.6.6.6" })).toBe(LOCAL);
+    expect(await seen()).toBe(LOCAL);
+    vi.stubEnv("TRUSTED_PROXY", "cloudflare");
+    expect(await seen({ "x-forwarded-for": "6.6.6.6" })).toBe(LOCAL);
   });
 
   it("reads CF-Connecting-IP when TRUSTED_PROXY=cloudflare", () => {
     vi.stubEnv("TRUSTED_PROXY", "cloudflare");
-    expect(
-      getClientIP(req({ "cf-connecting-ip": "198.51.100.7", "x-forwarded-for": "6.6.6.6, 172.68.1.1" })),
-    ).toBe("198.51.100.7");
-  });
-
-  it("falls back to the rightmost entry when Cloudflare is trusted but the header is missing", () => {
-    vi.stubEnv("TRUSTED_PROXY", "cloudflare");
-    expect(getClientIP(req({ "x-forwarded-for": "6.6.6.6, 203.0.113.9" }))).toBe("203.0.113.9");
-  });
-
-  it("treats an invalid TRUSTED_PROXY as one hop", () => {
-    vi.stubEnv("TRUSTED_PROXY", "0");
-    expect(getClientIP(req({ "x-forwarded-for": "6.6.6.6, 203.0.113.9" }))).toBe("203.0.113.9");
-  });
-
-  it("returns unknown without any address header", () => {
-    expect(getClientIP(req({}))).toBe("unknown");
+    expect(direct({ "cf-connecting-ip": "198.51.100.7", "x-forwarded-for": "6.6.6.6, 172.68.1.1" })).toBe("198.51.100.7");
   });
 });

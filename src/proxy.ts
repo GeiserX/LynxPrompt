@@ -1,66 +1,38 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { getClientIP } from "@/lib/client-ip";
 import { runtimeEnv } from "@/lib/feature-flags";
+import errors from "../spec/errors.json";
+import v1 from "../spec/v1.json";
 
-// Rate limiting store (in-memory, per-instance)
-// For production at scale, use Redis or similar
-const rateLimitStore = new Map<string, { count: number; resetTime: number }>();
+const pattern = (path: string) => new RegExp(`^${path.replace(/\/\*$/, "/.*")}$`);
+const GONE = v1.gone.paths.map(pattern);
 
-const RATE_LIMIT_WINDOW = 60 * 1000; // 1 minute
-const RATE_LIMIT_MAX_REQUESTS = 5000; // 5000 requests per minute for general (SPAs make many requests)
-const RATE_LIMIT_AUTH_MAX = 300; // 300 auth attempts per minute (session checks happen frequently)
-const RATE_LIMIT_CLEANUP_INTERVAL = 5 * 60 * 1000; // Cleanup every 5 minutes
+// Its address holds the token of a mail link, so nothing on it may tell the
+// address to another server
+const CONFIRM_PAGE = /^\/signin\/confirm$/;
 
-// SECURITY: Prevent memory leak by cleaning up expired rate limit entries
-let lastCleanup = Date.now();
-function cleanupRateLimitStore() {
-  const now = Date.now();
-  if (now - lastCleanup < RATE_LIMIT_CLEANUP_INTERVAL) return;
-
-  lastCleanup = now;
-  for (const [key, record] of rateLimitStore.entries()) {
-    if (now > record.resetTime) {
-      rateLimitStore.delete(key);
-    }
-  }
-}
-
-// Paths that require authentication
-const protectedPaths = [
-  "/dashboard",
-  "/settings",
-  "/api/auth/passkey/register",
-  "/api/auth/passkey/list",
+// Every address that version 5 serves, besides /api/v2, which answers for
+// itself. All others answer 404, so no page or route of 4.x that is still in the
+// tree can be reached. A new page comes into this list with its first commit.
+const SERVED = [
+  /^\/api\/auth\/(signin|callback)(\/[a-z]+)?$/,
+  /^\/api\/auth\/(signout|csrf|session|providers|error|verify-request)$/,
+  CONFIRM_PAGE,
+  /^\/api\/cli-auth\/revoke$/,
+  /^\/api\/health(\/live)?$/,
+  // Old addresses of items. `create` was a page of its own
+  /^\/blueprints\/(?!create$)[\w-]+$/,
+  // Files of `public`
+  /^\/(robots\.txt|site\.webmanifest|\.well-known\/security\.txt)$/,
+  /^\/(logos\/(brand|agents)\/)?[\w-]+\.(png|svg|ico)$/,
 ];
-
-// Paths with stricter rate limiting (auth-related, but not session checks)
-const authPaths = ["/api/auth/signin", "/api/auth/callback", "/api/auth/signout", "/auth/signin"];
-// Session endpoint is called frequently - use general rate limit
-const sessionPath = "/api/auth/session";
-
-function isRateLimited(key: string, maxRequests: number): boolean {
-  const now = Date.now();
-  const record = rateLimitStore.get(key);
-
-  if (!record || now > record.resetTime) {
-    rateLimitStore.set(key, { count: 1, resetTime: now + RATE_LIMIT_WINDOW });
-    return false;
-  }
-
-  if (record.count >= maxRequests) {
-    return true;
-  }
-
-  record.count++;
-  return false;
-}
 
 // Content Security Policy - built per request around a fresh nonce.
 // script-src carries no 'unsafe-inline': an inline script runs only when it
 // carries this request's nonce, which Next.js reads from the request's CSP
 // header and puts on its own scripts. That also stops javascript: URLs.
-export function buildCSP(nonce: string): string {
+// `ownOnly` leaves out every other server that a page may talk to.
+export function buildCSP(nonce: string, ownOnly = false): string {
   const scriptSrc = ["'self'", `'nonce-${nonce}'`];
   // React's dev build uses eval for stack traces; never in production.
   if (process.env.NODE_ENV === "development") scriptSrc.push("'unsafe-eval'");
@@ -71,20 +43,20 @@ export function buildCSP(nonce: string): string {
   const umamiUrl = process.env.UMAMI_SCRIPT_URL || "";
   let umamiOrigin = "";
   try { if (umamiUrl) umamiOrigin = new URL(umamiUrl).origin; } catch { /* ignore malformed URL */ }
-  if (umamiOrigin) {
+  if (umamiOrigin && !ownOnly) {
     scriptSrc.push(umamiOrigin);
     connectSrc.push(umamiOrigin);
   }
 
   // Cloudflare Turnstile
-  if (process.env.ENABLE_TURNSTILE === "true" || runtimeEnv("NEXT_PUBLIC_TURNSTILE_SITE_KEY")) {
+  if (!ownOnly && (process.env.ENABLE_TURNSTILE === "true" || runtimeEnv("NEXT_PUBLIC_TURNSTILE_SITE_KEY"))) {
     scriptSrc.push("https://challenges.cloudflare.com");
     connectSrc.push("https://challenges.cloudflare.com");
     frameSrc.push("https://challenges.cloudflare.com");
   }
 
   // Cloudflare Insights (always include if in production)
-  if (process.env.NODE_ENV === "production") {
+  if (process.env.NODE_ENV === "production" && !ownOnly) {
     scriptSrc.push("https://static.cloudflareinsights.com");
     connectSrc.push("https://cloudflareinsights.com");
   }
@@ -94,7 +66,7 @@ export function buildCSP(nonce: string): string {
     `script-src ${scriptSrc.join(" ")}`,
     // Inline style attributes (React style={{}}, Radix, Sonner) cannot carry a nonce.
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: https://avatars.githubusercontent.com https://lh3.googleusercontent.com https://*.gravatar.com https://gravatar.com",
+    `img-src 'self' data:${ownOnly ? "" : " https://avatars.githubusercontent.com https://lh3.googleusercontent.com https://*.gravatar.com https://gravatar.com"}`,
     "font-src 'self' data:",
     `connect-src ${connectSrc.join(" ")}`,
     `frame-src ${frameSrc.join(" ")}`,
@@ -137,110 +109,35 @@ function addSecurityHeaders(response: NextResponse, csp: string): NextResponse {
 
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  const clientIP = getClientIP(request);
-
-  // SECURITY: Periodically clean up expired rate limit entries
-  cleanupRateLimitStore();
-
-  // Rate limiting
-  // Session endpoint uses general rate limit (called frequently for session checks)
-  const isSessionPath = pathname === sessionPath;
-  const isAuthPath = !isSessionPath && authPaths.some((p) => pathname.startsWith(p));
-  const rateLimitKey = `${clientIP}:${isAuthPath ? "auth" : "general"}`;
-  const maxRequests = isAuthPath
-    ? RATE_LIMIT_AUTH_MAX
-    : RATE_LIMIT_MAX_REQUESTS;
-
-  if (isRateLimited(rateLimitKey, maxRequests)) {
-    // Return JSON for API routes, HTML for page routes
-    if (pathname.startsWith("/api/")) {
-      return new NextResponse(
-        JSON.stringify({ error: "Too many requests. Please slow down." }),
-        {
-          status: 429,
-          headers: {
-            "Content-Type": "application/json",
-            "Retry-After": "60",
-            "X-RateLimit-Limit": maxRequests.toString(),
-            "X-RateLimit-Remaining": "0",
-          },
-        }
-      );
-    }
-    // HTML response for page routes
-    const html = `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Slow Down - LynxPrompt</title>
-  <style>
-    body { min-height: 100vh; background: linear-gradient(135deg, #0f172a 0%, #1e293b 50%, #0f172a 100%); font-family: system-ui, sans-serif; display: flex; align-items: center; justify-content: center; margin: 0; }
-    .container { text-align: center; padding: 2rem; }
-    .code { font-size: 5rem; font-weight: 900; background: linear-gradient(135deg, #fbbf24, #f97316); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
-    h1 { color: #fff; margin: 0.5rem 0; }
-    p { color: #94a3b8; margin-bottom: 1.5rem; }
-    .btn { display: inline-block; padding: 0.75rem 1.5rem; background: linear-gradient(135deg, #fbbf24, #f97316); color: #0f172a; font-weight: 600; border-radius: 0.5rem; text-decoration: none; }
-    .timer { color: #64748b; font-size: 0.875rem; margin-top: 1rem; }
-  </style>
-</head>
-<body>
-  <div class="container">
-    <div class="code">429</div>
-    <h1>Slow down!</h1>
-    <p>You're making requests too quickly. Please wait a moment.</p>
-    <a href="/" class="btn" onclick="location.reload(); return false;">Try Again</a>
-    <p class="timer">Auto-refresh in <span id="cd">10</span>s</p>
-  </div>
-  <script>let s=10;setInterval(()=>{s--;document.getElementById('cd').textContent=s;if(s<=0)location.reload();},1000);</script>
-</body>
-</html>`;
-    return new NextResponse(html, {
-      status: 429,
-      headers: {
-        "Content-Type": "text/html",
-        "Retry-After": "60",
-        "X-RateLimit-Limit": maxRequests.toString(),
-        "X-RateLimit-Remaining": "0",
-      },
-    });
-  }
-
-  // Check protected paths
-  // Note: With database sessions, we check for the session cookie existence
-  // The actual session validation happens in the page/API route via useSession() or getServerSession()
-  const isProtected = protectedPaths.some((p) => pathname.startsWith(p));
-
-  if (isProtected) {
-    // Check for session cookie (works with database sessions)
-    const sessionCookie =
-      request.cookies.get("__Secure-next-auth.session-token") ||
-      request.cookies.get("next-auth.session-token");
-
-    if (!sessionCookie?.value) {
-      // Redirect to sign in
-      const signInUrl = new URL("/auth/signin", request.url);
-      signInUrl.searchParams.set("callbackUrl", pathname);
-      return NextResponse.redirect(signInUrl);
-    }
-  }
-
   // The nonce goes to the render on the request headers: Next.js takes it from
   // the CSP header for its own scripts, and the root layout reads x-nonce.
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
-  const csp = buildCSP(nonce);
+  const ownOnly = CONFIRM_PAGE.test(pathname);
+  const csp = buildCSP(nonce, ownOnly);
+  // A nonce lets a script of any server run. A second policy has to allow it too, and this one knows no nonce
+  const sent = ownOnly ? `${csp}, script-src 'self' 'unsafe-inline' 'unsafe-eval'` : csp;
+
+  // Clients of 4.x, before any credential is read
+  if (GONE.some((path) => path.test(pathname))) {
+    return addSecurityHeaders(NextResponse.json(v1.gone.body, { status: v1.gone.status, headers: v1.gone.headers }), csp);
+  }
+  const served = SERVED.some((path) => path.test(pathname));
+  if (!served && pathname.startsWith("/api/")) {
+    return addSecurityHeaders(NextResponse.json(errors.errors.not_found.body, { status: 404, headers: { "Cache-Control": "no-store" } }), csp);
+  }
+
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-nonce", nonce);
   requestHeaders.set("Content-Security-Policy", csp);
-
-  const response = NextResponse.next({ request: { headers: requestHeaders } });
-  return addSecurityHeaders(response, csp);
+  // The root layout leaves out the scripts of other servers then
+  requestHeaders.set("x-own-only", ownOnly ? "1" : "0");
+  const init = { request: { headers: requestHeaders } };
+  // No route has this address, so Next.js shows the common 404 page
+  return addSecurityHeaders(served ? NextResponse.next(init) : NextResponse.rewrite(new URL("/_nothing/here", request.url), init), sent);
 }
 
+// Next.js holds the whole body of a request that passes here in memory, so
+// /api/v2 stays out: it counts an upload while it arrives.
 export const config = {
-  matcher: [
-    // Match all paths except static files and _next
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
-  ],
+  matcher: ["/((?!_next/static|api/v2(?:/|$)).*)"],
 };
-

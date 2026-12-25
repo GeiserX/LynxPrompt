@@ -39,6 +39,7 @@ npx prisma migrate diff --config=prisma/prisma.config-users.ts \
 
 `docker compose up -d` with the root `docker-compose.yml` starts the full stack, app included, on port 3000;
 its databases publish no port, so `npm run dev` cannot reach them. Use it to run the image, not to develop.
+It needs `DATABASE_URL` and `DATA_ENCRYPTION_KEY` in `.env`. Make that database ready first, as `src/server/README.md` says.
 
 See [CONTRIBUTING.md](https://github.com/GeiserX/LynxPrompt/blob/main/CONTRIBUTING.md) for contribution guidelines.
 

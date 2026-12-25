@@ -93,7 +93,7 @@ describe.runIf(base)("the import", () => {
       expect(command("fresh", { DATABASE_URL: url, DATA_ENCRYPTION_KEY, ALLOW_SIGNUP: "false" })).toMatchObject({ status: 0, stdout: '{\n  "ready": true\n}\n' });
       expect((await newRows(url, { current: Buffer.from(DATA_ENCRYPTION_KEY, "hex") })).Instance).toMatchObject([{ signupOpen: false, startedAs: "fresh" }]);
       expect(command("fresh", { DATABASE_URL: "postgresql://name:hidden@127.0.0.1:1/x", DATA_ENCRYPTION_KEY }).stderr).toMatch(/^failed \w*Error ECONNREFUSED\n$/);
-      expect(command("toString", {})).toMatchObject({ status: 1, stderr: "Name one command: fresh, import, rewrap\n" });
+      expect(command("toString", {})).toMatchObject({ status: 1, stderr: "Name one command: fresh, import, rewrap, admin\n" });
       expect(command("fresh", { DATABASE_URL: url }).stderr).toBe("DATA_ENCRYPTION_KEY is not set\n");
     }, 60_000);
   });

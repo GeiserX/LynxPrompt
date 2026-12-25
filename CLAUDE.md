@@ -22,6 +22,17 @@ The app and the CLI ship as one release with one version: tag `vX.Y.Z`, the imag
 
 The release workflow owns every tag and package. Version bumps exist only in the tagged commit, so on `main` both `package.json` files lag the tags, and `.github/scripts/release-version.sh` still picks a version above every tag. Keep the root and `cli/package.json` versions equal (a test checks it). The release job cannot push to `main` (the ruleset takes changes only through PRs), so it must not try. `RELEASING.md` has the full procedure, the rollback rules and the secrets.
 
+## Version 5
+
+The branch `v5` is a rebuild. `spec/` is the contract: when code and contract differ, the code is wrong. `src/server/` is the new server, with one database (`prisma/schema.prisma`) and its settings and commands in `src/server/README.md`.
+
+- Who may do what is decided in `src/server/access.ts`, from `spec/access.json`. A route parses, calls the service and answers. A new operation is one entry in `src/server/api/operations.ts`.
+- `src/proxy.ts` lists the addresses that are served. A page or route of 4.x that is still in the tree answers 404, and a new page comes into that list.
+- `src/server/log.ts` is the only way to write to the log, never with a message of a foreign error.
+- `tests/server/` runs against a real PostgreSQL (`MIGRATE_TEST_DATABASE_URL`), and `tests/image/` in CI against the built image.
+
+The rest of this file describes 4.x, whose pages the rebuild replaces step by step.
+
 ## Databases and migrations
 
 Four PostgreSQL databases, each with its own schema and Prisma client:

@@ -5,7 +5,7 @@ import { NextRequest } from "next/server";
 // this response's nonce run, so an injected <script> or a javascript: URL
 // does nothing. Next.js reads the nonce from the forwarded request headers.
 
-function pageRequest(path = "/") {
+function pageRequest(path = "/blueprints/abc") {
   return new NextRequest(`https://lynxprompt.com${path}`, {
     headers: { "x-forwarded-for": "198.51.100.7" },
   });
@@ -45,7 +45,7 @@ describe("proxy Content-Security-Policy", () => {
 
   it("forwards the same policy to the render so Next.js nonces its own scripts", async () => {
     const proxy = await loadProxy();
-    const res = proxy(pageRequest("/wizard"));
+    const res = proxy(pageRequest("/no-such-page"));
     expect(res.headers.get("x-middleware-request-content-security-policy")).toBe(
       res.headers.get("Content-Security-Policy"),
     );

@@ -194,6 +194,9 @@ services:
     volumes:
       - uploads_data:/data/uploads
     environment:
+      # Version 5: its one database, made ready before the start, and the key of its contents (src/server/README.md)
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL must be set}
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?DATA_ENCRYPTION_KEY must be set}
       # Databases — password defined once per DB, shared with Postgres containers
       DB_APP_HOST: postgres-app
       DB_APP_USER: lynxprompt_app
