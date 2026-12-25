@@ -17,6 +17,8 @@ describe("sanitizeRepositoryPath", () => {
 
   it.each([
     "../AGENTS.md",
+    "a/..:x/AGENTS.md",
+    "a/.. :x/AGENTS.md",
     "a\\..\\..\\AGENTS.md",
     "a/.. /.. /AGENTS.md",
     "/etc/AGENTS.md",

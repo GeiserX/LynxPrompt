@@ -4,7 +4,7 @@
  * them before it stores or returns one, and the CLI applies them again to every
  * path it reads from a server or from .lynxprompt/blueprints.yml.
  *
- * lynxprompt-action keeps a copy (src/utils/repositoryPath.ts); change both.
+ * lynxprompt-action keeps a stricter copy (src/utils/repositoryPath.ts); change both.
  */
 
 // C0 and C1 controls, line separators, and the characters that reorder text
@@ -25,8 +25,8 @@ export function cleanRepositoryPath(input: unknown): string | null {
     if (segment === "" || segment === ".") continue;
     if (segment === "..") {
       if (segments.pop() === undefined) return null;
-    } else if (/^[. ]+$/.test(segment)) {
-      return null; // Windows drops trailing dots and spaces, so ".. " is ".." there
+    } else if (segmentName(segment) === "") {
+      return null; // Windows reads ".. " and "..:x" as ".."
     } else {
       segments.push(segment);
     }
