@@ -9,6 +9,14 @@ import { cleanRepositoryPath } from "../../packages/shared/src/repository-path";
  */
 export const sanitizeRepositoryPath = cleanRepositoryPath;
 
+/** Why a path from a request cannot be stored, or null when it can or none was given. */
+export function repositoryPathError(path: unknown): string | null {
+  const none = path === undefined || path === null || (typeof path === "string" && !path.trim());
+  return none || cleanRepositoryPath(path)
+    ? null
+    : "Repository path must be a relative path to a file inside the repository, and not in a .git folder or .github/workflows";
+}
+
 // Folders whose every file is one rule or command: the folder and the file's
 // extensions (a rules folder takes .md and .mdc)
 const TOOL_FOLDERS: { folder: string; extensions: string[] }[] = [

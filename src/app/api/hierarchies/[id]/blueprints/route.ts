@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prismaUsers } from "@/lib/db-users";
-import { sanitizeRepositoryPath } from "@/lib/repository-path";
+import { repositoryPathError, sanitizeRepositoryPath } from "@/lib/repository-path";
 import { requireSession } from "@/lib/api-auth";
 
 /**
@@ -72,7 +72,7 @@ export async function POST(
     const cleanPath = sanitizeRepositoryPath(repositoryPath);
     if (!cleanPath) {
       return NextResponse.json(
-        { error: "Repository path must be a relative path inside the repository" },
+        { error: repositoryPathError(repositoryPath) ?? "Repository path is required" },
         { status: 400 }
       );
     }

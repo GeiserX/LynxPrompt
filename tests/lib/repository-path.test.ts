@@ -23,6 +23,8 @@ describe("sanitizeRepositoryPath", () => {
     "\\\\host\\share\\AGENTS.md",
     "C:\\AGENTS.md",
     "c:AGENTS.md",
+    "a/../C:/AGENTS.md",
+    ".\\c:AGENTS.md",
     "a\u0000.md",
     "a\nb.md",
     "a\u202e.md",

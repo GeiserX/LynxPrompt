@@ -64,9 +64,27 @@ describe("PUT /api/blueprints/[id] repository path", () => {
     expect(written().repositoryPath).toBe("GEMINI.md");
   });
 
-  it("keeps the path inside the repository", async () => {
-    await update({ repositoryPath: "../outside/AGENTS.md" });
+  it.each(["../outside/AGENTS.md", ".github/workflows/ci.yml", 7])("answers 400 to %j and saves nothing", async (repositoryPath) => {
+    const response = await update({ name: "Renamed blueprint", repositoryPath });
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toMatch(/^Repository path must be a relative path/);
+    expect(mockUpdate).not.toHaveBeenCalled();
+  });
+
+  it("still clears the path", async () => {
+    expect((await update({ repositoryPath: "" })).status).toBe(200);
     expect(written().repositoryPath).toBeNull();
+  });
+
+  it("does not let a path stored under older rules block an edit that leaves it alone", async () => {
+    const repositoryPath = ".github/workflows/old.md";
+    mockFindUnique.mockResolvedValue({
+      userId: "user_1", currentVersion: 1, content: "# Old\n\nOld instructions.", isPublic: false, teamId: null, repositoryPath,
+    });
+    expect((await update({ name: "Renamed blueprint", repositoryPath })).status).toBe(200);
+    expect(written().name).toBe("Renamed blueprint");
+    expect(written()).not.toHaveProperty("repositoryPath");
+    expect(mockFindUnique.mock.calls[0][0].select.repositoryPath).toBe(true);
   });
 
   it("leaves the stored path alone when the edit does not send one", async () => {

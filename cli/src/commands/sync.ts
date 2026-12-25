@@ -37,7 +37,7 @@ import {
   type TrackedBlueprint,
 } from "../utils/blueprint-tracker.js";
 import { fillBlueprintVariables } from "../utils/variables.js";
-import { blueprintContentOf, fileTextFor, otherSkillFiles, resolveInRoot, withFinalNewline, writeAssetCopies } from "../utils/blueprint-files.js";
+import { blueprintContentOf, fileTextFor, otherSkillFiles, resolveInRoot, planAssetCopies, withFinalNewline, writeAssetCopies, writePlanned } from "../utils/blueprint-files.js";
 import { askYesNo, mayWriteCommands, warnHiddenUnicode } from "../utils/write-consent.js";
 import { safeText } from "../utils/terminal.js";
 
@@ -194,13 +194,15 @@ async function syncOne(cwd: string, tracked: TrackedBlueprint, options: SyncOpti
         }
         approveFile(tracked.id, target.realPath);
       }
-      if (!(await mayWriteCommands(target, fileText, options.allowCommands))) {
+      const text = withFinalNewline(fileText);
+      const copies = await planAssetCopies(cwd, file, fileText, { onlyExisting: true });
+      if (!(await mayWriteCommands([{ target, text }, ...copies.files], options.allowCommands))) {
         console.log(chalk.yellow(`● ${file}: kept as it is`));
         return process.stdin.isTTY ? "kept" : "error";
       }
-      await writeFile(filePath, withFinalNewline(fileText), "utf-8");
+      await writeFile(filePath, text, "utf-8");
       await record(cwd, tracked, remote, wanted);
-      await writeAssetCopies(cwd, file, fileText, { onlyExisting: true });
+      await writePlanned(copies.files);
     }
     console.log(chalk.cyan(`↓ ${file}: ${dry ? "would update from the cloud" : "updated from the cloud"}`));
     return "pulled";

@@ -10,7 +10,7 @@ import {
   skillContentError,
 } from "@/lib/blueprint-rules";
 import { contentChecksum } from "@/lib/content-checksum";
-import { sanitizeRepositoryPath } from "@/lib/repository-path";
+import { repositoryPathError, sanitizeRepositoryPath } from "@/lib/repository-path";
 import { checkBlueprintLineCount } from "@/lib/subscription";
 import { canEditBlueprint } from "@/lib/blueprint-access";
 import { getVerifiedSession, requireSession } from "@/lib/api-auth";
@@ -127,6 +127,7 @@ export async function PUT(
         visibility: true,
         teamId: true,
         type: true,
+        repositoryPath: true,
       },
     });
 
@@ -218,7 +219,12 @@ export async function PUT(
       }
     }
 
-    if (repositoryPath !== undefined) {
+    // A path stored under older rules stays while the edit does not change it
+    if (repositoryPath !== undefined && repositoryPath !== existingBlueprint.repositoryPath) {
+      const pathError = repositoryPathError(repositoryPath);
+      if (pathError) {
+        return NextResponse.json({ error: pathError }, { status: 400 });
+      }
       updateData.repositoryPath = sanitizeRepositoryPath(repositoryPath);
     }
 

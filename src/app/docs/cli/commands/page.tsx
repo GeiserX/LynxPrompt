@@ -641,7 +641,8 @@ $ lynxp pull bp_abc123 --vars PROJECT_NAME=acme,TEAM=Platform`}</code>
           <code className="rounded bg-muted px-1">.git</code> folder or{" "}
           <code className="rounded bg-muted px-1">.github/workflows</code>. A file that can run
           commands (an MCP config, a tool&apos;s settings file, or a skill, command or subagent that
-          sets hooks) is named and written only after you say yes. In a script, pass{" "}
+          runs shell commands or sets hooks, MCP servers or permissions) is named and written only
+          after you say yes, and so are the copies made for other tools. In a script, pass{" "}
           <code className="rounded bg-muted px-1">--allow-commands</code>.
         </p>
 

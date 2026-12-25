@@ -1,6 +1,6 @@
 /**
  * The rules for a blueprint's repository path: where in a project its file may
- * be written, and which files can run commands. The server cleans paths with
+ * be written. The server cleans paths with
  * them before it stores or returns one, and the CLI applies them again to every
  * path it reads from a server or from .lynxprompt/blueprints.yml.
  *
@@ -33,6 +33,8 @@ export function cleanRepositoryPath(input: unknown): string | null {
   }
   if (segments.length === 0) return null;
   const clean = segments.join("/");
+  // Again, now that the segments in front of a drive letter are gone ("a/../C:/x")
+  if (/^[a-z]:/i.test(clean)) return null;
   return isProtectedPath(clean) ? null : clean;
 }
 
@@ -40,7 +42,7 @@ export function cleanRepositoryPath(input: unknown): string | null {
  * A path segment as the file system may read it: some ignore case, invisible
  * characters, trailing dots and spaces, or a ":stream" suffix.
  */
-function segmentName(segment: string): string {
+export function segmentName(segment: string): string {
   return segment
     .normalize("NFKC")
     .replace(/\p{Cf}/gu, "")
@@ -59,50 +61,4 @@ export function isProtectedPath(path: string): boolean {
       /^(\.git|git~\d+)$/.test(name) ||
       (/^(\.github|github~\d+)$/.test(name) && /^(workflows|workfl~\d+)$/.test(names[i + 1] ?? ""))
   );
-}
-
-const INSTRUCTION_FILE = /\.(md|mdc|markdown|txt)$|^\.[\w-]*rules$|^\.goosehints$/;
-
-/**
- * Why a file can run commands on the machine that uses it, or null for plain
- * instructions. Rules, skills and commands are Markdown; any other file (an MCP
- * config, a tool's settings, tasks or hooks file) can name programs to start.
- */
-export function commandReason(path: string, content: string): string | null {
-  const p = path.replace(/\\/g, "/").toLowerCase();
-  const file = p.slice(p.lastIndexOf("/") + 1);
-  // A Gemini CLI command: a prompt in TOML, with shell commands in !{...}
-  if (/(^|\/)\.gemini\/commands\/.+\.toml$/.test(p)) {
-    return /!\{|!\\|\\(x|u00|u000000)(21|7b)/i.test(content) ? "it runs shell commands (!{...})" : null;
-  }
-  if (!INSTRUCTION_FILE.test(file)) {
-    return /mcp/.test(file) ? "it is an MCP config" : "it is a settings file, not plain instructions";
-  }
-  const field = commandField(content);
-  if (field) return `its frontmatter sets ${field}`;
-  if (/(^|\/)(commands|skills)\//.test(p) && /(^|\s)!`[^`]|^[ \t]*```+!/m.test(content)) {
-    return "it runs shell commands (!`...`)";
-  }
-  return null;
-}
-
-/**
- * The frontmatter field that starts programs or lifts the permission prompts, if
- * any. Looks for the name in any YAML spelling instead of parsing: a field that
- * only looks like one costs a question, a missed one runs.
- */
-function commandField(content: string): string | null {
-  const frontmatter = /^\ufeff?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(\r?\n|$)/.exec(content)?.[1];
-  if (!frontmatter) return null;
-  const named = /\b(hooks|mcpServers|mcp-servers|permissionMode)\b["']?\s*:/.exec(frontmatter);
-  if (named) return named[1];
-  // Keys YAML lets a file write without showing the name: "\x68ooks", "? key", aliases
-  const encoded = frontmatter.split("\n").some((line) => {
-    if (/^[ \t]*(\?\s|\*[^\s:]+\s+:)/.test(line)) return true;
-    const quoted = line.search(/"[^"\\]*\\/);
-    if (quoted < 0 || !line.includes(":", quoted)) return false;
-    const before = line.slice(0, quoted);
-    return !/:\s/.test(before) || before.includes("{");
-  });
-  return encoded ? "a field with an encoded name" : null;
 }

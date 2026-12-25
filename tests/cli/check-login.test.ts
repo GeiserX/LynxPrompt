@@ -83,6 +83,16 @@ describe("redirects", () => {
     }
   });
 
+  it.each([["/moved", 1], ["https://other.example.org/", 1]])("drops the body of a redirect to %s", async (location, dropped) => {
+    const cancel = vi.fn();
+    const fetchMock = vi
+      .fn(async () => respond(200, { user: { id: "u1", email: "me@example.org" } }))
+      .mockImplementationOnce(async () => new Response(new ReadableStream({ cancel }), { status: 308, headers: { location } }));
+    vi.stubGlobal("fetch", fetchMock);
+    await checkLogin();
+    expect(cancel).toHaveBeenCalledTimes(dropped);
+  });
+
   it("follows a redirect on the same server with the login", async () => {
     const one = await listen((req) => (req.url === "/moved" ? { status: 200 } : { status: 308, location: "/moved" }));
     try {

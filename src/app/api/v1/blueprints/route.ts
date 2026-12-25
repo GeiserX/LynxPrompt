@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prismaUsers } from "@/lib/db-users";
-import { sanitizeRepositoryPath } from "@/lib/repository-path";
+import { repositoryPathError, sanitizeRepositoryPath } from "@/lib/repository-path";
 import { contentChecksum } from "@/lib/content-checksum";
 import { parseLimit, parseOffset } from "@/lib/pagination";
 import { APP_URL } from "@/lib/feature-flags";
@@ -260,6 +260,7 @@ export async function POST(request: NextRequest) {
 
     const skillError =
       retiredTypeError(normalizeBlueprintType(type)) ??
+      repositoryPathError(repository_path) ??
       skillContentError(normalizeBlueprintType(type), content, repository_path);
     if (skillError) {
       return NextResponse.json({ error: skillError }, { status: 400 });
@@ -362,7 +363,7 @@ export async function POST(request: NextRequest) {
         // Hierarchy fields
         hierarchyId: validatedHierarchyId,
         parentId: validatedParentId,
-        repositoryPath: sanitizeRepositoryPath(repository_path) || null,
+        repositoryPath: sanitizeRepositoryPath(repository_path),
         contentChecksum: contentChecksum(content),
       },
       select: {

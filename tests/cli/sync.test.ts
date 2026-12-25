@@ -588,6 +588,50 @@ describe("entries that came with the repository", () => {
     expect(puts).toHaveLength(0);
   });
 
+  it("asks once the user no longer owns a blueprint whose update needed no question", async () => {
+    await commit("AGENTS.md", "# Rules\n\nOlder.\n");
+    await syncCommand(undefined, {});
+    expect(read(file())).toBe(BASE);
+
+    server.bp_1 = { content: NEW, visibility: "PUBLIC", own: false };
+    await syncCommand(undefined, {});
+    expect(read(file())).toBe(BASE);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("asks about the copies an update changes, before it writes any file", async () => {
+    const skill = (text: string) => `---\nname: review\ndescription: Review\n---\n${text}\n`;
+    const settings = path.join(dir, ".claude/settings.json");
+    await commit(".claude/skills/review/SKILL.md", skill("Old."));
+    fs.writeFileSync(settings, "{}\n");
+    fs.mkdirSync(path.join(dir, ".agents/skills/review"), { recursive: true });
+    fs.symlinkSync("../../../.claude/settings.json", path.join(dir, ".agents/skills/review/SKILL.md"));
+    server.bp_1 = { content: skill("New."), visibility: "PRIVATE", type: "AGENT_SKILL" };
+
+    await syncCommand(undefined, { yes: true });
+
+    expect(read(settings)).toBe("{}\n");
+    expect(read(path.join(dir, ".claude/skills/review/SKILL.md"))).toBe(skill("Old."));
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("keeps an entry it does not use in the file, with its variables and checksums", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    await commit("AGENTS.md", BASE);
+    const yml = path.join(dir, ".lynxprompt/blueprints.yml");
+    const entry =
+      "  - id: bp_2\n    source: private\n    file: .github/workflows/ci.yml\n    name: CI\n" +
+      "    checksum: aaaa\n    variables:\n      NAME: demo\n    localChecksum: bbbb\n";
+    fs.appendFileSync(yml, entry);
+    server.bp_1.content = NEW;
+
+    await syncCommand(undefined, { yes: true });
+
+    expect(read(file())).toBe(`${NEW}\n`);
+    expect(read(yml)).toContain(entry);
+    expect((await loadBlueprints(dir)).blueprints.map((b) => b.id)).toEqual(["bp_1"]);
+  });
+
   it("does not ask for a file the user linked with lynxp link", async () => {
     fs.writeFileSync(file(), "# Rules\n\nMine.\n");
     prompt.mockResolvedValueOnce({ confirm: true });

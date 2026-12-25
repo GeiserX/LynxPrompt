@@ -50,6 +50,9 @@ export interface BlueprintsConfig {
 
 const BLUEPRINTS_FILE = ".lynxprompt/blueprints.yml";
 
+// Entries loadBlueprints left out, as they stand in the file, for the next save
+const leftOut = new WeakMap<BlueprintsConfig, unknown[]>();
+
 /**
  * Calculate the checksum of blueprint content.
  *
@@ -92,12 +95,15 @@ export async function loadBlueprints(cwd: string): Promise<BlueprintsConfig> {
     // The file is committed with the repository, so its paths follow the same
     // rules as a path from the server
     const blueprints = Array.isArray(config.blueprints) ? config.blueprints : [];
+    const refused: unknown[] = [];
     config.blueprints = blueprints.flatMap((b) => {
       const target = typeof b?.file === "string" ? resolveInRoot(cwd, b.file) : null;
       if (target) return [{ ...b, file: target.file }];
       console.warn(`Ignoring ${BLUEPRINTS_FILE} entry outside the project or in a protected folder: ${JSON.stringify(b?.file)}`);
+      refused.push(b);
       return [];
     });
+    leftOut.set(config, refused);
     return config;
   } catch {
     return { version: "1", blueprints: [] };
@@ -105,7 +111,7 @@ export async function loadBlueprints(cwd: string): Promise<BlueprintsConfig> {
 }
 
 /**
- * Save blueprints configuration
+ * Save blueprints configuration, with the entries loadBlueprints left out unchanged
  */
 export async function saveBlueprints(cwd: string, config: BlueprintsConfig): Promise<void> {
   const filePath = join(cwd, BLUEPRINTS_FILE);
@@ -116,7 +122,8 @@ export async function saveBlueprints(cwd: string, config: BlueprintsConfig): Pro
   
   await mkdir(dir, { recursive: true });
   
-  const content = yaml.stringify(config, {
+  const all = { ...config, blueprints: [...config.blueprints, ...(leftOut.get(config) ?? [])] };
+  const content = yaml.stringify(all, {
     lineWidth: 0,
     singleQuote: false,
   });

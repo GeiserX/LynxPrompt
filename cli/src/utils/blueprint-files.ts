@@ -350,9 +350,16 @@ export function assetCopies(relativePath: string, content: string, tools: string
     .filter((f) => normPath(f.path) !== self);
 }
 
+/** A file to write and its whole new text. */
+export interface PlannedFile {
+  target: ProjectFile;
+  text: string;
+}
+
 /**
- * Write the copies of a skill or subagent next to the file at `relativePath`
- * under `root`, so every tool sees the same definition. `onlyExisting`
+ * The copies of a skill or subagent to write next to the file at `relativePath`
+ * under `root`, so every tool sees the same definition, and the ones to keep.
+ * Nothing is written here, so the caller can ask about every file first. `onlyExisting`
  * refreshes the copies already there (push, sync) instead of adding new ones
  * (pull). With `overwrite: false` (pull without --yes) a copy that differs is
  * replaced only when it is the copy of `previous`, the file's content before
@@ -361,7 +368,7 @@ export function assetCopies(relativePath: string, content: string, tools: string
  * portable one: the portable copy lacks the full one's tool-only fields
  * (tools, model, hooks).
  */
-export async function writeAssetCopies(
+export async function planAssetCopies(
   root: string,
   relativePath: string,
   content: string,
@@ -371,8 +378,8 @@ export async function writeAssetCopies(
     overwrite = true,
     previous,
   }: { onlyExisting?: boolean; tools?: string[]; overwrite?: boolean; previous?: string } = {}
-): Promise<{ written: string[]; kept: string[] }> {
-  const written: string[] = [];
+): Promise<{ files: PlannedFile[]; kept: string[] }> {
+  const files: PlannedFile[] = [];
   const kept: string[] = [];
   const before = new Map(
     previous === undefined
@@ -380,13 +387,16 @@ export async function writeAssetCopies(
       : assetCopies(relativePath, previous, tools).map((c) => [normPath(c.path), withFinalNewline(c.content)])
   );
   const fromFull = isFullCopy(relativePath);
+  // Folders that link to each other hold one file, written once
+  const seen = new Set([resolveInRoot(root, relativePath)?.realPath]);
   for (const copy of assetCopies(relativePath, content, tools)) {
     // A copy's folder can be a symlink out of the project
-    if (!isInsideRoot(root, copy.path)) continue;
-    const target = path.resolve(root, copy.path);
+    const target = resolveInRoot(root, copy.path);
+    if (!target || seen.has(target.realPath)) continue;
+    seen.add(target.realPath);
     const text = withFinalNewline(copy.content);
-    if (existsSync(target)) {
-      const current = await readFile(target, "utf-8");
+    if (existsSync(target.path)) {
+      const current = await readFile(target.path, "utf-8");
       if (current === text) continue;
       const ours = before.get(normPath(copy.path)) === current;
       if ((!overwrite || (onlyExisting && !fromFull && isFullCopy(copy.path))) && !ours) {
@@ -396,11 +406,26 @@ export async function writeAssetCopies(
     } else if (onlyExisting) {
       continue;
     }
-    await mkdir(path.dirname(target), { recursive: true });
-    await writeFile(target, text, "utf-8");
-    written.push(copy.path);
+    files.push({ target, text });
   }
-  return { written, kept };
+  return { files, kept };
+}
+
+/** Write planned copies. Returns their paths. */
+export async function writePlanned(files: PlannedFile[]): Promise<string[]> {
+  for (const { target, text } of files) {
+    await mkdir(path.dirname(target.path), { recursive: true });
+    await writeFile(target.path, text, "utf-8");
+  }
+  return files.map((f) => f.target.file);
+}
+
+/** planAssetCopies and writePlanned in one step, for content that is already in the project. */
+export async function writeAssetCopies(
+  ...plan: Parameters<typeof planAssetCopies>
+): Promise<{ written: string[]; kept: string[] }> {
+  const { files, kept } = await planAssetCopies(...plan);
+  return { written: await writePlanned(files), kept };
 }
 
 /** Folders of the copies that hold a skill or subagent whole (.claude/skills, .claude/agents). */

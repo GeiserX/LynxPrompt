@@ -133,6 +133,7 @@ async function fetchFromServer(url: string, init: RequestInit): Promise<Response
     const response = await fetch(current, { ...options, redirect: "manual" });
     const location = [301, 302, 303, 307, 308].includes(response.status) ? response.headers.get("location") : null;
     if (!location) return response;
+    await response.body?.cancel().catch(() => {}); // Only the address is used
     const next = new URL(location, current);
     if (!isSameServer(url, next.href)) {
       throw new ApiRequestError(

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prismaUsers } from "@/lib/db-users";
-import { sanitizeRepositoryPath } from "@/lib/repository-path";
+import { repositoryPathError, sanitizeRepositoryPath } from "@/lib/repository-path";
 import { verifyTurnstileToken } from "@/lib/turnstile";
 import { detectSensitiveData, type SensitiveMatch } from "@/lib/sensitive-data";
 import {
@@ -320,7 +320,9 @@ export async function POST(request: NextRequest) {
     // Validate type - accept exact type or normalize from old formats
     const normalizedType = normalizeBlueprintType(type);
     const skillError =
-      retiredTypeError(normalizedType) ?? skillContentError(normalizedType, content, repositoryPath);
+      retiredTypeError(normalizedType) ??
+      repositoryPathError(repositoryPath) ??
+      skillContentError(normalizedType, content, repositoryPath);
     if (skillError) {
       return NextResponse.json({ error: skillError }, { status: 400 });
     }
@@ -443,7 +445,7 @@ export async function POST(request: NextRequest) {
         // Hierarchy fields
         hierarchyId: validatedHierarchyId,
         parentId: validatedParentId,
-        repositoryPath: sanitizeRepositoryPath(repositoryPath) || null,
+        repositoryPath: sanitizeRepositoryPath(repositoryPath),
         contentChecksum: contentChecksum(content),
         versions: {
           create: {

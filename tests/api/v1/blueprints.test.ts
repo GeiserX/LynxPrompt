@@ -444,11 +444,15 @@ describe("PUT /api/v1/blueprints/[id]", () => {
 });
 
 describe("v1 repository path", () => {
-  it("stores / separators and drops a path that leaves the repository", async () => {
+  it("stores / separators and answers 400 to a path that leaves the repository", async () => {
     await create({ repository_path: "packages\\core\\AGENTS.md" });
     expect(created().repositoryPath).toBe("packages/core/AGENTS.md");
     db.userTemplate.create.mockClear();
-    await create({ repository_path: "a\\..\\..\\AGENTS.md" });
+    const res = await create({ repository_path: "a\\..\\..\\AGENTS.md" });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toMatch(/^Repository path must be a relative path/);
+    expect(db.userTemplate.create).not.toHaveBeenCalled();
+    await create({ repository_path: null });
     expect(created().repositoryPath).toBeNull();
   });
 });

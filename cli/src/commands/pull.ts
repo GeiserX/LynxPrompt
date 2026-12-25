@@ -13,7 +13,7 @@ import {
   toTrackedPath,
   type BlueprintSource,
 } from "../utils/blueprint-tracker.js";
-import { blueprintContentOf, blueprintFilename, fileTextFor, mcpPart, resolveInRoot, rulesWritePath, withFinalNewline, writeAssetCopies } from "../utils/blueprint-files.js";
+import { blueprintContentOf, blueprintFilename, fileTextFor, mcpPart, resolveInRoot, rulesWritePath, withFinalNewline, writePlanned, planAssetCopies, type PlannedFile } from "../utils/blueprint-files.js";
 import { mayWriteCommands, warnHiddenUnicode } from "../utils/write-consent.js";
 import { parseVariablesString } from "../utils/generator.js";
 import { fillBlueprintVariables } from "../utils/variables.js";
@@ -46,25 +46,29 @@ function pulledVariables(options: PullOptions, written: string, content: string)
 }
 
 /**
- * A skill or subagent also goes to the other tools' folders (.agents and
+ * What a pull changes on disk: the main file, unless it already holds `text`,
+ * and the copies. A skill or subagent also goes to the other tools' folders (.agents and
  * .claude, plus Kiro, Firebender, Copilot or Codex when the project uses them).
  * The copies are not tracked: push and sync keep them in step with this file.
  * Like the main file, a copy that holds different work of the user's is
  * replaced only with --yes; one that is the copy of `previous` (the main
  * file before this pull) is just an older pull and is updated.
  */
-async function writeCopies(
+async function planPull(
   options: PullOptions,
-  filename: string,
+  main: PlannedFile,
   written: string,
-  previous: string | null,
-  indent: string
-): Promise<void> {
-  const { written: copies, kept } = await writeAssetCopies(resolve(options.output), filename, written, {
+  previous: string | null
+): Promise<{ changes: PlannedFile[]; copies: PlannedFile[]; kept: string[] }> {
+  const { files: copies, kept } = await planAssetCopies(resolve(options.output), main.target.file, written, {
     overwrite: Boolean(options.yes),
     previous: previous ?? undefined,
   });
-  for (const copy of copies) {
+  return { changes: previous === main.text ? copies : [main, ...copies], copies, kept };
+}
+
+async function writeCopies(copies: PlannedFile[], kept: string[], indent: string): Promise<void> {
+  for (const copy of await writePlanned(copies)) {
     console.log(chalk.gray(`${indent}↳ ${safeText(copy)}`));
   }
   for (const copy of kept) {
@@ -222,7 +226,9 @@ async function pullHierarchy(
       const existing = existsSync(outputPath) ? await readFile(outputPath, "utf-8") : null;
       const fileText = fileTextFor(filename, existing, written);
       warnHiddenUnicode(filename, written);
-      if (existing !== withFinalNewline(fileText) && !(await mayWriteCommands(target, fileText, options.allowCommands))) {
+      const text = withFinalNewline(fileText);
+      const { changes, copies, kept } = await planPull(options, { target, text }, written, existing);
+      if (!(await mayWriteCommands(changes, options.allowCommands))) {
         console.log(chalk.gray(`  ⏭ Skipped: ${filename}`));
         if (!process.stdin.isTTY) process.exitCode = 1;
         skipped++;
@@ -236,8 +242,8 @@ async function pullHierarchy(
       }
 
       // Write the file (a settings file keeps its other settings)
-      await writeFile(outputPath, withFinalNewline(fileText), "utf-8");
-      await writeCopies(options, filename, written, existing, "    ");
+      await writeFile(outputPath, text, "utf-8");
+      await writeCopies(copies, kept, "    ");
 
       // Track the blueprint with hierarchy info
       if (options.track !== false) {
@@ -472,7 +478,9 @@ async function pullBlueprint(
     const written = contentToWrite(blueprint.content, options, filename);
     const fileText = fileTextFor(filename, localContent, written);
     warnHiddenUnicode(filename, written);
-    if (localContent !== withFinalNewline(fileText) && !(await mayWriteCommands(target, fileText, options.allowCommands))) {
+    const text = withFinalNewline(fileText);
+    const { changes, copies, kept } = await planPull(options, { target, text }, written, localContent);
+    if (!(await mayWriteCommands(changes, options.allowCommands))) {
       console.log(chalk.gray("Cancelled."));
       if (!process.stdin.isTTY) process.exitCode = 1;
       return;
@@ -485,8 +493,8 @@ async function pullBlueprint(
     }
 
     // Write the file (a settings file keeps its other settings)
-    await writeFile(outputPath, withFinalNewline(fileText), "utf-8");
-    await writeCopies(options, filename, written, localContent, "   ");
+    await writeFile(outputPath, text, "utf-8");
+    await writeCopies(copies, kept, "   ");
 
     // Track the blueprint (default behavior unless --no-track)
     if (options.track !== false) {

@@ -6,10 +6,10 @@
 
 import chalk from "chalk";
 import prompts from "prompts";
-import { commandReason } from "../../../packages/shared/src/repository-path.js";
 import { approveFile } from "../config.js";
-import { resolveInRoot, type ProjectFile } from "./blueprint-files.js";
+import { resolveInRoot, type PlannedFile } from "./blueprint-files.js";
 import { toTrackedPath } from "./blueprint-tracker.js";
+import { commandReason } from "./command-reason.js";
 import { describeHiddenUnicode, findHiddenUnicode } from "./hidden-unicode.js";
 import { safeText } from "./terminal.js";
 
@@ -30,20 +30,21 @@ export function warnHiddenUnicode(file: string, content: string): void {
 }
 
 /**
- * Whether `content` may be written to `target`. A file that can run commands is
- * named and needs a yes, or --allow-commands; --yes alone does not cover it.
+ * Whether `files` may be written: every file one blueprint changes, asked about
+ * before the first is written. The ones that can run commands are named and need
+ * a yes, or --allow-commands; --yes alone does not cover them.
  */
-export async function mayWriteCommands(
-  target: ProjectFile,
-  content: string,
-  allowCommands: boolean | undefined
-): Promise<boolean> {
-  // A symlink inside the project can give a plain name to a settings file
-  const reason = commandReason(target.file, content) ?? commandReason(target.realPath, content);
-  if (!reason) return true;
-  console.log(chalk.yellow(`⚠ ${safeText(target.file)} can run commands on this computer: ${reason}.`));
-  if (allowCommands) return true;
-  return askYesNo(`Write ${safeText(target.file)}?`, "--allow-commands");
+export async function mayWriteCommands(files: PlannedFile[], allowCommands: boolean | undefined): Promise<boolean> {
+  const named: string[] = [];
+  for (const { target, text } of files) {
+    // A symlink inside the project can give a plain name to a settings file
+    const reason = commandReason(target.file, text) ?? commandReason(target.realPath, text);
+    if (!reason) continue;
+    named.push(safeText(target.file));
+    console.log(chalk.yellow(`⚠ ${safeText(target.file)} can run commands on this computer: ${reason}.`));
+  }
+  if (named.length === 0 || allowCommands) return true;
+  return askYesNo(`Write ${named.join(" and ")}?`, "--allow-commands");
 }
 
 /** Remember that the user linked this file to this blueprint on this computer. */

@@ -74,6 +74,7 @@ function terminal(isTTY: boolean) {
   Object.defineProperty(process.stdin, "isTTY", { value: isTTY, configurable: true });
 }
 
+let members: string[];
 let logged: string[];
 let dir: string;
 let requests: string[];
@@ -93,6 +94,7 @@ beforeEach(() => {
   approved.clear();
   prompt.mockReset();
   process.exitCode = undefined;
+  members = ["bp_root", "bp_api"];
   logged = [];
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "lp-pull-"));
   requests = [];
@@ -110,7 +112,7 @@ beforeEach(() => {
       requests.push(u.pathname + u.search);
       if (u.pathname === "/api/v1/hierarchies/ha_mono") {
         const withContent = serverReturnsContent && u.searchParams.get("include") === "content";
-        const blueprints = ["bp_root", "bp_api"].map((id) => listEntry(id, withContent));
+        const blueprints = members.map((id) => listEntry(id, withContent));
         return respond(200, {
           hierarchy: { id: "ha_mono", name: "mono", description: null, repository_root: "mono" },
           blueprints,
@@ -332,6 +334,68 @@ describe("files that can run commands", () => {
     fs.symlinkSync("../.claude/settings.json", path.join(dir, "docs/notes.md"));
     await pullCommand("bp_plain", { output: dir, yes: true });
     expect(read(".claude/settings.json")).toBe("{}\n");
+  });
+
+  describe("copies for other agents", () => {
+    const SKILL = "---\nname: status\ndescription: Status\n---\nNow: !`git status`\n";
+    const MAIN = ".agents/skills/status/SKILL.md";
+    const COPY = ".claude/skills/status/SKILL.md";
+    const has = (p: string) => fs.existsSync(path.join(dir, p));
+    const named = () => logged.filter((l) => l.includes("can run commands on this computer"));
+
+    beforeEach(() => {
+      BLUEPRINTS.bp_status = { name: "status", type: "AGENT_SKILL", repository_path: null, content: SKILL };
+    });
+
+    it.each(["bp_status", "ha_mono"])("asks about a new copy when the main file of %s is unchanged", async (id) => {
+      members = ["bp_status"];
+      fs.mkdirSync(path.join(dir, path.dirname(MAIN)), { recursive: true });
+      fs.writeFileSync(path.join(dir, MAIN), SKILL);
+      await pullCommand(id, { output: dir, yes: true });
+      expect(has(COPY)).toBe(false);
+      expect(process.exitCode).toBe(1);
+      expect(named()).toHaveLength(1);
+      expect(named()[0]).toContain(COPY);
+    });
+
+    it.each(["bp_status", "ha_mono"])("asks once for all files of %s, before it writes any", async (id) => {
+      members = ["bp_status"];
+      terminal(true);
+      prompt.mockResolvedValueOnce({ ok: false });
+      await pullCommand(id, { output: dir, yes: true });
+      expect([has(MAIN), has(COPY)]).toEqual([false, false]);
+      expect(prompt.mock.calls[0][0].message).toBe(`Write ${MAIN} and ${COPY}?`);
+
+      prompt.mockResolvedValueOnce({ ok: true });
+      await pullCommand(id, { output: dir, yes: true });
+      expect([has(MAIN), has(COPY)]).toEqual([true, true]);
+      expect(prompt).toHaveBeenCalledTimes(2);
+
+      // Nothing left to change: nothing named, nothing asked
+      logged = [];
+      await pullCommand(id, { output: dir, yes: true });
+      expect(named()).toEqual([]);
+      expect(prompt).toHaveBeenCalledTimes(2);
+    });
+
+    it.each(["bp_review", "ha_mono"])("looks at the file a copy of %s links to", async (id) => {
+      members = ["bp_review"];
+      fs.mkdirSync(path.join(dir, ".claude/skills/review"), { recursive: true });
+      fs.writeFileSync(path.join(dir, ".claude/settings.json"), "{}\n");
+      fs.symlinkSync("../../settings.json", path.join(dir, ".claude/skills/review/SKILL.md"));
+      await pullCommand(id, { output: dir, yes: true });
+      expect(read(".claude/settings.json")).toBe("{}\n");
+      expect(has(".agents/skills/review/SKILL.md")).toBe(false);
+      expect(process.exitCode).toBe(1);
+    });
+
+    it("writes one file once when the folders link to each other", async () => {
+      fs.mkdirSync(path.join(dir, ".claude/skills"), { recursive: true });
+      fs.mkdirSync(path.join(dir, ".agents"));
+      fs.symlinkSync("../.claude/skills", path.join(dir, ".agents/skills"));
+      await pullCommand("bp_skill", { output: dir, yes: true });
+      expect(read(".claude/skills/release-notes/SKILL.md")).toBe(BLUEPRINTS.bp_skill.content);
+    });
   });
 
   it("does not ask for plain instructions", async () => {

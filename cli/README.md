@@ -144,10 +144,12 @@ with the same values, and `lynxp push` refuses to send your values over the
 blueprint's variables unless you pass `--force`.
 
 Pull writes only inside the output folder, and never into a `.git` folder or
-`.github/workflows`. A file that can run commands (an MCP config, a tool's settings file, or
-a skill, command or subagent that sets hooks) is named and written only after you say yes.
-`--yes` does not cover that question: in a script, pass `--allow-commands`. Pull also warns
-about hidden Unicode characters in the content.
+`.github/workflows`. A file that can run commands is named and written only after you say yes:
+an MCP config, a tool's settings file, or a skill, command or subagent that runs shell commands
+or sets hooks, MCP servers or permissions (`allowed-tools` too). Pull asks once, before it writes
+anything, and the question covers the copies it makes for other tools. It also asks when it cannot
+read a file's frontmatter for certain. `--yes` does not cover that question: in a script, pass
+`--allow-commands`. Pull also warns about hidden Unicode characters in the content.
 
 ### Link / Unlink
 
