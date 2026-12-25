@@ -44,22 +44,13 @@ WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
-# The client of version 5, and the four of 4.x for the pages that still import them
-RUN npx prisma generate --config=prisma/prisma.config.ts && \
-    npx prisma generate --config=prisma/prisma.config-app.ts & \
-    npx prisma generate --config=prisma/prisma.config-users.ts & \
-    npx prisma generate --config=prisma/prisma.config-blog.ts & \
-    npx prisma generate --config=prisma/prisma.config-support.ts & \
-    wait
+RUN npx prisma generate --config=prisma/prisma.config.ts
 
 # Build the application with Next.js build cache.
 # No NEXT_PUBLIC_* build args: Next would inline them into the server code too,
 # and every self-hosted container would get the values of this build. The
 # Turnstile site key and Umami ID are read from the container's env instead.
-# APP_URL only adds its host to next/image's remote patterns (next.config.ts).
-ARG APP_URL
 ARG APP_REVISION
-ENV APP_URL=${APP_URL}
 ENV APP_REVISION=${APP_REVISION}
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV TSC_COMPILE_ON_ERROR=true
@@ -92,10 +83,6 @@ COPY --from=builder /app/public ./public
 # Set correct permissions for prerender cache
 RUN mkdir .next
 RUN chown nextjs:nodejs .next
-
-# Avatars, team logos and blog images are written under /data/uploads. Create it
-# for the app user, so a fresh named volume mounted there starts writable.
-RUN mkdir -p /data/uploads/blog && chown -R nextjs:nodejs /data
 
 # Copy standalone build
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
