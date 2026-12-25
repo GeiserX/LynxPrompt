@@ -2,13 +2,22 @@
 
 export type Line = { type: "same" | "add" | "del"; text: string; old?: number; new?: number };
 export type Hunk = Line[];
-export type Diff = { hunks: Hunk[]; added: number; removed: number; /** The texts differ too much to compare line by line. */ whole: boolean };
+export type Diff = {
+  hunks: Hunk[]; added: number; removed: number;
+  /** The texts differ too much to compare line by line. */
+  whole: boolean;
+  /** Lines with the same text and another end: `\n` here, `\r\n` there. */
+  ends: number;
+  /** Which side has no line end after its last line, when only one has none. */
+  open: "old" | "new" | null;
+};
 
 const MOST_EDITS = 2_000;
 const CONTEXT = 3;
 
-/** Lines without their ends. A change of line ends only is seen by `sameLines` of the caller. */
-const linesOf = (text: string) => (text === "" ? [] : text.replace(/\r?\n$/, "").split(/\r?\n/));
+/** Lines without their ends, which `diff` compares apart from the text. */
+const linesOf = (text: string) => (text === "" ? [] : text.replace(/\n$/, "").split("\n").map((line, i, all) => (line.endsWith("\r") && (i < all.length - 1 || text.endsWith("\n")) ? line.slice(0, -1) : line)));
+const windowsLines = (text: string) => text.replace(/\n$/, "").split("\n").map((line) => line.endsWith("\r"));
 
 /** The steps from `a` to `b`, or null when more than MOST_EDITS are needed. */
 function steps(a: string[], b: string[]): Line["type"][] | null {
@@ -57,8 +66,10 @@ export function diff(before: string, after: string): Diff {
     ...Array<"same">(start).fill("same"), ...(found ?? [...midA.map(() => "del" as const), ...midB.map(() => "add" as const)]), ...Array<"same">(end).fill("same"),
   ];
   let [i, j] = [0, 0];
+  const [endsA, endsB] = [windowsLines(before), windowsLines(after)];
+  let ends = 0;
   const lines = all.map((type): Line =>
-    type === "same" ? { type, text: b[j], old: ++i, new: ++j } : type === "del" ? { type, text: a[i], old: ++i } : { type, text: b[j], new: ++j }
+    type === "same" ? (ends += Number(endsA[i] !== endsB[j]), { type, text: b[j], old: ++i, new: ++j }) : type === "del" ? { type, text: a[i], old: ++i } : { type, text: b[j], new: ++j }
   );
 
   const hunks: Hunk[] = [];
@@ -73,5 +84,6 @@ export function diff(before: string, after: string): Diff {
     // The lines after it, unless another change comes first
     for (let n = at + 1; n <= at + CONTEXT && n < lines.length && lines[n].type === "same"; n++) { hunk.push(lines[n]); last = n; }
   });
-  return { hunks, added: all.filter((t) => t === "add").length, removed: all.filter((t) => t === "del").length, whole: found === null };
+  const [endA, endB] = [before, after].map((text) => text === "" || text.endsWith("\n"));
+  return { hunks, ends, open: endA === endB ? null : endA ? "new" : "old", added: all.filter((t) => t === "add").length, removed: all.filter((t) => t === "del").length, whole: found === null };
 }

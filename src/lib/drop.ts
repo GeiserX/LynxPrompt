@@ -1,7 +1,7 @@
 import { asText } from "../../packages/core/src/kinds";
 import { isJunk, type FileContent } from "../../packages/core/src/paths";
 import { Refused } from "../../packages/core/src/refused";
-import { MOST_BYTES, MOST_ENTRIES, openZip } from "./zip";
+import { checkDepth, MOST_ENTRIES, openZip, room, take } from "./zip";
 
 /** What came in, and the names of what was not even read. */
 export type Dropped = { files: FileContent[]; skipped: string[] };
@@ -13,26 +13,42 @@ type Loose = { path: string; file: File };
 const closed = (path: string) => isJunk(path) || path.split("/").includes("node_modules");
 const isZip = (name: string) => /\.(zip|skill)$/i.test(name);
 
-function atMost(limit: "entries" | "bytes", max: number, actual: number): void {
-  if (actual > max) throw new Refused("limit_exceeded", { limit, max, actual });
-}
+/** Everything that a walk through folders looks at, also what it leaves out. */
+const MOST_VISITS = 2 * MOST_ENTRIES;
+
+/** A browser does not say which files are executable. */
+const isScript = (data: Uint8Array) => data[0] === 0x23 && data[1] === 0x21 && asText(data) !== null;
 
 async function read(loose: Loose[], skipped: string[]): Promise<Dropped> {
-  atMost("entries", MOST_ENTRIES, loose.length);
-  atMost("bytes", MOST_BYTES, loose.reduce((sum, { file }) => sum + file.size, 0));
+  // Before anything is read into memory
+  take(room(), loose.length, loose.reduce((sum, { file }) => sum + file.size, 0));
+  const left = room();
   const files: FileContent[] = [];
   for (const { path, file } of loose) {
+    checkDepth(path);
+    const zip = !path.includes("/") && isZip(path);
+    if (!zip) take(left, 1, file.size);
     const data = new Uint8Array(await file.arrayBuffer());
-    if (!path.includes("/") && isZip(path)) {
+    if (zip) {
       // Several things at once: each zip becomes a folder with its name
       const folder = loose.length > 1 ? `${path.replace(/\.\w+$/, "")}/` : "";
-      files.push(...(await openZip(data)).map((f) => ({ ...f, path: folder + f.path })));
-    } else {
-      // A browser does not say which files are executable
-      files.push({ path, data, executable: data[0] === 0x23 && data[1] === 0x21 && asText(data) !== null });
-    }
+      files.push(...(await openZip(data, left)).map((f) => ({ ...f, path: folder + f.path })));
+    } else files.push({ path, data, executable: isScript(data) });
   }
   return { files, skipped };
+}
+
+/** Files for an item that is open already: each one as it is, a zip too. */
+export async function readUpload(list: Iterable<File>): Promise<Dropped> {
+  const all = [...list];
+  const own = all.filter((file) => !isJunk(file.name));
+  take(room(), own.length, own.reduce((sum, file) => sum + file.size, 0));
+  const files: FileContent[] = [];
+  for (const file of own) {
+    const data = new Uint8Array(await file.arrayBuffer());
+    files.push({ path: file.name.normalize("NFC"), data, executable: isScript(data) });
+  }
+  return { files, skipped: all.filter((file) => isJunk(file.name)).map((file) => file.name) };
 }
 
 /** The files of a file picker. With a folder, each one has its path. */
@@ -55,11 +71,14 @@ function topOf(paths: string[]): string[] {
 export async function readEntries(entries: FileSystemEntry[]): Promise<Dropped> {
   const loose: Loose[] = [];
   const skipped: string[] = [];
+  let visits = 0;
   const walk = async (entry: FileSystemEntry, path: string): Promise<void> => {
+    if (++visits > MOST_VISITS) throw new Refused("limit_exceeded", { limit: "folders", max: MOST_VISITS, actual: visits });
+    checkDepth(path);
     if (closed(path)) return void skipped.push(path);
     if (entry.isFile) {
       loose.push({ path, file: await new Promise<File>((done, failed) => (entry as FileSystemFileEntry).file(done, failed)) });
-      return atMost("entries", MOST_ENTRIES, loose.length);
+      return take(room(), loose.length, 0);
     }
     const reader = (entry as FileSystemDirectoryEntry).createReader();
     for (;;) {

@@ -9,6 +9,24 @@ import { Refused } from "../../packages/core/src/refused";
 /** What one drop may hold: a folder of many skills is larger than one item. */
 export const MOST_ENTRIES = 5_000;
 export const MOST_BYTES = 50_000_000;
+export const MOST_DEPTH = 64;
+
+/** What a drop may still bring. All its files and zips draw on one of these. */
+export type Room = { entries: number; bytes: number };
+export const room = (): Room => ({ entries: MOST_ENTRIES, bytes: MOST_BYTES });
+export function take(left: Room, entries: number, bytes: number): void {
+  if (entries > left.entries) throw new Refused("limit_exceeded", { limit: "entries", max: MOST_ENTRIES, actual: MOST_ENTRIES - left.entries + entries });
+  if (bytes > left.bytes) throw new Refused("limit_exceeded", { limit: "bytes", max: MOST_BYTES, actual: MOST_BYTES - left.bytes + bytes });
+  left.entries -= entries;
+  left.bytes -= bytes;
+}
+/** Folders in folders cost time everywhere, and no item needs so many. */
+export function checkDepth(path: string): void {
+  let depth = 0;
+  for (let at = path.indexOf("/"); at >= 0; at = path.indexOf("/", at + 1)) {
+    if (++depth > MOST_DEPTH) throw new Refused("limit_exceeded", { limit: "depth", max: MOST_DEPTH, actual: depth });
+  }
+}
 
 const [LOCAL, CENTRAL, END, END64, LOCATOR64, ONES] = [0x04034b50, 0x02014b50, 0x06054b50, 0x06064b50, 0x07064b50, 0xffffffff];
 const refuse = (rule: string, path?: string) => new Refused("archive_refused", path === undefined ? { rule } : { rule, path });
@@ -46,7 +64,7 @@ async function inflate(packed: Uint8Array, size: number, path: string): Promise<
 }
 
 /** The files of a zip with their paths as they stand there. Folders are left out. */
-export async function openZip(zip: Uint8Array): Promise<FileContent[]> {
+export async function openZip(zip: Uint8Array, left = room()): Promise<FileContent[]> {
   const view = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
   const u16 = (at: number) => view.getUint16(at, true);
   const u32 = (at: number) => view.getUint32(at, true);
@@ -63,11 +81,10 @@ export async function openZip(zip: Uint8Array): Promise<FileContent[]> {
     if (record !== end - 76 || u32(record) !== END64) throw refuse("not_a_zip");
     [count, at] = [u64(record + 32), u64(record + 48)];
   } else if (u16(end + 4) || u16(end + 6) || u16(end + 8) !== count) throw refuse("not_a_zip");
-  if (count > MOST_ENTRIES) throw new Refused("limit_exceeded", { limit: "entries", max: MOST_ENTRIES, actual: count });
+  take(left, count, 0);
 
   const files: FileContent[] = [];
   const seen = new Set<string>();
-  let left = MOST_BYTES;
   for (let i = 0; i < count; i++) {
     if (at + 46 > end || u32(at) !== CENTRAL) throw refuse("not_a_zip");
     const [flags, method, crc, nameLength, mode] = [u16(at + 8), u16(at + 10), u32(at + 16), u16(at + 28), u16(at + 40)];
@@ -97,13 +114,13 @@ export async function openZip(zip: Uint8Array): Promise<FileContent[]> {
     if (method !== 0 && method !== 8) throw refuse("unsupported_method", shown);
     if (seen.has(path)) throw refuse("duplicate_entry", shown);
     seen.add(path);
+    checkDepth(path);
     if (path.endsWith("/")) continue;
 
     if (start + 30 > zip.length || u32(start) !== LOCAL) throw refuse("broken", shown);
     const from = start + 30 + u16(start + 26) + u16(start + 28);
     if (from + packed > zip.length) throw refuse("broken", shown);
-    if (size > left) throw new Refused("limit_exceeded", { limit: "bytes", max: MOST_BYTES, actual: MOST_BYTES - left + size });
-    left -= size;
+    take(left, 0, size);
     const bytes = zip.subarray(from, from + packed);
     const data = method === 0 ? bytes.slice() : await inflate(bytes, size, shown);
     if (data.length !== size) throw refuse("size_mismatch", shown);
