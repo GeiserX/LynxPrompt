@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { randomBytes } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import contract from "../../spec/database.json";
 import findings from "../../spec/findings.json";
@@ -8,7 +9,7 @@ import { reviewOf } from "@/server/findings";
 import { handle } from "@/server/api/handler";
 import { grantFirstAdmin, useRuntime, type Runtime } from "@/server/runtime";
 import { base, dropDatabases } from "./databases";
-import { call, checkSchema, collection, endWorld, file, item, person, publicNow, request, signIn, skill, token, world, type Answer, type As, type Person } from "./world";
+import { call, checkSchema, collection, endWorld, file, item, person, publicNow, request, signIn, skill, token, until, world, type Answer, type As, type Person } from "./world";
 
 const contents = (zip: Buffer) => Object.fromEntries(openZip(zip, Infinity).map((e) => [e.shown, e.unpack(10_000_000)!.toString("utf8")]));
 
@@ -340,7 +341,12 @@ describe.runIf(base)("the library", () => {
       await expect(response.arrayBuffer()).rejects.toBeTruthy();
       expect(log.mock.calls.flat().join()).toContain("export broke off SealError Version.archive");
       log.mockRestore();
-      await vi.waitFor(async () => expect((await handle(request(as, "GET", "/me/export"))).status).toBe(200));
+      const next = await vi.waitFor(async () => {
+        const again = await handle(request(as, "GET", "/me/export"));
+        expect(again.status).toBe(200);
+        return again;
+      });
+      await next.body!.cancel();
     });
 
     it("runs one export of an account at a time, and ends one that nobody reads", async () => {
@@ -354,6 +360,55 @@ describe.runIf(base)("the library", () => {
         await next.arrayBuffer();
       });
       log.mockRestore();
+    });
+
+    it("writes the versions of an item one by one", async () => {
+      const place = await collection(rt, owner.id);
+      const made = await item(as, place, writeZip([file("a.md", "0")]), "instructions");
+      for (let i = 1; i <= 20; i++) await call(as, "POST", `/items/${made.id}/versions`, { meta: { baseVersion: i, baseCollectionId: place, note: `${i} \u2028 "x"` }, archive: writeZip([file("a.md", `${i}`)]) });
+      const written = vi.spyOn(JSON, "stringify");
+      const { bytes } = await call(as, "GET", "/me/export");
+      const longest = Math.max(...written.mock.results.map((r) => r.value?.length ?? 0));
+      written.mockRestore();
+      const text = contents(bytes)[`items/${made.id}/item.json`];
+      expect(longest).toBeLessThan(text.length / 5);
+      const one = JSON.parse(text);
+      checkSchema("ExportItem", one);
+      expect(one.versions.map((v: any) => [v.number, v.note])).toEqual(Array.from({ length: 21 }, (_, i) => [i + 1, i ? `${i} \u2028 "x"` : null]));
+      expect(text).toBe(`${JSON.stringify(one, null, 2)}\n`);
+    });
+
+    it("ends an export that nobody reads, and not one that is read slowly", async () => {
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      await item(as, owner.personal, skill("tidy-notes", file("a.bin", randomBytes(300_000))));
+      const busy = () => rt.pool.totalCount - rt.pool.idleCount;
+      await until(() => busy() === 0);
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        const wait = async (ms: number) => { await new Promise((done) => setImmediate(done)); vi.advanceTimersByTime(ms); };
+        const reader = (await handle(request(as, "GET", "/me/export"))).body!.getReader();
+        const parts: Uint8Array[] = [];
+        for (let part; !(part = await reader.read()).done; await wait(29_000)) parts.push(part.value!);
+        expect(Object.keys(contents(Buffer.concat(parts))).some((p) => p.endsWith("/a.bin"))).toBe(true);
+        expect(Math.max(...parts.map((p) => p.length))).toBeLessThanOrEqual(65_536);
+
+        const timers = vi.spyOn(globalThis, "setTimeout");
+        const left = await handle(request(as, "GET", "/me/export"));
+        // Its first piece waits for a reader
+        await until(() => timers.mock.calls.some(([, ms]) => ms === 30_000));
+        timers.mockRestore();
+        await wait(29_999);
+        expect((await call(as, "GET", "/me/export")).error).toBe("rate_limited");
+        await wait(1);
+        await until(() => busy() === 0);
+        const next = await handle(request(as, "GET", "/me/export"));
+        expect(next.status).toBe(200);
+        await next.arrayBuffer();
+        await expect(left.arrayBuffer()).rejects.toThrow("nobody reads");
+      } finally {
+        vi.useRealTimers();
+        log.mockRestore();
+      }
     });
 
     it("sees one moment in an export", async () => {

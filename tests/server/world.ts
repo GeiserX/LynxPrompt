@@ -58,6 +58,15 @@ export async function endWorld(rt: Runtime | undefined): Promise<void> {
   await rt?.pool.end();
 }
 
+const realTimeout = setTimeout;
+/** Waits in real time, also when a test holds the clock. `vi.waitFor` would move that one. */
+export async function until(done: () => boolean): Promise<void> {
+  for (const from = performance.now(); !done(); ) {
+    if (performance.now() - from > 5000) throw new Error(`never came true: ${done}`);
+    await new Promise((next) => realTimeout(next, 5));
+  }
+}
+
 // ---- who asks
 
 export type As = { cookie?: string; bearer?: string };

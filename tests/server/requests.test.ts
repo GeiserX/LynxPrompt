@@ -11,7 +11,7 @@ import { OPERATIONS } from "@/server/api/operations";
 import { forgetRates } from "@/server/rate";
 import { useRuntime, type Runtime } from "@/server/runtime";
 import { base, dropDatabases } from "./databases";
-import { api, call, checked, collection, endWorld, file, item, operations, ORIGIN, person, request, skill, token, world, type Answer, type Person } from "./world";
+import { api, call, checked, collection, endWorld, file, item, operations, ORIGIN, person, request, skill, token, until, world, type Answer, type Person } from "./world";
 
 // What the server says about the form of a request, for every operation and
 // every field of openapi.yaml.
@@ -287,10 +287,6 @@ describe.runIf(base)("the form of a request", () => {
       return () => vi.useRealTimers();
     });
     const soon = () => new Promise((done) => setImmediate(done));
-    async function until(done: () => boolean) {
-      for (let i = 0; i < 20_000 && !done(); i++) await soon();
-      expect(done()).toBe(true);
-    }
 
     it.each([["jsonRequestBytes", json], ["requestBytes", upload]] as const)("is read up to %s, and a little more is dropped", async (limit, ask) => {
       const { seen, body } = endless(Infinity);

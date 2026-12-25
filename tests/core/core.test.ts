@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { randomBytes } from "node:crypto";
+import { Readable } from "node:stream";
 import { describe, expect, it } from "vitest";
 import {
   byBytes, checkKind, decodeUtf8, editFiles, frontmatter, isJunk, kindRule, LIMITS, manifestOf, manifestText, mayInstall, openZip, pathRule, readManifest, readZip, Refused, setProblems, writeZip, ZipWriter,
@@ -138,6 +140,32 @@ describe("archive.json", () => {
     const zip = (wrongCrc: boolean) => buildZip({ entries: [{ name: "docs/", mode: "40755", wrongCrc }, { name: "docs/a.md", text: "a" }] });
     expect(result(() => readZip(zip(false), "edit")).error).toBeUndefined();
     expect(result(() => readZip(zip(true), "edit"))).toMatchObject({ details: { rule: "broken", path: "docs/" } });
+  });
+
+  it("keeps little more of an entry than its record", () => {
+    const zip = new ZipWriter();
+    for (let i = 0; i < 10_100; i++) zip.file(file(`f${i}`, "x"));
+    const pieces = zip.endPieces();
+    const kept = [...new Set(pieces.map((p) => p.buffer))].reduce((sum, b) => sum + b.byteLength, 0);
+    expect(Buffer.concat(pieces).length).toBeGreaterThan(500_000);
+    // Each record in its own small buffer would keep 80 MB
+    expect(kept).toBeLessThan(5_000_000);
+  });
+
+  it("writes a file that comes in pieces, next to whole ones", async () => {
+    const zip = new ZipWriter();
+    const pieces = [Buffer.from("a".repeat(100_000)), Buffer.alloc(0), randomBytes(200_000), Buffer.from("end")];
+    const parts = [zip.file(file("first", "1"))];
+    for (const [path, list] of [["dir/\u00e9.bin", pieces], ["empty", []]] as const) {
+      for await (const part of zip.stream(path, Readable.from(list))) parts.push(part);
+    }
+    parts.push(zip.file(file("last.sh", "2", true)), zip.end());
+    const files = Object.fromEntries(openZip(Buffer.concat(parts)).map((e) => [e.shown, e.unpack(1_000_000)!]));
+    expect(Object.keys(files)).toEqual(["first", "dir/\u00e9.bin", "empty", "last.sh"]);
+    expect(files["dir/\u00e9.bin"].equals(Buffer.concat(pieces))).toBe(true);
+    expect([files.empty.length, String(files.first), String(files["last.sh"])]).toEqual([0, "1", "2"]);
+    const failing = zip.stream("x", (async function* () { yield Buffer.from("a"); throw new Error("from the source"); })());
+    await expect((async () => { for await (const _ of failing); })()).rejects.toThrow("from the source");
   });
 
   it("uses ZIP64 for more entries than a classic zip can count", () => {

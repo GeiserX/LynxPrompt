@@ -1,4 +1,5 @@
-import { crc32, deflateRawSync, inflateRawSync } from "node:zlib";
+import { pipeline } from "node:stream";
+import { crc32, createDeflateRaw, deflateRawSync, inflateRawSync } from "node:zlib";
 import { LIMITS, type Limit } from "./limits";
 import { byBytes, checkSet, decodeUtf8, isJunk, pathRule, type FileContent, type PathProblem } from "./paths";
 import { Refused } from "./refused";
@@ -247,48 +248,91 @@ const u64 = (n: number) => { const b = Buffer.alloc(8); b.writeBigUInt64LE(BigIn
 
 /**
  * Makes a zip piece by piece, for one that is too large to hold in memory:
- * `file` and `end` return the bytes that come next. ZIP64 when it is needed.
- * The caller answers for the paths.
+ * `file`, `stream` and `end` return the bytes that come next. ZIP64 when it is
+ * needed. The caller answers for the paths.
  */
 export class ZipWriter {
-  private directory: Buffer[] = [];
+  /** 200 records in each, in a buffer of exactly their size. A small `Buffer` keeps a whole page of the pool of Node alive. */
+  private directory: Uint8Array[] = [];
+  private records: Buffer[] = [];
+  private count = 0;
+  private length = 0;
   private at = 0;
+
+  private add(at: number, name: Buffer, head: Buffer, executable: boolean): void {
+    const wide = at >= ONES;
+    const extra = wide ? Buffer.concat([u16(1), u16(8), u64(at)]) : Buffer.alloc(0);
+    const record = Buffer.concat([
+      u32(CENTRAL), u16(0x314), head, u16(extra.length), u16(0), u16(0), u16(0),
+      u32(((executable ? 0o100755 : 0o100644) << 16) >>> 0), u32(wide ? ONES : at), name, extra,
+    ]);
+    this.count++;
+    this.length += record.length;
+    this.records.push(record);
+    if (this.records.length < 200) return;
+    this.directory.push(new Uint8Array(Buffer.concat(this.records)));
+    this.records = [];
+  }
 
   file({ path, data, executable }: FileContent): Buffer {
     const name = Buffer.from(path, "utf8");
     const deflated = deflateRawSync(data);
     const [method, packed] = deflated.length < data.length ? [8, deflated] : [0, data];
-    // Version, UTF-8 names, method, 1980-01-01 00:00
-    const head = Buffer.concat([
-      u16(20), u16(0x800), u16(method), u16(0), u16(0x21), u32(crc32(data)), u32(packed.length), u32(data.length), u16(name.length),
-    ]);
-    const wide = this.at >= ONES;
-    const extra = wide ? Buffer.concat([u16(1), u16(8), u64(this.at)]) : Buffer.alloc(0);
-    this.directory.push(Buffer.concat([
-      u32(CENTRAL), u16(0x314), head, u16(extra.length), u16(0), u16(0), u16(0),
-      u32(((executable ? 0o100755 : 0o100644) << 16) >>> 0), u32(wide ? ONES : this.at), name, extra,
-    ]));
+    const head = headOf(name, 0x800, method, crc32(data), packed.length, data.length);
+    this.add(this.at, name, head, executable);
     const local = Buffer.concat([u32(LOCAL), head, u16(0), name, packed]);
     this.at += local.length;
     return local;
   }
 
-  end(): Buffer {
-    const directory = Buffer.concat(this.directory);
-    const count = this.directory.length;
-    const wide = count >= 0xffff || this.at >= ONES || directory.length >= ONES;
+  /** The same for a file that comes in pieces, of less than 4 GB. Take all of it before the next file. */
+  async *stream(path: string, pieces: AsyncIterable<Uint8Array>): AsyncGenerator<Buffer> {
+    const [name, start] = [Buffer.from(path, "utf8"), this.at];
+    let [crc, packed, size] = [0, 0, 0];
+    const next = (bytes: Buffer) => { this.at += bytes.length; return bytes; };
+    // The sizes are not known yet, so they stand behind the data
+    yield next(Buffer.concat([u32(LOCAL), headOf(name, 0x808, 8, 0, 0, 0), u16(0), name]));
+    const deflate = createDeflateRaw();
+    const measured = async function* () {
+      for await (const piece of pieces) {
+        crc = crc32(piece, crc);
+        size += piece.length;
+        yield piece;
+      }
+    };
+    // What fails in here also ends the loop below
+    pipeline(measured, deflate, () => {});
+    for await (const bytes of deflate as AsyncIterable<Buffer>) {
+      packed += bytes.length;
+      yield next(bytes);
+    }
+    this.add(start, name, headOf(name, 0x808, 8, crc, packed, size), false);
+    yield next(Buffer.concat([DESCRIPTOR, crc, packed, size].map(u32)));
+  }
+
+  /** `end` in several buffers, for a directory that is large itself. */
+  endPieces(): Uint8Array[] {
+    const wide = this.count >= 0xffff || this.at >= ONES || this.length >= ONES;
     const end64 = wide
       ? [
-          u32(END64), u64(44), u16(45), u16(45), u32(0), u32(0), u64(count), u64(count), u64(directory.length), u64(this.at),
-          u32(LOCATOR64), u32(0), u64(this.at + directory.length), u32(1),
+          u32(END64), u64(44), u16(45), u16(45), u32(0), u32(0), u64(this.count), u64(this.count), u64(this.length), u64(this.at),
+          u32(LOCATOR64), u32(0), u64(this.at + this.length), u32(1),
         ]
       : [];
-    return Buffer.concat([
-      directory, ...end64, u32(END), u16(0), u16(0), u16(wide ? 0xffff : count), u16(wide ? 0xffff : count),
-      u32(wide ? ONES : directory.length), u32(wide ? ONES : this.at), u16(0),
+    const end = Buffer.concat([
+      ...end64, u32(END), u16(0), u16(0), u16(wide ? 0xffff : this.count), u16(wide ? 0xffff : this.count),
+      u32(wide ? ONES : this.length), u32(wide ? ONES : this.at), u16(0),
     ]);
+    return [...this.directory, ...this.records, end];
+  }
+  end(): Buffer {
+    return Buffer.concat(this.endPieces());
   }
 }
+
+/** What both headers of an entry share: version, flags, method, 1980-01-01 00:00, sums and the length of the name. */
+const headOf = (name: Buffer, flags: number, method: number, crc: number, packed: number, size: number) =>
+  Buffer.concat([u16(20), u16(flags), u16(method), u16(0), u16(0x21), u32(crc), u32(packed), u32(size), u16(name.length)]);
 
 /** The zip that the server stores and sends: manifest order, fixed dates, no folders. */
 export function writeZip(files: FileContent[]): Buffer {

@@ -7,9 +7,13 @@ import { logError } from "./log";
 import type { Runtime } from "./runtime";
 
 // An export keeps one connection and one snapshot open while the client reads.
-// So an account has one at a time, the server a few, and none lasts for ever.
+// So an account has one at a time, the server a few, none lasts for ever, and
+// one that nobody reads ends soon.
 const MOST = 3;
 const LONGEST_MS = 15 * 60_000;
+const STALLED_MS = 30_000;
+/** What a client takes in one go, so a slow line is not one that stands still. */
+const PIECE = 64 * 1024;
 const running = new Set<string>();
 
 /** One streamed zip. When something fails on the way it breaks off before the end record. */
@@ -21,12 +25,25 @@ export function exportMe(rt: Runtime, who: Who, versions: "all" | "current"): Re
 
   const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
   const out = writable.getWriter();
+  // To abort a stream does not end a write that waits for the client, so each one also waits for this
+  let over: Error | undefined;
+  let giveUp = (_: Error) => {};
+  const stop = (error: Error) => giveUp((over = error));
+  /** Waits until the client has taken it, so one version is in memory at a time. */
+  async function send(data: Uint8Array): Promise<void> {
+    for (let at = 0; at < data.length; at += PIECE) {
+      if (over) throw over;
+      const timer = setTimeout(stop, STALLED_MS, new Error("nobody reads the export"));
+      await new Promise<void>((done, fail) => {
+        giveUp = fail;
+        out.write(data.subarray(at, at + PIECE)).then(done, fail);
+      }).finally(() => clearTimeout(timer));
+    }
+  }
   const zip = new ZipWriter();
-  // Waits until the client has taken it, so one version is in memory at a time
-  const put = (path: string, data: Uint8Array, executable = false) => out.write(zip.file({ path, data, executable }));
-  const json = (path: string, value: unknown) => put(path, Buffer.from(`${JSON.stringify(value, null, 2)}\n`));
+  const json = (path: string, value: unknown) => send(zip.file({ path, data: Buffer.from(`${JSON.stringify(value, null, 2)}\n`), executable: false }));
 
-  const timer = setTimeout(() => void out.abort(new Error("the export took too long")).catch(() => {}), LONGEST_MS);
+  const timer = setTimeout(stop, LONGEST_MS, new Error("the export took too long"));
   const work = rt.db.$transaction(
     async (db) => {
       const { id, name, email, emailVerified, role, canPublish, termsAcceptedAt, termsVersion, privacyAcceptedAt, privacyVersion, lastLoginAt, createdAt, updatedAt } =
@@ -38,9 +55,9 @@ export function exportMe(rt: Runtime, who: Who, versions: "all" | "current"): Re
       const items = await db.item.findMany({ where: { collection: { userId } }, select: { id: true }, orderBy: { id: "asc" } });
       for (const { id: itemId } of items) {
         const { item, stored } = await exportedItem(rt, db, itemId, versions);
-        await json(`items/${itemId}/item.json`, item);
+        for await (const bytes of zip.stream(`items/${itemId}/item.json`, item)) await send(bytes);
         for (const version of stored) {
-          for (const file of await filesOf(rt, db, version)) await put(`items/${itemId}/versions/${version.number}/${file.path}`, file.data, file.executable);
+          for (const file of await filesOf(rt, db, version)) await send(zip.file({ ...file, path: `items/${itemId}/versions/${version.number}/${file.path}` }));
         }
       }
     },
@@ -48,12 +65,13 @@ export function exportMe(rt: Runtime, who: Who, versions: "all" | "current"): Re
   );
   void work
     .then(async () => {
-      await out.write(zip.end());
+      for (const bytes of zip.endPieces()) await send(bytes);
       await out.close();
     })
     .catch((error) => {
       logError("export broke off", error);
-      return out.abort(error).catch(() => {});
+      // Ends only when the client comes back, so nothing waits for it
+      void out.abort(error).catch(() => {});
     })
     .finally(() => {
       clearTimeout(timer);

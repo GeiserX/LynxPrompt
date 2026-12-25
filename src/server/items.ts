@@ -406,16 +406,26 @@ export async function deleteVersion(rt: Runtime, who: Who, itemId: string, numbe
   });
 }
 
-/** For the export: `item.json`, and which versions follow it. */
+/** For the export: `item.json` in pieces, and which versions follow it. The versions come one by one, because all together can be longer than memory. */
 export async function exportedItem(rt: Runtime, db: Db, itemId: string, which: "all" | "current") {
   const [row] = await rowsOf(db, [itemId]);
   const stored = await db.version.findMany({
-    where: { itemId, ...(which === "current" ? { number: row.currentVersion } : {}) }, omit: { archive: true }, orderBy: { number: "asc" },
+    where: { itemId, ...(which === "current" ? { number: row.currentVersion } : {}) }, select: { id: true, number: true, size: true }, orderBy: { number: "asc" },
   });
-  const versions = stored.map((v) => ({
-    id: v.id, number: v.number, createdAt: v.createdAt,
-    note: v.note && open(rt.keys, "Version.note", v.id, v.note).toString("utf8"),
-    manifest: readManifest(open(rt.keys, "Version.manifest", v.id, v.manifest).toString("utf8")),
-  }));
-  return { item: { ...publicSummary(row), repositoryPath: openPath(rt, row), versions }, stored };
+  async function* item(): AsyncGenerator<Buffer> {
+    // Up to the bracket that opens the list
+    yield Buffer.from(JSON.stringify({ ...publicSummary(row), repositoryPath: openPath(rt, row), versions: [] }, null, 2).slice(0, -"]\n}".length));
+    for (const [i, { id }] of stored.entries()) {
+      const v = await db.version.findUniqueOrThrow({ where: { id }, omit: { archive: true } });
+      const version = {
+        id, number: v.number, createdAt: v.createdAt,
+        note: v.note && open(rt.keys, "Version.note", id, v.note).toString("utf8"),
+        // Its rules held when it was sealed. To check them again takes too long for thousands of versions with deep folders
+        manifest: JSON.parse(open(rt.keys, "Version.manifest", id, v.manifest).toString("utf8")) as Manifest,
+      };
+      yield Buffer.from(`${i ? "," : ""}\n${JSON.stringify(version, null, 2)}`.replaceAll("\n", "\n    "));
+    }
+    yield Buffer.from("\n  ]\n}\n");
+  }
+  return { item: item(), stored };
 }
