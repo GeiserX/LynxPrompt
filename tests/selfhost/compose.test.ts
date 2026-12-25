@@ -54,7 +54,7 @@ describe.runIf(process.env.IMAGE)("a fresh installation with Docker Compose", ()
   });
 
   it("runs without rights, and keeps temporary files on a disk", () => {
-    const said = operator.do(`docker compose exec -T lynxprompt sh -c 'id -u; ! touch /app/x 2>/dev/null && echo closed; grep CapEff /proc/1/status; grep NoNewPrivs /proc/1/status; touch /data/tmp/x && rm /data/tmp/x && grep " /data/tmp " /proc/mounts'`);
+    const said = operator.do(`docker compose exec -T lynxprompt sh -c 'id -u; ! touch /data/x 2>/dev/null && echo closed; grep CapEff /proc/1/status; grep NoNewPrivs /proc/1/status; touch /data/tmp/x && rm /data/tmp/x && grep " /data/tmp " /proc/mounts'`);
     expect(said).toMatch(/^1001\nclosed\nCapEff:\s+0+\nNoNewPrivs:\s+1\n(?!tmpfs)\S+ \/data\/tmp /);
     expect(operator.do("docker compose port postgres 5432 2>&1 || true; docker compose ps --format '{{.Service}} {{.Ports}}'")).not.toMatch(/:\d+->5432/);
     // The network of the database leads nowhere
@@ -138,7 +138,7 @@ async function old(operator: Operator, compose: string, env: string, edit: (text
   expect(response.status).toBe(200);
   operator.write(`lynxprompt/${compose}`, edit(await response.text()));
   operator.write("lynxprompt/.env", `NEXTAUTH_SECRET=made-up-secret-of-4x\n${env}`);
-  const run4 = (command: string) => operator.do(`docker compose -f lynxprompt/${compose} ${command}`).trim();
+  const run4 = (command: string) => operator.do(`docker compose -f "${operator.home}/lynxprompt/${compose}" ${command}`).trim();
   run4("up -d --wait");
   await until("4.x answers", async () => (await health()) === 200);
   const host = (service: string) => run("docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", run4(`ps -q ${service}`)).trim();

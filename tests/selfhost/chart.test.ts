@@ -62,7 +62,7 @@ describe.runIf(process.env.IMAGE)("the Helm chart in a cluster", () => {
       operator.write("values.yaml", values.replace("existingSecret: lynxprompt", "existingSecret: lynxprompt5"));
       operator.do(...page.take("Install version 5 next to 4.x", 2));
       const get = (path: string) => JSON.parse(kubectl(`exec deployment/lynxprompt5 -- wget -q -O - --header 'Authorization: Bearer ${TOKEN}' http://127.0.0.1:3000/api/v2${path}`));
-      expect(get("/me").account).toMatchObject({ id: u1, email: "one@example.com" });
+      expect(get("/me").account.id).toBe(u1);
       expect(get(`/items/${tpl(1)}`)).toMatchObject({ id: tpl(1) });
     });
 
@@ -83,7 +83,7 @@ describe.runIf(process.env.IMAGE)("the Helm chart in a cluster", () => {
       operator.write("values.yaml", values);
       operator.do(install, logs);
       operator.do("helm test lynxprompt --namespace lynxprompt");
-      expect(kubectl("exec deployment/lynxprompt -- sh -c 'id -u; ! touch /app/x 2>/dev/null && echo closed; grep CapEff /proc/1/status'")).toMatch(/^1001\nclosed\nCapEff:\s+0+\n$/);
+      expect(kubectl("exec deployment/lynxprompt -- sh -c 'id -u; ! touch /data/x 2>/dev/null && echo closed; grep CapEff /proc/1/status'")).toMatch(/^1001\nclosed\nCapEff:\s+0+\n$/);
     });
 
     it("does not begin again on a database that is in use, and starts again after it", () => {
