@@ -36,7 +36,17 @@ export const json = (value: unknown, ci: boolean, whole = false): string => {
 
 /** The options of a command by their names on the command line. `user` is `-g`. `<…>` in a value is for the person to fill in. */
 export type Options = { user?: boolean; what?: string[]; [option: string]: string | string[] | boolean | undefined };
-const quoted = (word: string) => (/^[\w@%+=:,./~-]+$/.test(word) ? word : process.platform === "win32" ? `"${word}"` : `'${word.replaceAll("'", "'\\''")}'`);
+/**
+ * One word for bash, zsh and PowerShell, and mostly for cmd too. PowerShell also
+ * reads the curly quotes as quotes, a comma as a list and an `@` in front as a name.
+ */
+const quoted = (word: string): string => {
+  if (/^(?!@)[\w@%+=:./~-]+$/.test(word)) return word;
+  if (!/["\u201c-\u201e$`\\!]/.test(word)) return `"${word}"`;
+  if (!/['\u2018-\u201b]/.test(word)) return `'${word}'`;
+  // Both kinds of quotes: nothing fits all of them
+  return process.platform === "win32" ? `'${word.replace(/['\u2018-\u201b]/g, "$&$&")}'` : `'${word.replaceAll("'", "'\\''")}'`;
+};
 /** Every command that a message recommends comes from here, so it works as it stands. */
 export const commandText = (name: string, { user, what = [], ...options }: Options = {}): Line => {
   const more = Object.entries(options).flatMap(([key, value]) => (!value ? [] : value === true ? [`--${key}`] : [value].flat().flatMap((v) => [`--${key}`, v])));

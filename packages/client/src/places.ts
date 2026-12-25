@@ -13,6 +13,14 @@ import { commandText, line, listed, type Line, type Options } from "./text";
 
 const userPlace = (platform: NodeJS.Platform): Place => (platform === "win32" ? "user on Windows" : "user");
 
+const isSameFolder = (a: string, b: string | null): boolean => {
+  try {
+    return b !== null && fs.realpathSync.native(a) === fs.realpathSync.native(b);
+  } catch {
+    return false;
+  }
+};
+
 /** A project, or the home folder with `-g`. */
 export class Workspace {
   private constructor(readonly place: Place, readonly root: Root, readonly folder: string, readonly home: string | null, private readonly cwd: string) {}
@@ -24,25 +32,19 @@ export class Workspace {
       if (!home) throw new Problem("no_folder", line`No home folder was found, so there is no place for -g.`);
       return new Workspace(userPlace(platform), Root.user(home, platform === "win32" ? env.APPDATA : undefined), home, home, cwd);
     }
-    const same = (a: string, b: string | null) => {
-      try {
-        return b !== null && fs.realpathSync.native(a) === fs.realpathSync.native(b);
-      } catch {
-        return false;
-      }
-    };
     let folder = resolve(cwd);
-    for (let at = folder; !same(at, home); at = dirname(at)) {
+    for (let at = folder; !isSameFolder(at, home); at = dirname(at)) {
       if (fs.existsSync(join(at, ".lynxprompt")) || fs.existsSync(join(at, ".git"))) {
         folder = at;
         break;
       }
       if (dirname(at) === at) break;
     }
-    if (same(folder, home)) throw new Problem("no_folder", line`This is your home folder, not a project. Use -g for the files of your own agents, or change to a project.`);
+    if (isSameFolder(folder, home)) throw new Problem("no_folder", line`This is your home folder, not a project. Use -g for the files of your own agents, or change to a project.`);
     return new Workspace("project", Root.project(folder), folder, home, cwd);
   }
 
+  isHome(folder: string): boolean { return this.home !== null && isSameFolder(folder, this.home); }
   get tracking(): string { return `${this.place === "project" ? "" : "~/"}.lynxprompt/items.json`; }
   /** The name of a place for the approvals: the same one whatever way led to the folder. */
   absolute(target: string): string { return this.root.at(target); }
@@ -60,7 +62,7 @@ export class Workspace {
         return dirname(path) === path ? path : join(real(dirname(path)), last(path));
       }
     };
-    const isInside = (path: string) => path !== "" && !path.startsWith("..") && resolve(path) !== path;
+    const isInside = (path: string) => !["", ".."].includes(path) && !path.startsWith(`..${sep}`) && resolve(path) !== path;
     // A link below the folder stays in the path, so it is refused when the path is used. A link on the way to the folder is fine
     const full = base ? resolve(base, typed.slice(prefix!.length)) : resolve(real(this.cwd), typed);
     // %APPDATA% mostly lies below the home folder, and a place in it has only that one name

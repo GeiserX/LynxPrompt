@@ -84,17 +84,15 @@ class Push {
   /** Places that are new here, before the first one is saved: one tracking file has to hold all of them. */
   private fitTogether(what: string[]): void {
     const { ws, entries } = this.work;
-    const fresh = [...new Set(what.map((typed) => this.targetOf(typed)))].filter((t) => ws.root.exists(t) && !entries.some((e) => e.targets.some((x) => samePlace(x, t))));
-    const pathsAt = (target: string): string[] => {
-      try {
-        return ws.root.isFolder(target) ? ws.root.list(target).files.map((f) => `${target}/${f}`) : [target];
-      } catch (error) {
-        // What is wrong with it is said when its turn comes
-        if (error instanceof Problem) return [];
-        throw error;
-      }
-    };
-    this.work.noClash(fresh.map((target) => ({ id: target, paths: pathsAt(target) })));
+    const fresh = new Map<string, string[]>();
+    for (const typed of what) try {
+      const t = this.targetOf(typed);
+      if (ws.root.exists(t) && !entries.some((e) => e.targets.some((x) => samePlace(x, t)))) fresh.set(t, ws.root.isFolder(t) ? ws.root.list(t).files.map((f) => `${t}/${f}`) : [t]);
+    } catch (error) {
+      // What is wrong with it is said when its turn comes
+      if (!(error instanceof Problem)) throw error;
+    }
+    this.work.noClash([...fresh].map(([id, paths]) => ({ id, paths })));
   }
   private targetOf(typed: string): string {
     const target = this.work.ws.target(typed);
@@ -241,6 +239,7 @@ class Push {
 
     const main = send.find((f) => old.has(f.path) && (f.path === "SKILL.md" || item.kind === "agent"));
     const before = main && headOf((await api.version(item.id)).files.find((f) => f.path === main.path) ?? main);
+    if (isSent) await work.maySend(entry.targets, entry, files.map((f) => placeOf(entry.kind, copy.target, f.path)));
     const { item: saved, created } = isSent
       ? await api.save(item.id, { baseVersion: item.version, baseCollectionId: item.collectionId }, { files: send, deleted, ...(options.note !== undefined && { note: options.note }) }, wanted).catch((e) => this.explain(e))
       : { item, created: false };
@@ -325,6 +324,7 @@ class Push {
     await question.settle(work, line`Save it as a new item?`, about, options.yes, about);
     const folder = posix.dirname(target).replace(/^~\/?/, "").replace(/^\.$/, "");
     const placed = kind !== "skill" && mayInstall("project", kind, posix.join(folder, files[0].path)) ? { repositoryPath: folder } : {};
+    await work.maySend(targets, null, files.map((f) => placeOf(kind, target, f.path)));
     let item: Item;
     try {
       item = await api.create({ collectionId: collection.id, kind, ...(kind !== "mcp" && kind !== "instructions" && head.description !== undefined && { description: head.description }), ...placed, ...(options.note !== undefined && { note: options.note }) }, files);

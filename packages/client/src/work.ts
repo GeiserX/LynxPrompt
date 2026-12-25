@@ -1,3 +1,5 @@
+import * as fs from "node:fs";
+import { dirname, join, sep } from "node:path";
 import { manifestOf, pathKey, reviewOf, type FileContent, type Finding, type Kind } from "../../core/src";
 import { Api, type Item, type Summary } from "./api";
 import { beforeOf, leftBehind, type Before, type Removal, type Write } from "./files";
@@ -7,7 +9,7 @@ import { overlap, samePlace, Workspace } from "./places";
 import { isProblem, Problem } from "./problem";
 import type { Approval } from "./settings";
 import { count, line, listed, sizeOf, type Line } from "./text";
-import { clashes, compare, pathsOf, placeOf, readTracking, seen, trackingText, type Entry, type FileState } from "./tracking";
+import { clashes, compare, pathsOf, placeOf, readTracking, seen, TRACKING, trackingText, type Entry, type FileState } from "./tracking";
 
 // What pull, push, status and diff share: one session, one folder, its links
 // and the answers that the person gave before.
@@ -128,20 +130,58 @@ export class Work {
     const holds = (e: Entry | null) => e?.filled?.some((f) => places.some((p) => overlap(f, p)));
     const by = holds(entry) ? entry : this.entries.find(holds);
     if (by) return entry && places.every((p) => entry.targets.includes(p)) ? entry : by;
-    const file = this.ws.place === "project" ? this.ws.root.read(OLD_TRACKING) : null;
-    const old = file && readOldTracking(Buffer.from(file.data).toString("utf8")).map((e) => ({ ...e, target: e.file.replace(/\/SKILL\.md$/, "") }))
-      .find((e) => e.variables && places.some((t) => !entry?.targets.includes(t) && samePlace(e.target, t)));
+    const old = this.oldFilled(entry).find((e) => places.some((t) => samePlace(e.target, t)));
     return old ? { id: newIdOf(old.id), targets: [old.target] } : null;
   }
-  /** Stops before anything from the places is sent, or becomes the base of what is sent. */
-  async notFilled(places: string[], entry: Entry | null): Promise<void> {
-    const by = this.holder(places, entry);
-    if (by) throw new Problem("filled", line`${listed(places)} may hold values that were filled in, so nothing from there is sent. ${await this.withoutValues(by)} To send such a file on purpose, copy it to another place and push it from there.`);
+  /** Entries of 4.x with values. A link of version 5 at the same place says itself whether some are left. */
+  private oldFilled(entry: Entry | null): (OldEntry & { target: string })[] {
+    const file = this.ws.place === "project" ? this.ws.root.read(OLD_TRACKING) : null;
+    const all = file ? readOldTracking(Buffer.from(file.data).toString("utf8")).map((e) => ({ ...e, target: e.file.replace(/\/SKILL\.md$/, "") })) : [];
+    return all.filter((e) => e.variables && !entry?.targets.some((t) => samePlace(t, e.target)));
   }
-  async withoutValues(by: Linked): Promise<Line> {
+  /** Stops before anything from the places is sent, or becomes the base of what is sent. `files` are the ones in them that go. */
+  async notFilled(places: string[], entry: Entry | null, files: string[] = []): Promise<void> {
+    const stop = (more: Line) => new Problem("filled", line`${listed(places)} may hold values that were filled in, so nothing from there is sent. ${more} To send such a file on purpose, copy it to another place and push it from there.`);
+    const by = this.holder(places, entry);
+    if (by) throw stop(await this.withoutValues(by));
+    const old = this.oldFilled(entry).find((e) => places.some((t) => overlap(e.target, t)));
+    if (old) throw stop(line`Version 4 filled some into ${old.file}. Take them out there, and remove its entry from ${OLD_TRACKING}.`);
+    await this.notFilledElsewhere([...places, ...files], stop);
+  }
+  /** Another project, around this one or in it, can have the same file. What its tracking file says only keeps something back, also when nobody can read it. */
+  private async notFilledElsewhere(paths: string[], stop: (more: Line) => Problem): Promise<void> {
+    const { ws, context: { settings: { env } } } = this;
+    const plain = (path: string) => path.split(sep).join("/");
+    const full = paths.map((path) => ws.absolute(path));
+    const folders = new Set<string>();
+    for (const path of full) for (let at = dirname(path); !folders.has(at); at = dirname(at)) {
+      folders.add(at);
+      if (ws.isHome(at)) break;
+    }
+    for (const folder of folders) {
+      if (folder === ws.root.folder || !fs.existsSync(join(folder, ".lynxprompt"))) continue;
+      const file = join(folder, TRACKING);
+      let other: Workspace, by: Entry | undefined;
+      try {
+        other = Workspace.open(folder, ws.isHome(folder), env);
+        const read = other.root.read(other.tracking);
+        by = read ? readTracking(Buffer.from(read.data).toString("utf8"), null, file).items.find((e) => e.filled?.some((f) => full.some((path) => overlap(plain(other.absolute(f)), plain(path))))) : undefined;
+      } catch (error) {
+        throw stop(line`${file} may name them, and it cannot be read: ${error instanceof Problem ? error.line : String(error)}`);
+      }
+      if (by) throw stop(line`${file} names them. In ${folder}: ${await this.withoutValues(by, other)}`);
+    }
+  }
+  /** Right before a request that sends `files`, which were read before. A pull names its places before it writes a value, so what they hold is known now. */
+  async maySend(places: string[], entry: Entry | null, files: string[]): Promise<void> {
+    const now = this.ws.root.read(this.ws.tracking);
+    if ((now && Buffer.from(now.data).toString("utf8")) !== (this.read?.text ?? null)) throw new Problem("changed_meanwhile", line`Another command changed ${this.ws.tracking} meanwhile. Nothing was sent. Run the command again.`);
+    await this.notFilled(places, entry, files);
+  }
+  async withoutValues(by: Linked, ws = this.ws): Promise<Line> {
     // The skill can have another name by now, and then its places are others too
-    const now = await this.api.version(by.id).catch(() => null);
-    return resetText(takeAll(this.ws, by, now?.files));
+    const now = await this.api.version(by.id).catch(() => undefined);
+    return resetText(takeAll(ws, by, now));
   }
   /** The files in or at a place that are not the ones of the server, also ones that a stopped run may have left. `files` are those by their places. */
   private others(place: string, files: Map<string, string>): string[] {
@@ -243,14 +283,15 @@ type Job = {
 };
 const textOf = ({ data }: Write): string => Buffer.from(data).toString("utf8");
 type Linked = Pick<Entry, "id" | "targets">;
+type Now = { item: Pick<Item, "kind">; files: FileContent[] };
 /** Where all copies of a link go. A skill that has another name now needs other folders, and the person agrees to that with `--yes`. */
-export function placesNow({ targets }: Pick<Entry, "targets">, files: FileContent[] = []): { to: string[]; yes?: true } {
-  const skill = skillName(files);
+export function placesNow({ targets }: Pick<Entry, "targets">, now?: Now): { to: string[]; yes?: true } {
+  const skill = now?.item.kind === "skill" ? skillName(now.files) : undefined;
   const to = [...new Set(targets.map((t) => (skill === undefined ? t : [...t.split("/").slice(0, -1), skill].join("/"))))];
   return { to, ...(to.some((t) => !targets.includes(t)) && { yes: true as const }) };
 }
 /** The command that takes the server's files at every copy. It names all places, so it also works where nobody agreed to them yet. */
-export const takeAll = (ws: Workspace, link: Linked, files?: FileContent[]): Line => ws.command("pull", { what: [link.id], ...placesNow(link, files), replace: true });
+export const takeAll = (ws: Workspace, link: Linked, now?: Now): Line => ws.command("pull", { what: [link.id], ...placesNow(link, now), replace: true });
 export const resetText = (command: Line): Line => line`To go on without the values, run ${command}. It writes the files of the server over every copy. When the server no longer has a file that is here, it asks before it deletes that file, and \`--yes\` agrees to it.`;
 
 export const orNull = (error: unknown): null => {

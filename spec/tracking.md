@@ -54,13 +54,13 @@ A pull removes a file only when the new version no longer has it, the link track
 - A name that changes only in capitals is one rename and no removal. This holds on every disk, for pull and for push, and for the name of a folder too. When it stopped in the middle, the next pull still knows the file and finishes.
 - A file may become a folder, and a folder a file. Then the old files go first, under the rules above. Any other file in the way stops the pull.
 - A push that brings the other copies up to date follows the same rules as a pull. A person sees every file that is written there. One that the link does not cover, one that gets another execute bit and one that is removed need a yes. Each copy needs the approval of this machine.
-- Two commands never write in one folder at the same time. From the last check to the last file, a client holds a lock in `.lynxprompt`: a file `.lock-<machine>-<process>-<random>` that it makes first, and looks for others after. Only the lock of a process that has ended on the same computer counts for nothing. Its age never matters. A client that cannot go on names the file and when it was made, so that the person can delete it. No client holds a lock while it waits for a person or for the server.
+- Two commands never write in one folder at the same time. From the last check to the last file, a client holds a lock in `.lynxprompt`: a file `.lock-<machine>-<process>-<random>` that it makes first, and looks for others after. On Linux, `<machine>` also stands for the process namespace, because two containers can have one name and count their processes apart. Only the lock of a process that has ended on the same computer counts for nothing. Its age never matters. A client that cannot go on names the file and when it was made, so that the person can delete it. No client holds a lock while it waits for a person or for the server.
 
 The tracking file is written last, after all files are in place.
 
 ## From 4 to 5
 
-A 5.x client looks at `.lynxprompt/blueprints.yml` on `status`, `pull`, `push` and `diff`, and handles every entry whose file, or folder for a skill, is not yet in the `targets` of its item in `items.json`. The same item may stand at two places. It removes `bp_` or `usr_` from the id, reads the current version from the server, and makes a fresh comparison. The first line that fits decides:
+A 5.x client looks at `.lynxprompt/blueprints.yml` on `status`, `pull`, `push` and `diff`, and handles every entry whose file, or folder for a skill, is not yet in the `targets` of its item in `items.json`. The same item may stand at two places. Copies of one item that get a link in the same run share one entry, and each copy keeps its own comparison. It removes `bp_` or `usr_` from the id, reads the current version from the server, and makes a fresh comparison. The first line that fits decides:
 
 | # | Found | Outcome |
 |---|---|---|

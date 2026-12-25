@@ -62,12 +62,12 @@ export function planAt(root: Root, kind: Kind, target: string, base: Tracked[], 
   });
   const removals = remove.map((place): Removal => ({ path: seen(place).name, before: seen(place).before! }));
   const keys = new Set([...wanted.keys()].map(pathKey));
-  const leaves = new Set(removals.map((r) => pathKey(r.path)));
+  const leaves = new Set(removals.map((r) => root.spelled(r.path)));
   return {
     writes, removals, replaces: refuse.filter((p) => wanted.has(p)).map((p) => seen(p).name),
     bits: writes.filter((w) => hasExecuteBit && w.before && w.before.executable !== w.executable).map((w) => w.from ?? w.path),
     deletes: remove.filter((p) => !keys.has(pathKey(p))).map((p) => seen(p).name), stays: goes.map((p) => seen(p).name),
-    inTheWay: [...new Set(writes.flatMap((w) => obstacles.get(w.path) ?? []))].filter((p) => !leaves.has(pathKey(p))),
+    inTheWay: [...new Set(writes.flatMap((w) => obstacles.get(w.path) ?? []))].filter((p) => !leaves.has(root.spelled(p))),
   };
 }
 

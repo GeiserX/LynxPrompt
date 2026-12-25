@@ -133,7 +133,7 @@ export class Settings {
     }
   }
   /** The server and the logins that 4.x saved. An address that this version does not take is left out. */
-  old(): { server: string | null; logins: Map<string, string> } {
+  old(): { server: string | null; logins: Map<string, string>; all: { origin: string; token: string }[] } {
     const value = this.readOld();
     const origin = (address: unknown) => {
       try {
@@ -143,34 +143,37 @@ export class Settings {
       }
     };
     const logins = new Map<string, string>();
+    const all: { origin: string; token: string }[] = [];
     const add = (address: unknown, token: unknown) => {
       const at = origin(address);
-      if (at && isToken(token) && !logins.has(at)) logins.set(at, token);
+      if (!at || !isToken(token)) return;
+      all.push({ origin: at, token });
+      if (!logins.has(at)) logins.set(at, token);
     };
     const tokens = isObject(value.tokens) ? Object.entries(value.tokens) : [];
     // The official address first: an older one of the same server does not win over it
     tokens.sort(([a], [b]) => Number(b === OFFICIAL) - Number(a === OFFICIAL)).forEach(([at, login]) => add(at, isObject(login) && login.token));
     add(value.tokenApiUrl ?? value.apiUrl ?? OFFICIAL, value.token);
-    return { server: origin(value.apiUrl), logins };
+    return { server: origin(value.apiUrl), logins, all };
   }
 
-  /** Every login of the server, in both files. */
-  forget(server: string): void {
-    if (this.logins().logins[server]) this.changeLogins((v) => { delete v.logins[server]; });
-    if (this.old().logins.has(server)) this.forgetOld(server);
+  /** These logins of the server, in both files. One that another command saved meanwhile stays. */
+  forget(server: string, tokens: Set<string>): void {
+    if (this.logins().logins[server]) this.changeLogins((v) => { if (tokens.has(v.logins[server]?.token ?? "")) delete v.logins[server]; });
+    if (this.old().logins.has(server)) this.forgetOld(server, tokens);
   }
-  forgetOld(server: string): void {
+  forgetOld(server: string, tokens: Set<string>): void {
     const path = this.oldPath()!;
     const value = this.readOld();
-    const same = (address: unknown) => {
+    const same = (address: unknown, token: unknown) => {
       try {
-        return originOf(String(address)).origin === server;
+        return originOf(String(address)).origin === server && (!isToken(token) || tokens.has(token));
       } catch {
         return false;
       }
     };
-    if (isObject(value.tokens)) for (const at of Object.keys(value.tokens)) if (same(at)) delete value.tokens[at];
-    if (same(value.tokenApiUrl ?? value.apiUrl ?? OFFICIAL)) for (const key of ["token", "tokenApiUrl", "user"]) delete value[key];
+    if (isObject(value.tokens)) for (const [at, login] of Object.entries(value.tokens)) if (same(at, isObject(login) && login.token)) delete value.tokens[at];
+    if (same(value.tokenApiUrl ?? value.apiUrl ?? OFFICIAL, value.token)) for (const key of ["token", "tokenApiUrl", "user"]) delete value[key];
     const temporary = `${path}.${randomBytes(6).toString("hex")}.tmp`;
     try {
       fs.writeFileSync(temporary, JSON.stringify(value, null, "\t"), { flag: "wx", mode: 0o600 });

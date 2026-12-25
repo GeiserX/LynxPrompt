@@ -72,7 +72,7 @@ function findingsOf(kind: Kind, { path, data, executable }: FileContent): Findin
     add("secret_like_text", SECRETS.some((secret) => secret.test(line)), i + 1);
     add("shell_line", SHELL.test(line), i + 1);
   });
-  return out;
+  return out.sort((a, b) => (a.line ?? 0) - (b.line ?? 0) || byBytes(a.fact, b.fact));
 }
 
 /** The whole version that would become public. Whole-file facts come first per file, then line by line, both by name. */

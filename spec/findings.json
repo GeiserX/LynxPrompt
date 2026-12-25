@@ -324,6 +324,24 @@
       ],
       "findings": []
     },
-    { "kind": "mcp", "files": [{ "path": "mcp.json", "text": "{\"mcpServers\":{\"docs\":null}}" }], "findings": [] }
+    { "kind": "mcp", "files": [{ "path": "mcp.json", "text": "{\"mcpServers\":{\"docs\":null}}" }], "findings": [] },
+    {
+      "kind": "mcp",
+      "why": "A server can have any name.",
+      "files": [{ "path": "mcp.json", "text": "{\"mcpServers\":{\"constructor\":{\"url\":\"https://docs.example/mcp\"}}}" }],
+      "findings": []
+    },
+    {
+      "kind": "skill",
+      "why": "Two facts about one file, by name.",
+      "files": [{ "path": ".env.sh", "text": "A=1\n" }],
+      "findings": [{ "path": ".env.sh", "line": null, "fact": "script" }, { "path": ".env.sh", "line": null, "fact": "secret_file_name" }]
+    },
+    {
+      "kind": "skill",
+      "why": "A byte order mark before the first line of a script.",
+      "files": [{ "path": "run", "text": "\ufeff#!/bin/sh\n" }],
+      "findings": [{ "path": "run", "line": null, "fact": "script" }]
+    }
   ]
 }

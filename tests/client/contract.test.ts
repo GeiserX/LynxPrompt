@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,7 +16,7 @@ import { proposePlace, Workspace } from "../../packages/client/src/places";
 import { Problem } from "../../packages/client/src/problem";
 import { check } from "../../packages/client/src/look";
 import { judgeServer } from "../../packages/client/src/server";
-import { forCi, visible } from "../../packages/client/src/text";
+import { commandText, forCi, visible } from "../../packages/client/src/text";
 import { changeOf, clashes, consentFor, decide, planUpdate, readTracking, serverState, trackingText, type Entry } from "../../packages/client/src/tracking";
 import { put } from "./serve";
 
@@ -102,6 +103,21 @@ describe("install-paths.json", () => {
       fs.rmSync(base_, { recursive: true, force: true });
     }
   });
+  it("checks a named place alone, however large the project is", () => {
+    const project = fs.realpathSync.native(fs.mkdtempSync(join(tmpdir(), "lynxp-places-")));
+    try {
+      const skill = "---\nname: tidy\ndescription: d\n---\n";
+      put(project, { ".git/x": "", "AGENTS.md": "x", "..notes/AGENTS.md": "x", ".agents/skills/tidy/SKILL.md": skill, ".agents/skills/tidy/more/a.md": "x", "docs/deep/CLAUDE.md": "x" });
+      const named = (...what: string[]) => check({ cwd: project, what }).map((c) => [c.target, c.problems]);
+      expect(named("AGENTS.md", "docs", ".agents/skills/tidy/more/a.md")).toEqual([["AGENTS.md", []], ["docs/deep/CLAUDE.md", []], [".agents/skills/tidy", []]]);
+      expect(named("..notes/AGENTS.md")).toEqual([["..notes/AGENTS.md", []]]);
+      for (let i = 0; i <= 20_000; i++) fs.mkdirSync(join(project, "many", String(i)), { recursive: true });
+      expect(() => check({ cwd: project })).toThrow(/Name the places/);
+      expect(named("AGENTS.md", "docs")).toEqual([["AGENTS.md", []], ["docs/deep/CLAUDE.md", []]]);
+    } finally {
+      fs.rmSync(project, { recursive: true, force: true });
+    }
+  }, 120_000);
   it("finds what lies in the folders of a person on Windows, under one name each", () => {
     const home = fs.realpathSync.native(fs.mkdtempSync(join(tmpdir(), "lynxp-places-")));
     try {
@@ -138,4 +154,30 @@ describe("install-paths.json", () => {
     expect(places["claude-code"]).toEqual({ skill: ".claude/skills/tidy", instructions: ".claude/rules/AGENTS.md", agent: ".claude/agents/reviewer.md", mcp: ".mcp.json" });
     expect(places.codex).toMatchObject({ skill: ".agents/skills/tidy", instructions: "AGENTS.md" });
   });
+});
+
+describe("a command in a message", () => {
+  const windows = process.platform === "win32";
+  // How each shell runs a file with commands. PowerShell 5 reads UTF-8 only behind a byte order mark
+  const shells = { bash: ["bash"], zsh: ["zsh", "-f"], pwsh: ["pwsh", "-NoProfile", "-File"], powershell: ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File"] };
+  const found = Object.entries(shells).filter(([name]) => (name === "powershell" || name === "pwsh" || !windows) && spawnSync(name, [name.startsWith("p") ? "-Help" : "--version"]).status === 0);
+  it("is tried in a shell", () => expect(found.map(([name]) => name)).toContain(windows ? "powershell" : "bash"));
+  it.each(found)("reaches the client word for word in %s", (name, [program, ...args]) => {
+    const folder = fs.mkdtempSync(join(tmpdir(), "lynxp-shell-"));
+    try {
+      const power = name.startsWith("p");
+      const words = ["own file.md", "it's mine.md", "it\u2019s mine.md", "$(node -v).md", "$HOME.md", "a`b.md", "a,b.md", "@x.md", "<note>", "a;b&c|d.md", "wow!.md", "\u201ca\u201d.md"];
+      // No form with both kinds of quotes fits all, so there it is the shell of the system
+      if (power === windows) words.push("it's $(node -v).md", "it\u2019s 'mine' $HOME.md");
+      const [script, out] = [join(folder, power ? "run.ps1" : "run.sh"), join(folder, "out.json")];
+      put(folder, { "args.cjs": `require("fs").writeFileSync(${JSON.stringify(out)}, JSON.stringify(process.argv.slice(2)))` });
+      const command = commandText("pull", { what: words, note: "$(node -v)" }).slice(1, -1).replace(/^lynxp /, "");
+      fs.writeFileSync(script, `${power ? "\ufeff& " : ""}"${process.execPath}" "${join(folder, "args.cjs")}" ${command}\n`);
+      const ran = spawnSync(program, [...args, script], { encoding: "utf8" });
+      expect(fs.existsSync(out), ran.stderr).toBe(true);
+      expect(JSON.parse(fs.readFileSync(out, "utf8"))).toEqual(["pull", ...words, "--note", "$(node -v)"]);
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
+  }, 60_000);
 });

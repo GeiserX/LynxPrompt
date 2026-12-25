@@ -86,7 +86,8 @@ export class Machine {
 }
 
 /** The name of the file with which a process holds a folder. */
-export const lockName = (pid: number, host = hostname()): string => `.lock-${createHash("sha256").update(host).digest("hex").slice(0, 8)}-${pid}-${randomBytes(6).toString("hex")}`;
+const processes = process.platform === "linux" ? fs.readlinkSync("/proc/self/ns/pid") : "";
+export const lockName = (pid: number, host = hostname() + processes): string => `.lock-${createHash("sha256").update(host).digest("hex").slice(0, 8)}-${pid}-${randomBytes(6).toString("hex")}`;
 /** The number of a process that has just ended. */
 export const endedPid = (): Promise<number> => new Promise((done) => {
   const child = spawn(process.execPath, ["-e", ""]);

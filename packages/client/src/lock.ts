@@ -9,7 +9,15 @@ import { line, type Line } from "./text";
 // always sees the earlier one. No name is used twice, so whoever clears the
 // file of a dead process can never hit a live one.
 
-const HOST = createHash("sha256").update(hostname()).digest("hex").slice(0, 8);
+/** On Linux two containers can have one host name, and none sees the processes of the other. */
+const processes = (): string => {
+  try {
+    return process.platform === "linux" ? fs.readlinkSync("/proc/self/ns/pid") : "";
+  } catch {
+    return "";
+  }
+};
+const HOST = createHash("sha256").update(hostname() + processes()).digest("hex").slice(0, 8);
 const NAME = /^\.lock-([0-9a-f]{8})-(\d+)-[0-9a-f]{12}$/;
 
 export type Lock = { release(): void };
