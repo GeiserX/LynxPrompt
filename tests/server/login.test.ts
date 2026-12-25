@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { connect } from "@/server/import/source";
-import type { Login } from "@/server/login";
+import { checkServerLogin, letServerIn, type Login } from "@/server/login";
 import { migrate } from "@/server/migrate";
 import { makeRuntime } from "@/server/runtime";
 import { base, database, dropDatabases, logins, migrated, serverOf, urlOf, withClient, withSchema } from "./databases";
@@ -127,6 +127,74 @@ describe.runIf(base)("the login of the server", () => {
     await expect(makeRuntime(env(serverOf(url).url))).rejects.toMatchObject({ code: "not_started" });
   });
 
+  describe("with more than its rights", () => {
+    const [group, me] = [`group_${process.pid}`, () => pg.escapeIdentifier(serverOf(urlOf("login")).login.name)];
+    /** Gives the login something in a transaction that ends without a change, and asks the start of the server and then `migrate`. */
+    const ask = (sql: string) =>
+      withClient(urlOf("login"), async (db) => {
+        const name = me();
+        await db.query("BEGIN");
+        await db.query(sql.replaceAll("ME", name).replaceAll("GROUP", group));
+        await db.query(`SET LOCAL ROLE ${name}`);
+        const start = await code(checkServerLogin(db));
+        await db.query("RESET ROLE");
+        const command = await code(letServerIn(db, { name: serverOf(urlOf("login")).login.name, password: "" }));
+        await db.query("ROLLBACK");
+        return { start, command };
+      });
+
+    it("accepts the login as it is, so the tests below can fail", async () => {
+      expect(await ask("SELECT 1")).toEqual({ start: "done", command: "done" });
+    });
+
+    it.each([
+      ["is a superuser", "ALTER ROLE ME SUPERUSER"],
+      ["makes roles", "ALTER ROLE ME CREATEROLE"],
+      ["makes databases", "ALTER ROLE ME CREATEDB"],
+      ["copies the whole server", "ALTER ROLE ME REPLICATION"],
+      ["passes by row policies", "ALTER ROLE ME BYPASSRLS"],
+      ["belongs to a superuser who is not the owner", "CREATE ROLE GROUP SUPERUSER; GRANT GROUP TO ME"],
+      ["belongs to a role and does not inherit its rights", 'CREATE ROLE GROUP; GRANT ALL ON "_prisma_migrations" TO GROUP; ALTER ROLE ME NOINHERIT; GRANT GROUP TO ME'],
+      ["may only take on a role", "CREATE ROLE GROUP; GRANT CREATE ON SCHEMA public TO GROUP; GRANT GROUP TO ME WITH INHERIT FALSE, SET TRUE"],
+      ["writes through a group", 'CREATE ROLE GROUP; GRANT INSERT, UPDATE, DELETE, TRUNCATE, TRIGGER ON "Instance", "User" TO GROUP; GRANT GROUP TO ME'],
+      ["belongs to another login", "CREATE ROLE GROUP LOGIN; GRANT GROUP TO ME"],
+      ["reads all data", "GRANT pg_read_all_data TO ME"],
+      ["writes all data", "GRANT pg_write_all_data TO ME"],
+      ["owns a table", "CREATE TABLE theirs (id int); ALTER TABLE theirs OWNER TO ME; REVOKE ALL ON theirs FROM ME"],
+      ["owns the schema", "ALTER SCHEMA public OWNER TO ME; REVOKE CREATE ON SCHEMA public FROM ME"],
+      ["makes schemas", `DO $$ BEGIN EXECUTE format('GRANT CREATE ON DATABASE %I TO ME', current_database()); END $$`],
+      ["writes a table of somebody else", "CREATE TABLE not_ours (id int); GRANT INSERT ON not_ours TO ME"],
+      ["writes a table of somebody else, as everyone", "CREATE TABLE not_ours (id int); GRANT INSERT ON not_ours TO PUBLIC"],
+      ["writes a table in another schema, as everyone", "CREATE SCHEMA other; GRANT USAGE ON SCHEMA other TO PUBLIC; CREATE TABLE other.not_ours (id int); GRANT DELETE ON other.not_ours TO PUBLIC"],
+    ])("is refused by the server and by migrate when it %s", async (_, sql) => {
+      expect(await ask(sql)).toEqual({ start: "server_login", command: "server_login" });
+    });
+
+    it.each([
+      ["makes tables", "GRANT CREATE ON SCHEMA public TO ME"],
+      ["adds an instance", 'GRANT INSERT ON "Instance" TO ME'],
+      ["removes the instance", 'GRANT DELETE ON "Instance" TO ME'],
+      ["opens an instance", 'GRANT UPDATE ("readyAt") ON "Instance" TO ME'],
+      ["changes every column of the instance", 'GRANT UPDATE ON "Instance" TO ME'],
+      ["empties a table at once", 'GRANT TRUNCATE ON "User" TO ME'],
+      ["puts a trigger on a table", 'GRANT TRIGGER ON "User" TO ME'],
+      ["points at a table", 'GRANT REFERENCES ON "User" TO ME'],
+      ["points at a column", 'GRANT REFERENCES ("id") ON "User" TO ME'],
+      ["puts a trigger on the migrations", 'GRANT TRIGGER ON "_prisma_migrations" TO ME'],
+      ["changes a migration", 'GRANT UPDATE ("checksum") ON "_prisma_migrations" TO ME'],
+      ["hands its rights on", 'GRANT SELECT ON "User" TO ME WITH GRANT OPTION'],
+      ["adds an instance, as everyone", 'GRANT INSERT ON "Instance" TO PUBLIC'],
+      ["empties a table at once, as everyone", 'GRANT TRUNCATE ON "User" TO PUBLIC'],
+      ["makes tables, as everyone", "GRANT CREATE ON SCHEMA public TO PUBLIC"],
+    ])("is refused by the server when it %s, and migrate takes that back", async (_, sql) => {
+      expect(await ask(sql)).toEqual({ start: "server_login", command: "done" });
+    });
+
+    it("may read what somebody else shows to everyone", async () => {
+      expect(await ask("CREATE TABLE not_ours (id int); GRANT SELECT ON not_ours TO PUBLIC")).toEqual({ start: "done", command: "done" });
+    });
+  });
+
   describe("for a PostgreSQL of the operator", () => {
     /** An owner that is no superuser, with its own database. */
     async function owned(label: string, more = ""): Promise<string> {
@@ -175,6 +243,16 @@ describe.runIf(base)("the login of the server", () => {
       const as = new URL(url);
       [as.username, as.password] = [login.name, "as-it-was"];
       expect((await withClient(as.toString(), (db) => db.query("SELECT 1 FROM pg_tables WHERE schemaname = 'public'"))).rowCount).toBe(0);
+    });
+
+    it("leaves the tables of somebody else in the schema alone", async () => {
+      const url = await owned("shared", "CREATEROLE");
+      await withClient(urlOf("shared"), (db) => db.query("CREATE SCHEMA other"));
+      await give(url);
+      await withClient(urlOf("shared"), (db) => db.query("CREATE TABLE not_ours (id int); CREATE VIEW seen_by_all AS SELECT 1 AS one; GRANT SELECT ON seen_by_all TO PUBLIC"));
+      expect(await code(withClient(url, (db) => db.query("SELECT 1 FROM not_ours")))).toBe(NO);
+      expect(await give(url)).toEqual([]);
+      await withClient(serverOf(url).url, checkServerLogin);
     });
 
     it("refuses one login for both", async () => {

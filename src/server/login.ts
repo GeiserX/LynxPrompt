@@ -21,22 +21,42 @@ function verifier(password: string): string {
   return `SCRAM-SHA-256$4096:${salt.toString("base64")}$${stored}:${hmac("Server Key").toString("base64")}`;
 }
 
-/** Whether a role may do more than read and write rows. A superuser may all of this. Without a name: the role of this connection. */
+/** Every right of the server, by table. The grants and the check both come from this list. */
+const RIGHTS: Record<string, string[]> = {
+  ...Object.fromEntries(Object.keys(database.tables).map((table) => [table, ["SELECT", "INSERT", "UPDATE", "DELETE"]])),
+  // An admin opens and closes sign-up. The rest of this row belongs to the commands
+  Instance: ["SELECT", 'UPDATE ("signupOpen")'],
+  _prisma_migrations: ["SELECT"],
+};
+
+/** Whether a role may do more than that list says. Without a name: the role of this connection. */
 async function mayMore(db: Queryable, name: string | null): Promise<boolean> {
-  const { rows } = await db.query(
-    `SELECT r.rolcreaterole OR r.rolreplication
-       OR has_database_privilege(r.oid, current_database(), 'CREATE') OR has_schema_privilege(r.oid, n.oid, 'CREATE')
-       OR has_table_privilege(r.oid, h.oid, 'INSERT, UPDATE, DELETE, TRUNCATE')
-       OR EXISTS (SELECT FROM pg_class c WHERE c.relnamespace = n.oid AND pg_has_role(r.oid, c.relowner, 'MEMBER'))
-       OR EXISTS (SELECT FROM pg_roles p WHERE p.rolname IN ('pg_execute_server_program', 'pg_read_server_files', 'pg_write_server_files') AND pg_has_role(r.oid, p.oid, 'MEMBER')) AS more
-     FROM pg_roles r, pg_namespace n JOIN pg_class h ON h.relnamespace = n.oid AND h.relname = '_prisma_migrations'
-     WHERE r.rolname = COALESCE($1, current_user) AND n.nspname = current_schema()`,
+  const { rows: [role] } = await db.query(
+    // A role can take on every role that it belongs to, also where it does not inherit the rights. So it may belong to none
+    `SELECT r.oid, r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication OR r.rolbypassrls
+       OR EXISTS (SELECT FROM pg_auth_members m WHERE m.member = r.oid)
+       OR EXISTS (SELECT FROM pg_shdepend d WHERE d.refclassid = 'pg_authid'::regclass AND d.refobjid = r.oid AND d.deptype = 'o')
+       OR has_database_privilege(r.oid, current_database(), 'CREATE') OR has_schema_privilege(r.oid, current_schema(), 'CREATE') AS strong
+     FROM pg_roles r WHERE r.rolname = COALESCE($1, current_user)`,
     [name]
   );
-  return rows[0]?.more !== false;
+  if (role?.strong !== false) return true;
+  // What the access lists of the tables and of their columns give to this role or to everyone (0)
+  const { rows } = await db.query(
+    `SELECT n.nspname = current_schema() AS here, c.relname AS "table", x.privilege_type AS "right", x.privilege_type || ' ("' || g.col || '")' AS part, x.is_grantable AS hands_on
+     FROM (SELECT oid AS rel, NULL AS col, relacl AS acl FROM pg_class UNION ALL SELECT attrelid, attname, attacl FROM pg_attribute WHERE NOT attisdropped) g
+       JOIN pg_class c ON c.oid = g.rel JOIN pg_namespace n ON n.oid = c.relnamespace, aclexplode(g.acl) x
+     WHERE x.grantee IN (0, $1) AND n.nspname <> 'information_schema' AND n.nspname !~ '^pg_' AND has_schema_privilege($1, n.oid, 'USAGE')`,
+    [role.oid]
+  );
+  return rows.some(({ here, table, right, part, hands_on }) => {
+    // To read a table of somebody else is up to its owner. To write there is not for the server
+    const rights = (here && Object.hasOwn(RIGHTS, table) && RIGHTS[table]) || ["SELECT"];
+    return hands_on || !(rights.includes(right) || rights.includes(part));
+  });
 }
 
-const MORE = "may do more than read and write rows. Name one that owns nothing, has no other rights and is not the one in DATABASE_OWNER_URL.";
+const MORE = "may do more than read and write rows. Name one that owns nothing, belongs to no other role, has no other rights, also not through PUBLIC, and is not the one in DATABASE_OWNER_URL.";
 
 /** The role of the server ends up with exactly these rights, whatever it had. Part of the transaction of `migrate`. */
 export async function letServerIn(db: Queryable, { name, password }: Login): Promise<void> {
@@ -53,15 +73,13 @@ export async function letServerIn(db: Queryable, { name, password }: Login): Pro
   }
 
   const schema = escapeIdentifier((await db.query("SELECT current_schema() AS name")).rows[0].name);
-  const tables = Object.keys(database.tables).filter((t) => t !== "Instance").map(escapeIdentifier).join();
-  await db.query(`REVOKE ALL ON ALL TABLES IN SCHEMA ${schema} FROM ${role}`);
+  // Only our own tables: somebody else may have one in this schema
+  const ours = Object.keys(RIGHTS).map(escapeIdentifier).join();
+  await db.query(`REVOKE ALL ON ${ours} FROM PUBLIC, ${role}`);
   // PostgreSQL 14 and older let everyone make tables in `public`
   await db.query(`REVOKE CREATE ON SCHEMA ${schema} FROM PUBLIC, ${role}`);
   await db.query(`GRANT USAGE ON SCHEMA ${schema} TO ${role}`);
-  await db.query(`GRANT SELECT ON "_prisma_migrations", "Instance" TO ${role}`);
-  // An admin opens and closes sign-up. The rest of this row belongs to the commands
-  await db.query(`GRANT UPDATE ("signupOpen") ON "Instance" TO ${role}`);
-  await db.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ${tables} TO ${role}`);
+  for (const [table, rights] of Object.entries(RIGHTS)) await db.query(`GRANT ${rights.join()} ON ${escapeIdentifier(table)} TO ${role}`);
   if (await mayMore(db, name)) throw new InstanceError("server_login", `The login of the server in DATABASE_URL ${MORE} Nothing was changed.`);
 }
 
