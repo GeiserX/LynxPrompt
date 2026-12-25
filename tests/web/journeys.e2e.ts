@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { openZip, writeZip } from "../../packages/core/src";
-import { accessible, expect, file, openMail, ORIGIN, skill, test, write } from "./journey";
+import { accessible, database, expect, file, mailLink, openMail, ORIGIN, skill, test, write } from "./journey";
 
 const names = (bytes: Buffer) => openZip(bytes, Infinity).map((e) => e.shown);
 
@@ -43,9 +43,79 @@ test("the link in the mail works once", async ({ person, visitor }) => {
   const { email, context } = await person();
   const other = await visitor();
   await openMail(other, email);
-  await expect(other.getByText("This link was used already")).toBeVisible();
+  await expect(other).toHaveURL("/signin?error=Verification");
+  await expect(other.getByText("It was used already, its 15 minutes are over")).toBeVisible();
   // The one who is signed in stays so
   expect((await context.request.get("/api/v2/me")).status()).toBe(200);
+});
+
+test("the page of a mail link signs nobody in by itself", async ({ visitor }) => {
+  const page = await visitor();
+  await page.goto("/signin?to=%2Fnew");
+  await page.getByLabel("Email").fill("reader@example.com");
+  await page.getByRole("button", { name: "Send me a sign-in link" }).click();
+  await expect(page).toHaveURL("/signin?sent=1");
+  const link = await mailLink("reader@example.com");
+  // A program that opens every link in a mail
+  const program = await visitor();
+  const asked: string[] = [];
+  program.on("request", (request) => asked.push(request.url()));
+  await program.goto(link);
+  await expect(program.getByText("reader@example.com")).toBeVisible();
+  await accessible(program);
+  await program.waitForLoadState("networkidle");
+  expect(asked.filter((url) => !url.startsWith(ORIGIN))).toEqual([]);
+  expect(await program.locator("a").evaluateAll((all) => all.map((a) => (a as HTMLAnchorElement).origin))).toEqual([ORIGIN]);
+  expect((await program.request.get("/api/v2/me")).status()).toBe(401);
+  // To open the address of the form is no way in either
+  await program.goto(link.replace("/signin/confirm", "/api/auth/callback/email"));
+  await expect(program).toHaveURL("/signin?error=Verification");
+  // The link still works for the person, who comes out where they wanted to go
+  await page.goto(link);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL("/new");
+  expect((await page.request.get("/api/v2/me")).status()).toBe(200);
+  await program.goto("/signin/confirm?email=reader%40example.com");
+  await expect(program).toHaveURL("/signin?error=Verification");
+});
+
+test("the sign-in waits for its script, so no address ever holds the mail address", async ({ visitor }) => {
+  const page = await visitor();
+  let go!: () => void;
+  const released = new Promise<void>((done) => (go = done));
+  await page.route(/\/_next\/static\/.*\.js/, async (route) => { await released; await route.continue(); });
+  await page.goto("/signin?to=%2Fnew", { waitUntil: "commit" });
+  await expect(page.getByLabel("Email")).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Send me a sign-in link" })).toBeDisabled();
+  go();
+  await page.getByLabel("Email").fill("early@example.com");
+  await page.getByRole("button", { name: "Send me a sign-in link" }).click();
+  await expect(page).toHaveURL("/signin?sent=1");
+});
+
+test("a mail link that is too old", async ({ visitor }) => {
+  const page = await visitor();
+  await page.goto("/signin");
+  await page.getByLabel("Email").fill("late@example.com");
+  await page.getByRole("button", { name: "Send me a sign-in link" }).click();
+  await expect(page).toHaveURL("/signin?sent=1");
+  const link = await mailLink("late@example.com");
+  await database((db) => db.query(`UPDATE "VerificationToken" SET "expires" = now() - interval '1 second' WHERE "identifier" = 'late@example.com'`));
+  await page.goto(link);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByText("Ask for a new one.")).toBeVisible();
+  expect((await page.request.get("/api/v2/me")).status()).toBe(401);
+});
+
+test.describe("a way in that does not open", () => {
+  for (const [code, text] of [["TooManyTries", "Wait a minute"], ["SignupClosed", "takes no new ones"], ["Failed", "The server failed while it signed you in"], ["Other", "The sign-in did not work"]]) {
+    test(`says why: ${code}`, async ({ visitor }) => {
+      const page = await visitor();
+      await page.goto(`/signin?error=${code}`);
+      await expect(page.locator("main").getByRole("alert")).toContainText(text);
+      await expect(page.getByLabel("Email")).toBeVisible();
+    });
+  }
 });
 
 test("a zip that is dropped on the page", async ({ person }) => {

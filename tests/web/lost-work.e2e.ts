@@ -1,5 +1,6 @@
 import type { Page, Route } from "@playwright/test";
-import { draftKeys, expect, file, openMail, ORIGIN, skill, test, write } from "./journey";
+import { writeZip } from "../../packages/core/src";
+import { database, draftKeys, expect, file, openMail, ORIGIN, skill, test, write } from "./journey";
 
 // The site never loses, changes or publishes something that the person did not see.
 
@@ -361,4 +362,58 @@ test("nobody finds the files of another account in a shared browser", async ({ p
   await again.goto("/new?draft=1");
   await expect(again.getByRole("heading", { name: "Add to your library" })).toBeVisible();
   await expect(again.getByRole("heading", { name: "One item to save" })).toHaveCount(0);
+});
+
+test("a server that is busy: the page counts down, can be stopped, and loses nothing", async ({ person }) => {
+  const { page, item, collection, files } = await person();
+  const place = await collection("Things");
+  const busy = { status: 429, headers: { "Retry-After": "2" }, json: { error: "rate_limited", message: "Too many requests.", details: { retryAfterSeconds: 2 } } };
+  let [refuse, running, most] = [1, 0, 0];
+  await page.route(/\/api\/v2\/items(\/\w+\/versions)?$/, async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    most = Math.max(most, ++running);
+    if (refuse-- > 0) await route.fulfill(busy);
+    else await route.fulfill({ response: await route.fetch() });
+    running--;
+  });
+  await page.goto(`/new?collection=${place.id}`);
+  await page.getByTestId("files").setInputFiles(["one", "two", "three"].map((name) => ({ name: `${name}.zip`, mimeType: "application/zip", buffer: Buffer.from(writeZip(skill(name))) })));
+  await page.getByRole("button", { name: "Save 3 items" }).click();
+  await expect(page.getByText("The server has too much to do at the moment")).toBeVisible();
+  await expect(page.getByText(/It goes on by itself in [12] seconds?/)).toBeVisible();
+  await expect(page.getByText("3 items saved")).toBeVisible();
+  // One upload after the other: the server takes two at a time from one account
+  expect(most).toBe(1);
+
+  const made = await item(place.id, skill("edited"));
+  await page.goto(`/c/${place.id}/${made.id}/edit`);
+  await write(page, "Still here.");
+  refuse = 1000;
+  await page.getByRole("button", { name: "Save as version 2" }).click();
+  await page.getByRole("button", { name: "Stop waiting" }).click();
+  await expect(page.getByText("You stopped the wait. What is not saved yet is still here.")).toBeVisible();
+  await expect(page.locator(".cm-content")).toContainText("Still here.");
+  refuse = 1;
+  await page.getByRole("button", { name: "Save as version 2" }).click();
+  await expect(page.getByText("Saved as version 2")).toBeVisible();
+  expect((await files(made))["SKILL.md"]).toContain("Still here.");
+});
+
+test("a role that is gone changes nothing, and a terminal cannot be let in after the sign-out", async ({ person }) => {
+  const { email, page, promote } = await person();
+  await promote();
+  await page.goto("/admin");
+  await database((db) => db.query(`UPDATE "User" SET "role" = 'user' WHERE "email" = $1`, [email]));
+  const open = page.getByLabel("New people can make an account");
+  await open.click();
+  await expect(page.getByText("You are no admin any more")).toBeVisible();
+  await expect(open).toBeChecked();
+
+  const login = await (await fetch(`${ORIGIN}/api/v2/cli/logins`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ codeChallenge: "a".repeat(43), machine: "laptop", role: "write", scope: "all", expiresInDays: 30 }) })).json();
+  await page.goto(`/signin?cli=${login.loginId}`);
+  await page.getByLabel("Code from the terminal").fill(login.code);
+  await database((db) => db.query(`DELETE FROM "Session" WHERE "userId" = (SELECT "id" FROM "User" WHERE "email" = $1)`, [email]));
+  await page.getByRole("button", { name: "Sign this terminal in" }).click();
+  await expect(page.getByText("You are signed out. Sign in again in another tab, then try again here.")).toBeVisible();
+  await expect(page.getByLabel("Code from the terminal")).toHaveValue(login.code);
 });

@@ -69,7 +69,12 @@ const FIELDS: Record<string, string> = {
 };
 type Field = { field: string; reason: string; limit?: string };
 function fieldText({ field, reason }: Field): string {
-  const name = FIELDS[field.split(".").at(-1)!] ?? `The field ${field}`;
+  if (field === "body" && reason === "value") return "The server did not get the whole request, so nothing was saved. Check your connection and try again.";
+  if (field === "archive" && reason === "missing") return "The files did not arrive, so nothing was saved. Try again.";
+  // Where it stands, unless its name says that already
+  const known = FIELDS[field.split(".").at(-1)!];
+  const name = !known ? `The field ${field}` : /^(meta\.)?\w+$/.test(field) ? known : `${known} (${field})`;
+  if (reason === "unknown") return `The server does not know the field ${field}. Reload the page and try again.`;
   if (reason === "limit") return `${name} is too long or too large.`;
   if (reason === "missing") return `${name} is missing.`;
   return `${name} is not valid.`;
@@ -85,7 +90,7 @@ const CLOSED: Record<string, string> = {
 
 export type Details = Record<string, any> | undefined;
 
-/** `offline`, `unclear`, `link_gone` and `still_signed_in` are no codes of the server. */
+/** `offline`, `unclear`, `link_gone`, `stopped` and `still_signed_in` are no codes of the server. */
 const TEXTS: Record<string, string | ((d: NonNullable<Details>) => string)> = {
   offline: "The server did not answer. Check your connection and try again. Nothing on this page is lost.",
   unclear: (d) => d.text ?? "The answer of the server got lost, so it is not clear whether this was done. Look at it in another tab before you try again.",
@@ -95,7 +100,7 @@ const TEXTS: Record<string, string | ((d: NonNullable<Details>) => string)> = {
   invalid_credential: "You are signed out. Sign in again in another tab, then try again here.",
   origin_refused: "This page was opened under another address than the server knows. Open it under its own address.",
   publishing_off: "Your account may not publish. An admin of this server can allow it.",
-  not_found: "It does not exist any more, or you may not see it.",
+  not_found: (d) => d.text ?? "It does not exist any more, or you may not see it.",
   version_conflict: "Somebody saved a newer version in the meantime. Reload the page to see it.",
   changed_since_read: "This was changed in the meantime. Reload the page to see it.",
   review_required: "Everyone will see these files. Look at them first.",
@@ -103,7 +108,10 @@ const TEXTS: Record<string, string | ((d: NonNullable<Details>) => string)> = {
   collection_not_empty: (d) => `The collection still holds ${count(d.itemCount, "item")}. Move or delete them first.`,
   current_version: "The current version cannot be deleted. Save a new one first, or delete the item.",
   login_closed: (d) => `This login is closed. ${CLOSED[d.reason] ?? ""} Start again in the terminal.`,
-  request_too_large: (d) => `The files are larger than ${bytes(d.max)} together.`,
+  request_too_large: (d) =>
+    d.limit === "jsonRequestBytes" ? `This is more than the ${bytes(d.max)} that one request may have. Take less at a time.`
+      : d.max ? `The files are larger than ${bytes(d.max)} together.` : "This is larger than the server takes at once. Take less at a time.",
+  stopped: "You stopped the wait. What is not saved yet is still here.",
   invalid_request: (d) => d.fields.map(fieldText).join(" "),
   limit_exceeded: (d) => LIMIT[d.limit as Limit]?.(d.max, d.actual) ?? `This goes over a limit: ${number(d.actual)} of ${number(d.max)}.`,
   path_refused: (d) => d.paths.map((p: { path: string; rule: string }) => `${p.path}: ${pathText(p.rule)}`).join(" "),

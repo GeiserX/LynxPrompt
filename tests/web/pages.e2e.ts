@@ -17,7 +17,7 @@ async function filled({ collection, item, save, promote }: Person) {
   const here = `/c/${place.id}/${made.id}`;
   return ["/library", "/new", `/c/${place.id}`, here, `${here}?view=history`, `${here}?view=compare`, `${here}/edit`, "/settings", "/admin"];
 }
-const OPEN = ["/", "/public", "/share", "/signin", "/signin?sent=1", "/signin?error=Verification", "/security", "/nothing"];
+const OPEN = ["/", "/public", "/share", "/signin", "/signin?sent=1", "/signin?error=Verification", "/signin/confirm?token=t&email=somebody%40example.com", "/security", "/nothing"];
 
 for (const width of [360, 1440]) {
   for (const theme of ["dark", "light"]) {
@@ -71,8 +71,8 @@ test("a long library, the largest item, and a drop of 500 files", async ({ perso
   test.setTimeout(150_000);
   const { page, item, collection } = await person();
   const place = await collection("Many");
-  // More than one page of the list
-  await Promise.all(Array.from({ length: 6 }, async (_, worker) => { for (let i = worker; i < 120; i += 6) await item(place.id, skill(`item-${i}`)); }));
+  // More than one page of the list. One account may send two at a time.
+  await Promise.all([0, 1].map(async (worker) => { for (let i = worker; i < 120; i += 2) await item(place.id, skill(`item-${i}`)); }));
   const big = await item(place.id, skill("big", ...Array.from({ length: 99 }, (_, i) => file(`part-${i % 10}/file-${i}.md`, `File ${i}\n`))));
   await page.goto("/library");
   const rows = page.locator(".list .title");

@@ -32,6 +32,7 @@ export default async function Settings() {
       <section className="panel" aria-labelledby="export">
         <h2 id="export">Export</h2>
         <p>A zip with one folder per item, as plain files. You can take it anywhere.</p>
+        <p className="hint">Your copy is complete when the download has ended without an error and the zip opens. If it breaks off, start it again.</p>
         <div className="actions">
           <a className="button" href="/api/v2/me/export" download>Export with all versions</a>
           <a className="button" href="/api/v2/me/export?versions=current" download>Export current versions</a>

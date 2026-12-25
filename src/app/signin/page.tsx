@@ -17,9 +17,10 @@ const ERRORS: Record<string, string> = {
   AddressNotVerified: "The account there has no verified mail address. Verify it there first, then try again.",
   SignupClosed: "There is no account for you here, and this server takes no new ones.",
   OAuthAccountNotLinked: "There is an account with this mail address, and nobody has proved yet who owns it. Sign in with a link by mail once. After that, this way works too.",
-  TooManyTries: "Too many tries. Wait a minute and try again.",
+  TooManyTries: "Too many tries from your network. Wait a minute, then try again. A link in a mail still works then.",
   TurnstileFailed: "The check that you are a person failed. Try it again.",
-  Verification: `This link was used already, or its ${LIMITS.mailLinkMinutes} minutes are over. Ask for a new one.`,
+  Verification: `This link does not work. It was used already, its ${LIMITS.mailLinkMinutes} minutes are over, or a part of it is missing. Ask for a new one.`,
+  Failed: "The server failed while it signed you in. Ask for a new link and try again. If it stays like this, tell the admin.",
   OAuthCallback: "The sign-in was stopped before it ended. Try again.",
 };
 const FAILED = "The sign-in did not work. Try again, or use another way.";
@@ -68,7 +69,7 @@ export default async function SignIn({ searchParams }: { searchParams: Promise<R
     return (
       <Shell title="Look into your mail" current="signin" size="narrow">
         <h1>Look into your mail</h1>
-        <p>A link is on its way. It works once, for {LIMITS.mailLinkMinutes} minutes, and signs you in on the device where you open it.</p>
+        <p>A link is on its way. It opens a page with a button, and the button signs you in on the device where you press it. It works once, for {LIMITS.mailLinkMinutes} minutes.</p>
         <p className="muted">Nothing there after a minute? Look into the spam folder, or <a href="/signin">ask again</a>.</p>
       </Shell>
     );

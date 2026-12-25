@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { textOf } from "@/lib/api";
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Refusal, textOf } from "@/lib/api";
 import { signOut } from "@/lib/auth-client";
 import { countDrafts, tidyDrafts } from "@/lib/drafts";
 import { count } from "@/lib/format";
@@ -76,22 +76,27 @@ export function useWork() {
   return { busy, error, setError, run };
 }
 
+const never = () => () => {};
+/** False in the HTML of the server. A form that is sent before the script runs would go out as an address, with all that was typed in it. */
+export const useStarted = () => useSyncExternalStore(never, () => true, () => false);
+
 /** A form with one action. While it runs, nothing in it can change, and a dialog around it stays open. */
 export function Form({ busy, className, onSubmit, children }: { busy: boolean; className?: string; onSubmit: () => void; children: React.ReactNode }) {
   const box = useRef<HTMLFieldSetElement>(null);
   const last = useRef<Element | null>(null);
+  const started = useStarted();
   // What is switched off loses the focus. It comes back when the page stays
   useLayoutEffect(() => {
     if (!busy && last.current instanceof HTMLElement && document.activeElement === document.body) last.current.focus();
     last.current = null;
   }, [busy]);
   return (
-    <form data-busy={busy || undefined} onSubmit={(event) => {
+    <form data-busy={busy || undefined} data-starting={!started || undefined} onSubmit={(event) => {
       event.preventDefault();
       last.current = box.current?.contains(document.activeElement) ? document.activeElement : null;
       onSubmit();
     }}>
-      <fieldset ref={box} role="presentation" className={className} disabled={busy}>{children}</fieldset>
+      <fieldset ref={box} role="presentation" className={className} disabled={busy || !started}>{children}</fieldset>
     </form>
   );
 }
@@ -184,6 +189,40 @@ export function Dialog({ title, open, openClass = "quiet", wide, disabled, ask, 
     </>
   );
 }
+
+export type Wait = { seconds: number; stop: () => void };
+/** Asks again by itself when the server says that it has too much to do. The person sees how long that takes, and can stop it. */
+export function usePatience() {
+  const [wait, setWait] = useState<Wait | null>(null);
+  async function patiently<T>(work: () => Promise<T>): Promise<T> {
+    for (;;) {
+      try {
+        return await work();
+      } catch (problem) {
+        if (!(problem instanceof Refusal) || problem.code !== "rate_limited") throw problem;
+        const end = Date.now() + Math.max(1, problem.details!.retryAfterSeconds) * 1000;
+        let timer: ReturnType<typeof setInterval> | undefined;
+        try {
+          await new Promise<void>((done, failed) => {
+            const stop = () => failed(new Refusal("stopped"));
+            const tick = () => { const seconds = Math.ceil((end - Date.now()) / 1000); if (seconds > 0) setWait({ seconds, stop }); else done(); };
+            timer = setInterval(tick, 500);
+            tick();
+          });
+        } finally {
+          clearInterval(timer);
+          setWait(null);
+        }
+      }
+    }
+  }
+  return { wait, patiently };
+}
+export const Waiting = ({ wait }: { wait: Wait | null }) => wait && (
+  <Notice title="The server has too much to do at the moment">
+    <p>Your work is safe on this page. It goes on by itself<span aria-hidden="true"> in {count(wait.seconds, "second")}</span>. <button type="button" className="link" onClick={wait.stop}>Stop waiting</button></p>
+  </Notice>
+);
 
 /** Where the keyboard goes on after the button that it was on has left the page together with its row. */
 export function useFocusAfter<T extends HTMLElement>() {

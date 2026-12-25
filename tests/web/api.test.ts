@@ -71,6 +71,13 @@ describe("how a page learns of a refusal", () => {
     await expect(api("GET", "/items", { bearer: "lpr_1" })).rejects.toMatchObject({ code: "link_gone" });
     await expect(api("GET", "/items")).rejects.toMatchObject({ code: "invalid_credential" });
   });
+  it("knows how long to wait, also from a proxy that says it only in the header", async () => {
+    const wait = async (answer: () => Response) => { answers(answer); return api("POST", "/items", { json: {} }).catch((e: Refusal) => [e.code, e.details]); };
+    expect(await wait(() => Response.json({ error: "rate_limited", details: { retryAfterSeconds: 5 } }, { status: 429 }))).toEqual(["rate_limited", { retryAfterSeconds: 5 }]);
+    expect(await wait(() => new Response("<h1>Slow down</h1>", { status: 429, headers: { "Retry-After": "7" } }))).toEqual(["rate_limited", { retryAfterSeconds: 7 }]);
+    expect(await wait(() => new Response("", { status: 429, headers: { "Retry-After": "Wed, 21 Oct 2026 07:28:00 GMT" } }))).toEqual(["rate_limited", { retryAfterSeconds: 5 }]);
+    expect(await wait(() => new Response("<h1>Too large</h1>", { status: 413 }))).toEqual(["request_too_large", {}]);
+  });
   it("reports a zip that broke off", async () => {
     answers(() => new Response(new ReadableStream({ start: (c) => { c.enqueue(new Uint8Array(3)); c.error(new Error("cut")); } })));
     await expect(filesOf("i1")).rejects.toMatchObject({ code: "offline" });

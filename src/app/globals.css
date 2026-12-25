@@ -59,6 +59,7 @@ p, ul, ol, dl, pre { margin: 0.7rem 0; }
 :is(p, ul, ol, .command, .sheet, .list, section, .panel) + h2 { margin-top: 1.7rem; }
 small, .small { font-size: 0.87rem; }
 .muted { color: var(--muted); }
+.whom { font-size: 1.15rem; font-weight: 600; overflow-wrap: anywhere; }
 .nowrap { white-space: nowrap; }
 code, pre, .mono, textarea.code { font-family: var(--mono), ui-monospace, monospace; font-size: 0.87rem; font-variant-ligatures: none; }
 a { color: var(--accent); text-underline-offset: 0.2em; text-decoration-thickness: 1px; }
@@ -111,6 +112,8 @@ button.primary:hover:not(:disabled), .button.primary:hover { background: color-m
 form .danger[type="submit"] { background: var(--danger-fill); border-color: var(--danger-fill); color: #fff; }
 form .danger[type="submit"]:hover:not(:disabled) { background: color-mix(in srgb, var(--danger-fill) 85%, #000); }
 button:disabled { opacity: 0.55; cursor: not-allowed; }
+/* For a moment only, until the script runs */
+[data-starting] button:disabled { opacity: 1; cursor: default; }
 button.small, .button.small { min-height: 1.85rem; padding: 0.1rem 0.65rem; }
 button.link, button.plain { border: 0; padding: 0; min-height: 0; font-weight: 400; color: var(--accent); background: none; }
 button.link { text-decoration: underline; text-underline-offset: 0.2em; }

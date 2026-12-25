@@ -75,6 +75,9 @@ function legalText(env: Env, name: "TERMS" | "PRIVACY"): string | undefined {
   }
 }
 
+/** The name on the pages. */
+export const siteName = (env: Env) => env.APP_NAME || "LynxPrompt";
+
 export function readSettings(env: Env): Settings {
   const need = (name: string, why: string): string => {
     if (!env[name]) throw new SettingError(`${name} is not set: ${why}`);
@@ -106,7 +109,7 @@ export function readSettings(env: Env): Settings {
       privacyVersion: env.PRIVACY_VERSION || undefined,
     },
     site: {
-      name: env.APP_NAME || "LynxPrompt",
+      name: siteName(env),
       contact: env.CONTACT_EMAIL || undefined,
       turnstileSiteKey: on(env.ENABLE_TURNSTILE, false) ? need("NEXT_PUBLIC_TURNSTILE_SITE_KEY", "ENABLE_TURNSTILE needs it") : undefined,
       terms: legalText(env, "TERMS"),

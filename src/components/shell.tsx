@@ -22,7 +22,27 @@ type Props = {
   children: React.ReactNode;
 };
 
-/** The frame of every page. Links are plain ones: each page is a document of its own. */
+/**
+ * The frame of a page whose address holds a secret: no link to another server,
+ * no script that counts, and no look into the database.
+ */
+export const Bare = ({ name, title, children }: { name: string; title: string; children: React.ReactNode }) => (
+  <>
+    <title>{`${title} · ${name}`}</title>
+    <meta name="robots" content="noindex" />
+    <header className="top">
+      <div className="frame">
+        <a className="brand" href="/">
+          <img src="/lynx-mark.png" width="26" height="26" alt="" />
+          <span>{name}</span>
+        </a>
+      </div>
+    </header>
+    <main id="main" className="frame narrow">{children}</main>
+  </>
+);
+
+/** The frame of every other page. Links are plain ones: each page is a document of its own. */
 export async function Shell({ title, current, open, size, children }: Props) {
   const { rt, me } = await visitor();
   const { name } = rt.site;

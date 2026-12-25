@@ -31,4 +31,15 @@ describe("the text of a refusal", () => {
   it("names an unknown limit by its numbers", () => expect(explain("limit_exceeded", { limit: "new", max: 5, actual: 1200 })).toBe("This goes over a limit: 1,200 of 5."));
   it("names every field that does not fit", () =>
     expect(explain("invalid_request", { fields: [{ field: "meta.name", reason: "missing" }, { field: "note", reason: "limit" }, { field: "sort", reason: "invalid" }] })).toBe("The name is missing. The note is too long or too large. The field sort is not valid."));
+  it("says where a field stands that is one of many, and every problem of one request", () =>
+    expect(explain("invalid_request", { fields: [{ field: "archive", reason: "missing" }, { field: "reviewed.3.version", reason: "value" }, { field: "items.2.name", reason: "limit" }, { field: "meta.color", reason: "unknown" }] })).toBe(
+      "The files did not arrive, so nothing was saved. Try again. The field reviewed.3.version is not valid. The name (items.2.name) is too long or too large. The server does not know the field meta.color. Reload the page and try again.",
+    ));
+  it("asks for another try when a request did not arrive whole", () => expect(explain("invalid_request", { fields: [{ field: "body", reason: "value" }] })).toContain("did not get the whole request"));
+  it("tells a request that is too long from files that are too large", () => {
+    expect(explain("request_too_large", { limit: "jsonRequestBytes", max: 500_000 })).toBe("This is more than the 500 kB that one request may have. Take less at a time.");
+    expect(explain("request_too_large", { limit: "requestBytes", max: 6_000_000 })).toBe("The files are larger than 6 MB together.");
+    // From a proxy in front, without a number
+    expect(explain("request_too_large", {})).not.toMatch(/undefined|NaN/);
+  });
 });

@@ -13,7 +13,7 @@ import { visible } from "@/lib/hidden";
 import { KIND, KINDS, starter, type Kind } from "@/lib/kinds";
 import type { CollectionDetail, CollectionSummary, ItemDetail, Listed } from "@/lib/types";
 import { reviewOf } from "@/server/findings";
-import { Command, Confirm } from "./controls";
+import { Command, Confirm, Waiting, usePatience, useStarted } from "./controls";
 import { DropZone } from "./drop-zone";
 import { Fold, Lines } from "./lines";
 import { Findings } from "./review";
@@ -43,7 +43,6 @@ type Props = {
   title: string;
 };
 const NEW_PLACE = "+";
-const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 /** Once per list of files, not once per key. */
 const findingsOf = once((kind, files) => reviewOf(kind, files, { itemId: null, version: null }).findings);
 const problemsIn = (e: Entry) => [...problemsOf(e.kind, e.files), ...(e.kind !== "skill" && !e.name.trim() ? [{ text: "The name is missing." }] : [])];
@@ -61,6 +60,8 @@ export function NewItems({ origin, signedIn, places: first, place, ready, home, 
   const [state, setState] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [over, setOver] = useState(false);
+  const { wait, patiently } = usePatience();
+  const started = useStarted();
   const running = useRef(false);
   const leaving = useRef(false);
   const ids = useId();
@@ -168,7 +169,7 @@ export function NewItems({ origin, signedIn, places: first, place, ready, home, 
         ...(kind === "skill" ? {} : { name: entry.name.trim() }), ...(kind !== "skill" && repositoryPath ? { repositoryPath } : {}),
       };
       try {
-        last = await withPatience(() => api<ItemDetail>("POST", "/items", { meta, files }));
+        last = await patiently(() => api<ItemDetail>("POST", "/items", { meta, files }));
         change(entry.key, { saved: last, error: undefined });
       } catch (problem) {
         failed++;
@@ -183,6 +184,10 @@ export function NewItems({ origin, signedIn, places: first, place, ready, home, 
           change(entry.key, { unclear: collectionId, error: undefined });
           break;
         }
+        if (code === "stopped") {
+          setError(textOf(problem));
+          break;
+        }
         change(entry.key, { error: textOf(problem) });
         // The others would fail in the same way
         if (["offline", "sign_in_required", "invalid_credential"].includes(code)) break;
@@ -194,23 +199,12 @@ export function NewItems({ origin, signedIn, places: first, place, ready, home, 
       location.assign(`/c/${last.collectionId}/${last.id}?saved=${last.version}`);
     }
   }
-  async function withPatience<T>(work: () => Promise<T>): Promise<T> {
-    for (;;) {
-      try {
-        return await work();
-      } catch (problem) {
-        if (!(problem instanceof Refusal) || problem.code !== "rate_limited") throw problem;
-        setState("The server asks to wait a moment. Nothing can be changed until it is done.");
-        await pause(problem.details!.retryAfterSeconds * 1000);
-      }
-    }
-  }
-
   const whole = new Set(saved.map((e) => e.saved!.collectionId));
   return (
     <div className="new">
       {!waiting.length && !saved.length && <DropZone title={title} onFiles={take} />}
       {error && <Notice tone="error">{error}</Notice>}
+      <Waiting wait={wait} />
       {over && <Notice title="The files are not here any more"><p>They wait for a sign-in for {NEW_MINUTES} minutes, and are there once. Add them again. Now you can save them right away.</p></Notice>}
       {!home && !entries.length && (
         <section className="panel">
@@ -301,7 +295,7 @@ export function NewItems({ origin, signedIn, places: first, place, ready, home, 
           </form>
           {/* Outside of the form, because one of these asks with a form of its own */}
           <div className="actions">
-            <button type="submit" form={`${ids}save`} className="primary" disabled={busy || blocked > 0 || unclear > 0 || (signedIn && toPublic && !seen)}>
+            <button type="submit" form={`${ids}save`} className="primary" disabled={busy || !started || blocked > 0 || unclear > 0 || (signedIn && toPublic && !seen)}>
               {signedIn ? (waiting.length === 1 ? "Save" : `Save ${waiting.length} items`) : "Sign in and save"}
             </button>
             <Confirm title="Start over?" open="Start over" disabled={busy} action="Throw them away" act={async () => { setEntries(saved); setLeft({ junk: [], rest: [] }); }}>

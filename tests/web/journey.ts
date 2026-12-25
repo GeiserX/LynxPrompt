@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test as base, type BrowserContext, type Page } from "@playwright/test";
 import { openZip, writeZip, type FileContent } from "../../packages/core/src";
+import { withClient } from "../server/databases";
 
 export { expect } from "@playwright/test";
 
@@ -16,15 +17,19 @@ export const file = (path: string, text: string | Uint8Array, executable = false
 export const skill = (name: string, ...more: FileContent[]) => [file("SKILL.md", `---\nname: ${name}\ndescription: Made for ${name}.\n---\n\n# ${name}\n\nFirst text.\n`), ...more];
 
 /** The link in the newest mail. */
-async function mailLink(email: string): Promise<string> {
+export async function mailLink(email: string): Promise<string> {
   let link = "";
   await expect.poll(async () => (link = await (await fetch(`http://127.0.0.1:${PORT + 1}/?to=${email}`)).text())).not.toBe("");
   return link;
 }
-/** Follows the mail to a session. */
+/** Follows the mail to a session: the link opens a page, and its button signs in. */
 export async function openMail(page: Page, email: string): Promise<void> {
   await page.goto(await mailLink(email));
+  await page.getByRole("button", { name: "Sign in" }).click();
 }
+
+/** For what only time or an operator does. */
+export const database = <T>(work: Parameters<typeof withClient<T>>[1]): Promise<T> => withClient(process.env.SITE_DATABASE_URL!, work);
 
 type Collection = { id: string; name: string; updatedAt: string };
 type Item = { id: string; collectionId: string; version: number };

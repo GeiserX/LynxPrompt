@@ -44,6 +44,9 @@ export async function ask(method: "GET" | "POST" | "PATCH" | "DELETE", path: str
   }
   if (response.ok) return response;
   const problem = await response.json().catch(() => null);
+  if (response.status === 429) throw new Refusal("rate_limited", { retryAfterSeconds: problem?.details?.retryAfterSeconds || Number(response.headers.get("Retry-After")) || 5 });
+  // A proxy in front has a limit of its own
+  if (response.status === 413 && typeof problem?.error !== "string") throw new Refusal("request_too_large", {});
   // A page of a proxy in front, which gave up waiting
   if (typeof problem?.error !== "string") throw response.status >= 500 ? lost() : new Refusal("");
   // For a guest there is nothing to sign in to again

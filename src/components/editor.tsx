@@ -16,7 +16,7 @@ import { treeOf } from "@/lib/tree";
 import type { ItemDetail, Review } from "@/lib/types";
 import { Changes } from "./changes";
 import { CodeEditor } from "./code-editor";
-import { Confirm, Dialog, useWork } from "./controls";
+import { Confirm, Dialog, Waiting, usePatience, useWork } from "./controls";
 import { Tree } from "./file-view";
 import { Markdown } from "./markdown";
 import { Reviewed } from "./reviewed";
@@ -204,15 +204,16 @@ export function Editor({ item, accountId }: Props) {
     }
   }
 
+  const { wait, patiently } = usePatience();
   const save = (mine: FileContent[], publicReviewed: boolean) => alone(async () => {
     if (!base) return;
     const { changed: files, deleted } = editOf(base.files, mine);
     try {
-      const { created, item: saved } = await api<{ created: boolean; item: ItemDetail }>("POST", `/items/${item.id}/versions`, {
+      const { created, item: saved } = await patiently(() => api<{ created: boolean; item: ItemDetail }>("POST", `/items/${item.id}/versions`, {
         meta: { baseVersion: base.version, baseCollectionId: base.collectionId, deleted, publicReviewed, ...(note.trim() ? { note: note.trim() } : {}) },
         files,
         unclear: "The answer of the server got lost, so it is not clear whether your version was saved. Your changes are still here. Save again: the page finds out, and saves nothing twice.",
-      });
+      }));
       if (created) await rename(saved, base.files, mine);
       await leave(() => location.assign(`/c/${saved.collectionId}/${saved.id}?${created ? "saved" : "same"}=${saved.version}`));
     } catch (problem) {
@@ -273,6 +274,7 @@ export function Editor({ item, accountId }: Props) {
           <Reviewed given={review.list} action={`Save version ${base.version + 1} for everyone`} close={() => setReview(null)} act={(publicReviewed) => save(review.files, publicReviewed)}>
             <p>These files become visible as soon as they are saved. Cancel to change them.</p>
           </Reviewed>
+          <Waiting wait={wait} />
         </section>
         <Changes kind={item.kind} before={base.files} after={review.files} />
       </>
@@ -372,6 +374,7 @@ export function Editor({ item, accountId }: Props) {
         </Notice>
       )}
       <div className="savebar">
+        <Waiting wait={wait} />
         {error && <Notice tone="error"><p>{error}</p></Notice>}
         <div className="row">
           {/* The other button of the bar asks with a form of its own, so this one stands beside it and not around it */}

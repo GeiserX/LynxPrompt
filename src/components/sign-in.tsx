@@ -6,7 +6,7 @@ import { api } from "@/lib/api";
 import { startSignIn } from "@/lib/auth-client";
 import { count } from "@/lib/format";
 import { visible } from "@/lib/hidden";
-import { useWork } from "./controls";
+import { Form, useWork } from "./controls";
 import { Notice } from "./text";
 
 type Turnstile = { render: (box: HTMLElement, options: Record<string, unknown>) => string; reset: (id: string) => void; remove: (id: string) => void };
@@ -56,15 +56,15 @@ export function SignInForm({ ways, to, siteKey }: { ways: Ways; to: string; site
   return (
     <div className="stack">
       {ways.mail && (
-        <form className="stack" onSubmit={(event) => { event.preventDefault(); void start("email", { email: email.trim(), ...(siteKey ? { turnstileToken: token } : {}) }); }}>
+        <Form busy={busy} className="stack" onSubmit={() => { void start("email", { email: email.trim(), ...(siteKey ? { turnstileToken: token } : {}) }); }}>
           <div>
             <label htmlFor={`${id}m`}>Email</label>
             <input id={`${id}m`} type="email" name="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
           </div>
           {siteKey && <div ref={box} />}
           {failed && <Notice tone="error">The check that you are a person did not load. Allow challenges.cloudflare.com, or use another way to sign in.</Notice>}
-          <button type="submit" className="primary" disabled={busy || (!!siteKey && !token)}>Send me a sign-in link</button>
-        </form>
+          <button type="submit" className="primary" disabled={!!siteKey && !token}>Send me a sign-in link</button>
+        </Form>
       )}
       {ways.mail && (ways.github || ways.google) && <p className="muted small">or</p>}
       {ways.github && <button type="button" disabled={busy} onClick={() => start("github")}>Continue with GitHub</button>}
@@ -90,8 +90,7 @@ export function ApproveLogin({ login, places }: { login: Login; places: { id: st
   if (end === "approved") return <Notice tone="good" title="The terminal is signed in"><p>Go back to it. You can close this page, and revoke its token at any time in the <a href="/settings#tokens">settings</a>.</p></Notice>;
   if (end === "denied") return <Notice title="Denied"><p>The terminal got nothing. You can close this page.</p></Notice>;
   return (
-    <form className="stack" onSubmit={(event) => {
-      event.preventDefault();
+    <Form busy={busy} className="stack" onSubmit={() => {
       void run(async () => {
         await api("POST", `${path}/approve`, {
           json: { code: code.toUpperCase().replace(/[^A-Z0-9]/g, ""), role, scope: place ? "collection" : "all", ...(place ? { collectionId: place } : {}), expiresInDays: days },
@@ -126,9 +125,9 @@ export function ApproveLogin({ login, places }: { login: Login; places: { id: st
       </div>
       {error && <Notice tone="error">{error}</Notice>}
       <div className="actions">
-        <button type="submit" className="primary" disabled={busy}>Sign this terminal in</button>
-        <button type="button" className="danger" disabled={busy} onClick={() => run(async () => { await api("POST", `${path}/deny`); setEnd("denied"); })}>Deny</button>
+        <button type="submit" className="primary">Sign this terminal in</button>
+        <button type="button" className="danger" onClick={() => run(async () => { await api("POST", `${path}/deny`); setEnd("denied"); })}>Deny</button>
       </div>
-    </form>
+    </Form>
   );
 }
