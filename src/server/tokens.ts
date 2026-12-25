@@ -61,11 +61,12 @@ export async function listTokens(rt: Runtime, who: Who, live: boolean, paging: P
 
 /**
  * Revokes tokens, and ends every approved CLI login that still holds one of
- * them. The login goes first: every change takes the rows in this order. The
- * first date of a revoked token stays.
+ * them. One that time ended before stays expired. The login goes first: every
+ * change takes the rows in this order. The first date of a revoked token stays.
  */
 export async function revokeTokens(db: Db, which: Prisma.ApiTokenWhereInput): Promise<void> {
-  await db.cliSession.updateMany({ where: { status: "approved", apiToken: which }, data: { status: "denied", token: null } });
+  await endExpiredLogins(db);
+  await db.cliSession.updateMany({ where: { status: "approved", token: { not: null }, apiToken: which }, data: { status: "denied", token: null } });
   await db.apiToken.updateMany({ where: { ...which, revokedAt: null }, data: { revokedAt: new Date() } });
 }
 
@@ -84,10 +85,17 @@ export async function revokeThisToken(rt: Runtime, who: Who): Promise<void> {
   await change(rt, who, who.userId, { bytes: false }, (db) => revokeTokens(db, { id: who.id }));
 }
 
-/** Time ran out before the terminal came: the token goes from the row and is revoked. A login keeps its row for a while, to say why it is closed. */
+/**
+ * Time ran out before the terminal came: the token goes from the row and is
+ * revoked. The login keeps its row for a while, to say why it is closed. Rows
+ * that another request ends right now are left to it, so nobody waits in a circle.
+ */
 export async function endExpiredLogins(db: Db): Promise<void> {
+  const now = new Date();
   await db.$executeRaw`
     WITH ended AS (
-      UPDATE "CliSession" SET "token" = NULL WHERE "status" = 'approved' AND "token" IS NOT NULL AND "expiresAt" <= ${new Date()} RETURNING "apiTokenId"
-    ) UPDATE "ApiToken" SET "revokedAt" = ${new Date()} WHERE "id" IN (SELECT "apiTokenId" FROM ended) AND "revokedAt" IS NULL`;
+      UPDATE "CliSession" SET "token" = NULL WHERE "id" IN (
+        SELECT "id" FROM "CliSession" WHERE "status" = 'approved' AND "token" IS NOT NULL AND "expiresAt" <= ${now} FOR UPDATE SKIP LOCKED
+      ) RETURNING "apiTokenId"
+    ) UPDATE "ApiToken" SET "revokedAt" = ${now} WHERE "id" IN (SELECT "apiTokenId" FROM ended) AND "revokedAt" IS NULL`;
 }

@@ -3,6 +3,7 @@ import { LIMITS } from "../../packages/core/src";
 import { invalid } from "./api/errors";
 import { change, later, storedBytes } from "./change";
 import type { Runtime } from "./runtime";
+import { endExpiredLogins } from "./tokens";
 
 export async function getMe(rt: Runtime, who: Who) {
   need(who, "account.read");
@@ -57,8 +58,10 @@ export async function signOutEverywhere(rt: Runtime, who: Who): Promise<void> {
   const userId = ownId(who);
   await change(rt, who, userId, { bytes: false }, async (db) => {
     await db.session.deleteMany({ where: { userId } });
+    await endExpiredLogins(db);
     const ended = await db.$queryRaw<{ apiTokenId: string }[]>`
-      UPDATE "CliSession" SET "status" = 'denied', "token" = NULL WHERE "userId" = ${userId} AND "status" = 'approved' RETURNING "apiTokenId"`;
+      UPDATE "CliSession" SET "status" = 'denied', "token" = NULL
+      WHERE "userId" = ${userId} AND "status" = 'approved' AND "token" IS NOT NULL RETURNING "apiTokenId"`;
     await db.apiToken.updateMany({ where: { id: { in: ended.map((e) => e.apiTokenId) }, revokedAt: null }, data: { revokedAt: new Date() } });
   });
 }
