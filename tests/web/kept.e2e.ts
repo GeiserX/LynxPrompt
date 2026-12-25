@@ -187,6 +187,12 @@ test("a collection whose answer got lost is chosen by the person, never by its n
   await save(page).click();
   await expect(page.getByRole("link", { name: /^Really made/ })).toBeVisible();
   await expect(save(page)).toBeDisabled();
+  // To start over is a way out of it
+  await page.getByRole("button", { name: "Start over" }).click();
+  await page.getByRole("button", { name: "Throw them away" }).click();
+  await page.getByRole("button", { name: "Start with an instructions file" }).click();
+  await expect(page.getByLabel("Save in")).not.toHaveValue("");
+  await expect(save(page)).toBeEnabled();
 });
 
 test("files from before a sign-in go only to the sign-in that was started for them", async ({ person, visitor }) => {

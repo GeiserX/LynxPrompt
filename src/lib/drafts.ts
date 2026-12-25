@@ -131,6 +131,14 @@ const isOver = ({ savedAt }: { savedAt?: number }) => !savedAt || Math.abs(Date.
 
 // ---- one draft
 
+/** For what a draft holds: plain values, lists and bytes. */
+function equal(a: unknown, b: unknown): boolean {
+  if (a instanceof Uint8Array && b instanceof Uint8Array) return a.length === b.length && a.every((byte, i) => byte === b[i]);
+  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return a === b;
+  const [one, other] = [a as Record<string, unknown>, b as Record<string, unknown>];
+  return [...new Set([...Object.keys(one), ...Object.keys(other)])].every((key) => equal(one[key], other[key]));
+}
+
 export type OtherDraft = { id: string; rev: string; savedAt: number };
 /** `elsewhere`: somebody else is signed in here now, or nobody. */
 export type Kept = "kept" | "failed" | "elsewhere";
@@ -189,14 +197,23 @@ export class Session<T extends object> {
     return others.filter(({ id }) => id !== this.id).sort((a, b) => b.savedAt - a.savedAt);
   }
 
-  /** What another tab wrote since stays, and this one goes on under its own name. */
+  /**
+   * What another tab wrote since stays, and this one goes on under its own name.
+   * A draft that is there already is not written again: a second tab that has it
+   * open would take that for a change.
+   */
   keep = (draft: T): Promise<Kept> => this.queue(async () => {
-    const [rev, fresh] = [random(), random()];
+    const fresh = random();
+    let rev = random();
     try {
       const id = await within<string | null>("readwrite", null, (store, give) => {
         const [marked, known] = [store.get("account"), store.get(this.key)];
         known.onsuccess = () => {
           if (marked.result !== undefined && marked.result !== this.account) return;
+          if (known.result && known.result.rev === this.rev && equal({ ...known.result, rev: undefined, savedAt: undefined }, draft)) {
+            rev = known.result.rev;
+            return give(this.id);
+          }
           const to = known.result && known.result.rev !== this.rev ? fresh : this.id;
           store.put({ ...draft, rev, savedAt: Date.now() }, `edit ${this.start}${to}`);
           // The new state says for itself what is unclear
@@ -205,10 +222,11 @@ export class Session<T extends object> {
         };
       });
       if (id === null) return "elsewhere";
+      const changed = this.rev !== rev;
       this.use(id);
       this.rev = rev;
       const there = await this.stored();
-      if (there === rev) tell(this.key);
+      if (changed && there === rev) tell(this.key);
       return there === rev ? "kept" : "failed";
     } catch {
       return "failed";

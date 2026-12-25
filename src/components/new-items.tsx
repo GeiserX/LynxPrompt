@@ -393,7 +393,7 @@ export function NewItems({ accountId, places: first, place, ready, home, title }
             <button type="submit" id={`${ids}go`} form={`${ids}save`} className="primary" disabled={busy || !started || !read || blocked > 0 || unclear > 0 || (signedIn && (to === "" || (toPublic && !seen)))}>
               {signedIn ? (waiting.length === 1 ? "Save" : `Save ${waiting.length} items`) : "Sign in and save"}
             </button>
-            <Confirm title="Start over?" open="Start over" disabled={busy} action="Throw them away" act={async () => { await draft.discard(); setEntries(saved); setLeft({ junk: [], rest: [] }); setNewPlace(""); setLostPlace(null); }}>
+            <Confirm title="Start over?" open="Start over" disabled={busy} action="Throw them away" act={async () => { await draft.discard(); setEntries(saved); setLeft({ junk: [], rest: [] }); setNewPlace(""); setLostPlace(null); setTo((old) => old || (place ?? first[0]?.id ?? "")); }}>
               <p>{count(waiting.length, "item")} below {waiting.length === 1 ? "is" : "are"} not saved, and what you wrote here goes away. Your own files on this computer stay as they are.</p>
             </Confirm>
             <span role="status" className="muted">{state ?? (blocked ? `${count(blocked, "item")} ${blocked === 1 ? "needs" : "need"} a change first.` : unclear ? "Say first what happened to the item above." : signedIn && to === "" ? "Choose first where to save." : DRAFT_TEXT[draft.state])}</span>
