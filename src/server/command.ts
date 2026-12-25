@@ -8,7 +8,7 @@ import { readSettings, SettingsError } from "./import/settings";
 import { connect } from "./import/source";
 import { KeyError, readKeys, SealError } from "./sealing";
 
-// node instance.mjs fresh | import | migrate | rewrap | admin <user id>
+// node instance.cjs fresh | import | migrate | rewrap | admin <user id>
 //
 // The commands of the operator, one file in the image next to the server. In a
 // checkout they are `npm run instance -- <command>`. They print counts and ids, never what is in a

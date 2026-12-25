@@ -224,7 +224,7 @@ describe.runIf(process.env.IMAGE)(`the upgrade from ${OLD}, with one project nam
     // A second copy takes the place of the first
     operator.do(copy, copy, ...more);
     modes(operator);
-    expect(operator.do("cd copy/uploads && find . -type f").trim().split("\n").sort()).toEqual(Object.keys(UPLOADS).map((path) => `./${path}`).sort());
+    expect(operator.do("(cd copy/uploads && find . -type f)").trim().split("\n").sort()).toEqual(Object.keys(UPLOADS).map((path) => `./${path}`).sort());
     files = oldFiles();
   });
 

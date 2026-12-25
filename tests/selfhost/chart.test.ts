@@ -89,7 +89,7 @@ describe.runIf(process.env.IMAGE)("the Helm chart in a cluster", () => {
     it("starts with the commands of the page", () => {
       const [secrets, key, install, ...logs] = page.take("Install", 5);
       operator.do(secrets);
-      expect(operator.do(key)).toMatch(/^(?!0{64})[0-9a-f]{64}$/);
+      expect(operator.do(key)).toMatch(/^(?!0{64})[0-9a-f]{64}\n$/);
       operator.write("values.yaml", values);
       operator.do(install, ...logs);
       operator.do("helm test lynxprompt --namespace lynxprompt");
