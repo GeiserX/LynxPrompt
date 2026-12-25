@@ -1,16 +1,15 @@
 import { NewItems } from "@/components/new-items";
 import { Shell } from "@/components/shell";
 import { asSkill, textsOf } from "@/lib/files";
-import { downloadItem, getItem } from "@/server/items";
+import { readItem } from "@/server/items";
 import { allCollections } from "@/server/lists";
-import { filesIn, one, shown, visitor } from "@/server/web";
+import { one, shown, visitor } from "@/server/web";
 import { asText } from "../../../packages/core/src";
 
 /** A command of an older version, or any single text, as the skill that it would become. */
 async function converted(itemId: string) {
   const { rt, who } = await visitor();
-  const item = await shown(getItem(rt, who, itemId));
-  const [file] = filesIn((await shown(downloadItem(rt, who, itemId))).zip, item.size);
+  const { item, files: [file] } = await shown(readItem(rt, who, itemId));
   const text = item.kind === "skill" || !file ? null : asText(file.data);
   if (text === null) return undefined;
   const files = asSkill(file.path, text);

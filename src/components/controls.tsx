@@ -109,6 +109,7 @@ type FormProps = {
 /** A form with one action. While it runs, nothing in it can change, and a dialog around it stays open. */
 export function Form({ busy, className, onSubmit, texts, children }: FormProps) {
   const box = useRef<HTMLFieldSetElement>(null);
+  const form = useRef<HTMLFormElement>(null);
   const started = useStarted();
   const secrets = useSecrets();
   const sent: Sending[] = texts ? [{ kind: "instructions", files: NO_FILES, texts }] : [];
@@ -116,12 +117,12 @@ export function Form({ busy, className, onSubmit, texts, children }: FormProps) 
   const remember = useFocusBack(busy, () => box.current?.querySelector<HTMLElement>("[type=submit]:enabled"));
   const go = () => { remember(); onSubmit(); };
   return (
-    <form data-busy={busy || undefined} data-starting={!started || undefined} onSubmit={(event) => {
+    <form ref={form} data-busy={busy || undefined} data-starting={!started || undefined} onSubmit={(event) => {
       event.preventDefault();
       if (secrets.pass(sent)) go();
     }}>
       <fieldset ref={box} role="presentation" className={className} disabled={busy || !started}>{children}</fieldset>
-      {question && !busy && <SecretsAsk found={question} save={() => { secrets.clear(); go(); }} />}
+      {question && !busy && <SecretsAsk found={question} save={() => { secrets.clear(); form.current!.requestSubmit(); }} />}
     </form>
   );
 }
@@ -176,7 +177,7 @@ export function SignOut({ className = "link" }: { className?: string }) {
   );
 }
 
-type Link = { path: string; query?: Record<string, string>; label: string };
+type Link = { path: string; query?: Record<string, string>; label: string; /** Its address takes no account. The question before it still says which one. */ nameless?: boolean };
 /**
  * Links to downloads of the API, for the account that the page was made for. The
  * address says which one, and the server refuses another. A refused download
@@ -194,7 +195,7 @@ export function Download({ account = NOBODY, first, links, className = "" }: { a
   };
   return (
     <>
-      {links.map(({ path, query, label }) => <a key={label} className={`button ${className}`} href={`/api/v2${path}?${new URLSearchParams({ ...query, forAccount: account })}`} download aria-disabled={busy || undefined} onClick={get}>{label}</a>)}
+      {links.map(({ path, query, label, nameless }) => <a key={label} className={`button ${className}`} href={`/api/v2${path}${nameless ? "" : `?${new URLSearchParams({ ...query, forAccount: account })}`}`} download aria-disabled={busy || undefined} onClick={get}>{label}</a>)}
       {error && <Notice tone="error">{error}</Notice>}
     </>
   );

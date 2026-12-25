@@ -50,6 +50,34 @@ test("a note stays when somebody else saved another version", async ({ person })
   await expect(note).toHaveValue("Only a note");
 });
 
+test("a draft that its tab changed since is not thrown away unseen", async ({ person }) => {
+  const { page: a, context, item, collection } = await person();
+  const made = await item((await collection("Things")).id, skill("goes-on"));
+  const address = `/c/${made.collectionId}/${made.id}/edit`;
+  await a.goto(address);
+  await write(a, "AAA");
+  await expect(a.getByText(KEPT)).toBeVisible();
+  const b = await context.newPage();
+  await b.goto(address);
+  await b.getByRole("button", { name: /^Throw it away/ }).click();
+  const kept = () => a.evaluate(() => new Promise<string>((done) => {
+    const request = indexedDB.open("lynxprompt-drafts");
+    request.onsuccess = () => {
+      const rows = request.result.transaction("drafts").objectStore("drafts").getAll();
+      rows.onsuccess = () => { request.result.close(); done(rows.result.flatMap((row) => row?.files ?? []).map((f: { data: Uint8Array }) => new TextDecoder().decode(f.data)).join()); };
+    };
+  }));
+  await write(a, "BBB");
+  await expect.poll(kept).toContain("AAABBB");
+  const sure = b.getByRole("dialog").getByRole("button", { name: "Throw it away" });
+  await sure.click();
+  await expect(b.getByRole("dialog").getByRole("alert")).toContainText("The other tab changed this draft since you opened the page");
+  expect(await kept()).toContain("AAABBB");
+  await sure.click();
+  await expect(b.getByRole("button", { name: /^Throw it away/ })).toHaveCount(0);
+  expect(await draftKeys(b)).toEqual([]);
+});
+
 test("a draft that another tab threw away is not called kept any more", async ({ person }) => {
   const { page: a, context, item, collection } = await person();
   const made = await item((await collection("Things")).id, skill("thrown"));
@@ -267,6 +295,11 @@ test("files from before a sign-in go only to the sign-in that was started for th
   await page.getByRole("button", { name: "Send me a sign-in link" }).click();
   await expect(page).toHaveURL("/signin?sent=1");
   expect(await mailLink("newtab@example.com")).toContain("newtab");
+  // Whoever asks for a mail in another tab does not learn the name of the files, although Auth.js still knows where the last mail leads
+  const asks = await page.context().newPage();
+  await asks.goto("/signin?again=1");
+  expect(await asks.content()).not.toContain((await draftKeys(page))[0].split(" ")[1]);
+  await asks.close();
   const fresh = await page.context().newPage();
   await openMail(fresh, "newtab@example.com");
   await expect(fresh.getByRole("heading", { name: "One item to save" })).toBeVisible();

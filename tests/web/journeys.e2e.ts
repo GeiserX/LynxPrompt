@@ -453,3 +453,38 @@ test("text from a file is text", async ({ person }) => {
     await expect(page.getByRole("heading", { level: 1, name: "deep" })).toBeVisible();
   }
 });
+
+test("an address of Auth.js leads where it says, and never to another site", async ({ person, visitor }) => {
+  const { page } = await person();
+  for (const [wanted, there] of [["/settings", "/settings"], [`${ORIGIN}/new`, "/new"], ["https://example.com/", "/"], ["/\\example.com", "/"]]) {
+    await page.goto(`/auth/signin?callbackUrl=${encodeURIComponent(wanted)}`);
+    await expect(page, wanted).toHaveURL(ORIGIN + there);
+  }
+  const guest = await visitor();
+  await guest.goto("/signin?callbackUrl=%2Fsettings");
+  await guest.getByLabel("Email").fill("wants-settings@example.com");
+  await guest.getByRole("button", { name: "Send me a sign-in link" }).click();
+  await expect(guest).toHaveURL("/signin?sent=1");
+  await openMail(guest, "wants-settings@example.com");
+  await expect(guest).toHaveURL("/settings");
+});
+
+test("a second mail leads to the terminal like the first one", async ({ visitor }) => {
+  const page = await visitor();
+  const login = await (await fetch(`${ORIGIN}/api/v2/cli/logins`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ codeChallenge: createHash("sha256").update("b".repeat(43)).digest("base64url"), machine: "second-mail", role: "read", scope: "all", expiresInDays: 30 }) })).json();
+  const ask = async () => {
+    await page.getByLabel("Email").fill("second@example.com");
+    await page.getByRole("button", { name: "Send me a sign-in link" }).click();
+    await expect(page).toHaveURL("/signin?sent=1");
+  };
+  await page.goto(`/signin?cli=${login.loginId}`);
+  await ask();
+  const first = await mailLink("second@example.com");
+  await page.getByRole("link", { name: "ask again" }).click();
+  await expect(page).toHaveURL("/signin?again=1");
+  await ask();
+  await expect.poll(() => mailLink("second@example.com")).not.toBe(first);
+  await openMail(page, "second@example.com");
+  await expect(page).toHaveURL(`/signin?cli=${login.loginId}`);
+  await expect(page.getByText("second-mail")).toBeVisible();
+});

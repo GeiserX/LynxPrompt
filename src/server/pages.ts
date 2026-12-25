@@ -9,6 +9,10 @@ export type Key = { by: Prisma.Sql; down?: boolean; type: "text" | "timestamptz"
 export type Paging = { limit: number; cursor?: string };
 export type Page<T> = { data: T[]; nextCursor: string | null };
 
+/** The same filters are the same list, in whatever order somebody wrote them down. */
+const inOrder = (_: string, value: unknown) =>
+  value && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value;
+
 const badCursor = () => invalid({ field: "cursor", reason: "value" });
 const FITS: Record<Key["type"], (value: unknown) => boolean> = {
   text: (v) => typeof v === "string" && !v.includes("\0"),
@@ -31,7 +35,7 @@ export async function page<Row, T>(
   q: { columns: Prisma.Sql; from: Prisma.Sql; where: Prisma.Sql[]; order: Key[] },
   show: (row: Row) => T
 ): Promise<Page<T>> {
-  const name = sha256(JSON.stringify(list)).slice(0, 16);
+  const name = sha256(JSON.stringify(list, inOrder)).slice(0, 16);
   const where = [...q.where];
   if (cursor !== undefined) {
     let keys: unknown;

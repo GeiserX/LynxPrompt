@@ -83,4 +83,4 @@ export const signOutEverywhere = () =>
   endSession("everywhere", () => api("DELETE", "/me/sessions", { unclear: `${LOST} the other browsers were signed out. Reload this page, sign in if it asks you to, and do it again.` }), "/signin");
 /** `confirm` is what the person typed to go on. */
 export const deleteAccount = (confirm: string) =>
-  endSession("delete", () => api("POST", "/me/delete", { json: { confirm }, unclear: `${LOST} your account was deleted. Reload this page and try to sign in. When your items are still there, delete the account again.` }), "/");
+  endSession("delete", () => api("POST", "/me/delete", { json: { confirm }, unclear: `${LOST} your account was deleted. Reload this page and try to sign in. When your items are still there, delete the account again. If it was deleted, the sign-in can make a new, empty account.` }), "/");

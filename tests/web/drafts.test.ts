@@ -246,6 +246,23 @@ describe("one draft", () => {
     expect(await keys()).toEqual(["account"]);
   });
 
+  it("of another tab is thrown away only in the state that the person saw", async () => {
+    const one = await signedIn("ann");
+    await one.keep("seen");
+    const two = await signedIn("ann");
+    const [seen] = await two.on(() => two.session.others());
+    await one.keep("newer");
+    expect(await two.on(() => two.session.dropOther(seen))).toBe("changed");
+    const [now] = await two.on(() => two.session.others());
+    expect(now.id).toBe(seen.id);
+    vi.spyOn(IDBObjectStore.prototype, "delete").mockImplementationOnce(() => { throw new DOMException("disk", "UnknownError"); });
+    expect(await two.on(() => two.session.dropOther(now))).toBe("stays");
+    expect(await two.on(() => two.session.dropOther(now))).toBe("gone");
+    expect(await keys()).toEqual(["account"]);
+    // Somebody else did it already
+    expect(await two.on(() => two.session.dropOther(now))).toBe("gone");
+  });
+
   it("says when it could not be written, read back or dropped", async () => {
     const tab = await signedIn("ann");
     const put = vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(() => { throw new DOMException("full", "QuotaExceededError"); });

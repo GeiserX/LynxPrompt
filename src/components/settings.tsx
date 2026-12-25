@@ -16,18 +16,19 @@ const ROLE = { read: "reads", write: "reads and saves", read_link: "read link" }
 const DAYS = [1, 7, 30, 90, 365];
 export const UNCLEAR_TOKEN = "The answer of the server got lost, and the secret with it. Load this page again. If the new one is in the list, revoke it and make another.";
 
-export function NameForm({ name }: { name: string }) {
+export function NameForm({ name: first }: { name: string }) {
   const id = useId();
+  const [name, setName] = useState(first);
   const [value, setValue] = useState(name);
   const [saved, setSaved] = useState(false);
   const { busy, error, run } = useWork();
   return (
-    <Form busy={busy} texts={{ "The name": value }} onSubmit={() => run(async () => { await api("PATCH", "/me", { json: { name: value } }); setSaved(true); })}>
+    <Form busy={busy} texts={{ "The name": value }} onSubmit={() => run(async () => { await api("PATCH", "/me", { json: { name: value } }); setName(value); setSaved(true); })}>
       <div className="row">
         <div className="grow"><label htmlFor={id}>Your name</label><input id={id} value={value} onChange={(e) => { setValue(e.target.value); setSaved(false); }} maxLength={LIMITS.nameCharacters} autoComplete="name" required /></div>
         <button type="submit" disabled={value === name}>Save</button>
       </div>
-      <p className="hint" role="status">{saved ? "Saved." : "Nobody else sees it, apart from the admin of this server."}</p>
+      <p className="hint" role="status">{saved ? "Saved." : "It is not public. The admin of this server sees it, and so does every program that has a token of yours."}</p>
       {error && <Notice tone="error">{error}</Notice>}
     </Form>
   );

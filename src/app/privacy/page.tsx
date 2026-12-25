@@ -10,7 +10,7 @@ export default async function Privacy() {
   return (
     <Shell title="Privacy" size="narrow" open={{ path: "/privacy", description: "What this server stores about people, and why." }}>
       <h1>Privacy</h1>
-      <Markdown>{rt.site.privacy}</Markdown>
+      <Markdown whole>{rt.site.privacy}</Markdown>
     </Shell>
   );
 }
