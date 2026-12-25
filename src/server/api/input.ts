@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { isJunk, LIMITS, pathRule, type Limit } from "../../../packages/core/src";
 import { ApiError, invalid, type Field } from "./errors";
+import { partsOf } from "./multipart";
 
 // The shapes of requests. Every problem becomes one entry of `fields` in
 // `invalid_request`, as spec/errors.json says.
@@ -21,7 +22,8 @@ export const note = text.refine(...atMost("noteCharacters"));
 export const search = text.refine(...atMost("searchCharacters"));
 export const repositoryRoot = text.refine(...atMost("pathBytes", bytes)).nullable();
 export const kind = z.enum(["skill", "instructions", "agent", "mcp"]);
-export const time = z.iso.datetime({ offset: true }).transform((v) => new Date(v));
+/** As the server writes it: UTC with milliseconds. Another form could name a moment that is not the one of the row. */
+export const time = z.iso.datetime({ precision: 3 }).transform((v) => new Date(v));
 export const version = z.int().min(1);
 export const days = z.int().min(1).refine((v) => v <= LIMITS.tokenDaysMax, { params: { limit: "tokenDaysMax" } });
 
@@ -60,77 +62,122 @@ function problems(issue: z.core.$ZodIssue, source: unknown, prefix: string[]): F
   return [{ field, reason: wrongType ? "type" : "value" }];
 }
 
-/** `prefix` stands in front of every field, like `meta` for the JSON part of an upload. */
-export function read<T extends z.ZodType>(schema: T, source: unknown, prefix: string[] = []): z.output<T> {
+/** For a rule between fields: it runs also when a field alone is wrong, so one answer names every problem. */
+export const always = { when: ({ value }: { value: unknown }) => typeof value === "object" && value !== null && !Array.isArray(value) };
+
+/** What a schema makes of a value, or every problem. `prefix` stands in front of each field, like `meta` for the JSON part of an upload. */
+function judge<T extends z.ZodType>(schema: T, source: unknown, prefix: string[] = []): { data: z.output<T>; fields: null } | { data?: undefined; fields: Field[] } {
   const result = schema.safeParse(source);
-  if (result.success) return result.data;
-  const fields = result.error.issues.flatMap((issue) => problems(issue, source, prefix));
-  throw invalid(...fields.map((f) => ({ ...f, field: f.field || "body" })));
+  if (result.success) return { data: result.data, fields: null };
+  return { fields: result.error.issues.flatMap((issue) => problems(issue, source, prefix)).map((f) => ({ ...f, field: f.field || "body" })) };
+}
+
+export function read<T extends z.ZodType>(schema: T, source: unknown): z.output<T> {
+  const { data, fields } = judge(schema, source);
+  if (fields) throw invalid(...fields);
+  return data;
 }
 
 export function readQuery<T extends z.ZodType>(schema: T, query: URLSearchParams): z.output<T> {
-  const twice = [...new Set([...query.keys()].filter((key) => query.getAll(key).length > 1))];
-  if (twice.length) throw invalid(...twice.map((field) => ({ field, reason: "value" as const })));
-  return read(schema, Object.fromEntries(query));
+  const twice = new Set([...query.keys()].filter((key) => query.getAll(key).length > 1));
+  const { data, fields } = judge(schema, Object.fromEntries(query));
+  const wrong = [...[...twice].map((field) => ({ field, reason: "value" as const })), ...(fields ?? []).filter((f) => !twice.has(f.field))];
+  if (wrong.length) throw invalid(...wrong);
+  return data!;
+}
+
+// ---- bodies
+
+/** How long a body may take to arrive. */
+const LONGEST_MS = { jsonRequestBytes: 30_000, requestBytes: 120_000 };
+const unreadable = () => invalid({ field: "body", reason: "value" });
+
+/** The whole body, or `request_too_large` as soon as one byte is too many. Nothing more is kept in memory then. */
+export async function readBody(request: Request, limit: "jsonRequestBytes" | "requestBytes" = "jsonRequestBytes"): Promise<Buffer> {
+  const max = LIMITS[limit];
+  const tooLarge = new ApiError("request_too_large", { limit, max });
+  if (!request.body) return Buffer.alloc(0);
+  const reader = request.body.getReader();
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, fail) => (timer = setTimeout(() => fail(unreadable()), LONGEST_MS[limit])));
+  try {
+    if (Number(request.headers.get("content-length")) > max) throw tooLarge;
+    const chunks: Uint8Array[] = [];
+    for (let size = 0; ; ) {
+      const { done, value } = await Promise.race([reader.read().catch(() => Promise.reject(unreadable())), late]);
+      if (done) return Buffer.concat(chunks, size);
+      size += value.length;
+      if (size > max) throw tooLarge;
+      chunks.push(value);
+    }
+  } catch (error) {
+    void drop(reader, max);
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** A client that still sends would miss the answer if the connection closed at once. So a little more is read and dropped. */
+async function drop(reader: ReadableStreamDefaultReader<Uint8Array>, most: number): Promise<void> {
+  const end = () => void reader.cancel().catch(() => {});
+  const timer = setTimeout(end, 5_000);
+  try {
+    for (let left = most; left > 0; ) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      left -= value.length;
+    }
+  } catch {
+    // The connection is gone
+  }
+  clearTimeout(timer);
+  end();
+}
+
+/** For an operation that has no body: whatever one says, it would be ignored. */
+export async function readNoBody(request: Request): Promise<void> {
+  const announced = Number(request.headers.get("content-length")) > 0;
+  if (announced || (await readBody(request).then((body) => body.length > 0, () => true))) throw invalid({ field: "body", reason: "unknown" });
 }
 
 const mediaType = (request: Request) => (request.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
 
-/** The whole body, or `request_too_large` as soon as one byte is too many. Nothing more is kept in memory then. */
-export async function readBody(request: Request): Promise<Buffer> {
-  const max = LIMITS.requestBytes;
-  const tooLarge = new ApiError("request_too_large", { limit: "requestBytes", max });
-  if (Number(request.headers.get("content-length")) > max) throw tooLarge;
-  if (!request.body) return Buffer.alloc(0);
-  const reader = request.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read().catch(() => {
-      throw invalid({ field: "body", reason: "value" });
-    });
-    if (done) return Buffer.concat(chunks, size);
-    size += value.length;
-    if (size > max) {
-      // A client that still sends would miss the answer if the connection closed. So the rest is read and dropped.
-      void (async () => { while (!(await reader.read()).done); })().catch(() => {});
-      throw tooLarge;
-    }
-    chunks.push(value);
-  }
-}
-
-function parseJson(bytes: Uint8Array, field: string): unknown {
+/** The value, or undefined when this is no JSON in UTF-8. JSON itself has no undefined. */
+function fromJson(bytes: Uint8Array): unknown {
   try {
     return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
   } catch {
-    throw invalid({ field, reason: "value" });
+    return undefined;
   }
 }
 
 export async function readJson<T extends z.ZodType>(request: Request, schema: T): Promise<z.output<T>> {
   if (mediaType(request) !== "application/json") throw new ApiError("unsupported_media_type");
-  return read(schema, parseJson(await readBody(request), "body"));
+  const source = fromJson(await readBody(request));
+  if (source === undefined) throw unreadable();
+  return read(schema, source);
 }
 
-/** `multipart/form-data` with `meta` (JSON) and `archive` (zip). Both may be sent as text or as a file. */
-export async function readUpload<T extends z.ZodType>(request: Request, schema: T): Promise<{ meta: z.output<T>; archive?: Uint8Array }> {
+/**
+ * `multipart/form-data` with `meta` (JSON) and `archive` (zip). Both may be sent
+ * with or without a file name. `needsArchive` gets `meta` as it was sent.
+ */
+export async function readUpload<T extends z.ZodType>(request: Request, schema: T, needsArchive: (meta: any) => boolean): Promise<{ meta: z.output<T>; archive?: Uint8Array }> {
   if (mediaType(request) !== "multipart/form-data") throw new ApiError("unsupported_media_type");
-  const body = await readBody(request);
-  let form: FormData;
-  try {
-    form = await new Response(new Uint8Array(body), { headers: { "Content-Type": request.headers.get("content-type")! } }).formData();
-  } catch {
-    throw invalid({ field: "body", reason: "value" });
+  const parts = partsOf(await readBody(request, "requestBytes"), request.headers.get("content-type")!);
+  if (!parts) throw unreadable();
+  const wrong = new Map<string, Field>();
+  const sent = new Map<string, Buffer>();
+  for (const [name, data] of parts) {
+    if (name !== "meta" && name !== "archive") wrong.set(name, { field: name, reason: "unknown" });
+    else if (sent.has(name)) wrong.set(name, { field: name, reason: "value" });
+    sent.set(name, data);
   }
-  const keys = [...form.keys()];
-  const wrong = [...new Set(keys)].flatMap((field): Field[] => {
-    if (field !== "meta" && field !== "archive") return [{ field, reason: "unknown" }];
-    return keys.filter((k) => k === field).length > 1 ? [{ field, reason: "value" }] : [];
-  });
-  if (!form.has("meta")) wrong.push({ field: "meta", reason: "missing" });
-  if (wrong.length) throw invalid(...wrong);
-  const part = async (key: string) => new Uint8Array(await new Response(form.get(key)!).arrayBuffer());
-  const meta = read(schema, parseJson(await part("meta"), "meta"), ["meta"]);
-  return { meta, archive: form.has("archive") ? await part("archive") : undefined };
+  const source = sent.has("meta") ? fromJson(sent.get("meta")!) : undefined;
+  if (!wrong.has("meta") && source === undefined) wrong.set("meta", { field: "meta", reason: sent.has("meta") ? "value" : "missing" });
+  if (!sent.has("archive") && needsArchive(source)) wrong.set("archive", { field: "archive", reason: "missing" });
+  const { data, fields } = wrong.has("meta") ? { fields: null } : judge(schema, source, ["meta"]);
+  if (wrong.size || fields) throw invalid(...wrong.values(), ...(fields ?? []));
+  return { meta: data!, archive: sent.get("archive") };
 }

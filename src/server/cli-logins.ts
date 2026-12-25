@@ -1,7 +1,7 @@
 import { createHash, randomInt, timingSafeEqual } from "node:crypto";
 import type { CliSession } from "@/generated/prisma/client";
 import { LIMITS } from "../../packages/core/src";
-import { need, ownId, type Who } from "./access";
+import { need, ownId, stillLive, type Who } from "./access";
 import { ApiError, type Field } from "./api/errors";
 import { change, newId } from "./change";
 import type { Db, Runtime } from "./runtime";
@@ -41,6 +41,9 @@ export async function startCliLogin(rt: Runtime, who: Who, address: string, want
   return { loginId: id, code, expiresAt, intervalSeconds: LIMITS.cliPollSeconds };
 }
 
+/** Makes everyone who changes this login wait. What runs out by time is compared after this. */
+const lockLogin = (db: Db, id: string) => db.$queryRaw`SELECT 1 FROM "CliSession" WHERE "id" = ${id} FOR UPDATE`;
+
 /** After somebody decided, the login exists for that account only. */
 function visibleTo(login: CliSession | null, userId: string): CliSession {
   if (!login || (login.userId !== null && login.userId !== userId)) throw new ApiError("not_found");
@@ -75,8 +78,9 @@ export async function approveCliLogin(rt: Runtime, who: Who, id: string, asked: 
   const userId = ownId(who);
   // A wrong try has to be stored, so the transaction gives the error back instead of throwing it
   const refused = await change(rt, who, userId, { bytes: false }, async (db): Promise<ApiError | null> => {
-    // The lock on the login makes parallel tries wait for each other, so none is compared for free
-    await db.$queryRaw`SELECT 1 FROM "CliSession" WHERE "id" = ${id} FOR UPDATE`;
+    // Parallel tries wait for each other, so none is compared for free
+    await lockLogin(db, id);
+    await stillLive(db, who);
     const login = visibleTo(await db.cliSession.findUnique({ where: { id } }), userId);
     const reason = closedBecause(login);
     if (reason) throw closed(reason);
@@ -101,13 +105,17 @@ export async function approveCliLogin(rt: Runtime, who: Who, id: string, asked: 
 export async function denyCliLogin(rt: Runtime, who: Who, id: string): Promise<void> {
   need(who, "cli.decide");
   const userId = ownId(who);
-  const { count } = await rt.db.cliSession.updateMany({
-    where: { id, status: "pending", wrongTries: { lt: LIMITS.cliCodeWrongTries }, expiresAt: { gt: new Date() } },
-    data: { status: "denied", userId },
+  await change(rt, who, userId, { bytes: false }, async (db) => {
+    await lockLogin(db, id);
+    await stillLive(db, who);
+    const { count } = await db.cliSession.updateMany({
+      where: { id, status: "pending", wrongTries: { lt: LIMITS.cliCodeWrongTries }, expiresAt: { gt: new Date() } },
+      data: { status: "denied", userId },
+    });
+    if (count) return;
+    const login = visibleTo(await db.cliSession.findUnique({ where: { id } }), userId);
+    throw closed(closedBecause(login) ?? login.status);
   });
-  if (count) return;
-  const login = visibleTo(await rt.db.cliSession.findUnique({ where: { id } }), userId);
-  throw closed(closedBecause(login) ?? login.status);
 }
 
 const matches = (challenge: string, verifier: string) => {
@@ -127,9 +135,12 @@ export async function collectCliLogin(rt: Runtime, who: Who, id: string, verifie
     throw closed(reason);
   }
   if (login.status === "pending") return { pending: { status: "pending", expiresAt: login.expiresAt } };
-  const { count } = await rt.db.cliSession.updateMany({
-    where: { id, status: "approved", token: { not: null }, expiresAt: { gt: new Date() } },
-    data: { status: "collected", token: null },
+  const { count } = await rt.db.$transaction(async (db) => {
+    await lockLogin(db, id);
+    return db.cliSession.updateMany({
+      where: { id, status: "approved", token: { not: null }, expiresAt: { gt: new Date() } },
+      data: { status: "collected", token: null },
+    });
   });
   if (!count) {
     const now = await rt.db.cliSession.findUnique({ where: { id } });

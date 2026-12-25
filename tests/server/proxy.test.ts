@@ -2,7 +2,7 @@
 import { readdirSync } from "node:fs";
 import { NextRequest } from "next/server";
 import { unstable_doesMiddlewareMatch as doesProxyMatch } from "next/experimental/testing/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import v1 from "../../spec/v1.json";
 import { config, proxy } from "@/proxy";
 
@@ -23,6 +23,8 @@ function addresses(): string[] {
 }
 
 describe("the addresses of version 5", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
   it("has these pages and routes, and serves every one", () => {
     expect(addresses()).toEqual([
       "/",
@@ -45,6 +47,7 @@ describe("the addresses of version 5", () => {
       "/settings",
       "/share",
       "/signin",
+      "/signin/confirm",
       "/sitemap.xml",
       "/terms",
     ]);
@@ -77,6 +80,19 @@ describe("the addresses of version 5", () => {
 
   it("leads the old docs to their site, without what the address asked for", () => {
     for (const path of ["/docs", "/docs/api/a?token=b"]) expect(ask(path).headers.get("Location")).toBe("https://geiserx.github.io/LynxPrompt/");
+  });
+
+  it.each(["/api/auth/_log", "/_next/image"])("does not serve %s", (path) => {
+    expect(guarded(path)).toBe(true);
+    expect(passes(path)).toBe(false);
+  });
+
+  it("lets the page of a mail link talk to this server only", () => {
+    for (const [name, value] of [["NODE_ENV", "production"], ["UMAMI_SCRIPT_URL", "https://numbers.example.com/script.js"], ["NEXT_PUBLIC_UMAMI_WEBSITE_ID", "a"], ["ENABLE_TURNSTILE", "true"]]) vi.stubEnv(name, value);
+    const policy = (path: string) => ask(path).headers.get("Content-Security-Policy")!;
+    expect(policy("/")).toContain("connect-src 'self' https://numbers.example.com;");
+    expect(policy("/signin")).toContain("https://challenges.cloudflare.com");
+    expect(policy("/signin/confirm?token=t&email=a")).not.toContain("https:");
   });
 
   it("leaves /api/v2 to its own handler, which reads a body while it arrives", () => {

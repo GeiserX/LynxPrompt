@@ -2,19 +2,19 @@ import { may, need, ownId, type Who } from "./access";
 import { LIMITS } from "../../packages/core/src";
 import { invalid } from "./api/errors";
 import { change, later, storedBytes } from "./change";
-import type { Runtime } from "./runtime";
+import type { Db, Runtime } from "./runtime";
 import { endExpiredLogins } from "./tokens";
 
-export async function getMe(rt: Runtime, who: Who) {
+export async function getMe(rt: Runtime, who: Who, db: Db = rt.db) {
   need(who, "account.read");
   const userId = ownId(who);
   if (who.kind === "read_link") {
-    const { expiresAt } = await rt.db.apiToken.findUniqueOrThrow({ where: { id: who.id } });
+    const { expiresAt } = await db.apiToken.findUniqueOrThrow({ where: { id: who.id } });
     return { actor: "read_link", readLink: { collectionId: who.collectionId, expiresAt } };
   }
-  const user = await rt.db.user.findUniqueOrThrow({ where: { id: userId }, include: { collections: { where: { isPersonal: true }, select: { id: true } } } });
+  const user = await db.user.findUniqueOrThrow({ where: { id: userId }, include: { collections: { where: { isPersonal: true }, select: { id: true } } } });
   if (!may(who, "account.read_email")) {
-    const { id, name, role, scope, collectionId, expiresAt } = await rt.db.apiToken.findUniqueOrThrow({ where: { id: (who as { id: string }).id } });
+    const { id, name, role, scope, collectionId, expiresAt } = await db.apiToken.findUniqueOrThrow({ where: { id: (who as { id: string }).id } });
     return { actor: "token", account: { id: user.id, name: user.name }, token: { id, name, role, scope, collectionId, expiresAt } };
   }
   return {
@@ -23,18 +23,19 @@ export async function getMe(rt: Runtime, who: Who) {
       id: user.id, name: user.name, email: user.email, role: user.role, canPublish: user.canPublish,
       personalCollectionId: user.collections[0].id, createdAt: user.createdAt,
     },
-    storage: { usedBytes: await storedBytes(rt.db, userId), maxBytes: LIMITS.storedBytesPerUser },
+    storage: { usedBytes: await storedBytes(db, userId), maxBytes: LIMITS.storedBytesPerUser },
   };
 }
 
 export async function updateMe(rt: Runtime, who: Who, name: string) {
   need(who, "account.update");
   const userId = ownId(who);
-  await change(rt, who, userId, { bytes: false }, async (db) => {
+  return change(rt, who, userId, { bytes: false }, async (db) => {
     const { updatedAt } = await db.user.findUniqueOrThrow({ where: { id: userId } });
     await db.user.update({ where: { id: userId }, data: { name, updatedAt: later(updatedAt) } });
+    // Made before the commit: when it fails, nothing was saved
+    return getMe(rt, who, db);
   });
-  return getMe(rt, who);
 }
 
 export async function deleteMe(rt: Runtime, who: Who, confirm: string): Promise<void> {

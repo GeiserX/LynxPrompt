@@ -2,6 +2,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import spec from "../../spec/changes.json";
 import { LIMITS, writeZip } from "../../packages/core/src";
+import { findSession } from "@/server/access";
+import type { ApiError } from "@/server/api/errors";
+import { saveVersion } from "@/server/items";
 import type { Runtime } from "@/server/runtime";
 import { base, dropDatabases } from "./databases";
 import { call, collection, endWorld, file, item, person, publicNow, skill, token, world, type Answer, type Person } from "./world";
@@ -80,13 +83,17 @@ describe.runIf(base)("changes.json", () => {
   });
 
   describe("at the same time", () => {
-    const save = (id: string, place: string, text: string) =>
-      call(owner.session, "POST", `/items/${id}/versions`, { meta: { baseVersion: 1, baseCollectionId: place }, archive: writeZip([file("n.md", text)]) });
+    // Below the limit on uploads at once, so that all of them meet at the lock
+    const save = async (id: string, place: string, text: string) => {
+      const who = (await findSession(rt.db, owner.session.cookie!))!;
+      const meta = { baseVersion: 1, baseCollectionId: place, publicReviewed: false, deleted: [] };
+      return saveVersion(rt, who, id, meta, writeZip([file("n.md", text)])).then(() => "ok", (error: ApiError) => error.code);
+    };
 
     it("of many saves on one base exactly one wins", async () => {
       const place = await collection(rt, owner.id);
       const { id } = await item(owner.session, place);
-      const answers = (await Promise.all(Array.from({ length: 8 }, (_, i) => save(id, place, `${i}`)))).map(said);
+      const answers = (await Promise.all(Array.from({ length: 8 }, (_, i) => save(id, place, `${i}`))));
       expect(answers.filter((a) => a === "ok")).toHaveLength(1);
       expect(answers.filter((a) => a === "version_conflict")).toHaveLength(7);
       expect(await rt.db.version.count({ where: { itemId: id } })).toBe(2);
@@ -115,7 +122,7 @@ describe.runIf(base)("changes.json", () => {
           call(owner.session, "POST", `/collections/${place}/publish`, { json: { baseUpdatedAt: updatedAt.toISOString(), reviewed: [{ itemId: id, version: 1 }] } }),
         ]);
         // Whoever comes second sees what the first one did
-        expect([["ok", "review_outdated"], ["review_required", "ok"]]).toContainEqual([said(saved), said(published)]);
+        expect([["ok", "review_outdated"], ["review_required", "ok"]]).toContainEqual([saved, said(published)]);
       }
     });
 

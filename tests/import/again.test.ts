@@ -74,7 +74,7 @@ describe.runIf(base)("the import", () => {
       expect(command("fresh", env)).toMatchObject({ status: 1, stderr: "not_empty: This database has rows. A fresh start needs an empty one.\n" });
 
       const keys = { DATA_ENCRYPTION_KEY: "d2".repeat(32), DATA_ENCRYPTION_KEY_PREVIOUS: DATA_ENCRYPTION_KEY };
-      expect(JSON.parse(command("rewrap", { ...env, ...keys }).stdout)).toMatchObject({ ready: true, sealedAgain: { "Version.archive": 12, "Version.note": 1 } });
+      expect(JSON.parse(command("rewrap", { ...env, ...keys }).stdout)).toMatchObject({ ready: true, sealedAgain: { "Version.archive": 13, "Version.note": 1 } });
       await using(run.target, (db) => checkInstance(db, { current: Buffer.from(keys.DATA_ENCRYPTION_KEY, "hex") }));
     }, 60_000);
 

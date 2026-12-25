@@ -7,13 +7,18 @@ import v1 from "../spec/v1.json";
 const pattern = (path: string) => new RegExp(`^${path.replace(/\/\*$/, "/.*")}$`);
 const GONE = v1.gone.paths.map(pattern);
 
+// Its address holds the token of a mail link, so nothing on it may tell the
+// address to another server
+const CONFIRM_PAGE = /^\/signin\/confirm$/;
+
 // Every address that version 5 serves, besides /api/v2, which answers for
 // itself. All others answer 404. A new page comes into this list with its first commit.
 const SERVED = [
   /^\/(library|new|public|share|signin|settings|admin|security|privacy|terms)?$/,
   /^\/c\/[\w-]+(\/[\w-]+(\/edit)?)?$/,
   /^\/api\/auth\/(signin|callback)(\/[a-z]+)?$/,
-  /^\/api\/auth\/(signout|csrf|session|providers|error|verify-request|_log)$/,
+  /^\/api\/auth\/(signout|csrf|session|providers|error|verify-request)$/,
+  CONFIRM_PAGE,
   /^\/api\/cli-auth\/revoke$/,
   /^\/api\/health(\/live)?$/,
   // Old addresses of items. `create` was a page of its own
@@ -113,5 +118,5 @@ export function proxy(request: NextRequest) {
 // Next.js holds the whole body of a request that passes here in memory, so
 // /api/v2 stays out: it counts an upload while it arrives.
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|api/v2(?:/|$)).*)"],
+  matcher: ["/((?!_next/static|api/v2(?:/|$)).*)"],
 };

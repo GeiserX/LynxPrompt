@@ -190,6 +190,17 @@ describe.runIf(base)("the database of version 5", () => {
     });
   });
 
+  /** Does something as a role that a policy keeps from some rows of a table. */
+  async function restricted(table: string, sees: string, work: () => Promise<unknown>): Promise<void> {
+    const role = `role_${randomBytes(4).toString("hex")}`;
+    await db.query(`CREATE ROLE ${role}; GRANT ALL ON ALL TABLES IN SCHEMA public TO ${role}; ALTER TABLE "${table}" ENABLE ROW LEVEL SECURITY; CREATE POLICY part ON "${table}" TO ${role} USING (${sees}); SET ROLE ${role}`);
+    try {
+      await work();
+    } finally {
+      await db.query(`RESET ROLE; ALTER TABLE "${table}" DISABLE ROW LEVEL SECURITY; DROP POLICY part ON "${table}"; DROP OWNED BY ${role}; DROP ROLE ${role}`);
+    }
+  }
+
   describe("the start", () => {
     it("serves nothing before a fresh start, and serves after it", async () => {
       await expect(checkInstance(db, one)).rejects.toMatchObject({ code: "not_started" });
@@ -229,6 +240,8 @@ describe.runIf(base)("the database of version 5", () => {
         [`CREATE TABLE "Retained" ()`, `DROP TABLE "Retained"`],
         [`ALTER TABLE "User" ADD COLUMN "extra" text`, `ALTER TABLE "User" DROP COLUMN "extra"`],
         [`ALTER TYPE "ItemKind" RENAME VALUE 'mcp' TO 'other'`, `ALTER TYPE "ItemKind" RENAME VALUE 'other' TO 'mcp'`],
+        [`ALTER TABLE "User" ALTER COLUMN "name" TYPE integer USING NULL`, `ALTER TABLE "User" ALTER COLUMN "name" TYPE text`],
+        [`ALTER TABLE "Version" ALTER COLUMN "note" TYPE text USING NULL`, `ALTER TABLE "Version" ALTER COLUMN "note" TYPE bytea USING NULL`],
         [`CREATE TYPE "Extra" AS ENUM ('a')`, `DROP TYPE "Extra"`],
         [rename("0_init", "20990101_other"), rename("20990101_other", "0_init")],
       ];
@@ -238,6 +251,12 @@ describe.runIf(base)("the database of version 5", () => {
         await db.query(back);
       }
       await freshStart(db, one, true);
+    });
+
+    it("does not take hidden rows for an empty database", async () => {
+      await user("hidden");
+      await restricted("User", `id <> 'hidden'`, () => expect(freshStart(db, one, true)).rejects.toMatchObject({ code: "unknown_schema" }));
+      expect((await db.query(`SELECT FROM "Instance"`)).rowCount).toBe(0);
     });
 
     it("waits for nobody: a second start at the same time is refused", async () => {
@@ -282,6 +301,14 @@ describe.runIf(base)("the database of version 5", () => {
       await checkInstance(db, two);
       await expect(checkInstance(db, one)).rejects.toMatchObject({ code: "wrong_key" });
       expect(Object.values(await rewrap(db, two)).every((n) => n === 0)).toBe(true);
+    });
+
+    it("does not succeed while a policy hides a value from it", async () => {
+      await fill(one);
+      const before = await plain(one);
+      await restricted("Version", `id <> 'v2'`, () => expect(rewrap(db, both)).rejects.toMatchObject({ code: "unknown_schema" }));
+      await checkInstance(db, one);
+      expect(await plain(both)).toEqual(before);
     });
 
     it("needs the old key while something still has it", async () => {

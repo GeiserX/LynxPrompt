@@ -60,7 +60,7 @@
     },
     "request_too_large": {
       "status": 413,
-      "when": "The body is larger than `requestBytes`.",
+      "when": "The body is larger than `limit`: `requestBytes` for an upload, `jsonRequestBytes` for every other request.",
       "details": ["limit", "max"]
     },
     "unsupported_media_type": { "status": 415, "when": "The body is not in the content type of the operation." },

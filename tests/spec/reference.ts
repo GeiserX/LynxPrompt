@@ -203,10 +203,8 @@ export type ReadFile = { path: string; data: Buffer; executable: boolean };
 export function readZip(zip: Buffer, use: "create" | "edit", kind?: string): ReadFile[] {
   const refuse = (rule: string, path?: string) => new Refused("archive_refused", path === undefined ? { rule } : { rule, path });
   const mark = Buffer.from("504b0506", "hex");
-  const closes = (at: number) => at + 22 <= zip.length && at + 22 + zip.readUInt16LE(at + 20) === zip.length;
-  let end = zip.lastIndexOf(mark);
-  while (end > 0 && !closes(end)) end = zip.lastIndexOf(mark, end - 1);
-  if (end < 0 || !closes(end)) throw refuse("not_a_zip");
+  const end = zip.lastIndexOf(mark);
+  if (end < 0 || end + 22 > zip.length || end + 22 + zip.readUInt16LE(end + 20) !== zip.length) throw refuse("not_a_zip");
   let [disk, startDisk, here, count] = [4, 6, 8, 10].map((at) => zip.readUInt16LE(end + at));
   let [length, start] = [12, 16].map((at) => zip.readUInt32LE(end + at));
   let directoryEnd = end;
@@ -242,6 +240,9 @@ export function readZip(zip: Buffer, use: "create" | "edit", kind?: string): Rea
     pos += 46 + nameLength + extraLength + commentLength;
   }
   if (pos !== directoryEnd) throw refuse("not_a_zip");
+
+  const unreadable = entries.find((e) => !extraFields(e.extra));
+  if (unreadable) throw refuse("broken", unreadable.name);
 
   // Structure: in the order of their places in the file, the entries fill it from
   // its first byte to the directory, and both headers of each say the same.
@@ -370,20 +371,27 @@ export function open(sealed: Buffer, keys: Buffer[], boundData: string): Buffer 
 
 export type InstallGroup = { kind: string; what: string; project: string[]; user: string[]; userOnWindows?: string[]; source: string };
 
+const NOT_BELOW: string[] = readJson("install-paths.json").ownFile.notBelow;
+
 export function matchesPattern(pattern: string, path: string, skill?: string): boolean {
   const escape = (s: string) => s.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
+  const ownFile = /^\*\*\/[^/*<]+$/.test(pattern);
   const source = pattern
     .split(/(<name>|\*\*\/|\/\*\*$|\*)/)
     .map((part) => {
       if (part === "<name>") return escape(skill ?? "\0");
-      if (part === "**/") return "(?:(?!\\.)[^/]+/)*";
+      if (part === "**/") return ownFile ? "((?:[^/]+/)*)" : "((?:(?!\\.)[^/]+/)*)";
       if (part === "/**") return "/.+";
       if (part === "*") return "[^/]+";
       return escape(part);
     })
     .join("");
-  if (pattern.includes("**/") && foldersOf(path).some((f) => pathKey(f.split("/").at(-1)!) === "node_modules")) return false;
-  return new RegExp(`^${source}$`).test(path);
+  const found = new RegExp(`^${source}$`).exec(path);
+  if (!found) return false;
+  const folders = found.slice(1).flatMap((part) => part.split("/").slice(0, -1).map(pathKey));
+  if (folders.includes("node_modules")) return false;
+  const dot = folders.findIndex((f) => f.startsWith("."));
+  return dot < 0 || !folders.slice(dot).some((f) => NOT_BELOW.includes(f));
 }
 
 export const GROUPS: InstallGroup[] = Object.values(readJson("install-paths.json").agents as Record<string, { groups: InstallGroup[] }>).flatMap((a) => a.groups);
@@ -645,6 +653,12 @@ export function importedFile(type: string, content: string, oldPath: string | nu
   if (safe && rule.kind === "agent" && mayInstall("project", "instructions", path) && matchesPattern(".codex/agents/*.toml", path)) return { kind: "instructions", file: usual, folder, fits };
   const good = pathRule(last!) === null && !isJunk(last!) && ![last!, ...(folder ? [`${folder}/${last}`] : [])].some((p) => mayInstall("project", "instructions", p));
   return { kind: "instructions", file: good ? last! : none, folder: good ? folder : null, fits };
+}
+
+/** Where a client would put an imported item, or null when nobody knows. */
+export function knownPlace(item: { kind: string; file: string; folder: string | null }, content: string): string | null {
+  if (item.kind === "skill") return `.agents/skills/${frontmatter(content)!.name}/SKILL.md`;
+  return item.folder === null ? null : [...item.folder.split("/").filter(Boolean), item.file].join("/");
 }
 
 export const staysPublic = (t: { visibility: string; isPublic: boolean; teamId: string | null; type: string }, fits: boolean, nameWasPublic: boolean) =>

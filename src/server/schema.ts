@@ -1,5 +1,6 @@
-import type { ClientBase } from "pg";
+import { escapeIdentifier, type ClientBase } from "pg";
 import database from "../../spec/database.json";
+import sealing from "../../spec/sealing.json";
 
 type Queryable = Pick<ClientBase, "query">;
 export type Column = { table: string; column: string; type: string; udt: string };
@@ -15,8 +16,33 @@ export type Schema = {
 /** The migrations of version 5, by the names of their folders. Every new one goes here too. */
 export const MIGRATIONS = ["0_init"];
 
+/** The neutral types of database.json in PostgreSQL. A sealed column holds bytes, whatever it seals. */
+const TYPES: Record<string, string> = { string: "text", integer: "integer", boolean: "boolean", timestamp: "timestamp with time zone", json: "jsonb", bytes: "bytea" };
+const typeOf = (name: string, type: string) => (sealing.sealedColumns.includes(name) ? "bytea" : TYPES[type.replace("?", "")]);
+
 const TOOL = "_prisma_migrations";
-export const sameNames = (a: string[], b: string[]) => a.length === b.length && new Set([...a, ...b]).size === a.length;
+/** The same names in any order, each as often. */
+export function sameNames(a: string[], b: string[]): boolean {
+  const [one, two] = [[...a].sort(), [...b].sort()];
+  return one.length === two.length && one.every((name, i) => name === two[i]);
+}
+
+/** From here on a query fails when a policy would hide rows from this role. It gives no right to see them. */
+export const seeAllOrFail = (db: Queryable) => db.query("SET row_security = off");
+/** The error of PostgreSQL for that, and for a missing right. */
+export const mayNot = (error: unknown) => (error as { code?: string } | null)?.code === "42501";
+
+/** A database address as Prisma takes it. The driver does not know its `schema`, so that comes apart. */
+export function readAddress(address: string): { connectionString: string; schema: string } {
+  const url = new URL(address);
+  const schema = url.searchParams.get("schema") || "public";
+  url.searchParams.delete("schema");
+  return { connectionString: url.toString(), schema };
+}
+/** Every name without a schema means this one, for as long as the connection lives. */
+export async function selectSchema(db: Queryable, schema: string): Promise<void> {
+  await db.query(`SET search_path TO ${escapeIdentifier(schema)}`);
+}
 
 /** What the schema of this connection holds. */
 export async function readSchema(db: Queryable): Promise<Schema> {
@@ -45,6 +71,15 @@ export async function readSchema(db: Queryable): Promise<Schema> {
 
 /** Why this is no empty database of version 5, or null when it is one. A fresh start and an import both need one. */
 export async function targetProblem(db: Queryable): Promise<"unknown_schema" | "not_empty" | null> {
+  try {
+    return await problemOf(db);
+  } catch (error) {
+    if (mayNot(error)) return "unknown_schema";
+    throw error;
+  }
+}
+
+async function problemOf(db: Queryable): ReturnType<typeof targetProblem> {
   const { tables, columns, enums, migrations } = await readSchema(db);
   const want = Object.entries(database.tables).flatMap(([table, t]) => Object.entries(t.columns).map(([column, { type }]) => ({ name: `${table}.${column}`, type })));
   // The values of an enum are the ones of all its columns together
@@ -56,6 +91,8 @@ export async function targetProblem(db: Queryable): Promise<"unknown_schema" | "
   const right =
     sameNames(tables, Object.keys(database.tables)) &&
     sameNames(columns.map((c) => `${c.table}.${c.column}`), want.map((c) => c.name)) &&
+    // An enum has no type here. Its values are compared below
+    want.every(({ name, type }) => type.includes(" | ") || columns.some((c) => `${c.table}.${c.column}` === name && c.type === typeOf(name, type))) &&
     sameNames(Object.keys(enums), Object.keys(values)) && Object.entries(values).every(([udt, list]) => sameNames(enums[udt], list)) &&
     migrations !== null && sameNames(migrations, MIGRATIONS);
   if (!right) return "unknown_schema";

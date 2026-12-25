@@ -1,5 +1,5 @@
 import { Prisma } from "@/generated/prisma/client";
-import { need, type Who } from "./access";
+import { need, ownId, type Who } from "./access";
 import { ApiError, invalid } from "./api/errors";
 import { COUNTED, change, later, storedBytes } from "./change";
 import { holds, page, type Paging } from "./pages";
@@ -53,17 +53,21 @@ async function stillAdmin(db: Db, who: Who): Promise<void> {
 export const signupIsOpen = async (rt: Runtime, db: Db): Promise<boolean> =>
   !rt.signupClosedByOperator && (await db.instance.findFirstOrThrow({ select: { signupOpen: true } })).signupOpen;
 
-export async function getSettings(rt: Runtime, who: Who) {
+export async function getSettings(rt: Runtime, who: Who, db: Db = rt.db) {
   need(who, "admin.settings");
   return {
-    signupOpen: await signupIsOpen(rt, rt.db), signupClosedByOperator: rt.signupClosedByOperator,
-    storedBytes: await storedBytes(rt.db), maxBytes: rt.maxInstanceBytes,
+    signupOpen: await signupIsOpen(rt, db), signupClosedByOperator: rt.signupClosedByOperator,
+    storedBytes: await storedBytes(db), maxBytes: rt.maxInstanceBytes,
   };
 }
 
 export async function updateSettings(rt: Runtime, who: Who, signupOpen: boolean) {
   need(who, "admin.settings");
   if (signupOpen && rt.signupClosedByOperator) throw invalid({ field: "signupOpen", reason: "value" });
-  await rt.db.instance.updateMany({ data: { signupOpen } });
-  return getSettings(rt, who);
+  // `bytes` takes the lock of the instance, whose row this changes
+  return change(rt, who, ownId(who), { bytes: true }, async (db) => {
+    await stillAdmin(db, who);
+    await db.instance.updateMany({ data: { signupOpen } });
+    return getSettings(rt, who, db);
+  });
 }

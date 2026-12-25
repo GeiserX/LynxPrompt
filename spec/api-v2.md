@@ -39,7 +39,7 @@ Checks run in this order: credential, `Origin`, shape of the request, access, `p
 { "error": "limit_exceeded", "message": "docs/big.bin makes this version larger than 5,000,000 bytes.", "details": { "limit": "unpackedBytesPerVersion", "max": 5000000, "actual": 5100000, "path": "docs/big.bin" } }
 ```
 
-Clients branch on `error`. The codes, their status, and the keys and shapes of `details` are in [errors.json](errors.json). `onEveryOperation` lists the codes that any operation can give, and `x-errors` lists the rest. A list in `details` names every problem of that code. When unpacking stops at a limit, `actual` is the count at that moment and `path` is the file it stopped in.
+Clients branch on `error`. The codes, their status, and the keys and shapes of `details` are in [errors.json](errors.json). `onEveryOperation` lists the codes that any operation can give, and `x-errors` lists the rest. A list in `details` names every problem of that code. For `invalid_request` that is every problem of the first part that is wrong: the ids in the address, then the query, then the body. When unpacking stops at a limit, `actual` is the count at that moment and `path` is the file it stopped in.
 
 A path in an answer or a message can hold any character that a zip can hold. Clients show control and hidden characters in a visible form.
 
@@ -149,7 +149,7 @@ items/<item id>/versions/<number>/…   the files, with their execute bit
 
 The names on the right are schemas in [openapi.yaml](openapi.yaml). Everything comes from one snapshot, so a save during the export is in it completely or not at all. The server holds one version in memory at a time. With `versions=current` only the current version of each item is in it, files and entry alike.
 
-When something fails on the way, the server breaks the stream off before the end record. A client that finds no end record, or files that differ from a manifest, says that the export is incomplete. Tokens, sessions, linked sign-ins and hashes of credentials are never in it.
+When something fails on the way, the server breaks the stream off before the end record. It does the same when the client stops reading, or when the export takes too long. A client that finds no end record, or files that differ from a manifest, says that the export is incomplete. Tokens, sessions, linked sign-ins and hashes of credentials are never in it.
 
 ## Limits
 
@@ -157,8 +157,8 @@ When something fails on the way, the server breaks the stream off before the end
 
 - A name, description, note, search text, page size or token life over its limit gives `invalid_request` with the field.
 - Files, stored bytes, items, collections and tokens over their limit give `limit_exceeded`, with the file when one file is the reason.
-- Too many requests give 429 `rate_limited`. `limits.requestsPerMinute` counts per account, and per network address when there is no live credential. `limits.cliLoginsPerMinute` counts per network address.
-- `limits.requestBytes` gives 413 `request_too_large`. A full instance gives 507 `instance_full`.
+- Too many requests give 429 `rate_limited`. `limits.requestsPerMinute` counts per account, apart for its browsers, for its tokens and for each read link, so none of them can keep the owner from revoking it. Without a live credential it counts per network address. `limits.cliLoginsPerMinute` counts per network address too. An IPv6 address counts by its /64. The server works on `limits.uploadsAtOncePerUser` uploads of an account at once, and on `limits.uploadsAtOnce` of all accounts. One more gets the same answer. A client sends one after the other, or waits as `Retry-After` says.
+- `limits.requestBytes` for an upload and `limits.jsonRequestBytes` for every other body give 413 `request_too_large`. A body that takes too long to arrive gives `invalid_request` with the field `body`. So does a body on an operation that has none. A full instance gives 507 `instance_full`.
 
 How they are counted:
 

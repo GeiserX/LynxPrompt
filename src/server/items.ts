@@ -1,7 +1,7 @@
 import { Prisma } from "@/generated/prisma/client";
 import type { ItemKind } from "@/generated/prisma/enums";
 import {
-  checkKind, checkSet, editFiles, frontmatter, asText, LIMITS, manifestOf, manifestText, openZip, pathRule, readManifest, readZip, Refused, writeZip,
+  checkKind, checkSet, editFiles, frontmatter, asText, LIMITS, manifestOf, manifestText, openZip, pathRule, readZip, Refused, writeZip,
   type FileContent, type Manifest,
 } from "../../packages/core/src";
 import { isMine, may, need, type Action, type Place, type Who } from "./access";
@@ -19,22 +19,32 @@ import { open, seal } from "./sealing";
 /** One item with its current version and what decides about access. */
 type Row = {
   id: string; collectionId: string; kind: ItemKind; name: string; description: string | null; currentVersion: number;
-  repositoryPath: Uint8Array | null; createdAt: Date; updatedAt: Date; userId: string; visibility: "private" | "public"; canPublish: boolean;
+  createdAt: Date; updatedAt: Date; userId: string; visibility: "private" | "public"; canPublish: boolean;
   versionId: string; size: number; fileCount: number;
 };
-const COLUMNS = Prisma.sql`i."id", i."collectionId", i."kind"::text AS "kind", i."name", i."description", i."currentVersion", i."repositoryPath",
+/** Only one item at a time shows its sealed path, so lists do not read it. */
+type FullRow = Row & { repositoryPath: Uint8Array | null };
+const COLUMNS = Prisma.sql`i."id", i."collectionId", i."kind"::text AS "kind", i."name", i."description", i."currentVersion",
   i."createdAt", i."updatedAt", c."userId", c."visibility"::text AS "visibility", u."canPublish", v."id" AS "versionId", v."size", v."fileCount"`;
 const FROM = Prisma.sql`"Item" i JOIN "Collection" c ON c."id" = i."collectionId" JOIN "User" u ON u."id" = c."userId"
   JOIN "Version" v ON v."itemId" = i."id" AND v."number" = i."currentVersion"`;
 
 const placeOf = (row: Row): Place => ({ id: row.collectionId, userId: row.userId, visibility: row.visibility, canPublish: row.canPublish });
-const rowsOf = (db: Db, ids: string[]) => db.$queryRaw<Row[]>`SELECT ${COLUMNS} FROM ${FROM} WHERE i."id" = ANY(${ids})`;
+const rowsOf = (db: Db, ids: string[]) => db.$queryRaw<FullRow[]>`SELECT ${COLUMNS}, i."repositoryPath" FROM ${FROM} WHERE i."id" = ANY(${ids})`;
 
 /** The item, when this actor may do this with it. */
-async function itemFor(db: Db, who: Who, action: Action, itemId: string): Promise<Row> {
+async function itemFor(db: Db, who: Who, action: Action, itemId: string): Promise<FullRow> {
   const [row] = await rowsOf(db, [itemId]);
   if (!row) throw new ApiError("not_found");
   need(who, action, placeOf(row));
+  return row;
+}
+
+/** Where an item is, for whoever may read it. Reads and opens nothing that is sealed. */
+export async function findItem(rt: Runtime, who: Who, itemId: string): Promise<{ id: string; collectionId: string }> {
+  const [row] = await rt.db.$queryRaw<Row[]>`SELECT ${COLUMNS} FROM ${FROM} WHERE i."id" = ${itemId}`;
+  if (!row) throw new ApiError("not_found");
+  need(who, "item.read", placeOf(row));
   return row;
 }
 
@@ -54,7 +64,17 @@ const summary = (who: Who, row: Row) => ({ ...publicSummary(row), mine: isMine(w
 
 async function manifestFor(rt: Runtime, db: Db, versionId: string): Promise<Manifest> {
   const { manifest } = await db.version.findUniqueOrThrow({ where: { id: versionId }, select: { manifest: true } });
-  return readManifest(open(rt.keys, "Version.manifest", versionId, manifest).toString("utf8"));
+  return openManifest(rt, versionId, manifest);
+}
+/**
+ * The manifest of a version. Its rules held when this server sealed it, and only
+ * then the seal opens, so a read looks at the shape alone. To check every path
+ * again would let one item hold up all the others.
+ */
+function openManifest(rt: Runtime, versionId: string, sealed: Uint8Array): Manifest {
+  const manifest = JSON.parse(open(rt.keys, "Version.manifest", versionId, sealed).toString("utf8")) as Manifest;
+  if (manifest?.format !== 1 || !Array.isArray(manifest.files)) throw new Error("not a manifest");
+  return manifest;
 }
 
 export const openPath = (rt: Runtime, row: { id: string; repositoryPath: Uint8Array | null }) =>
@@ -62,7 +82,7 @@ export const openPath = (rt: Runtime, row: { id: string; repositoryPath: Uint8Ar
 const sealPath = (rt: Runtime, itemId: string, path: string | null | undefined) =>
   typeof path === "string" ? new Uint8Array(seal(rt.keys, "Item.repositoryPath", itemId, path)) : null;
 
-async function detail(rt: Runtime, db: Db, who: Who, row: Row, manifest?: Manifest) {
+async function detail(rt: Runtime, db: Db, who: Who, row: FullRow, manifest?: Manifest) {
   return {
     ...summary(who, row),
     manifest: manifest ?? (await manifestFor(rt, db, row.versionId)),
@@ -168,7 +188,7 @@ function checkBases(changes: { row: Row; base: Base }[]): void {
   for (const { row, base } of changes) if (base.baseCollectionId !== undefined && base.baseCollectionId !== row.collectionId) throw changedItem(row);
 }
 
-async function basedItem(db: Db, who: Who, action: Action, itemId: string, base: Base): Promise<Row> {
+async function basedItem(db: Db, who: Who, action: Action, itemId: string, base: Base): Promise<FullRow> {
   const row = await itemFor(db, who, action, itemId);
   checkBases([{ row, base }]);
   return row;
@@ -235,8 +255,8 @@ export async function createItem(rt: Runtime, who: Who, meta: NewItem, archive: 
 
 type NewContent = Required<Base> & { note?: string; publicReviewed: boolean };
 
-/** Adds `files` as the next version, unless they equal the current one. */
-async function addVersion(rt: Runtime, who: Who, action: "item.save" | "item.restore", row: Row, meta: NewContent, files: FileContent[]) {
+/** Adds `files` as the next version, unless they equal the current one. `sourceId` is the version that they come from. */
+async function addVersion(rt: Runtime, who: Who, action: "item.save" | "item.restore", row: FullRow, meta: NewContent, files: FileContent[], sourceId?: string) {
   const manifest = manifestOf(files);
   if (manifestText(manifest) === manifestText(await manifestFor(rt, rt.db, row.versionId))) {
     return { created: false, item: await detail(rt, rt.db, who, row, manifest) };
@@ -246,6 +266,8 @@ async function addVersion(rt: Runtime, who: Who, action: "item.save" | "item.res
 
   return change(rt, who, row.userId, { bytes: true }, async (db) => {
     const now = await basedItem(db, who, action, row.id, meta);
+    // Its files were read before the lock, and it can be deleted since
+    if (sourceId && !(await db.version.count({ where: { id: sourceId } }))) throw new ApiError("not_found");
     await checkRoom(rt, db, now.userId, version.size);
     if (now.visibility === "public" && !meta.publicReviewed) {
       throw new ApiError("review_required", { reviews: [reviewOf(row.kind, files, { itemId: row.id, version: null })] });
@@ -279,7 +301,7 @@ export const restoreVersion = (rt: Runtime, who: Who, itemId: string, number: nu
       checkSet(stored.map((f) => f.path));
       return editFiles(stored, [], []);
     });
-    return addVersion(rt, who, "item.restore", row, meta, files);
+    return addVersion(rt, who, "item.restore", row, meta, files, old.id);
   });
 
 export type ItemUpdate = { baseUpdatedAt: Date; name?: string; description?: string | null; repositoryPath?: string | null };
@@ -310,7 +332,8 @@ export type Move = { items: ({ itemId: string } & Required<Base>)[]; toCollectio
 /** All of them or none. */
 export async function moveItems(rt: Runtime, who: Who, move: Move) {
   const target = await collectionPlace(rt.db, move.toCollectionId);
-  need(who, "item.move_in", target);
+  // Whether it may publish comes after the access to every item
+  if (!may(who, "item.move_in", target)) throw new ApiError("not_found");
   let unseen: Row[] = [];
   const items = await change(rt, who, target.userId, { bytes: false }, async (db) => {
     const to = await collectionPlace(db, move.toCollectionId);
@@ -346,31 +369,32 @@ export async function moveItems(rt: Runtime, who: Who, move: Move) {
 
 // ---- history
 
-type VersionRow = { id: string; number: number; size: number; fileCount: number; hasNote: boolean; createdAt: Date };
-const versionSummary = (item: Row, v: VersionRow) => ({
-  id: v.id, number: v.number, size: v.size, fileCount: v.fileCount, hasNote: v.hasNote, current: v.number === item.currentVersion, createdAt: v.createdAt,
-});
+type VersionRow = { id: string; number: number; size: number; fileCount: number; hasNote: boolean; current: boolean; createdAt: Date };
+const versionSummary = ({ id, number, size, fileCount, hasNote, current, createdAt }: VersionRow) => ({ id, number, size, fileCount, hasNote, current, createdAt });
+// Which version is current comes from the same query, because another one can become it between two
+const VERSION = Prisma.sql`v."id", v."number", v."size", v."fileCount", v."note" IS NOT NULL AS "hasNote", v."number" = i."currentVersion" AS "current", v."createdAt"`;
+const VERSIONS = Prisma.sql`"Version" v JOIN "Item" i ON i."id" = v."itemId"`;
 
 export async function listVersions(rt: Runtime, who: Who, itemId: string, paging: Paging) {
-  const item = await itemFor(rt.db, who, "history.list", itemId);
+  await itemFor(rt.db, who, "history.list", itemId);
   return page<VersionRow, ReturnType<typeof versionSummary>>(
     rt.db, ["versions", itemId], paging,
     {
-      columns: Prisma.sql`v."id", v."number", v."size", v."fileCount", v."note" IS NOT NULL AS "hasNote", v."createdAt"`,
-      from: Prisma.sql`"Version" v`, where: [Prisma.sql`v."itemId" = ${itemId}`], order: [{ by: Prisma.sql`v."number"`, down: true, type: "int" }],
+      columns: VERSION, from: VERSIONS, where: [Prisma.sql`v."itemId" = ${itemId}`], order: [{ by: Prisma.sql`v."number"`, down: true, type: "int" }],
     },
-    (v) => versionSummary(item, v)
+    versionSummary
   );
 }
 
 export async function getVersion(rt: Runtime, who: Who, itemId: string, number: number) {
-  const item = await itemFor(rt.db, who, "history.read", itemId);
-  const v = await rt.db.version.findUnique({ where: { itemId_number: { itemId, number } }, omit: { archive: true } });
+  await itemFor(rt.db, who, "history.read", itemId);
+  const [v] = await rt.db.$queryRaw<(VersionRow & { note: Uint8Array | null; manifest: Uint8Array })[]>`
+    SELECT ${VERSION}, v."note", v."manifest" FROM ${VERSIONS} WHERE v."itemId" = ${itemId} AND v."number" = ${number}`;
   if (!v) throw new ApiError("not_found");
   return {
-    ...versionSummary(item, { ...v, hasNote: v.note !== null }),
+    ...versionSummary(v),
     note: v.note && open(rt.keys, "Version.note", v.id, v.note).toString("utf8"),
-    manifest: readManifest(open(rt.keys, "Version.manifest", v.id, v.manifest).toString("utf8")),
+    manifest: openManifest(rt, v.id, v.manifest),
   };
 }
 
@@ -392,16 +416,25 @@ export async function deleteVersion(rt: Runtime, who: Who, itemId: string, numbe
   });
 }
 
-/** For the export: `item.json`, and which versions follow it. */
+/** For the export: `item.json` in pieces, and which versions follow it. The versions come one by one, because all together can be longer than memory. */
 export async function exportedItem(rt: Runtime, db: Db, itemId: string, which: "all" | "current") {
   const [row] = await rowsOf(db, [itemId]);
   const stored = await db.version.findMany({
-    where: { itemId, ...(which === "current" ? { number: row.currentVersion } : {}) }, omit: { archive: true }, orderBy: { number: "asc" },
+    where: { itemId, ...(which === "current" ? { number: row.currentVersion } : {}) }, select: { id: true, number: true, size: true }, orderBy: { number: "asc" },
   });
-  const versions = stored.map((v) => ({
-    id: v.id, number: v.number, createdAt: v.createdAt,
-    note: v.note && open(rt.keys, "Version.note", v.id, v.note).toString("utf8"),
-    manifest: readManifest(open(rt.keys, "Version.manifest", v.id, v.manifest).toString("utf8")),
-  }));
-  return { item: { ...publicSummary(row), repositoryPath: openPath(rt, row), versions }, stored };
+  async function* item(): AsyncGenerator<Buffer> {
+    // Up to the bracket that opens the list
+    yield Buffer.from(JSON.stringify({ ...publicSummary(row), repositoryPath: openPath(rt, row), versions: [] }, null, 2).slice(0, -"]\n}".length));
+    for (const [i, { id }] of stored.entries()) {
+      const v = await db.version.findUniqueOrThrow({ where: { id }, omit: { archive: true } });
+      const version = {
+        id, number: v.number, createdAt: v.createdAt,
+        note: v.note && open(rt.keys, "Version.note", id, v.note).toString("utf8"),
+        manifest: openManifest(rt, id, v.manifest),
+      };
+      yield Buffer.from(`${i ? "," : ""}\n${JSON.stringify(version, null, 2)}`.replaceAll("\n", "\n    "));
+    }
+    yield Buffer.from("\n  ]\n}\n");
+  }
+  return { item: item(), stored };
 }

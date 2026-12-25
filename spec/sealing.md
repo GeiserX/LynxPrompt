@@ -43,7 +43,7 @@ The bound data (the associated data of GCM) is the UTF-8 text `<table>:<column>:
 `rewrap` moves every value to the current key. The app can serve while it runs, from step 2 on.
 
 1. Stop every process that has the old key alone. Then start the app with the new key as `DATA_ENCRYPTION_KEY` and the old one as `DATA_ENCRYPTION_KEY_PREVIOUS`. The two kinds never run side by side. A process with the old key alone cannot read new values. It can also write an old one after the last check.
-2. Run `rewrap`. It takes the lock that a fresh start and an import take, and stops when another command holds it or when `Instance.readyAt` is null. It opens each sealed value that has another key id, and seals the same bytes with the current key and a new nonce. It writes the result only if the stored bytes are still the ones it read. It leaves the test value alone.
+2. Run `rewrap`. It takes the lock that a fresh start and an import take, and stops when another command holds it or when `Instance.readyAt` is null. It also stops when its role may not read every row, so that no value stays behind unseen. It opens each sealed value that has another key id, and seals the same bytes with the current key and a new nonce. It writes the result only if the stored bytes are still the ones it read. It leaves the test value alone.
 3. It then reads the key id of every other sealed value again. Only when no other key id is left does it seal the test value with the current key and report success, and only if the stored test value is still the one it read. An interrupted run is started again and does the rest.
 4. After the success, take the previous key out of the configuration. Keep it as long as backups made with it exist, and not in the same place as the backups.
 

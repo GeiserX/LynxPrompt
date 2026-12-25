@@ -2,16 +2,16 @@
 import { createServer, request as httpRequest, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { Readable } from "node:stream";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildZip } from "../../spec/archive-build.mjs";
 import archive from "../../spec/archive.json";
-import { LIMITS, type Limit } from "../../packages/core/src";
+import { LIMITS, manifestOf, readZip, writeZip, type Limit } from "../../packages/core/src";
 import { handle } from "@/server/api/handler";
 import { OPERATIONS } from "@/server/api/operations";
 import { forgetRates } from "@/server/rate";
 import { useRuntime, type Runtime } from "@/server/runtime";
 import { base, dropDatabases } from "./databases";
-import { api, call, checked, collection, endWorld, item, operations, ORIGIN, person, request, skill, world, type Answer, type Person } from "./world";
+import { api, call, checked, collection, endWorld, file, item, operations, ORIGIN, person, request, skill, token, until, world, type Answer, type As, type Person } from "./world";
 
 // What the server says about the form of a request, for every operation and
 // every field of openapi.yaml.
@@ -109,7 +109,7 @@ it("has exactly the operations of openapi.yaml", () => {
     const anonymous = op.security.some((s: object) => !Object.keys(s).length);
     return { id: op.operationId, at: `${op.method} ${op.path}`, anonymous, body: Boolean(body), upload: body?.upload ?? false };
   });
-  const ours = OPERATIONS.map((op) => ({ id: op.id, at: `${op.method} ${op.path}`, anonymous: op.anonymous ?? false, body: Boolean(op.body), upload: op.upload ?? false }));
+  const ours = OPERATIONS.map((op) => ({ id: op.id, at: `${op.method} ${op.path}`, anonymous: op.anonymous ?? false, body: Boolean(op.body), upload: Boolean(op.upload) }));
   const sorted = (list: { id: string }[]) => [...list].sort((a, b) => (a.id < b.id ? -1 : 1));
   expect(sorted(ours)).toEqual(sorted(theirs));
 });
@@ -169,7 +169,7 @@ describe.runIf(base)("the form of a request", () => {
     expect((await call(who.session, "GET", "/items", { query: { limit: "1", cursor: nextCursor } })).body.data).toHaveLength(1);
     const forge = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
     const [name] = JSON.parse(Buffer.from(nextCursor, "base64url").toString());
-    for (const cursor of ["x", "", forge([]), forge([name]), forge([name, 5, "a"]), forge([name, "2026-99-99T99:99:99.999Z", "a"]), forge([name, "2026-01-01T00:00:00.000Z", "a\0"])]) {
+    for (const cursor of ["x", "", forge([]), forge([name]), forge([name, 5, "a"]), forge([name, "2026-99-99T99:99:99.999Z", "a"]), forge([name, "2026-01-01T00:00:00.000Z", "a\0"]), forge([name, "2026-02-31T00:00:00.000Z", "a"]), forge([name, "0000-01-01T00:00:00.000Z", "a"])]) {
       expect(fieldsOf(await call(who.session, "GET", "/items", { query: { cursor } })), cursor).toEqual([{ field: "cursor", reason: "value" }]);
     }
     expect(fieldsOf(await call(who.session, "GET", "/items", { query: { cursor: nextCursor, sort: "name" } }))).toEqual([{ field: "cursor", reason: "value" }]);
@@ -223,13 +223,172 @@ describe.runIf(base)("the form of a request", () => {
     expect(fieldsOf(await send("multipart/form-data; boundary=x", "no parts"))).toEqual([{ field: "body", reason: "value" }]);
     const form = (parts: [string, string][]) => { const f = new FormData(); for (const [k, v] of parts) f.append(k, v); return f; };
     const meta = JSON.stringify({ collectionId: who.personal, kind: "skill" });
-    expect(fieldsOf(await send("", form([["meta", "{"]])))).toEqual([{ field: "meta", reason: "value" }]);
+    expect(fieldsOf(await send("", form([["meta", "{"]])))).toEqual([{ field: "meta", reason: "value" }, { field: "archive", reason: "missing" }]);
     expect(fieldsOf(await send("", form([["archive", "x"]])))).toEqual([{ field: "meta", reason: "missing" }]);
     expect(fieldsOf(await send("", form([["meta", meta]])))).toEqual([{ field: "archive", reason: "missing" }]);
     expect(fieldsOf(await send("", form([["meta", meta], ["meta", meta], ["archive", "x"], ["more", "x"]])))).toEqual([{ field: "meta", reason: "value" }, { field: "more", reason: "unknown" }]);
     expect((await send("", form([["meta", meta], ["archive", "x"]]))).error).toBe("archive_refused");
     const json = await checked("PATCH", "/me", await handle(new Request(`${ORIGIN}/api/v2/me`, { method: "PATCH", body: '{"name":', headers: { cookie: `next-auth.session-token=${who.session.cookie}`, origin: ORIGIN, "content-type": "application/json" } })));
     expect(fieldsOf(json)).toEqual([{ field: "body", reason: "value" }]);
+  });
+
+  it("takes the parts of an upload with or without a file name, byte by byte", async () => {
+    // Stored, not packed, so these bytes stand in the zip as they are
+    const hard = file("hard.bin", Buffer.concat([Buffer.from("\r\n--boundar\r\n\r\n--\r\n"), Buffer.from(Array.from({ length: 256 }, (_, i) => i))]));
+    const wire = (meta: object, archive: Uint8Array, names: [string, string], more = "") =>
+      Buffer.concat([
+        Buffer.from(`--boundary\r\nContent-Disposition: form-data; ${names[0]}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify(meta)}\r\n--boundary${more}\r\ncontent-type: application/zip\r\ncontent-disposition:form-data; ${names[1]}\r\n\r\n`),
+        archive, Buffer.from("\r\n--boundary--\r\n"),
+      ]);
+    const send = (path: string, body: Buffer, type = "multipart/form-data; boundary=boundary") =>
+      handle(new Request(`${ORIGIN}/api/v2${path}`, { method: "POST", body: new Uint8Array(body), headers: { cookie: `next-auth.session-token=${who.session.cookie}`, origin: ORIGIN, "content-type": type } }));
+    const shapes: [[string, string], string?, string?][] = [
+      [['name="meta"', 'name="archive"']],
+      [["name=meta", "name=archive"], " \t", 'multipart/form-data; charset=utf-8; BOUNDARY="boundary"'],
+      [['name="meta"; filename="blob"', 'filename="a; name=meta.zip"; name="archive"']],
+    ];
+    for (const [names, more, type] of shapes) {
+      forgetRates();
+      const made = await send("/items", wire({ collectionId: who.personal, kind: "skill" }, skill("tidy-notes", hard), names, more), type);
+      const { id, manifest } = await made.json();
+      expect(made.status, names[1]).toBe(201);
+      expect(manifest).toEqual(manifestOf(readZip(skill("tidy-notes", hard), "create")));
+      const saved = await send(`/items/${id}/versions`, wire({ baseVersion: 1, baseCollectionId: who.personal }, writeZip([file("a.bin", hard.data)]), names, more), type);
+      expect(saved.status, names[1]).toBe(201);
+    }
+    const good = wire({ collectionId: who.personal, kind: "skill" }, skill(), ['name="meta"', 'name="archive"']);
+    const broken = [good.subarray(2), good.subarray(0, good.length - 6), Buffer.from("--boundary--"), Buffer.from("--boundary\r\n\r\nx\r\n--boundary--"), Buffer.from(good.toString("latin1").replace("form-data", "attachment"), "latin1")];
+    for (const body of broken) expect((await send("/items", body)).status).toBe(422);
+    for (const type of ["multipart/form-data", "multipart/form-data; boundary=", "multipart/form-data; boundary=other"]) expect((await send("/items", good, type)).status).toBe(422);
+  });
+
+  describe("a body that does not end", () => {
+    /** A body in pieces of 100 kB. It stops after `bytes`, without an end. Above 60 MB it ends: nobody should have read so far. */
+    function endless(bytes: number) {
+      const seen = { sent: 0, cancelled: false };
+      const body = new ReadableStream({
+        pull(c): Promise<void> | void {
+          if (seen.sent >= bytes) return new Promise(() => {});
+          if (seen.sent >= 60_000_000) return c.close();
+          seen.sent += 100_000;
+          c.enqueue(new Uint8Array(100_000));
+        },
+        cancel() { seen.cancelled = true; },
+      });
+      return { seen, body };
+    }
+    const send = (path: string, method: string, type: string, body: ReadableStream, { cookie, bearer }: As = who.session) => {
+      const credential: Record<string, string> = cookie ? { cookie: `next-auth.session-token=${cookie}` } : { authorization: `Bearer ${bearer}` };
+      return handle(new Request(`${ORIGIN}/api/v2${path}`, { method, body, duplex: "half", headers: { ...credential, origin: ORIGIN, "content-type": type } } as RequestInit));
+    };
+    const upload = (body: ReadableStream, as?: As) => send("/items", "POST", "multipart/form-data; boundary=x", body, as);
+    const json = (body: ReadableStream) => send("/me", "PATCH", "application/json", body);
+    beforeEach(() => {
+      forgetRates();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      return () => vi.useRealTimers();
+    });
+    const soon = () => new Promise((done) => setImmediate(done));
+
+    it.each([["jsonRequestBytes", json], ["requestBytes", upload]] as const)("is read up to %s, and a little more is dropped", async (limit, ask) => {
+      const { seen, body } = endless(Infinity);
+      const answer = await checked("POST", "/items", await ask(body));
+      expect([answer.status, answer.body.details]).toEqual([413, { limit, max: LIMITS[limit] }]);
+      await until(() => seen.cancelled);
+      expect(seen.sent).toBeLessThan(LIMITS[limit] * 2 + 500_000);
+    });
+
+    it.each([["JSON", json, 30_000], ["an upload", upload, 120_000]] as const)("is given up after a time: %s", async (_what, ask, ms) => {
+      const { seen, body } = endless(200_000);
+      let status = 0;
+      const answer = ask(body).then((a) => (status = a.status));
+      await until(() => seen.sent === 200_000);
+      vi.advanceTimersByTime(ms - 1);
+      await soon();
+      expect([status, seen.cancelled]).toEqual([0, false]);
+      vi.advanceTimersByTime(1);
+      await answer;
+      expect(status).toBe(422);
+      vi.advanceTimersByTime(5000);
+      expect(seen.cancelled).toBe(true);
+    });
+
+    describe("uploads at once", () => {
+      const slowly = async (as: As, count: number) => {
+        const all = Array.from({ length: count }, () => endless(300_000));
+        const answers = all.map(({ body }) => upload(body, as));
+        await until(() => all.every(({ seen }) => seen.sent === 300_000));
+        return answers;
+      };
+      const whole = (of: Person) => call(of.session, "POST", "/items", { meta: { collectionId: of.personal, kind: "skill" }, archive: skill() });
+      const busy = (answer: Answer) => expect([answer.status, answer.error, answer.headers.get("retry-after")]).toEqual([429, "rate_limited", "5"]);
+      const ended = async (answers: Promise<Response>[]) => {
+        vi.advanceTimersByTime(120_000);
+        for (const answer of await Promise.all(answers)) expect(answer.status).toBe(422);
+      };
+
+      it("are two for an account, whatever its credentials, and others go on", async () => {
+        const answers = [...(await slowly(who.session, 1)), ...(await slowly(await token(rt, who.id, "write"), 1))];
+        busy(await whole(who));
+        expect((await call(who.session, "GET", "/me")).status).toBe(200);
+        expect((await whole(await person(rt))).status).toBe(201);
+        await ended(answers);
+        expect((await whole(who)).status).toBe(201);
+      });
+
+      it.each(["read", "read_link"] as const)("leave one to the owner of a %s credential", async (role) => {
+        const [one, two] = [await token(rt, who.id, role, role === "read_link" ? who.personal : undefined), await token(rt, who.id, role, role === "read_link" ? who.personal : undefined)];
+        const answers = await slowly(one, 1);
+        for (const as of [one, two]) busy(await call(as, "POST", "/items", { meta: { collectionId: who.personal, kind: "skill" }, archive: skill() }));
+        expect((await whole(who)).status).toBe(201);
+        await ended(answers);
+      });
+
+      it("are ten for all accounts together", async () => {
+        const five = await Promise.all(Array.from({ length: LIMITS.uploadsAtOnce / LIMITS.uploadsAtOncePerUser }, () => person(rt)));
+        const answers = (await Promise.all(five.map((p) => slowly(p.session, LIMITS.uploadsAtOncePerUser)))).flat();
+        busy(await whole(who));
+        await ended(answers);
+        expect((await whole(who)).status).toBe(201);
+      });
+    });
+  });
+
+  it("names every problem of a query, or of a body, at once", async () => {
+    const fields = async (method: string, path: string, ask: object) => fieldsOf(await call(who.session, method, path, ask)).map((f) => `${f.field} ${f.reason}`).sort();
+    expect(await fields("POST", "/collections", { json: { other: 1, description: 5 } })).toEqual(["description type", "name missing", "other unknown"]);
+    expect(await fields("POST", "/tokens", { json: { name: "", role: "read_link", scope: "all", collectionId: "a", more: 1 } })).toEqual(["collectionId value", "more unknown", "name value", "scope value"]);
+    const same = { itemId: "a", baseVersion: 1, baseCollectionId: "b" };
+    expect(await fields("POST", "/items/move", { json: { items: [same, null, same], toCollectionId: 5 } })).toEqual(["items.1 type", "items.2.itemId value", "toCollectionId type"]);
+    // The archive belongs to the same body as `meta`
+    expect(await fields("POST", "/items", { meta: { kind: "skill", repositoryPath: "a", more: 1 } })).toEqual(["archive missing", "meta.collectionId missing", "meta.more unknown", "meta.repositoryPath value"]);
+    expect(await fields("POST", "/items/x/versions", { meta: { baseVersion: "1" } })).toEqual(["archive missing", "meta.baseCollectionId missing", "meta.baseVersion type"]);
+    expect(await fields("POST", "/items/x/versions", { meta: { baseVersion: "1", deleted: ["a"] } })).toEqual(["meta.baseCollectionId missing", "meta.baseVersion type"]);
+    const cookie = `next-auth.session-token=${who.session.cookie}`;
+    const twice = await checked("GET", "/items", await handle(new Request(`${ORIGIN}/api/v2/items?kind=skill&kind=agent&limit=x&more=1`, { headers: { cookie } })));
+    expect(fieldsOf(twice).map((f) => `${f.field} ${f.reason}`).sort()).toEqual(["kind value", "limit type", "more unknown"]);
+  });
+
+  it("takes a time only as it gave it", async () => {
+    const { id, updatedAt } = await item(who.session, who.personal);
+    const change = (baseUpdatedAt: string) => call(who.session, "PATCH", `/items/${id}`, { json: { baseUpdatedAt, name: "New" } });
+    for (const other of [updatedAt.replace("Z", "999Z"), updatedAt.replace(/\.\d+Z/, "Z"), updatedAt.replace("Z", "+00:00"), "2026-02-31T10:00:00.000Z"]) {
+      expect(fieldsOf(await change(other)), other).toEqual([{ field: "baseUpdatedAt", reason: "value" }]);
+    }
+    expect((await change(updatedAt)).status).toBe(200);
+  });
+
+  it.each(named.filter(([, op]) => !op.requestBody && op.method !== "GET"))("%s refuses a body, and runs with an empty one", async (id, op) => {
+    const send = async (body: BodyInit) => {
+      const { url, headers } = request(who.session, op.method, pathOf(op), { query: goodQuery(op) });
+      return checked(op.method, pathOf(op), await handle(new Request(url, { method: op.method, headers, body, duplex: "half" } as RequestInit)));
+    };
+    const stream = (...chunks: string[]) => new ReadableStream({ start(c) { for (const chunk of chunks) c.enqueue(Buffer.from(chunk)); c.close(); } });
+    for (const body of ['{"extra":true}', "x".repeat(700_000), stream("", "x")]) {
+      forgetRates();
+      expect(fieldsOf(await send(body))).toEqual([{ field: "body", reason: "unknown" }]);
+    }
+    if (!ends.includes(id)) expect((await send(stream(""))).error).not.toBe("invalid_request");
   });
 
   it("keeps the rules between fields", async () => {
@@ -294,15 +453,16 @@ describe.runIf(base)("the form of a request", () => {
       });
 
     it("stops at the limit, whether the size was announced or not", async () => {
-      const over = LIMITS.requestBytes + 1;
-      const details = { limit: "requestBytes" satisfies Limit, max: LIMITS.requestBytes };
+      const max = LIMITS.jsonRequestBytes;
+      const over = max + 1;
+      const details = { limit: "jsonRequestBytes" satisfies Limit, max };
       for (const headers of [{ "content-length": `${over}` }, { "transfer-encoding": "chunked" }] as Record<string, string>[]) {
         const answer = await send(headers, over);
         expect(answer).toMatchObject({ status: 413, body: { error: "request_too_large", details } });
       }
       // Exactly the limit is read whole: spaces are no JSON
-      expect(await send({ "transfer-encoding": "chunked" }, LIMITS.requestBytes)).toMatchObject({ status: 422, body: { error: "invalid_request" } });
-      expect(bytesRead).toBeGreaterThan(LIMITS.requestBytes);
+      expect(await send({ "transfer-encoding": "chunked" }, max)).toMatchObject({ status: 422, body: { error: "invalid_request" } });
+      expect(bytesRead).toBeGreaterThan(max);
     });
 
     it("answers before a long body ends", async () => {
@@ -338,6 +498,17 @@ describe.runIf(base)("the form of a request", () => {
     } finally {
       forgetRates();
     }
+  }, 60_000);
+
+  it.each(["read_link", "write"] as const)("a %s that uses up its requests leaves the browser of its owner free to revoke it", async (role) => {
+    const as = await token(rt, who.id, role, await collection(rt, who.id));
+    const other = await token(rt, who.id, "read_link", await collection(rt, who.id));
+    forgetRates();
+    let last = 0;
+    for (let i = 0; i <= LIMITS.requestsPerMinute; i++) last = (await handle(request(as, "GET", "/me"))).status;
+    expect(last).toBe(429);
+    expect((await handle(request(other, "GET", "/me"))).status).toBe(200);
+    expect((await handle(request(who.session, "DELETE", `/tokens/${as.id}`))).status).toBe(204);
   }, 60_000);
 
   it("tells nobody what failed inside, and logs no content", async () => {

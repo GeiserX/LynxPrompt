@@ -26,7 +26,7 @@ export async function visitorOf(rt: Runtime, request: { headers: Headers }): Pro
         throw error;
       })
     : nobody;
-  limitRate("requestsPerMinute", who.kind === "nobody" ? `address ${getClientIP(request)}` : `account ${who.userId}`);
+  limitRate("requestsPerMinute", who.kind === "nobody" ? { address: getClientIP(request) } : { owner: `browsers ${who.userId}` });
   if (who.kind === "nobody") return { rt, who, me: null, storage: null };
   const { account, storage } = (await getMe(rt, who)) as unknown as { account: Account; storage: Visitor["storage"] };
   return { rt, who, me: account, storage };

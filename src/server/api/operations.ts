@@ -12,7 +12,6 @@ import { limitRate } from "../rate";
 import type { Runtime } from "../runtime";
 import * as tokens from "../tokens";
 import * as is from "./input";
-import { invalid } from "./errors";
 
 // Every operation of spec/openapi.yaml: its address, the shape of its request
 // and the call that answers it. No rule about access stands here.
@@ -29,14 +28,15 @@ export type Operation = {
   params: z.ZodType;
   query: z.ZodType;
   body?: z.ZodType;
-  upload?: true;
+  /** The body is an upload. Says whether this one needs an archive, from `meta` as it was sent. */
+  upload?: (meta: any) => boolean;
   run(ask: Ask<any, any, any>): Promise<Response>;
 };
 
 const none = z.strictObject({});
 function operation<P extends z.ZodType = typeof none, Q extends z.ZodType = typeof none, B extends z.ZodType = z.ZodUndefined>(
   id: string, at: `${Operation["method"]} /${string}`,
-  shape: { anonymous?: true; fromTerminal?: true; params?: P; query?: Q; body?: B; upload?: true },
+  shape: { anonymous?: true; fromTerminal?: true; params?: P; query?: Q; body?: B; upload?: Operation["upload"] },
   run: (ask: Ask<z.output<P>, z.output<Q>, z.output<B>>) => Promise<Response>
 ): Operation {
   const [method, path] = at.split(" ") as [Operation["method"], string];
@@ -65,18 +65,22 @@ const based = { baseVersion: is.version, baseCollectionId: is.id };
 const newContent = { note: is.note.optional(), publicReviewed: z.boolean().default(false) };
 const life = is.days.default(LIMITS.tokenDaysDefault);
 
+// Rules between fields. They run beside the ones of each field, so any value can be missing or wrong here.
 /** A collection is named exactly when the scope says so. */
-const scoped = (v: { scope: string; collectionId?: string }, ctx: z.RefinementCtx) => {
-  if ((v.scope === "collection") !== (v.collectionId !== undefined)) ctx.addIssue({ code: "custom", path: ["collectionId"] });
+const scoped = (v: { scope?: unknown; collectionId?: unknown }, ctx: z.RefinementCtx) => {
+  if (v.scope === (v.collectionId === undefined ? "collection" : "all")) ctx.addIssue({ code: "custom", path: ["collectionId"] });
 };
 const scope = { scope: z.enum(["all", "collection"]), collectionId: is.id.optional() };
 const machineRole = z.enum(["read", "write"]);
-const noPathForSkill = (v: { kind: string; repositoryPath?: string | null }, ctx: z.RefinementCtx) => {
+const noPathForSkill = (v: { kind?: unknown; repositoryPath?: unknown }, ctx: z.RefinementCtx) => {
   if (v.kind === "skill" && v.repositoryPath !== undefined) ctx.addIssue({ code: "custom", path: ["repositoryPath"] });
 };
-const eachOnce = (v: { items: { itemId: string }[] }, ctx: z.RefinementCtx) => {
-  const ids = v.items.map((i) => i.itemId);
-  ids.forEach((id, i) => { if (ids.indexOf(id) !== i) ctx.addIssue({ code: "custom", path: ["items", i, "itemId"] }); });
+const eachOnce = ({ items }: { items?: unknown }, ctx: z.RefinementCtx) => {
+  const seen = new Set<string>();
+  (Array.isArray(items) ? items : []).forEach((item, i) => {
+    if (seen.has(item?.itemId)) ctx.addIssue({ code: "custom", path: ["items", i, "itemId"] });
+    if (typeof item?.itemId === "string") seen.add(item.itemId);
+  });
 };
 const listOf = <T extends z.ZodType>(item: T, limit: "itemsPerUser" | "filesPerVersion") =>
   z.array(item).refine((v) => v.length <= LIMITS[limit], { params: { limit }, abort: true });
@@ -99,8 +103,8 @@ export const OPERATIONS: Operation[] = [
     {
       body: z
         .strictObject({ name: is.name, role: z.enum(["read", "write", "read_link"]), ...scope, expiresInDays: life })
-        .superRefine(scoped)
-        .superRefine((v, ctx) => { if (v.role === "read_link" && v.scope === "all") ctx.addIssue({ code: "custom", path: ["scope"] }); }),
+        .superRefine(scoped, is.always)
+        .superRefine((v, ctx) => { if (v.role === "read_link" && v.scope === "all") ctx.addIssue({ code: "custom", path: ["scope"] }); }, is.always),
     },
     ({ rt, who, body }) => ok(tokens.createToken(rt, who, body), 201)
   ),
@@ -112,18 +116,18 @@ export const OPERATIONS: Operation[] = [
     "startCliLogin", "POST /cli/logins",
     {
       anonymous: true, fromTerminal: true,
-      body: z.strictObject({ codeChallenge: z.string().regex(/^[A-Za-z0-9_-]{43}$/), machine: is.name, role: machineRole, ...scope, expiresInDays: life }).superRefine(scoped),
+      body: z.strictObject({ codeChallenge: z.string().regex(/^[A-Za-z0-9_-]{43}$/), machine: is.name, role: machineRole, ...scope, expiresInDays: life }).superRefine(scoped, is.always),
     },
     ({ rt, who, request, body }) => {
       const address = getClientIP(request);
-      limitRate("cliLoginsPerMinute", address);
+      limitRate("cliLoginsPerMinute", { address });
       return ok(cli.startCliLogin(rt, who, address, body), 201);
     }
   ),
   operation("getCliLogin", "GET /cli/logins/{loginId}", { params: loginId }, ({ rt, who, params }) => ok(cli.getCliLogin(rt, who, params.loginId))),
   operation(
     "approveCliLogin", "POST /cli/logins/{loginId}/approve",
-    { params: loginId, body: z.strictObject({ code: z.string(), name: is.name.optional(), role: machineRole, ...scope, expiresInDays: is.days }).superRefine(scoped) },
+    { params: loginId, body: z.strictObject({ code: z.string(), name: is.name.optional(), role: machineRole, ...scope, expiresInDays: is.days }).superRefine(scoped, is.always) },
     ({ rt, who, params, body }) => done(cli.approveCliLogin(rt, who, params.loginId, body))
   ),
   operation("denyCliLogin", "POST /cli/logins/{loginId}/deny", { params: loginId }, ({ rt, who, params }) => done(cli.denyCliLogin(rt, who, params.loginId))),
@@ -161,15 +165,12 @@ export const OPERATIONS: Operation[] = [
   operation(
     "createItem", "POST /items",
     {
-      upload: true,
+      upload: () => true,
       body: z
         .strictObject({ collectionId: is.id, kind: is.kind, name: is.name.optional(), description: is.description.optional(), repositoryPath: is.repositoryPath.optional(), ...newContent })
-        .superRefine(noPathForSkill),
+        .superRefine(noPathForSkill, is.always),
     },
-    ({ rt, who, body, archive }) => {
-      if (!archive) throw invalid({ field: "archive", reason: "missing" });
-      return ok(items.createItem(rt, who, body, archive), 201);
-    }
+    ({ rt, who, body, archive }) => ok(items.createItem(rt, who, body, archive!), 201)
   ),
   operation(
     "moveItems", "POST /items/move",
@@ -179,7 +180,7 @@ export const OPERATIONS: Operation[] = [
           items: listOf(z.strictObject({ itemId: is.id, ...based }), "itemsPerUser").refine((v) => v.length > 0),
           toCollectionId: is.id, publicReviewed: z.boolean().default(false),
         })
-        .superRefine(eachOnce),
+        .superRefine(eachOnce, is.always),
     },
     ({ rt, who, body }) => ok(items.moveItems(rt, who, body))
   ),
@@ -200,11 +201,8 @@ export const OPERATIONS: Operation[] = [
   // ---- versions
   operation(
     "saveVersion", "POST /items/{itemId}/versions",
-    { upload: true, params: itemId, body: z.strictObject({ ...based, deleted: listOf(z.string(), "filesPerVersion").default([]), ...newContent }) },
-    async ({ rt, who, params, body, archive }) => {
-      if (!archive && !body.deleted.length) throw invalid({ field: "archive", reason: "missing" });
-      return saved(await items.saveVersion(rt, who, params.itemId, body, archive));
-    }
+    { upload: (meta) => (meta?.deleted ?? []).length === 0, params: itemId, body: z.strictObject({ ...based, deleted: listOf(z.string(), "filesPerVersion").default([]), ...newContent }) },
+    async ({ rt, who, params, body, archive }) => saved(await items.saveVersion(rt, who, params.itemId, body, archive))
   ),
   operation("listVersions", "GET /items/{itemId}/versions", { params: itemId, query: z.strictObject(is.paging) }, ({ rt, who, params, query }) => ok(items.listVersions(rt, who, params.itemId, query))),
   operation("getVersion", "GET /items/{itemId}/versions/{number}", { params: oneVersion }, ({ rt, who, params }) => ok(items.getVersion(rt, who, params.itemId, params.number))),

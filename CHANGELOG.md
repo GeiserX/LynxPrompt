@@ -14,7 +14,7 @@ From 3.0.0 the web app and the CLI share one version and one release: the `vX.Y.
 Remove `ENABLE_AI`, `AI_MODEL` and `ANTHROPIC_API_KEY` from your environment and `app.enableAi`, `ai.anthropicApiKey` and `ai.model` from your Helm values. Revoke the Anthropic key if nothing else uses it. Existing blueprints need no migration. Upgrade the CLI alongside the server because older clients still offer the `ai:` shortcut and receive a 404 when they use it.
 
 ### Added
-- **The server of version 5:** API v2 for collections, items, versions, tokens and accounts, as `spec/openapi.yaml` describes it, on the one new database. Sign-in is by mail link, GitHub or Google. The CLI signs in with a code and PKCE. `npm run instance -- admin <user id>` gives the admin role, and `src/server/README.md` lists every setting.
+- **The server of version 5:** API v2 for collections, items, versions, tokens and accounts, as `spec/openapi.yaml` describes it, on the one new database. Sign-in is by mail link, GitHub or Google. A mail link opens a page with a button, and only the button signs in. The CLI signs in with a code and PKCE. `npm run instance -- admin <user id>` gives the admin role, and `src/server/README.md` lists every setting.
 - **Groundwork for version 5:** one database instead of four, with file contents, paths and notes encrypted before they are stored. `npm run instance -- import` moves a 4.x installation into it in one offline run, and compares every record before the new database opens. `src/server/README.md` has the steps. The four databases of 4.x and their migrations do not change.
 
 - **The website of version 5:** drop a folder, a zip or a file, look at what was found, and save it with its install command. The editor has a file tree, a preview, a draft for each tab and a way to join your edit with a newer version. Every item has a history, a comparison of two versions and a restore. Collections open to one group with a read link, or to everyone after a look at their files. It is dark by default, has a light theme, and works with a keyboard, a screen reader and at 360 px.
@@ -28,7 +28,8 @@ Remove `ENABLE_AI`, `AI_MODEL` and `ANTHROPIC_API_KEY` from your environment and
 - The built-in AI editor in the blueprint editor and wizard, the CLI wizard’s `ai:` shortcut, `POST /api/ai/edit-blueprint`, the public `enableAI` flag and `@anthropic-ai/sdk`. LynxPrompt no longer sends blueprint content to Anthropic. The privacy policy and DPA reflect this change. You can still generate configuration files for Claude Code and all other supported platforms.
 
 ### Changed
-- **`TRUSTED_PROXY` is empty by default, not `1`.** Behind a reverse proxy, set it to the number of proxies or to `cloudflare`. Without it, rate limits count by the address of the connection.
+- **`TRUSTED_PROXY` is empty by default, not `1`.** Behind a reverse proxy, set it to the number of proxies or to `cloudflare`. Without it, rate limits count by the address of the connection, and the start writes a warning.
+- The server no longer resizes images, and `/_next/image` answers 404. So it fetches nothing from other servers for a page.
 - The Docker image holds the server only. It starts with `node server.js`, checks the database and the key, and ends with a message when they do not fit. The tables are made before, with `npm run db:migrate`.
 - The API of 4.x (`/api/v1`, the old CLI login) answers 410 and names the upgrade. An old client can still revoke its own token, and old item addresses lead to the item.
 - In `lynxp wizard`, “Write custom content” now accepts multiple lines for new files, just as it does for existing files. Type `EOF` on a line by itself to finish.

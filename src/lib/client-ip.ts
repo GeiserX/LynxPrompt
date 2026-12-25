@@ -27,12 +27,17 @@ export function noteConnections(): void {
   });
 }
 
+/** `cloudflare`, or the number of proxies, or null when the setting says neither. */
+export function trustedProxy(): "cloudflare" | number | null {
+  const setting = (process.env.TRUSTED_PROXY ?? "").trim().toLowerCase();
+  return setting === "cloudflare" ? setting : /^\d+$/.test(setting) ? Number(setting) : null;
+}
+
 export function getClientIP(request: { headers: Headers }): string {
   // Without the hook a client could have written the header itself
   const connection = (hook.lynxpromptConnection && request.headers.get(CONNECTION)) || "unknown";
-  const setting = (process.env.TRUSTED_PROXY ?? "").trim().toLowerCase();
-  if (setting === "cloudflare") return request.headers.get("cf-connecting-ip")?.trim() || connection;
-  const proxies = /^\d+$/.test(setting) ? Number(setting) : 0;
+  const proxies = trustedProxy() ?? 0;
+  if (proxies === "cloudflare") return request.headers.get("cf-connecting-ip")?.trim() || connection;
   const entries = (request.headers.get("x-forwarded-for") ?? "").split(",").map((entry) => entry.trim());
   return (proxies > 0 && entries.at(-proxies)) || connection;
 }

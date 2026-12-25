@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  // The server fetches no image and works on none: a browser loads each one as it is
+  images: { unoptimized: true },
   poweredByHeader: false,
   // AGENTS.md is written by people: `next dev` adds nothing to it
   agentRules: false,

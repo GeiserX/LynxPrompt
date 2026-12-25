@@ -69,10 +69,11 @@ export async function openZip(zip: Uint8Array, left = room()): Promise<FileConte
   const u16 = (at: number) => view.getUint16(at, true);
   const u32 = (at: number) => view.getUint32(at, true);
 
-  let end = zip.length - 22;
-  const lowest = Math.max(0, end - 0xffff);
-  while (end >= lowest && (u32(end) !== END || end + 22 + u16(end + 20) !== zip.length)) end--;
-  if (end < lowest) throw refuse("not_a_zip");
+  // The last mark has to close the file. Behind another one, a reader could find another zip
+  let end = zip.length - 4;
+  const lowest = Math.max(0, zip.length - 22 - 0xffff);
+  while (end >= lowest && u32(end) !== END) end--;
+  if (end < lowest || end + 22 > zip.length || end + 22 + u16(end + 20) !== zip.length) throw refuse("not_a_zip");
   let [count, at] = [u16(end + 10), u32(end + 16)];
   // Tools that write into a pipe make ZIP64 records for small zips too
   const u64 = (at: number) => Number(view.getBigUint64(at, true));
