@@ -79,8 +79,8 @@ export class Connection {
       if (status >= 502 && status <= 504) return new Problem("unavailable", line`${this.origin} is not ready (${status}). Try again in a moment.`);
       return new Problem("not_lynxprompt", line`${this.origin} did not answer like LynxPrompt 5 (${status}). Check the address, and that the server has version 5. A server with version 4 needs the client lynxprompt@4.`);
     }
-    if (code === "invalid_credential") return new Problem(code, line`${this.origin} does not take the login: it has expired or was revoked. Run lynxp login.`);
-    if (code === "sign_in_required") return new Problem(code, line`This needs a login at ${this.origin}. Run lynxp login.`);
+    if (code === "invalid_credential") return new Problem(code, line`${this.origin} does not take the login: it has expired or was revoked. Run lynxp login --server ${this.origin}.`);
+    if (code === "sign_in_required") return new Problem(code, line`This needs a login at ${this.origin}. Run lynxp login --server ${this.origin}.`);
     if (code === "internal") return new Problem(code, line`${this.origin} failed. Nothing was saved. Try again later.`);
     return new Problem(code, line`${this.origin}: ${body.message.slice(0, 1000)}`, typeof body.details === "object" && body.details ? body.details : {});
   }

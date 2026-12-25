@@ -13,17 +13,20 @@ import { Machine, put, serve, tree, type Served } from "./serve";
 // answers here are made up, so these run without a database.
 
 const TOKEN = `lp_${"a".repeat(64)}`;
+const OTHER = `lp_${"b".repeat(64)}`;
 const ID = "0f8fad5bd9cb469fa16570867728950e";
 const TIME = "2026-01-05T10:00:00.000Z";
 const text = (path: string, data: string): FileContent => ({ path, data: Buffer.from(data), executable: false });
 const item = (files: FileContent[], more: object = {}) => ({
   id: ID, collectionId: "c1", mine: true, kind: "instructions", name: "AGENTS.md", description: null, version: 1, size: 1, fileCount: files.length, createdAt: TIME, updatedAt: TIME, manifest: manifestOf(files), repositoryPath: "", ...more,
 });
-/** One item, and nothing else. */
+/** One item in one collection, and nothing else. */
 const library = (files: FileContent[], more: object = {}, archive = writeZip(files)) => async (request: Request): Promise<Response> => {
   const { pathname } = new URL(request.url);
   if (pathname === `/api/v2/items/${ID}`) return Response.json(item(files, more));
   if (pathname === `/api/v2/items/${ID}/archive`) return new Response(new Uint8Array(archive), { headers: { "content-type": "application/zip", "x-item-version": "1" } });
+  if (pathname === "/api/v2/collections/c1") return Response.json({ id: "c1", name: "Open", personal: false, visibility: "public", mine: false });
+  if (pathname === "/api/v2/items") return Response.json({ data: [item(files, more)], nextCursor: null });
   return Response.json({ error: "not_found", message: "Not found." }, { status: 404 });
 };
 
@@ -91,7 +94,83 @@ describe("one server per command", () => {
     expect(first.seen).toEqual([]);
   });
 
-  it("does not follow the address of an item to another server", async () => {
+  /** Two servers, and a machine that has the first one saved, with a login for each that is asked for. */
+  async function two(files = [text("AGENTS.md", "x")], more: object = {}, both = false) {
+    const [first, second] = [await server(library(files, more)), await server(library(files, more))];
+    const { m, folder } = machine(first.url, {});
+    delete (m.env as Record<string, string | undefined>).LYNXPROMPT_API_URL;
+    put(m.home, { [settingsOf(m)]: JSON.stringify({ format: 1, server: first.url, confirmed: [], logins: { [first.url]: { token: TOKEN }, ...(both && { [second.url]: { token: OTHER } }) } }) });
+    return { first, second, m, folder, saved: () => tree(m.home)[settingsOf(m)] };
+  }
+
+  it("goes to the server of a page address for one command, and saves nothing about it", async () => {
+    for (const [both, page] of [[false, `c1/${ID}`], [true, `c1/${ID}@1`], [false, "c1"]] as const) {
+      const { first, second, m, folder, saved } = await two(undefined, {}, both);
+      const before = saved();
+      const got = await m.run(folder, ["pull", `${second.url}/c/${page}`]);
+      expect(got, got.err).toMatchObject({ status: 0 });
+      // Only the login of that server goes there, or none
+      expect(new Set(second.seen.map((r) => r.authorization))).toEqual(new Set([both ? `Bearer ${OTHER}` : undefined]));
+      expect(first.seen).toEqual([]);
+      expect(saved()).toBe(before);
+      expect(JSON.parse(tree(folder)[".lynxprompt/items.json"]).server).toBe(second.url);
+    }
+  });
+
+  it("refuses addresses on two servers before it sends anything", async () => {
+    const { first, second, m, folder } = await two();
+    const [here, there] = [`${first.url}/c/c1/${ID}`, `${second.url}/c/c1/${ID}`];
+    for (const what of [[here, there], [there, here], [there, "AGENTS.md", here], ["AGENTS.md", there]]) {
+      expect(await m.run(folder, ["pull", ...what, "--json"]), what.join(" ")).toMatchObject({ status: 2, json: { error: { code: "other_server" } } });
+    }
+    expect([first.seen, second.seen, tree(folder)]).toEqual([[], [], {}]);
+  });
+
+  it("asks before a page address with plain http, and takes no token for it from the environment", async () => {
+    const { first, second, m, folder, saved } = await two();
+    const before = saved();
+    expect(await m.run(folder, ["pull", `http://192.168.0.10:3000/c/c1/${ID}`, "--json"])).toMatchObject({ status: 2, json: { error: { code: "not_confirmed" } } });
+    expect(await m.run(folder, ["pull", `http://lynxprompt.example/c/c1/${ID}`, "--json"])).toMatchObject({ status: 2, json: { error: { code: "server_refused" } } });
+    expect((await m.run(folder, ["pull", `${second.url}/c/c1/${ID}`], { LYNXPROMPT_TOKEN: TOKEN })).err).toContain("Set both");
+    expect([first.seen, second.seen, tree(folder), saved()]).toEqual([[], [], {}, before]);
+  });
+
+  it("leaves a folder alone that belongs to another server", async () => {
+    const { first, second, m, folder } = await two();
+    expect(await m.run(folder, ["pull", ID])).toMatchObject({ status: 0 });
+    const [before, asked] = [tree(folder), first.seen.length];
+    const got = await m.run(folder, ["pull", `${second.url}/c/c1/${ID}`]);
+    expect(got).toMatchObject({ status: 2 });
+    expect(got.err).toContain(`belongs to the server ${first.url}`);
+    expect([first.seen.length, second.seen, tree(folder)]).toEqual([asked, [], before]);
+  });
+
+  it("names the login that a private item needs", async () => {
+    const { second, m, folder } = await two();
+    for (const page of ["c1/private", "private"]) {
+      const got = await m.run(folder, ["pull", `${second.url}/c/${page}`, "--json"]);
+      expect(got).toMatchObject({ status: 2, json: { error: { code: "not_found" } } });
+      expect(got.err).toContain(`run npx lynxprompt login --server ${second.url} first`);
+    }
+    const signedIn = await two(undefined, {}, true);
+    expect((await signedIn.m.run(signedIn.folder, ["pull", `${signedIn.second.url}/c/c1/private`])).err).toContain("needs another login");
+  });
+
+  it("takes files for one's own only with a login", async () => {
+    // Both servers say `mine`. Only one of them knows who asks
+    const files = [text("SKILL.md", "---\nname: tidy\ndescription: d\n---\n"), text("run.sh", "echo hi\n")];
+    const skill = { kind: "skill", name: "tidy", mine: true };
+    const guest = await two(files, skill);
+    const got = await guest.m.run(guest.folder, ["pull", `${guest.second.url}/c/c1/${ID}`, "--json"]);
+    expect(got).toMatchObject({ status: 2, json: { error: { code: "needs_answer" } } });
+    expect(got.err).toContain("from someone else");
+    expect(tree(guest.folder)).toEqual({});
+    expect((await guest.m.run(guest.folder, ["pull", `${guest.second.url}/share#lpr_${"c".repeat(64)}`, ID, "--json"])).json.error.code).toBe("needs_answer");
+    const owner = await two(files, skill, true);
+    expect(await owner.m.run(owner.folder, ["pull", `${owner.second.url}/c/c1/${ID}`])).toMatchObject({ status: 0 });
+  });
+
+  it("keeps to the server of the environment when an address names another one", async () => {
     const files = [text("AGENTS.md", "x")];
     const [first, second] = [await server(library(files)), await server(library(files))];
     const { m, folder } = machine(first.url);

@@ -33,7 +33,7 @@
     ]
   },
   "consent": {
-    "rule": "Before files are written. `mine` comes from the server, `group` is the `what` of the group in `install-paths.json` that takes the path. `change` compares the version to install with the one that this person agreed to on this machine: `first` when there is none, `none` when it is the same, else `newer`. `changes` has the cases. `exact` means that the command names the version and has `--allow-commands`.",
+    "rule": "Before files are written. `mine` comes from the server and counts only with the login of a person, `group` is the `what` of the group in `install-paths.json` that takes the path. `change` compares the version to install with the one that this person agreed to on this machine: `first` when there is none, `none` when it is the same, else `newer`. `changes` has the cases. `exact` means that the command names the version and has `--allow-commands`.",
     "cases": [
       {
         "what": "own skill",

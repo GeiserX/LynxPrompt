@@ -4,7 +4,9 @@ These rules hold for every client: command line, editor extension, GitHub Action
 
 ## One server
 
-- A command reads the server address once, from the settings of the person or the machine. It uses that origin for every request, for the token and for the sign-in page. It never takes a server or a token from a file of the repository or from workspace settings.
+- A command reads the server address once, from the settings of the person or the machine. It uses that origin for every request, for the token and for the sign-in page.
+- The person can also name the server in the command itself, with the address of an item, a collection or a share link. Such an address chooses the server for this one command and is not saved. The token is the one that belongs to exactly that origin, or none. When the environment names another server, or two addresses name two servers, the client refuses before it sends anything.
+- A client never takes a server or a token from a file of the repository or from workspace settings.
 - The address is `https`. Plain `http` is allowed for this computer, and for a private network after the person confirmed that server on this machine. The cases are under `server`.
 - The client follows no redirect. An answer with status 3xx is a failure.
 - Every id fits the pattern of `Id` in [openapi.yaml](openapi.yaml) before it goes into an address, wherever it comes from.
@@ -29,7 +31,7 @@ A tracking file can arrive with a repository that someone else wrote. So an entr
 
 ### Consent to files of other people
 
-`mine` in an answer says whether the item belongs to the account in use. An item that is not `mine` needs consent on the first install and again for every new version. The client records the version that the person agreed to, next to the approvals, and compares with that record only. The version in a tracking file proves nothing, because the file can come with a repository. The one exception is an item of kind `instructions` that goes to a place for instructions. A place for commands or for agent files needs consent whatever the kind, because programs run what lies there.
+`mine` in an answer says whether the item belongs to the account in use. It counts only when the request carried the login of a person. With a read link or without a login, every item is someone else's. An item that is not `mine` needs consent on the first install and again for every new version. The client records the version that the person agreed to, next to the approvals, and compares with that record only. The version in a tracking file proves nothing, because the file can come with a repository. The one exception is an item of kind `instructions` that goes to a place for instructions. A place for commands or for agent files needs consent whatever the kind, because programs run what lies there.
 
 The question lists every file with size and execute bit. A client may add facts that it found, such as a script or a hook. The facts never decide whether it asks, because a reader of file contents can miss one.
 

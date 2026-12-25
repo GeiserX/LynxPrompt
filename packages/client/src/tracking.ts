@@ -52,7 +52,7 @@ export function readTracking(text: string, server: string | null, where = TRACKI
   }
   if (typeof value !== "object" || value === null || value.format !== 2) throw stop("has a format that this version does not know. Install the newest version of this client.");
   if (typeof value.server !== "string") throw stop("names no server. Repair it, or take it back from git.");
-  if (server !== null && value.server !== server) throw stop(`belongs to the server ${value.server}, and this command is set up for ${server}. Run lynxp login --server with the right one, or set LYNXPROMPT_API_URL.`);
+  if (server !== null && value.server !== server) throw stop(`belongs to the server ${value.server}, and this command is set up for ${server}. A folder works with one server. Choose the right one with lynxp login --server or LYNXPROMPT_API_URL, or use another folder.`);
   let items: Entry[];
   try {
     if (Object.keys(value).sort().join() !== "format,items,server") throw new Error();

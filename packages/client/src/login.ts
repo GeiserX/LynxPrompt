@@ -36,9 +36,11 @@ async function confirmed({ ui, settings }: Context, address: string): Promise<st
 
 /**
  * The server and the token of one command. They are read here once: a command
- * that runs keeps them when the saved server changes meanwhile.
+ * that runs keeps them when the saved server changes meanwhile. `address` is a
+ * server that the person typed for this command. The environment wins over it,
+ * and it does not become the saved one.
  */
-export async function openSession(context: Context): Promise<Session> {
+export async function openSession(context: Context, address?: string): Promise<Session> {
   const { env } = context.settings;
   const make = (origin: string, token: string | null, from: From): Session => ({ origin, token, from, api: connect(context, origin, token) });
   const named = env.LYNXPROMPT_API_URL?.trim();
@@ -51,7 +53,7 @@ export async function openSession(context: Context): Promise<Session> {
     return make(origin, ...saved(context.settings, origin));
   }
   const { server } = context.settings.logins();
-  const origin = await confirmed(context, server ?? context.settings.old().server ?? OFFICIAL);
+  const origin = await confirmed(context, address ?? server ?? context.settings.old().server ?? OFFICIAL);
   return make(origin, ...saved(context.settings, origin));
 }
 

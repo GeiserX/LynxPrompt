@@ -72,11 +72,13 @@ A new item is private and goes to your Personal collection, unless you name anot
 lynxp pull                                    # everything that is linked here
 lynxp pull tidy-notes                         # an item of yours by its name or id
 lynxp pull Work                               # a whole collection
+lynxp pull https://lynxprompt.example/c/<collection>/<item>   # the address of its page
 lynxp pull 'https://lynxprompt.example/share#lpr_…'   # a read link, in quotes
 lynxp pull tidy --for claude-code             # at the place that this agent reads
 lynxp pull tidy --to .claude/skills/tidy --to .agents/skills/tidy
 ```
 
+- An address chooses the server for this one command and is not kept. `lynxp` sends the login that it has for that server, or none. A private item needs `lynxp login --server <address>` first. One command, and one folder, works with one server.
 - Files that you changed are never replaced without your word. `--replace` takes the files of the server. `--keep` keeps yours as a change on top of the version of the server.
 - Files of someone else can run on your machine. `lynxp` lists them and asks before it writes the first one, and again for every new version. In a script, name the exact version: `lynxp pull <id>@<version> --allow-commands`.
 - `[[NAME]]` in a text is filled in with `--vars NAME=value`. The values stay on this machine, and such a copy cannot be pushed.

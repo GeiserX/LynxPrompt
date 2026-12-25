@@ -1,10 +1,10 @@
 import type { FileContent, Kind } from "../../core/src";
 import { isId, type Item } from "./api";
 import { sha256, type Removal, type Write } from "./files";
-import { openLink, type Context } from "./login";
+import { openLink, openSession, type Context } from "./login";
 import { skillName } from "./old";
 import { samePlace } from "./places";
-import { Problem } from "./problem";
+import { isProblem, Problem } from "./problem";
 import { originOf } from "./server";
 import { count, line, listed, type Line } from "./text";
 import { changeOf, clashes, consentFor, decide, localState, pathsOf, placeOf, planUpdate, seen, withLocal, type Entry, type Tracked } from "./tracking";
@@ -35,12 +35,32 @@ export async function pull(context: Context, options: PullOptions): Promise<Pull
   const what = [...(options.what ?? [])];
   const link = what[0] === undefined ? null : await openLink(context, what[0]);
   if (link) what.shift();
-  const work = await Work.open(context, options, link ?? undefined);
+  // All of it before a question or a request: one command talks to one server
+  const addresses = what.map(addressOf);
+  const [first, ...more] = addresses.filter((a) => a !== null);
+  const stray = more.find((a) => a.origin !== first.origin);
+  if (stray) throw new Problem("other_server", line`${first.typed} is on ${first.origin}, and ${stray.typed} is on ${stray.origin}. One command works with one server. Pull them one after the other.`);
+  const session = link ?? (await openSession(context, addresses[0]?.origin));
+  if (first && first.origin !== session.origin) {
+    const how = context.settings.env.LYNXPROMPT_API_URL?.trim() && !link ? "without LYNXPROMPT_API_URL" : "with a command of its own";
+    throw new Problem("other_server", line`${first.typed} is on ${first.origin}, and this command is set up for ${session.origin}. Pull it ${how}.`);
+  }
+  const work = await Work.open(context, options, session);
   try {
     return await new Pull(work, options).run(what, link !== null);
   } finally {
     work.close();
   }
+}
+
+type Address = { typed: string; origin: string; collection: string; item?: string; version?: number };
+/** The page of an item or a collection. Null is an id, a name or a place. */
+function addressOf(typed: string): Address | null {
+  if (!/^https?:/i.test(typed)) return null;
+  const match = /^(https?:\/\/[^/?#]+)\/c\/([^/?#]+)(?:\/([^/?#@]+))?\/?(?:@(\d+))?$/i.exec(typed);
+  if (!match) throw new Problem("usage", line`${typed} is not the address of an item, a collection or a share link.`);
+  const [, server, collection, item, version] = match;
+  return { typed, origin: originOf(server).origin, collection, ...(item !== undefined && { item }), ...(version !== undefined && { version: Number(version) }) };
 }
 
 class Pull {
@@ -160,11 +180,19 @@ class Pull {
   /** Reads the item, and stops when the person named another version than the current one. */
   private async exact(found: Found) {
     const got = await this.version(found.id).catch(orNull);
-    if (!got) throw new Problem("not_found", line`${this.work.session.origin} does not show the item ${found.id} to you. It may be gone, or it needs another login.`);
+    if (!got) throw this.notShown(found.id);
     if (found.version !== undefined && found.version !== got.item.version) {
       throw new Problem("other_version", line`${got.item.name} is at version ${got.item.version} now, not at ${found.version}. Only the current version can be installed. Look at it, and name that one.`, { currentVersion: got.item.version });
     }
     return got;
+  }
+
+  /** For a server, something private and something that does not exist are the same answer. */
+  private notShown(id: string): Problem {
+    const { origin, token } = this.work.session;
+    return new Problem("not_found", token === null
+      ? line`${origin} does not show ${id} without a login. If it is private, run npx lynxprompt login --server ${origin} first.`
+      : line`${origin} does not show ${id} to you. It may be gone, or it needs another login.`);
   }
 
   private async fromOld(old: Old, found: Found | null = null): Promise<void> {
@@ -222,13 +250,10 @@ class Pull {
   private async find(typed: string, link: boolean): Promise<Found[]> {
     const { work } = this;
     const { api, session } = work;
-    const address = /^(https?:\/\/[^/?#]+)\/c\/([^/?#]+)(?:\/([^/?#@]+))?\/?(?:@(\d+))?$/.exec(typed);
-    if (/^https?:/.test(typed)) {
-      if (!address) throw new Problem("usage", line`${typed} is not the address of an item, a collection or a share link.`);
-      const { origin } = originOf(address[1]);
-      if (origin !== session.origin) throw new Problem("other_server", line`${typed} is on ${origin}, and this command is set up for ${session.origin}. Run lynxp login --server ${origin}, or set LYNXPROMPT_API_URL for one command.`);
-      if (address[3] !== undefined) return [{ id: address[3], byId: true, ...(address[4] && { version: Number(address[4]) }) }];
-      return this.ofCollection(address[2]);
+    const address = addressOf(typed);
+    if (address) {
+      const { item, version, collection } = address;
+      return item === undefined ? this.ofCollection(collection) : [{ id: item, byId: true, ...(version !== undefined && { version }) }];
     }
     const target = work.ws.target(typed);
     if (target !== null) {
@@ -251,7 +276,7 @@ class Pull {
       const items = await this.ofCollection(name).catch(orNull);
       if (items) return items;
     }
-    if (!session.token) throw new Problem("not_found", line`${session.origin} shows nothing called ${typed} without a login. Give the id or the address of a public item, or run lynxp login.`);
+    if (!session.token) throw new Problem("not_found", line`${session.origin} shows nothing called ${typed} without a login. Give the id or the address of a public item, or run lynxp login --server ${session.origin}.`);
     const items = await api.items({ q: name, ...(link && { collection: (await api.me()).collectionId! }) });
     const collections = link ? [] : await api.collections();
     const hits = [...items.filter((i) => i.name === name).map((i) => ({ ...i, what: i.kind as string })), ...collections.filter((c) => c.name === name).map((c) => ({ ...c, what: "collection" }))];
@@ -262,7 +287,7 @@ class Pull {
   /** With `-g` a collection gives only skills and agents. Instructions go there when the person names the item. */
   private async ofCollection(id: string): Promise<Found[]> {
     const { api, ws } = this.work;
-    await api.collection(id);
+    await api.collection(id).catch((error) => { throw isProblem(error, "not_found") ? this.notShown(id) : error; });
     const items = await api.items({ collection: id });
     const wanted = items.filter((i) => ws.place === "project" || i.kind === "skill" || (i.kind === "agent" && this.options.agent !== undefined));
     if (items.length && !wanted.length) throw new Problem("no_place", line`Nothing in this collection goes to the home folder by itself. Name the item, and the agent with --for.`);
@@ -293,7 +318,8 @@ class Pull {
 
     for (const job of jobs) {
       const { item, targets, write, entry, named } = job;
-      const { mine } = item;
+      // Without the login of a person nothing is theirs, whatever the server says
+      const mine = item.mine && session.token !== null && session.from !== "link";
       const filled = options.values ? fill(job.files, options.values, (text) => work.tell(text)) : null;
       const files = filled ?? job.files;
       const next = item.files.map((f, i) => withLocal(f, sha256(files[i].data)));
