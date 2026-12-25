@@ -33,7 +33,7 @@ A tracking file tells a client which files on this machine came from which item.
 - `files` is the manifest of that version, so a client sees local changes without asking the server.
 - `collectionId` is sent as `baseCollectionId` with a push. When the item was moved, the server refuses the push. The client then reads the item, shows where it is now, and asks before it records the new collection.
 - `updatedAt` only tells the client to read the item again. A rename never makes a push conflict.
-- `targets` name where the item lies. A client never moves files by itself. When the place that the server names has changed, or a skill has another `name`, the client says so and the person links the item again.
+- `targets` name where the item lies, from the project folder. With `-g` they start with `~/` or `%APPDATA%/`, as in [install-paths.json](install-paths.json). A client never moves files by itself. When the place that the server names has changed, or a skill has another `name`, the client says so and the person links the item again.
 - The file holds no token, no item name and no variable value.
 
 The file comes with a repository, so a client does not trust it:

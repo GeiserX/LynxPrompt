@@ -97,8 +97,6 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/cli-tests.yml
-    with:
-      release: true
 
   # Builds the image for both platforms from the commit about to be tagged, so
   # a Dockerfile that no longer builds stops the release before the tag exists

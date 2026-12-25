@@ -60,14 +60,14 @@ afterEach(() => {
 });
 
 describe("CLI test jobs on pull requests", () => {
-  it("run when the PR changes the CLI, the shared package or the workflow", () => {
-    for (const path of ["cli/src/index.ts", "cli/test/regression.sh", "packages/shared/src/platforms.ts", ".github/workflows/cli-tests.yml"]) {
+  it("run when the PR changes the CLI, what it is built from, its server or the workflow", () => {
+    for (const path of ["cli/src/index.ts", "packages/client/src/pull.ts", "packages/core/src/paths.ts", "spec/client.json", "src/server/items.ts", "prisma/schema.prisma", "tests/client/serve.ts", "tests/server/world.ts", "package-lock.json", ".github/scripts/start-postgres.sh", ".github/workflows/cli-tests.yml"]) {
       expect(cliChanged("pull_request", [path]), path).toEqual({ status: 0, output: "cli=true" });
     }
   });
 
-  it("are skipped when the PR changes neither", () => {
-    expect(cliChanged("pull_request", ["src/app/page.tsx", "docs/cli.md", "tests/cli/x.test.ts", "packages/other/x.ts"])).toEqual({ status: 0, output: "cli=false" });
+  it("are skipped when the PR changes none of them", () => {
+    expect(cliChanged("pull_request", ["src/app/page.tsx", "docs/cli.md", "tests/lib/x.test.ts", "packages/other/x.ts"])).toEqual({ status: 0, output: "cli=false" });
   });
 
   it("always run outside pull requests, including the release's call", () => {
@@ -90,8 +90,37 @@ describe("CLI test jobs on pull requests", () => {
     expect(build).toContain("fetch-depth: 2");
     expect(build).toContain("cli: ${{ steps.changes.outputs.cli }}");
     expect(build).not.toMatch(/\n    if:/);
-    expect(job(workflow, "public-tests")).toContain("if: ${{ needs.build-test.outputs.cli == 'true' }}");
-    expect(job(workflow, "authenticated-tests")).toContain("if: ${{ !inputs.release && needs.build-test.outputs.cli == 'true' && github.base_ref != 'v5' }}");
+    expect(build).toContain("name: Build CLI from Source");
+    expect(job(workflow, "systems")).toContain("if: ${{ needs.build-test.outputs.cli == 'true' }}");
+  });
+});
+
+describe("the required check of the CLI tests", () => {
+  const check = job(read("cli-tests.yml"), "public-tests");
+  const passes = (build: string, systems: string, cli: string) => {
+    const script = check.split("run: |\n")[1].replace(/^ {10}/gm, "")
+      .replaceAll("${{ needs.build-test.result }}", build).replaceAll("${{ needs.systems.result }}", systems).replaceAll("${{ needs.build-test.outputs.cli }}", cli);
+    return spawnSync("bash", ["-e", "-c", script]).status === 0;
+  };
+
+  it("always runs, under the name that the branch rules know", () => {
+    expect(check).toContain("name: Public CLI Tests");
+    expect(check).toContain("if: always()");
+    expect(check).toContain("needs: [build-test, systems]");
+  });
+
+  it("passes only when every system passed, or when there was nothing to test", () => {
+    expect(passes("success", "success", "true")).toBe(true);
+    expect(passes("success", "skipped", "false")).toBe(true);
+    for (const [build, systems, cli] of [["success", "failure", "true"], ["success", "skipped", "true"], ["success", "cancelled", "true"], ["failure", "skipped", ""], ["cancelled", "skipped", ""]]) {
+      expect(passes(build, systems, cli), `${build} ${systems} ${cli}`).toBe(false);
+    }
+  });
+
+  it("tests on Linux, macOS and Windows", () => {
+    const systems = job(read("cli-tests.yml"), "systems");
+    for (const os of ["ubuntu-latest", "macos-latest", "windows-latest"]) expect(systems).toContain(`os: ${os}, node: 22`);
+    expect(systems).toContain("run: npx vitest run tests/client\n");
   });
 });
 

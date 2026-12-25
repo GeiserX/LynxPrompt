@@ -2,14 +2,14 @@
 import { execFile, type spawn } from "node:child_process";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openBrowser } from "../../packages/client/src/login";
 import { Settings, settingsFolder } from "../../packages/client/src/settings";
 import { json, line } from "../../packages/client/src/text";
-import { get, put } from "./serve";
+import { CLI, get, put } from "./serve";
 
 const windows = process.platform === "win32";
 let home: string, env: Record<string, string>;
@@ -51,7 +51,7 @@ describe("the settings of a person", () => {
   });
 
   it("lose nothing when several commands write at once", async () => {
-    const script = `import(${JSON.stringify(pathToFileURL(resolve("cli/dist/client.js")).href)}).then(({ Settings }) => { const s = new Settings(); for (let i = 0; i < 5; i++) s.changeApprovals((v) => { (v.places[process.argv[1]] ??= {})["i" + i] = {}; }); })`;
+    const script = `import(${JSON.stringify(pathToFileURL(join(dirname(CLI), "client.js")).href)}).then(({ Settings }) => { const s = new Settings(); for (let i = 0; i < 5; i++) s.changeApprovals((v) => { (v.places[process.argv[1]] ??= {})["i" + i] = {}; }); })`;
     await Promise.all(["a", "b", "c", "d"].map((name) => promisify(execFile)(process.execPath, ["-e", script, name], { env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, ...env } as NodeJS.ProcessEnv })));
     const { places } = new Settings(env).approvals();
     expect(Object.fromEntries(Object.entries(places).map(([k, v]) => [k, Object.keys(v).length]))).toEqual({ a: 5, b: 5, c: 5, d: 5 });

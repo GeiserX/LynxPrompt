@@ -4,7 +4,10 @@ import { LIMITS } from "./limits";
 import { decodeUtf8, type FileContent } from "./paths";
 import { Refused } from "./refused";
 
-export type Kind = keyof typeof spec.kinds;
+// Written out, because a published type cannot read a JSON file. The type check fails if the two differ.
+export type Kind = "skill" | "instructions" | "agent" | "mcp";
+type Same<A, B> = [A, B] extends [B, A] ? true : never;
+true satisfies Same<Kind, keyof typeof spec.kinds>;
 
 /** The text of a file, or null when it is not UTF-8 or holds a NUL character. */
 export function asText(data: Uint8Array): string | null {

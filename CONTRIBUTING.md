@@ -75,7 +75,10 @@ src/
 │   └── file-generator.ts # Wizard downloads (content from packages/shared)
 └── types/            # TypeScript types
 cli/                  # The lynxprompt CLI (npm package)
-packages/shared/      # Code shared by the app and the CLI (platform table, rules generator)
+packages/core/        # Rules that the server and the clients share
+packages/client/      # The client that the CLI, the editor extension and the Action use
+packages/shared/      # Platform table and rules generator of the web wizard
+spec/                 # The contract of version 5: API, files, places, tracking
 prisma/               # The four schemas: app, users, blog, support
 tests/                # Vitest tests for the app
 ```
@@ -88,8 +91,8 @@ tests/                # Vitest tests for the app
 
 ## 📝 Adding New AI Platforms
 
-1. Add the platform to the `PLATFORMS` array in `src/lib/platforms.ts` (web wizard) and to `ALL_PLATFORMS` in `cli/src/commands/wizard.ts` (CLI wizard); the CLI keeps its own copy, so update both
-2. Add its generation logic in `packages/shared/src/generator.ts`; the web wizard and the CLI both use it
+1. Add the platform to the `PLATFORMS` array in `src/lib/platforms.ts`
+2. Add its generation logic in `packages/shared/src/generator.ts`
 3. Update documentation
 
 ## 📝 Adding New Templates

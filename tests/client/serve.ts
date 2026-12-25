@@ -3,7 +3,7 @@ import * as fs from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { handle } from "@/server/api/handler";
 import { revokeFromOldClient } from "@/server/old-clients";
 import { forgetRates } from "@/server/rate";
@@ -94,6 +94,6 @@ export const get = (folder: string, path: string): string => fs.readFileSync(joi
 /** Every file below a folder with its text, without `.git`. */
 export function tree(folder: string): Record<string, string> {
   return Object.fromEntries((fs.readdirSync(folder, { recursive: true, withFileTypes: true }))
-    .filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name)).filter((p) => !p.includes(`${folder}/.git`))
+    .filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name)).filter((p) => !p.startsWith(join(folder, ".git") + sep))
     .map((p) => [p.slice(folder.length + 1).replaceAll("\\", "/"), fs.readFileSync(p, "utf8")] as const).sort(([a], [b]) => (a < b ? -1 : 1)));
 }

@@ -5,7 +5,6 @@ import {
   detectGitHubRepo,
   detectGitLabRepo,
 } from "@/lib/detect-repo";
-import { detectRepoHost as detectRepoHostCli } from "../../cli/src/utils/detect";
 
 // A repository URL is trusted by its parsed hostname, never by a substring of
 // the whole URL, and the server only calls the GitHub and GitLab hosts.
@@ -28,21 +27,6 @@ describe("detectRepoHost ignores look-alike hosts", () => {
     expect(detectRepoHost("ssh://git@gitlab.com/group/repo.git")).toBe("gitlab");
     expect(detectRepoHost("github.com/user/repo")).toBe("github");
     expect(detectRepoHost("https://myorg.visualstudio.com/project")).toBe("azure_devops");
-  });
-
-  it.each([
-    "https://evil.example/github.com/user/repo",
-    "https://github.com.evil.example/user/repo",
-    "https://example.com/gitlab-mirror/repo",
-  ])("cli: %s is other", (url) => {
-    expect(detectRepoHostCli(url)).toBe("other");
-  });
-
-  it("cli: still accepts real and self-hosted hosts", () => {
-    expect(detectRepoHostCli("git@github.com:user/repo.git")).toBe("github");
-    expect(detectRepoHostCli("https://gitlab.company.com/team/project")).toBe("gitlab");
-    expect(detectRepoHostCli("https://codeberg.org/user/repo")).toBe("gitea");
-    expect(detectRepoHostCli("https://dev.azure.com/org/project")).toBe("azure");
   });
 });
 

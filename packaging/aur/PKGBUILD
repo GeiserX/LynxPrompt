@@ -4,11 +4,11 @@
 pkgname=lynxprompt
 pkgver=2.1.41
 pkgrel=1
-pkgdesc='CLI for LynxPrompt - Generate, sync, and manage AI IDE configuration files (AGENTS.md, CLAUDE.md, .cursorrules, and more)'
+pkgdesc='Keep, version and share the files that steer coding agents'
 arch=('any')
 url='https://lynxprompt.com'
 license=('AGPL-3.0-or-later')
-depends=('nodejs>=18')
+depends=('nodejs>=22')
 makedepends=('npm')
 source=("https://registry.npmjs.org/${pkgname}/-/${pkgname}-${pkgver}.tgz")
 sha256sums=('27b655100023c6108c93f5dc9a0f86ee7bb22b19c42081f08690b58e05706162')
