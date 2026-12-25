@@ -11,6 +11,7 @@ import kinds from "../../spec/kinds.json";
 import limits from "../../spec/limits.json";
 import manifests from "../../spec/manifest.json";
 import paths from "../../spec/paths.json";
+import * as reference from "../spec/reference";
 
 const spec = { archive, installPaths, kinds, limits, manifests, paths } as Record<string, any>;
 const file = (path: string, data: string | Uint8Array = "", executable = false): FileContent => ({ path, data: Buffer.from(data as string), executable });
@@ -205,6 +206,26 @@ it("measures a project path whole, also behind a sign for the home folder", () =
   const long = `${"a".repeat(200)}/`.repeat(5) + `${"b".repeat(9)}/AGENTS.md`;
   expect(mayInstall("project", "instructions", long)).toBe(true);
   for (const home of ["~/", "%APPDATA%/"]) expect(mayInstall("project", "instructions", home + long), home).toBe(false);
+});
+
+it("agrees with the reference on every place that folders and files of the tools can make", () => {
+  const parts = ["a", ".a", ".agents", ".claude", ".cursor", "Agents", "commands", "Node_Modules", "rules", "skills", "tidy"];
+  const folders = ["", ...parts.flatMap((x) => [x, ...parts.flatMap((y) => [`${x}/${y}`, ...parts.map((z) => `${x}/${y}/${z}`)])])];
+  const kinds = [["instructions", ["AGENTS.md", "a.md", "a.mdc"]], ["agent", ["a.md"]], ["skill", ["SKILL.md", "node_modules/a"]]] as const;
+  let allowed = 0;
+  for (const folder of folders) {
+    for (const [kind, files] of kinds) {
+      for (const file of files) {
+        const path = folder ? `${folder}/${file}` : file;
+        const got = mayInstall("project", kind, path, "tidy");
+        if (got !== reference.mayInstall("project", kind, path, "tidy")) expect.fail(`${kind} ${path}: ${got}`);
+        if (got) allowed++;
+      }
+    }
+  }
+  expect(allowed).toBeGreaterThan(300);
+  // A skill may hold a skill, and its own packages
+  expect(mayInstall("project", "skill", ".claude/skills/tidy/.claude/skills/tidy/SKILL.md", "tidy")).toBe(true);
 });
 
 it("allows and refuses the examples of install-paths.json", () => {
