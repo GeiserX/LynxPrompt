@@ -8,13 +8,14 @@
   },
   "rules": {
     "skill_file_missing": "There is no file `SKILL.md` at the root, spelled exactly like that.",
-    "skill_frontmatter_invalid": "`SKILL.md` is not UTF-8 text that starts with YAML frontmatter holding a `name` that matches `skillName` and a `description` of 1 to `descriptionCharacters` characters.",
+    "skill_frontmatter_invalid": "`SKILL.md` is not UTF-8 text with `frontmatter` that holds a `name` that matches `skillName`, of 1 to `skillNameCharacters` characters, and a `description` of 1 to `descriptionCharacters` characters. Both are text for YAML.",
     "not_one_file": "The version does not have exactly one file.",
     "file_in_folder": "The path of the one file has a folder in it. The place in a repository belongs in `repositoryPath`.",
     "not_text": "The file is not valid UTF-8, or it holds a NUL character. An empty file is text.",
     "not_markdown": "The file name does not end in `.md`.",
     "not_mcp_json": "The file name does not end in `.json`, or the content is not a JSON object whose only top-level key is `mcpServers` with an object as its value."
   },
+  "frontmatter": "The first line of the file is exactly `---` and a later line is exactly `---`. Lines end in LF or CRLF. What is between is one YAML 1.2 document with the core schema, read by a YAML parser. A key that stands twice in one mapping is an error.",
   "skillName": "^[a-z0-9]+(-[a-z0-9]+)*$",
   "skillNameCharacters": 64,
   "skillNameSource": "https://agentskills.io/specification.md",
@@ -65,6 +66,55 @@
     },
     { "kind": "mcp", "files": { "mcp.json": "{\"mcpServers\":{}, \"theme\":\"dark\"}" }, "rule": "not_mcp_json" },
     { "kind": "mcp", "files": { "mcp.json": "{ // comment\n \"mcpServers\":{} }" }, "rule": "not_mcp_json" },
-    { "kind": "mcp", "files": { "mcp.toml": "x = 1" }, "rule": "not_mcp_json" }
+    { "kind": "mcp", "files": { "mcp.toml": "x = 1" }, "rule": "not_mcp_json" },
+    {
+      "kind": "skill",
+      "files": { "SKILL.md": "---\r\nname: tidy-notes\r\ndescription: Tidies notes.\r\n---\r\nSteps.\r\n" },
+      "rule": null
+    },
+    {
+      "kind": "skill",
+      "files": { "SKILL.md": "---\nname: \"tidy-notes\"\ndescription: |\n  Tidies\n  notes.\n---\n" },
+      "rule": null
+    },
+    {
+      "kind": "skill",
+      "files": { "SKILL.md": "---\nname: on\ndescription: A word that YAML 1.2 reads as text.\n---\n" },
+      "rule": null
+    },
+    {
+      "kind": "skill",
+      "files": { "SKILL.md": "---\nname: 2026\ndescription: A number is not text.\n---\n" },
+      "rule": "skill_frontmatter_invalid"
+    },
+    {
+      "kind": "skill",
+      "files": { "SKILL.md": "---\nname: tidy-notes\nname: other\ndescription: Two names.\n---\n" },
+      "rule": "skill_frontmatter_invalid"
+    },
+    {
+      "kind": "skill",
+      "files": { "SKILL.md": "---\nname: tidy-notes\ndescription: Another end line.\n...\nSteps.\n" },
+      "rule": "skill_frontmatter_invalid"
+    },
+    {
+      "kind": "skill",
+      "files": { "SKILL.md": "\n---\nname: tidy-notes\ndescription: Not on the first line.\n---\n" },
+      "rule": "skill_frontmatter_invalid"
+    },
+    {
+      "kind": "skill",
+      "files": {
+        "SKILL.md": "---\nname: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\ndescription: As long as it may be.\n---\n"
+      },
+      "rule": null
+    },
+    {
+      "kind": "skill",
+      "files": {
+        "SKILL.md": "---\nname: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\ndescription: Too long.\n---\n"
+      },
+      "rule": "skill_frontmatter_invalid"
+    }
   ]
 }

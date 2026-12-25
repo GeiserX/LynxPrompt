@@ -28,6 +28,8 @@ export class Refused extends Error {
 const bytes = (text: string) => Buffer.byteLength(text, "utf8");
 const DEVICE = /^(con|prn|aux|nul|conin\$|conout\$|(com|lpt)[0-9¹²³])$/i;
 
+const HIDDEN = /[\p{Cf}\u2028\u2029\ufe00-\ufe0f\u{e0100}-\u{e01ef}\u115f\u1160\u3164\uffa0\u2800]|(?! )\p{Zs}/u;
+
 /** The first rule of paths.json that a path breaks, or null. */
 export function pathRule(path: string): string | null {
   const segments = path.split("/");
@@ -36,7 +38,7 @@ export function pathRule(path: string): string | null {
     ["path_empty", path === ""],
     ["path_too_long", bytes(path) > limit("pathBytes")],
     ["path_control_character", /\p{Cc}/u.test(path)],
-    ["path_hidden_character", /[\p{Cf}\u2028\u2029]/u.test(path)],
+    ["path_hidden_character", HIDDEN.test(path)],
     ["path_backslash", path.includes("\\")],
     ["path_absolute", path.startsWith("/")],
     ["path_drive_letter", /^[A-Za-z]:/.test(path)],
@@ -86,6 +88,14 @@ export function applyEdit(base: string[], deleted: string[], zip: string[]): str
   return result;
 }
 
+/** The limits of the version that an edit makes. The zip has passed its own limits before. */
+export function checkMerged(base: { path: string; size: number }[], deleted: string[], zip: { path: string; size: number }[]) {
+  const sizes = new Map([...base.filter((f) => !deleted.includes(f.path)), ...zip].map((f) => [f.path, f.size]));
+  const totals: [string, number][] = [["filesPerVersion", sizes.size], ["unpackedBytesPerVersion", [...sizes.values()].reduce((a, b) => a + b, 0)]];
+  for (const [key, actual] of totals) if (actual > limit(key)) throw new Refused("limit_exceeded", { limit: key, max: limit(key), actual });
+  return { files: totals[0][1], bytes: totals[1][1] };
+}
+
 // ---- kinds
 
 function text(data: Buffer): string | null {
@@ -133,58 +143,119 @@ export function kindRule(kind: string, files: Map<string, Buffer>): string | nul
 
 // ---- zip
 
-function holdsContent(method: number, packed: Buffer): boolean {
-  if (method !== 8) return packed.length > 0;
+/** The unpacked bytes, at most `max`, and how many packed bytes they took. Throws when the data does not unpack. */
+function unpack(method: number, packed: Buffer, max: number): { data: Buffer; used: number } {
+  if (method !== 8) return { data: packed, used: packed.length };
   try {
-    return inflateRawSync(packed, { maxOutputLength: 1 }).length > 0;
+    const { buffer, engine } = inflateRawSync(packed, { maxOutputLength: max, info: true } as object) as unknown as { buffer: Buffer; engine: { bytesWritten: number } };
+    return { data: buffer, used: engine.bytesWritten };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ERR_BUFFER_TOO_LARGE") throw error;
+    return { data: Buffer.alloc(max), used: packed.length };
+  }
+}
+
+function holdsContent(method: number, packed: Buffer): boolean {
+  try {
+    const { data, used } = unpack(method, packed, 1);
+    return data.length > 0 || used !== packed.length;
   } catch {
     return true;
   }
 }
 
+/** The extra fields of one header, or null when a length runs over the end. */
+function extraFields(extra: Buffer): { id: number; data: Buffer }[] | null {
+  const out = [];
+  for (let at = 0; at + 4 <= extra.length; ) {
+    const end = at + 4 + extra.readUInt16LE(at + 2);
+    if (end > extra.length) return null;
+    out.push({ id: extra.readUInt16LE(at), data: extra.subarray(at + 4, end) });
+    at = end;
+  }
+  return out;
+}
+
+/** Replaces each value that is all ones by the next one of the ZIP64 field, when there is such a field. */
+function wide(extra: Buffer, values: number[]): number[] {
+  const field = extraFields(extra)?.find((f) => f.id === 1)?.data;
+  let at = 0;
+  return values.map((v) => (v === ONES && field && at + 8 <= field.length ? Number(field.readBigUInt64LE((at += 8) - 8)) : v));
+}
+
+const ONES = 0xffffffff;
 export type ReadFile = { path: string; data: Buffer; executable: boolean };
 
 export function readZip(zip: Buffer, use: "create" | "edit", kind?: string): ReadFile[] {
   const refuse = (rule: string, path?: string) => new Refused("archive_refused", path === undefined ? { rule } : { rule, path });
   const end = zip.lastIndexOf(Buffer.from("504b0506", "hex"));
-  if (end < 0 || end + 22 > zip.length) throw refuse("not_a_zip");
-  const count = zip.readUInt16LE(end + 10);
-  const start = zip.readUInt32LE(end + 16);
+  if (end < 0 || end + 22 > zip.length || end + 22 + zip.readUInt16LE(end + 20) !== zip.length) throw refuse("not_a_zip");
+  let [disk, startDisk, here, count] = [4, 6, 8, 10].map((at) => zip.readUInt16LE(end + at));
+  let [length, start] = [12, 16].map((at) => zip.readUInt32LE(end + at));
+  let directoryEnd = end;
+  if (end >= 76 && zip.readUInt32LE(end - 20) === 0x07064b50) {
+    directoryEnd = Number(zip.readBigUInt64LE(end - 12));
+    if (directoryEnd !== end - 76 || zip.readUInt32LE(directoryEnd) !== 0x06064b50 || zip.readUInt32LE(end - 4) > 1) throw refuse("not_a_zip");
+    [disk, startDisk] = [16, 20].map((at) => zip.readUInt32LE(directoryEnd + at));
+    [here, count, length, start] = [24, 32, 40, 48].map((at) => Number(zip.readBigUInt64LE(directoryEnd + at)));
+  }
+  if (disk !== 0 || startDisk !== 0 || here !== count) throw refuse("not_a_zip");
   if (count > limit("rawZipEntries")) {
     throw new Refused("limit_exceeded", { limit: "rawZipEntries", max: limit("rawZipEntries"), actual: count });
   }
+  if (start + length !== directoryEnd) throw refuse("not_a_zip");
 
-  type Entry = { raw: Buffer; name: string; flags: number; method: number; crc: number; packed: number; size: number; mode: number; at: number; extra: Buffer };
+  type Entry = { raw: Buffer; name: string; flags: number; method: number; crc: number; packed: number; size: number; mode: number; dos: number; at: number; extra: Buffer };
   const entries: Entry[] = [];
   let pos = start;
   for (let i = 0; i < count; i++) {
-    if (pos + 46 > end || zip.readUInt32LE(pos) !== 0x02014b50) throw refuse("not_a_zip");
-    const nameLength = zip.readUInt16LE(pos + 28);
-    const extraLength = zip.readUInt16LE(pos + 30);
+    if (pos + 46 > directoryEnd || zip.readUInt32LE(pos) !== 0x02014b50) throw refuse("not_a_zip");
+    const [nameLength, extraLength, commentLength, entryDisk] = [28, 30, 32, 34].map((at) => zip.readUInt16LE(pos + at));
     const raw = zip.subarray(pos + 46, pos + 46 + nameLength);
+    const extra = zip.subarray(pos + 46 + nameLength, pos + 46 + nameLength + extraLength);
+    const [size, packed, at] = wide(extra, [24, 20, 42].map((o) => zip.readUInt32LE(pos + o)));
+    if (entryDisk !== 0) throw refuse("not_a_zip");
     entries.push({
       raw, name: raw.toString("utf8"), flags: zip.readUInt16LE(pos + 8), method: zip.readUInt16LE(pos + 10), crc: zip.readUInt32LE(pos + 16),
-      packed: zip.readUInt32LE(pos + 20), size: zip.readUInt32LE(pos + 24), mode: zip.readUInt32LE(pos + 38) >>> 16, at: zip.readUInt32LE(pos + 42),
-      extra: zip.subarray(pos + 46 + nameLength, pos + 46 + nameLength + extraLength),
+      packed, size, mode: zip.readUInt16LE(pos + 40), dos: zip.readUInt16LE(pos + 38), at, extra,
     });
-    pos += 46 + nameLength + extraLength + zip.readUInt16LE(pos + 32);
+    pos += 46 + nameLength + extraLength + commentLength;
   }
-  if (pos !== end) throw refuse("not_a_zip");
+  if (pos !== directoryEnd) throw refuse("not_a_zip");
 
-  // Structure: every header in front of the data agrees with the directory,
-  // and the entries fill the file from its first byte without overlapping.
+  // Structure: in the order of their places in the file, the entries fill it from
+  // its first byte to the directory, and both headers of each say the same.
   let next = 0;
   const data = new Map<Entry, Buffer>();
-  for (const e of entries) {
-    if (e.at !== next || zip.readUInt32LE(e.at) !== 0x04034b50) throw refuse("broken", ...(e.at !== next && next > 0 ? [e.name] : []));
+  const inPlace = [...entries].sort((a, b) => a.at - b.at);
+  for (const [i, e] of inPlace.entries()) {
+    const wrong = refuse("broken", e.name);
+    if (e.at !== next) throw i === 0 ? refuse("broken") : wrong;
+    if (e.at + 30 > start || zip.readUInt32LE(e.at) !== 0x04034b50) throw wrong;
     const nameLength = zip.readUInt16LE(e.at + 26);
     const from = e.at + 30 + nameLength + zip.readUInt16LE(e.at + 28);
-    const sameName = zip.subarray(e.at + 30, e.at + 30 + nameLength).equals(e.raw);
-    if (!sameName || zip.readUInt16LE(e.at + 6) !== e.flags || zip.readUInt16LE(e.at + 8) !== e.method) throw refuse("broken", e.name);
-    if (e.extra.length > 9 && e.extra.readUInt16LE(0) === 0x7075 && !e.extra.subarray(9).equals(e.raw)) throw refuse("broken", e.name);
-    data.set(e, zip.subarray(from, from + e.packed));
-    if (e.name.endsWith("/") && (e.size > 0 || holdsContent(e.method, data.get(e)!))) throw refuse("broken", e.name);
-    next = from + e.packed;
+    const to = from + e.packed;
+    const extra = zip.subarray(e.at + 30 + nameLength, from);
+    if (to > start || !zip.subarray(e.at + 30, e.at + 30 + nameLength).equals(e.raw)) throw wrong;
+    if (zip.readUInt16LE(e.at + 6) !== e.flags || zip.readUInt16LE(e.at + 8) !== e.method) throw wrong;
+    for (const fields of [extraFields(e.extra), extraFields(extra)]) {
+      if (!fields || fields.some((f) => f.id === 0x7075 && !f.data.subarray(5).equals(e.raw))) throw wrong;
+    }
+    const streamed = (e.flags & 8) !== 0;
+    const crc = zip.readUInt32LE(e.at + 14);
+    const [size, packed] = wide(extra, [22, 18].map((o) => zip.readUInt32LE(e.at + o)));
+    const says = (value: number, real: number) => value === real || (streamed && (value === 0 || value === ONES));
+    if (!says(crc, e.crc) || !says(packed, e.packed) || !says(size, e.size)) throw wrong;
+    data.set(e, zip.subarray(from, to));
+    if (e.name.endsWith("/") && (e.size > 0 || holdsContent(e.method, data.get(e)!))) throw wrong;
+    next = to;
+    if (streamed) {
+      const tail = zip.subarray(to, inPlace[i + 1]?.at ?? start);
+      const body = tail.length % 8 === 0 && tail.length >= 16 && tail.readUInt32LE(0) === 0x08074b50 ? tail.subarray(4) : tail;
+      const sums = body.length === 12 ? [4, 8].map((o) => body.readUInt32LE(o)) : body.length === 20 ? [4, 12].map((o) => Number(body.readBigUInt64LE(o))) : null;
+      if (!sums || body.readUInt32LE(0) !== e.crc || sums[0] !== e.packed || sums[1] !== e.size) throw wrong;
+      next = to + tail.length;
+    }
   }
   if (next !== start) throw refuse("broken");
 
@@ -192,7 +263,8 @@ export function readZip(zip: Buffer, use: "create" | "edit", kind?: string): Rea
     const type = e.mode & 0o170000;
     if (e.flags & 1) throw refuse("encrypted", e.name);
     if (type === 0o120000) throw refuse("link", e.name);
-    if (type !== 0 && type !== 0o100000 && !(type === 0o040000 && e.name.endsWith("/"))) throw refuse("special_file", e.name);
+    const folder = type === 0o040000 || (e.dos & 0x10) !== 0;
+    if (![0, 0o100000, 0o040000].includes(type) || (folder && !e.name.endsWith("/"))) throw refuse("special_file", e.name);
     if (e.method !== 0 && e.method !== 8) throw refuse("unsupported_method", e.name);
   }
   const twice = entries.find((e, i) => entries.findIndex((o) => o.raw.equals(e.raw)) !== i);
@@ -217,23 +289,22 @@ export function readZip(zip: Buffer, use: "create" | "edit", kind?: string): Rea
   const clashes = setProblems(files.map((f) => f.path));
   if (clashes.length) throw new Refused("path_refused", { paths: clashes });
 
-  let left = limit("unpackedBytesPerVersion");
+  const max = limit("unpackedBytesPerVersion");
+  let left = max;
   const out = files.map(({ e, path }) => {
-    let content: Buffer;
+    const packed = data.get(e)!;
+    let got: { data: Buffer; used: number };
     try {
-      content = e.method === 8 ? inflateRawSync(data.get(e)!, { maxOutputLength: left + 1 }) : data.get(e)!;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ERR_BUFFER_TOO_LARGE") throw refuse("broken", path);
-      content = Buffer.alloc(left + 1);
+      got = unpack(e.method, packed, left + 1);
+    } catch {
+      throw refuse("broken", path);
     }
-    left -= content.length;
-    if (left < 0) {
-      const max = limit("unpackedBytesPerVersion");
-      throw new Refused("limit_exceeded", { limit: "unpackedBytesPerVersion", max, actual: max - left });
-    }
-    if (content.length !== e.size) throw refuse("size_mismatch", path);
-    if (crc32(content) !== e.crc) throw refuse("broken", path);
-    return { path, data: content, executable: (e.mode & 0o100) !== 0 };
+    if (got.data.length > left) throw new Refused("limit_exceeded", { limit: "unpackedBytesPerVersion", max, actual: max + 1, path });
+    left -= got.data.length;
+    if (got.used !== packed.length) throw refuse("broken", path);
+    if (got.data.length !== e.size) throw refuse("size_mismatch", path);
+    if (crc32(got.data) !== e.crc) throw refuse("broken", path);
+    return { path, data: got.data, executable: (e.mode & 0o100) !== 0 };
   });
 
   const wrong = kind ? kindRule(kind, new Map(out.map((f) => [f.path, f.data]))) : null;

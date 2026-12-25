@@ -3,7 +3,7 @@ import { createCipheriv } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { buildZip } from "../../spec/archive-build.mjs";
 import {
-  applyEdit, canonicalManifest, isJunk, keyId, kindRule, mayInstall, matchesPattern, open, pathRule, readJson, readZip, Refused, setProblems, sha256, validManifest, byBytes, moveEntry, oldChecksum,
+  applyEdit, canonicalManifest, checkMerged, isJunk, keyId, kindRule, mayInstall, matchesPattern, open, pathRule, readJson, readZip, Refused, setProblems, sha256, validManifest, byBytes, moveEntry, oldChecksum,
   type InstallGroup, type Manifest, type PathProblem,
 } from "./reference";
 
@@ -50,6 +50,13 @@ describe("paths.json", () => {
     }
   });
 
+  it("counts the limits of an edit on the version that results", () => {
+    for (const c of spec.edits.limits.cases) {
+      const base = Array.from({ length: c.base.files }, (_, i) => ({ path: `f${i + 1}.md`, size: c.base.bytesEach }));
+      expect(result(() => checkMerged(base, c.deleted, c.zip)), JSON.stringify(c)).toEqual(c.refused ? { error: "limit_exceeded", details: c.refused } : { value: c.result });
+    }
+  });
+
   it("knows junk from other files", () => {
     expect(spec.junk.junk.filter((p: string) => !isJunk(p))).toEqual([]);
     expect(spec.junk.notJunk.filter(isJunk)).toEqual([]);
@@ -65,7 +72,7 @@ describe("archive.json", () => {
     const got = result(() => readZip(zipOf(c), c.use, c.kind)) as any;
     if (c.expect.error) {
       expect(got.error).toBe(c.expect.error);
-      expect(got.details).toMatchObject(c.expect.details);
+      expect(got.details).toEqual(c.expect.details);
       return;
     }
     expect(got.error, JSON.stringify(got.details)).toBeUndefined();

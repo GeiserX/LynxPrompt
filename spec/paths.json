@@ -7,7 +7,7 @@
     { "id": "path_control_character", "refuses": "U+0000 to U+001F and U+007F to U+009F." },
     {
       "id": "path_hidden_character",
-      "refuses": "Any character of the Unicode category Cf (joiners, direction marks, the byte order mark, the soft hyphen), and U+2028 and U+2029."
+      "refuses": "A character that nobody sees: the Unicode category Cf (joiners, direction marks, the byte order mark, the soft hyphen), U+2028 and U+2029, variation selectors (U+FE00 to U+FE0F, U+E0100 to U+E01EF), the fillers U+115F, U+1160, U+3164 and U+FFA0, the empty Braille pattern U+2800, and every space other than U+0020."
     },
     { "id": "path_backslash", "refuses": "A backslash." },
     { "id": "path_absolute", "refuses": "A first character `/`." },
@@ -142,7 +142,15 @@
     { "path": "con ", "rule": "path_trailing_dot_or_space" },
     { "path": "cafe\u0301.md", "rule": "path_not_nfc" },
     { "path": "Ångstrom.md", "rule": "path_not_nfc", "why": "U+212B turns into U+00C5 in NFC." },
-    { "path": "bad\ud800.md", "rule": "path_not_utf8" }
+    { "path": "bad\ud800.md", "rule": "path_not_utf8" },
+    { "path": "SKILL\ufe0f.md", "rule": "path_hidden_character" },
+    { "path": "file\udb40\udd00.md", "rule": "path_hidden_character" },
+    { "path": "AGENTS\u3164.md", "rule": "path_hidden_character" },
+    { "path": "a\u2800b.md", "rule": "path_hidden_character" },
+    { "path": "AGENTS.md\u00a0", "rule": "path_hidden_character" },
+    { "path": "docs/con\u00a0.md", "rule": "path_hidden_character" },
+    { "path": "wide\u3000space.md", "rule": "path_hidden_character" },
+    { "path": "\u115fa.md", "rule": "path_hidden_character" }
   ],
   "refusedBytes": [
     { "hex": "636166e92e6d64", "rule": "path_not_utf8", "why": "A name in Latin-1." },
@@ -271,6 +279,41 @@
         "zip": ["a.md"],
         "editRefused": { "rule": "delete_and_upload", "paths": ["a.md"] }
       }
-    ]
+    ],
+    "limits": {
+      "about": "The zip keeps its own limits. The version that results has the same limits for files and bytes, counted after `deleted` and replaced files are gone. `path` is not given then.",
+      "cases": [
+        {
+          "base": { "files": 100, "bytesEach": 1 },
+          "deleted": [],
+          "zip": [{ "path": "new.md", "size": 1 }],
+          "refused": { "limit": "filesPerVersion", "max": 100, "actual": 101 }
+        },
+        {
+          "base": { "files": 100, "bytesEach": 1 },
+          "deleted": [],
+          "zip": [{ "path": "f1.md", "size": 1 }],
+          "result": { "files": 100, "bytes": 100 }
+        },
+        {
+          "base": { "files": 100, "bytesEach": 1 },
+          "deleted": ["f1.md"],
+          "zip": [{ "path": "new.md", "size": 1 }],
+          "result": { "files": 100, "bytes": 100 }
+        },
+        {
+          "base": { "files": 5, "bytesEach": 1000000 },
+          "deleted": [],
+          "zip": [{ "path": "new.md", "size": 1 }],
+          "refused": { "limit": "unpackedBytesPerVersion", "max": 5000000, "actual": 5000001 }
+        },
+        {
+          "base": { "files": 5, "bytesEach": 1000000 },
+          "deleted": [],
+          "zip": [{ "path": "f1.md", "size": 999999 }],
+          "result": { "files": 5, "bytes": 4999999 }
+        }
+      ]
+    }
   }
 }
