@@ -1,17 +1,19 @@
 {
   "about": "What each of the 53 values of TemplateType becomes. Applies to UserTemplate. GeneratedFile and SystemTemplate keep the old value in their exports.",
   "fileName": [
-    "The last segment of the old repository path, when the whole path passes `paths.json`.",
-    "Otherwise `file`, when it is not null.",
-    "Otherwise the item id with `ext`.",
-    "For kind `skill` the file is always `SKILL.md`.",
+    "All of this is decided from the old repository path and the current text, before any name is made up. An empty old path counts as none: 4.x wrote it when it refused a path.",
+    "A skill that fits: `SKILL.md`, and no folder.",
+    "With an old path that passes `paths.json` and holds no junk segment: its last segment, and the rest as the folder.",
+    "Without an old path: `file`, or the item id with `ext` when `file` is null.",
+    "An item that does not fit never gets a name that a client could install. With a refused or junk path the folder is null and the name is the last segment, when that is a good path by itself. When the install list allows the name for `instructions`, at the root of a project or in the folder of the item, the folder is null and the name is the item id with `.txt`. Only a Codex agent file at its own place keeps it, because the list has a group for it.",
     "All versions of an item get the same file name. It is not executable."
   ],
   "fits": {
-    "about": "Judged once per item, on its current text. An item that does not fit becomes `instructions` with its file name and private. Older versions follow the item and are not judged.",
+    "about": "Judged once per item. An item that does not fit becomes private `instructions` for download only. Older versions follow the item and are not judged.",
+    "any kind": "An old path passes `paths.json` and holds no junk segment.",
     "skill": "The text passes `skill_frontmatter_invalid` of kinds.json.",
-    "agent": "The file name ends in `.md`.",
-    "mcp": "The file name ends in `.json` and the text passes `not_mcp_json` of kinds.json."
+    "agent": "The file name ends in `.md`. Without an old path: the text starts with YAML frontmatter that has a `name`.",
+    "mcp": "`install-paths.json` allows the old path for `mcp`, and the text passes `not_mcp_json` of kinds.json. A settings file that several programs share, or a missing path, never becomes `mcp`, whatever its text looks like."
   },
   "public": {
     "may stay": "Stays public when the item passes the visibility rule.",
@@ -49,7 +51,7 @@
       "kind": "instructions",
       "public": "may stay",
       "file": null,
-      "ext": ".md"
+      "ext": ".mdc"
     },
     "CURSOR_MDC": {
       "group": "instructions",
@@ -241,6 +243,25 @@
       "fits": false
     },
     {
+      "type": "AGENT_SKILL",
+      "text": "Steps without frontmatter.\n",
+      "oldPath": "notes/original.md",
+      "kind": "instructions",
+      "file": "original.md",
+      "folder": "notes",
+      "fits": false
+    },
+    {
+      "type": "AGENT_SKILL",
+      "text": "Steps without frontmatter.\n",
+      "oldPath": "work/CLAUDE.md",
+      "kind": "instructions",
+      "file": "tpl0000000000000000000001.txt",
+      "folder": null,
+      "fits": false,
+      "why": "The kept name would be installed as instructions."
+    },
+    {
       "type": "AGENT_DEFINITION",
       "text": "---\nname: reviewer\n---\nReview.\n",
       "oldPath": ".claude/agents/reviewer.md",
@@ -251,12 +272,32 @@
     },
     {
       "type": "AGENT_DEFINITION",
+      "text": "---\nname: reviewer\n---\nReview.\n",
+      "oldPath": null,
+      "kind": "agent",
+      "file": "tpl0000000000000000000001.md",
+      "folder": null,
+      "fits": true
+    },
+    {
+      "type": "AGENT_DEFINITION",
       "text": "name = \"reviewer\"\n",
       "oldPath": ".codex/agents/reviewer.toml",
       "kind": "instructions",
       "file": "reviewer.toml",
       "folder": ".codex/agents",
-      "fits": false
+      "fits": false,
+      "why": "Its own place in the install list."
+    },
+    {
+      "type": "AGENT_DEFINITION",
+      "text": "name = \"reviewer\"\n",
+      "oldPath": null,
+      "kind": "instructions",
+      "file": "tpl0000000000000000000001.txt",
+      "folder": null,
+      "fits": false,
+      "why": "A made-up `.md` name would hide that this is TOML."
     },
     {
       "type": "MCP_CONFIG",
@@ -266,6 +307,26 @@
       "file": ".mcp.json",
       "folder": "",
       "fits": true
+    },
+    {
+      "type": "MCP_CONFIG",
+      "text": "{\"mcpServers\":{}}",
+      "oldPath": ".gemini/settings.json",
+      "kind": "instructions",
+      "file": "settings.json",
+      "folder": ".gemini",
+      "fits": false,
+      "why": "A shared settings file. The same keys can mean something else there."
+    },
+    {
+      "type": "MCP_CONFIG",
+      "text": "{\"mcpServers\":{}}",
+      "oldPath": null,
+      "kind": "instructions",
+      "file": "mcp.json",
+      "folder": null,
+      "fits": false,
+      "why": "Nothing says which program reads it."
     },
     {
       "type": "MCP_CONFIG",
@@ -295,14 +356,79 @@
       "fits": true
     },
     {
+      "type": "CLAUDE_MD",
+      "text": "Use tabs.\n",
+      "oldPath": "dir\\CLAUDE.md",
+      "kind": "instructions",
+      "file": "tpl0000000000000000000001.txt",
+      "folder": null,
+      "fits": false,
+      "why": "The place is unknown, so it must not land at the root."
+    },
+    {
+      "type": "CLAUDE_MD",
+      "text": "Use tabs.\n",
+      "oldPath": "",
+      "kind": "instructions",
+      "file": "CLAUDE.md",
+      "folder": null,
+      "fits": true,
+      "why": "An empty old path counts as none."
+    },
+    {
+      "type": "AGENTS_MD",
+      "text": "Use tabs.\n",
+      "oldPath": "../AGENTS.md",
+      "kind": "instructions",
+      "file": "tpl0000000000000000000001.txt",
+      "folder": null,
+      "fits": false
+    },
+    {
+      "type": "AGENTS_MD",
+      "text": "Use tabs.\n",
+      "oldPath": ".git/notes.md",
+      "kind": "instructions",
+      "file": "notes.md",
+      "folder": null,
+      "fits": false
+    },
+    {
+      "type": "CUSTOM",
+      "text": "x",
+      "oldPath": ".DS_Store",
+      "kind": "instructions",
+      "file": "tpl0000000000000000000001.txt",
+      "folder": null,
+      "fits": false
+    },
+    {
       "type": "CUSTOM",
       "text": "x",
       "oldPath": "../outside.sh",
       "kind": "instructions",
-      "file": "tpl0000000000000000000001.txt",
+      "file": "outside.sh",
       "folder": null,
+      "fits": false
+    },
+    {
+      "type": "CUSTOM",
+      "text": "x",
+      "oldPath": "AGENTS.md",
+      "kind": "instructions",
+      "file": "AGENTS.md",
+      "folder": "",
       "fits": true,
-      "itemId": "tpl0000000000000000000001"
+      "why": "Private, and still installable: that is what the name means."
+    },
+    {
+      "type": "CURSOR_RULES",
+      "text": "Use tabs.\n",
+      "oldPath": null,
+      "kind": "instructions",
+      "file": "tpl0000000000000000000001.mdc",
+      "folder": null,
+      "fits": true
     },
     {
       "type": "GITHUB_ACTIONS",
@@ -313,5 +439,6 @@
       "folder": ".github/workflows",
       "fits": true
     }
-  ]
+  ],
+  "fitExamplesItemId": "tpl0000000000000000000001"
 }

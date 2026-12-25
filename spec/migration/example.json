@@ -1,5 +1,5 @@
 {
-  "about": "One small made-up 4.x database and what the import gives. Columns that are copied unchanged and not needed to follow a rule are left out. `testKey` is a key of sealing.json, `cutoverAt` the cutover time.",
+  "about": "A projection, not a complete import: one small made-up 4.x database and the columns that the rules decide. `migration.md` lists what the complete fixture of the importer has to cover. `testKey` is a key of sealing.json, `cutoverAt` the cutover time.",
   "testKey": "one",
   "cutoverAt": "2026-02-01T00:00:00.000Z",
   "source": {
@@ -48,7 +48,7 @@
       {
         "id": "hie0000000000000000000003",
         "userId": "usr0000000000000000000002",
-        "name": "Other",
+        "name": "example/other",
         "repositoryRoot": "example/other",
         "description": null,
         "createdAt": "2026-01-01T10:00:00.000Z",
@@ -160,6 +160,36 @@
         "repositoryPath": "AGENTS.md",
         "currentVersion": 1,
         "updatedAt": "2026-01-02T10:00:00.000Z"
+      },
+      {
+        "id": "tpl0000000000000000000008",
+        "userId": "usr0000000000000000000001",
+        "name": "Example 8",
+        "description": null,
+        "type": "AGENTS_MD",
+        "content": "A",
+        "visibility": "PUBLIC",
+        "isPublic": true,
+        "teamId": null,
+        "hierarchyId": null,
+        "repositoryPath": "work/Acquisition-Orchid.md",
+        "currentVersion": 1,
+        "updatedAt": "2026-01-02T10:00:00.000Z"
+      },
+      {
+        "id": "tpl0000000000000000000009",
+        "userId": "usr0000000000000000000003",
+        "name": "Example 9",
+        "description": null,
+        "type": "AGENTS_MD",
+        "content": "A",
+        "visibility": "PUBLIC",
+        "isPublic": true,
+        "teamId": null,
+        "hierarchyId": null,
+        "repositoryPath": "work/Plan-Birch.md",
+        "currentVersion": 1,
+        "updatedAt": "2026-01-02T10:00:00.000Z"
       }
     ],
     "UserTemplateVersion": [
@@ -226,6 +256,22 @@
         "content": "A",
         "changelog": null,
         "createdAt": "2026-01-01T10:00:00.000Z"
+      },
+      {
+        "id": "ver000000000000000000801",
+        "templateId": "tpl0000000000000000000008",
+        "version": 1,
+        "content": "A",
+        "changelog": null,
+        "createdAt": "2026-01-01T10:00:00.000Z"
+      },
+      {
+        "id": "ver000000000000000000901",
+        "templateId": "tpl0000000000000000000009",
+        "version": 1,
+        "content": "A",
+        "changelog": null,
+        "createdAt": "2026-01-01T10:00:00.000Z"
       }
     ],
     "ApiToken": [
@@ -234,49 +280,64 @@
         "userId": "usr0000000000000000000001",
         "role": "BLUEPRINTS_READONLY",
         "expiresAt": "2026-12-01T00:00:00.000Z",
-        "revokedAt": null
+        "revokedAt": null,
+        "lastUsedAt": null
       },
       {
         "id": "tok0000000000000000000002",
         "userId": "usr0000000000000000000001",
         "role": "BLUEPRINTS_FULL",
         "expiresAt": "2026-12-01T00:00:00.000Z",
-        "revokedAt": null
+        "revokedAt": null,
+        "lastUsedAt": "2026-01-02T10:00:00.000Z"
       },
       {
         "id": "tok0000000000000000000003",
         "userId": "usr0000000000000000000001",
         "role": "FULL",
         "expiresAt": "2026-12-01T00:00:00.000Z",
-        "revokedAt": "2026-01-03T10:00:00.000Z"
+        "revokedAt": "2026-01-03T10:00:00.000Z",
+        "lastUsedAt": null
       },
       {
         "id": "tok0000000000000000000004",
         "userId": "usr0000000000000000000001",
         "role": "PROFILE_FULL",
         "expiresAt": "2026-12-01T00:00:00.000Z",
-        "revokedAt": null
+        "revokedAt": null,
+        "lastUsedAt": null
       },
       {
         "id": "tok0000000000000000000005",
         "userId": "usr0000000000000000000001",
         "role": "FULL",
         "expiresAt": "2026-01-04T10:00:00.000Z",
-        "revokedAt": null
+        "revokedAt": null,
+        "lastUsedAt": null
       },
       {
         "id": "tok0000000000000000000006",
         "userId": "usr0000000000000000000001",
         "role": "PROFILE_FULL",
         "expiresAt": "2026-12-01T00:00:00.000Z",
-        "revokedAt": "2026-01-03T10:00:00.000Z"
+        "revokedAt": "2026-01-03T10:00:00.000Z",
+        "lastUsedAt": null
       },
       {
         "id": "tok0000000000000000000007",
         "userId": "usr0000000000000000000001",
         "role": "BLUEPRINTS_FULL",
         "expiresAt": "2026-12-01T00:00:00.000Z",
-        "revokedAt": null
+        "revokedAt": null,
+        "lastUsedAt": null
+      },
+      {
+        "id": "tok0000000000000000000008",
+        "userId": "usr0000000000000000000001",
+        "role": "BLUEPRINTS_FULL",
+        "expiresAt": "2026-12-01T00:00:00.000Z",
+        "revokedAt": null,
+        "lastUsedAt": "2026-01-02T10:00:00.000Z"
       }
     ],
     "CliSession": [
@@ -291,10 +352,11 @@
         "id": "cli0000000000000000000002",
         "status": "COMPLETED",
         "userId": "usr0000000000000000000001",
-        "apiTokenId": "tok0000000000000000000002",
-        "token": null
+        "apiTokenId": "tok0000000000000000000008",
+        "token": "delivered, but the row stayed"
       }
-    ]
+    ],
+    "Team": [{ "id": "team00000000000000000001", "name": "Example team", "slug": "example-team" }]
   },
   "expected": {
     "User": [
@@ -309,7 +371,8 @@
         "name": "Personal",
         "visibility": "private",
         "isPersonal": true,
-        "repositoryRoot": null
+        "repositoryRoot": null,
+        "createdAt": "2026-01-01T10:00:00.000Z"
       },
       {
         "id": "0ddc5aa2af097236e8db8595b675d653",
@@ -317,7 +380,8 @@
         "name": "Personal",
         "visibility": "private",
         "isPersonal": true,
-        "repositoryRoot": null
+        "repositoryRoot": null,
+        "createdAt": "2026-01-01T10:00:00.000Z"
       },
       {
         "id": "6ae19f3a73228d862b96e0abb17ec3a7",
@@ -325,7 +389,8 @@
         "name": "Personal",
         "visibility": "private",
         "isPersonal": true,
-        "repositoryRoot": null
+        "repositoryRoot": null,
+        "createdAt": "2026-01-01T10:00:00.000Z"
       },
       {
         "id": "hie0000000000000000000001",
@@ -333,7 +398,8 @@
         "name": "Example repo",
         "visibility": "private",
         "isPersonal": false,
-        "repositoryRoot": "example/repo"
+        "repositoryRoot": "example/repo",
+        "createdAt": "2026-01-01T10:00:00.000Z"
       },
       {
         "id": "hie0000000000000000000002",
@@ -341,15 +407,17 @@
         "name": "Empty",
         "visibility": "private",
         "isPersonal": false,
-        "repositoryRoot": "example/empty"
+        "repositoryRoot": "example/empty",
+        "createdAt": "2026-01-01T10:00:00.000Z"
       },
       {
         "id": "hie0000000000000000000003",
         "userId": "usr0000000000000000000002",
-        "name": "Other",
+        "name": "example/other",
         "visibility": "private",
         "isPersonal": false,
-        "repositoryRoot": "example/other"
+        "repositoryRoot": "example/other",
+        "createdAt": "2026-01-01T10:00:00.000Z"
       },
       {
         "id": "f977953fb567dab76f24055d96ef1a1d",
@@ -357,7 +425,8 @@
         "name": "Public",
         "visibility": "public",
         "isPersonal": false,
-        "repositoryRoot": null
+        "repositoryRoot": null,
+        "createdAt": "2026-02-01T00:00:00.000Z"
       }
     ],
     "Item": [
@@ -389,7 +458,7 @@
         "id": "tpl0000000000000000000004",
         "collectionId": "17f3aa02f6613a279fc2fcdfbbff4873",
         "kind": "instructions",
-        "file": "tpl0000000000000000000004.txt",
+        "file": "outside.sh",
         "repositoryPath": null,
         "currentVersion": 1
       },
@@ -415,6 +484,22 @@
         "kind": "instructions",
         "file": "AGENTS.md",
         "repositoryPath": "",
+        "currentVersion": 1
+      },
+      {
+        "id": "tpl0000000000000000000008",
+        "collectionId": "17f3aa02f6613a279fc2fcdfbbff4873",
+        "kind": "instructions",
+        "file": "Acquisition-Orchid.md",
+        "repositoryPath": "work",
+        "currentVersion": 1
+      },
+      {
+        "id": "tpl0000000000000000000009",
+        "collectionId": "6ae19f3a73228d862b96e0abb17ec3a7",
+        "kind": "instructions",
+        "file": "Plan-Birch.md",
+        "repositoryPath": "work",
         "currentVersion": 1
       }
     ],
@@ -498,6 +583,22 @@
         "text": "A",
         "note": null,
         "createdAt": "2026-01-01T10:00:00.000Z"
+      },
+      {
+        "id": "ver000000000000000000801",
+        "itemId": "tpl0000000000000000000008",
+        "number": 1,
+        "text": "A",
+        "note": null,
+        "createdAt": "2026-01-01T10:00:00.000Z"
+      },
+      {
+        "id": "ver000000000000000000901",
+        "itemId": "tpl0000000000000000000009",
+        "number": 1,
+        "text": "A",
+        "note": null,
+        "createdAt": "2026-01-01T10:00:00.000Z"
       }
     ],
     "ApiToken": [
@@ -507,7 +608,17 @@
       { "id": "tok0000000000000000000004", "role": "read", "scope": "all", "revokedAt": "2026-02-01T00:00:00.000Z" },
       { "id": "tok0000000000000000000005", "role": "write", "scope": "all", "revokedAt": null },
       { "id": "tok0000000000000000000006", "role": "read", "scope": "all", "revokedAt": "2026-01-03T10:00:00.000Z" },
-      { "id": "tok0000000000000000000007", "role": "write", "scope": "all", "revokedAt": "2026-02-01T00:00:00.000Z" }
-    ]
+      { "id": "tok0000000000000000000007", "role": "write", "scope": "all", "revokedAt": "2026-02-01T00:00:00.000Z" },
+      { "id": "tok0000000000000000000008", "role": "write", "scope": "all", "revokedAt": "2026-02-01T00:00:00.000Z" }
+    ],
+    "report": {
+      "kind_not_kept": 2,
+      "public_path_changed": 2,
+      "version_added": 2,
+      "pointer_differs": 1,
+      "root_as_name": 1,
+      "handoff_unresolved": 2,
+      "handoff_token_missing": 0
+    }
   }
 }

@@ -1,10 +1,14 @@
 // @vitest-environment node
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { importedFile, importId, readJson, repairVersions, ROOT, staysPublic } from "./reference";
+import { publicRepositoryPath } from "../../src/lib/repository-path";
+import {
+  addedVersionDate, checkSource, exportRow, handoffs, importedFile, importId, mayGoOn, mayInstall, nameWasPublic, readJson, repairVersions, ROOT, signInResult, staysPublic,
+} from "./reference";
 
-// The schemas of 4.x. When they leave prisma/, change this one constant.
+// The schemas of 4.x and `publicRepositoryPath` above. When they leave the
+// tree, the importer keeps a copy of both: change this constant and the import.
 const OLD_SCHEMAS = { folder: "prisma", names: ["users", "app", "blog", "support"] };
 
 const types = readJson("migration/types.json");
@@ -67,6 +71,45 @@ describe("every table and column of 4.x has one end", () => {
     }
   });
 
+  it("pins the migrations of the last 4.x release", () => {
+    for (const name of OLD_SCHEMAS.names) {
+      const folders = readdirSync(join(ROOT, OLD_SCHEMAS.folder, `migrations-${name}`), { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name);
+      expect([...rules.source.migrations[name]].sort(), name).toEqual(folders.sort());
+    }
+    expect(Object.keys(rules.source.migrations).sort()).toEqual([...OLD_SCHEMAS.names].sort());
+  });
+
+  it("exports every row with its own id and the key of its owner", () => {
+    const { owner } = readJson("migration/tables.json").exports;
+    for (const [name, table] of Object.entries(tables as Record<string, any>)) {
+      const sent = (to: string) => Object.keys(table.fields).filter((f) => [table.fields[f].to].flat().includes(to));
+      for (const to of ["owner export", "operator export"]) if (sent(to).length) expect(sent(to), `${name} to the ${to}`).toContain("id");
+      if (!sent("owner export").length) continue;
+      const [key, parent] = (owner[name] ?? owner["every other table"]).split(", then ");
+      expect(sent("owner export"), `${name} by ${key}`).toContain(key);
+      if (parent) expect(tables[parent.split(".")[0]].fields[parent.split(".")[1]].to).toContain("owner export");
+    }
+    expect(sentTwice()).toEqual([]);
+    function sentTwice() {
+      return Object.entries(tables as Record<string, any>).flatMap(([n, t]) => Object.entries(t.fields as Record<string, any>).filter(([, r]) => new Set([r.to].flat()).size !== [r.to].flat().length).map(([f]) => `${n}.${f}`));
+    }
+  });
+
+  it("writes export rows that lose nothing", () => {
+    const { examples } = readJson("migration/tables.json").exports;
+    const shown = new Set<string>();
+    for (const c of examples) {
+      const model = models.find((m) => m.name === c.table)!;
+      const json = model.lines.map((l) => l.split(/\s+/)).filter(([, type]) => type.replace("?", "") === "Json").map(([field]) => field);
+      expect(json.length, c.table).toBeGreaterThan(0);
+      expect(exportRow(c.table, c.to, c.source, json)).toEqual(c.row);
+      shown.add(JSON.stringify(c.row.variables ?? "SQL NULL"));
+    }
+    expect(shown).toContain(JSON.stringify({ jsonText: "null" }));
+    expect(shown).toContain(JSON.stringify("SQL NULL"));
+    expect(new Set(examples.map((c: any) => JSON.stringify(c.row))).size).toBe(examples.length);
+  });
+
   it("never exports a credential", () => {
     for (const [name, table] of Object.entries(tables as Record<string, any>)) {
       for (const [field, r] of Object.entries(table.fields as Record<string, any>)) {
@@ -117,24 +160,60 @@ describe("the examples follow the rules", () => {
   it.each(rules.versions.examples.map((c: any) => [c.name, c]) as [string, any][])("versions: %s", (_name, c: any) => {
     const item = rules.ids.examples.find((e: any) => e.what === "version").source.split(":")[0];
     const got = repairVersions(c.pointer, c.text, c.stored, (n) => importId(testKey("one"), "version", `${item}:${n}`));
-    expect(got).toEqual(c.expect);
+    const { nextSave, ...expected } = c.expect;
+    expect(got).toEqual(expected);
+    if (nextSave) expect((got as { current: number }).current + 1).toBe(nextSave);
   });
 
-  it("files, visibility and dates", () => {
-    for (const c of types.fitExamples) {
-      const { kind, file, fits, folder } = importedFile(c.type, c.text, c.oldPath, c.itemId ?? "id");
-      expect({ kind, file, fits, folder }, `${c.type} ${c.oldPath}`).toEqual({ kind: c.kind, file: c.file, fits: c.fits, folder: c.folder });
+  it.each(types.fitExamples.map((c: any) => [`${c.type} ${c.oldPath}`, c]) as [string, any][])("files: %s", (_name, c: any) => {
+    const got = importedFile(c.type, c.text, c.oldPath, types.fitExamplesItemId);
+    expect(got).toEqual({ kind: c.kind, file: c.file, fits: c.fits, folder: c.folder });
+    // What did not fit has no place, apart from a Codex agent file that is already in it.
+    if (!c.fits && !c.oldPath?.startsWith(".codex/agents/")) {
+      const places = [got.file, ...(got.folder ? [`${got.folder}/${got.file}`] : [])];
+      for (const place of places) expect(mayInstall("project", got.kind, place), place).toBe(false);
     }
-    for (const c of rules.visibility.examples) expect(staysPublic(c, c.fits), JSON.stringify(c)).toBe(c.public);
-    for (const c of rules.versions.dateExamples) expect([c.itemUpdatedAt, c.newestStoredAt ?? ""].sort().at(-1)).toBe(c.addedAt);
+  });
+
+  it("visibility and dates", () => {
+    for (const c of rules.visibility.examples) expect(staysPublic(c, c.fits, true), JSON.stringify(c)).toBe(c.public);
+    for (const c of rules.visibility.fileName.examples) {
+      expect(publicRepositoryPath(c.oldPath), c.oldPath).toBe(c.publicPath);
+      expect(nameWasPublic(c.type, c.publicPath, c.file, rules.visibility.fileName.itemId), JSON.stringify(c)).toBe(c.wasPublic);
+      expect(staysPublic({ visibility: "PUBLIC", isPublic: true, teamId: null, type: c.type }, true, c.wasPublic)).toBe(c.wasPublic);
+    }
+    for (const c of rules.versions.dateExamples) expect(addedVersionDate(c.itemUpdatedAt, c.storedAt), JSON.stringify(c)).toBe(c.addedAt);
+  });
+
+  it.each(rules.source.examples.map((c: any) => [c.name, c]) as [string, any][])("source: %s", (_name, c: any) => {
+    const store = (name: string) => ({
+      migrations: rules.source.migrations[name].map((m: string) => ({ name: m, finished: true })),
+      tables: ["_prisma_migrations", ...Object.keys(tables).filter((t) => tables[t].schema === name)],
+    });
+    const stores: Record<string, any> = Object.fromEntries(OLD_SCHEMAS.names.map((n) => [n, store(n)]));
+    for (const [name, change] of Object.entries((c.change ?? {}) as Record<string, any>).filter(([n]) => n !== "target")) {
+      if (change === null || typeof change === "string") stores[name] = change;
+      else if (change.migrationsOf) stores[name] = store(change.migrationsOf);
+      else if (change.without) stores[name].migrations = stores[name].migrations.filter((m: any) => m.name !== change.without);
+      else if (change.plus) stores[name].migrations.push({ name: change.plus, finished: true });
+      else if (change.unfinished) stores[name].migrations.find((m: any) => m.name === change.unfinished).finished = false;
+      else if (change.extraTable) stores[name].tables.push(change.extraTable);
+    }
+    expect(checkSource(stores, { rows: 0, sameAs: null, locked: false, ...c.change?.target })).toBe(c.expect);
+  });
+
+  it("tokens that wait in a login", () => {
+    for (const c of rules.tokens.handoffs.examples) expect(handoffs(c.logins, c.tokens), c.name).toEqual(c.expect);
   });
 
   it("sign-in", () => {
-    for (const c of rules.signIn.examples) {
-      const before = c.email || c.providers.length > 0;
-      const after = (c.email && c.instance.mail) || c.providers.some((p: string) => c.instance.providers.includes(p));
-      expect(after ? "ok" : before ? "stop" : "count", JSON.stringify(c)).toBe(c.result);
-    }
+    for (const c of rules.signIn.examples) expect(signInResult(c.account, c.source, c.target), c.name).toBe(c.result);
+    for (const c of rules.signIn.accepting) expect(mayGoOn(c.lost, c.accepted) ? "go" : "stop", JSON.stringify(c)).toBe(c.expect);
+  });
+
+  it("explains every reason to stop", () => {
+    const shown = [...rules.source.examples.map((c: any) => c.expect), ...rules.tokens.handoffs.examples.map((c: any) => c.expect.stop), ...rules.versions.examples.map((c: any) => c.expect.stop)];
+    expect(shown.filter((s) => s && s !== "go" && !rules.stops[s])).toEqual([]);
   });
 
   it("the worked import gives exactly the expected rows", () => {
@@ -142,37 +221,53 @@ describe("the examples follow the rules", () => {
     const id = (what: string, from: string) => importId(testKey(keyName), what, from);
     const got: Record<string, any[]> = { User: [], Collection: [], Item: [], Version: [], ApiToken: [] };
     const publicOwners = new Set<string>();
+    const report: Record<string, number> = Object.fromEntries(Object.keys(expected.report).map((k) => [k, 0]));
+    const count = (key: string, yes: boolean) => { if (yes) report[key]++; };
 
     for (const t of source.UserTemplate) {
+      expect(source.User.map((u: any) => u.id), t.id).toContain(t.userId);
+      if (t.teamId) expect(source.Team.map((x: any) => x.id), t.id).toContain(t.teamId);
       const file = importedFile(t.type, t.content, t.repositoryPath, t.id);
-      const isPublic = staysPublic(t, file.fits);
+      const wasPublic = nameWasPublic(t.type, publicRepositoryPath(t.repositoryPath), file.file, t.id);
+      const isPublic = staysPublic(t, file.fits, wasPublic);
+      count("kind_not_kept", !file.fits);
+      count("public_path_changed", !isPublic && staysPublic(t, file.fits, true));
       if (isPublic) publicOwners.add(t.userId);
       const home = source.Hierarchy.find((h: any) => h.id === t.hierarchyId && h.userId === t.userId);
       const rows = source.UserTemplateVersion.filter((v: any) => v.templateId === t.id);
       const repaired = repairVersions(t.currentVersion, t.content, rows.map((v: any) => ({ id: v.id, version: v.version, text: v.content })), (n) => id("version", `${t.id}:${n}`));
       if ("stop" in repaired) throw new Error("the example must not stop");
+      count("pointer_differs", repaired.pointerDiffers);
+      count("version_added", repaired.versions.length > rows.length);
       got.Item.push({ id: t.id, collectionId: isPublic ? id("public", t.userId) : (home?.id ?? id("personal", t.userId)), kind: file.kind, file: file.file, repositoryPath: file.folder, currentVersion: repaired.current });
       for (const [vid, number, text] of repaired.versions) {
         const old = rows.find((v: any) => v.id === vid);
-        const added = [t.updatedAt, ...rows.map((v: any) => v.createdAt)].sort().at(-1);
-        got.Version.push({ id: vid, itemId: t.id, number, text, note: old?.changelog ?? null, createdAt: old?.createdAt ?? added });
+        got.Version.push({ id: vid, itemId: t.id, number, text, note: old?.changelog ?? null, createdAt: old?.createdAt ?? addedVersionDate(t.updatedAt, rows.map((v: any) => v.createdAt)) });
       }
     }
     for (const u of source.User) {
       got.User.push({ id: u.id, role: rules.roles[u.role], canPublish: publicOwners.has(u.id) });
-      got.Collection.push({ id: id("personal", u.id), userId: u.id, name: rules.collections.names.personal, visibility: "private", isPersonal: true, repositoryRoot: null });
+      got.Collection.push({ id: id("personal", u.id), userId: u.id, name: rules.collections.names.personal, visibility: "private", isPersonal: true, repositoryRoot: null, createdAt: u.createdAt });
     }
-    for (const h of source.Hierarchy) got.Collection.push({ id: h.id, userId: h.userId, name: h.name, visibility: "private", isPersonal: false, repositoryRoot: h.repositoryRoot });
-    for (const u of publicOwners) got.Collection.push({ id: id("public", u), userId: u, name: rules.collections.names.public, visibility: "public", isPersonal: false, repositoryRoot: null });
-    const waiting = new Set(source.CliSession.filter((s: any) => s.token !== null).map((s: any) => s.apiTokenId));
+    for (const h of source.Hierarchy) {
+      count("root_as_name", h.name === h.repositoryRoot);
+      got.Collection.push({ id: h.id, userId: h.userId, name: h.name, visibility: "private", isPersonal: false, repositoryRoot: h.repositoryRoot, createdAt: h.createdAt });
+    }
+    for (const u of publicOwners) got.Collection.push({ id: id("public", u), userId: u, name: rules.collections.names.public, visibility: "public", isPersonal: false, repositoryRoot: null, createdAt: cutoverAt });
+    const waiting = handoffs(source.CliSession, source.ApiToken);
+    if ("stop" in waiting) throw new Error("the example must not stop");
+    report.handoff_unresolved = waiting.revoked!.length;
+    report.handoff_token_missing = waiting.missing!;
     for (const t of source.ApiToken) {
       const role = rules.tokens.roles[t.role];
-      got.ApiToken.push({ id: t.id, role: role.role, scope: "all", revokedAt: t.revokedAt ?? (role.revoked || waiting.has(t.id) ? cutoverAt : null) });
+      got.ApiToken.push({ id: t.id, role: role.role, scope: "all", revokedAt: t.revokedAt ?? (role.revoked || waiting.revoked!.includes(t.id) ? cutoverAt : null) });
     }
 
     const byId = (list: any[]) => [...list].sort((a, b) => (a.id < b.id ? -1 : 1));
-    for (const table of Object.keys(expected)) expect(byId(got[table]), table).toEqual(byId(expected[table]));
-    expect(Object.keys(got).sort()).toEqual(Object.keys(expected).sort());
+    for (const table of Object.keys(got)) expect(byId(got[table]), table).toEqual(byId(expected[table]));
+    expect(report).toEqual(expected.report);
+    expect(Object.keys(report).filter((k) => !rules.report[k])).toEqual([]);
+    expect([...Object.keys(got), "report"].sort()).toEqual(Object.keys(expected).sort());
   });
 });
 

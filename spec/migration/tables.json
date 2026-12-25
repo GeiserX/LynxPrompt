@@ -13,10 +13,113 @@
     "relation": "Not a column. The key column next to it carries the link."
   },
   "exports": {
-    "format": "A zip with one `<Table>.jsonl` per table: one JSON object per row with the 4.x column names, dates as ISO 8601 in UTC, big integers as text, null as null. Never a password, token or key.",
+    "format": "A zip with one `<Table>.jsonl` per table: one JSON object per source row, with every column that goes to that export and nothing else, under its 4.x name. Dates are ISO 8601 in UTC, big integers are text, lists keep their order.",
+    "json": "SQL NULL is `null`. The value of a JSON or JSONB column is `{ \"jsonText\": \"<the text PostgreSQL gives for column::text>\" }`, so a JSON null is `{ \"jsonText\": \"null\" }` and no number is rounded.",
+    "owner": {
+      "User": "id",
+      "UserTemplateVersion": "templateId, then UserTemplate.userId",
+      "GeneratedFile": "projectId, then Project.userId",
+      "every other table": "userId"
+    },
+    "keys": "Every row carries its id and the key that leads to its owner. Rows are joined by these keys, never by name, date or position.",
+    "secrets": "Password, token and key columns are never exported. Text that a person saved is exported as it is and may hold a secret. The operator says so when handing it on.",
+    "examples": [
+      {
+        "table": "UserTemplateVersion",
+        "to": "owner export",
+        "source": {
+          "id": "ver-1",
+          "templateId": "tpl-1",
+          "version": 1,
+          "content": "A",
+          "changelog": null,
+          "variables": "{\"NAME\": \"one\"}",
+          "isPublished": false,
+          "createdBy": "usr-1",
+          "createdAt": "2026-01-01T10:00:00.000Z"
+        },
+        "row": {
+          "id": "ver-1",
+          "templateId": "tpl-1",
+          "version": 1,
+          "variables": { "jsonText": "{\"NAME\": \"one\"}" },
+          "isPublished": false,
+          "createdBy": "usr-1"
+        }
+      },
+      {
+        "table": "UserTemplateVersion",
+        "to": "owner export",
+        "why": "Same number and date as the row above. Only the keys tell them apart.",
+        "source": {
+          "id": "ver-2",
+          "templateId": "tpl-2",
+          "version": 1,
+          "content": "A",
+          "changelog": null,
+          "variables": "null",
+          "isPublished": false,
+          "createdBy": null,
+          "createdAt": "2026-01-01T10:00:00.000Z"
+        },
+        "row": {
+          "id": "ver-2",
+          "templateId": "tpl-2",
+          "version": 1,
+          "variables": { "jsonText": "null" },
+          "isPublished": false,
+          "createdBy": null
+        }
+      },
+      {
+        "table": "UserTemplateVersion",
+        "to": "owner export",
+        "source": {
+          "id": "ver-3",
+          "templateId": "tpl-2",
+          "version": 2,
+          "content": "B",
+          "changelog": null,
+          "variables": null,
+          "isPublished": true,
+          "createdBy": null,
+          "createdAt": "2026-01-01T10:00:00.000Z"
+        },
+        "row": {
+          "id": "ver-3",
+          "templateId": "tpl-2",
+          "version": 2,
+          "variables": null,
+          "isPublished": true,
+          "createdBy": null
+        }
+      },
+      {
+        "table": "WizardDraft",
+        "to": "owner export",
+        "source": {
+          "id": "dra-1",
+          "userId": "usr-1",
+          "name": "Draft",
+          "step": 2,
+          "config": "{\"count\": 9007199254740993}",
+          "createdAt": "2026-01-01T10:00:00.000Z",
+          "updatedAt": "2026-01-02T10:00:00.000Z"
+        },
+        "row": {
+          "id": "dra-1",
+          "userId": "usr-1",
+          "name": "Draft",
+          "step": 2,
+          "config": { "jsonText": "{\"count\": 9007199254740993}" },
+          "createdAt": "2026-01-01T10:00:00.000Z",
+          "updatedAt": "2026-01-02T10:00:00.000Z"
+        }
+      }
+    ],
     "place": "Outside the web root and the new database, readable by the operator only. The operator hands an owner export to its owner on request.",
     "end": "Deleted `oldDataDays` days after the cutover.",
-    "uploads": "Uploaded images (avatars, logos, blog pictures) are files and not rows. All of them, used or not, go into the operator export."
+    "uploads": "Uploaded images (avatars, logos, blog pictures) are files and not rows. All of them, used or not, go into the operator export, with a list `uploads.jsonl`: `root` (which upload folder), `path` below it, and `size` in bytes. A file that cannot be read stops the job."
   },
   "enums": {
     "about": "Where the rule for every enum value is. A value that is missing here stops the job. `copied as text` means that the export keeps the old value.",
@@ -37,7 +140,7 @@
       "schema": "users",
       "end": "copied",
       "fields": {
-        "id": { "to": "User.id" },
+        "id": { "to": ["User.id", "owner export"] },
         "name": { "to": "User.name" },
         "email": { "to": "User.email" },
         "emailVerified": { "to": "User.emailVerified" },
@@ -197,7 +300,7 @@
         "createdAt": { "to": "dropped", "how": "Open logins end at the cutover." },
         "apiTokenId": {
           "to": "dropped",
-          "how": "When `token` is not null the login was never collected: the ApiToken it names is imported as revoked."
+          "how": "Finds the token of a login that may never have been collected. See `handoffs` in rules.json."
         },
         "user": { "to": "relation" },
         "apiToken": { "to": "relation" }
@@ -207,8 +310,8 @@
       "schema": "users",
       "end": "copied",
       "fields": {
-        "id": { "to": "ApiToken.id" },
-        "userId": { "to": "ApiToken.userId" },
+        "id": { "to": ["ApiToken.id", "owner export"] },
+        "userId": { "to": ["ApiToken.userId", "owner export"] },
         "name": { "to": "ApiToken.name" },
         "tokenHash": { "to": "ApiToken.tokenHash", "how": "Unchanged, so the same token keeps working." },
         "lastFourChars": { "to": "ApiToken.lastFour" },
@@ -345,9 +448,9 @@
       "schema": "users",
       "end": "copied",
       "fields": {
-        "id": { "to": "Item.id" },
+        "id": { "to": ["Item.id", "owner export"] },
         "userId": {
-          "to": "Item.collectionId",
+          "to": ["Item.collectionId", "owner export"],
           "how": "Picks the owner's collection. See `collections` in rules.json."
         },
         "name": { "to": "Item.name" },
@@ -400,9 +503,9 @@
       "schema": "users",
       "end": "copied",
       "fields": {
-        "id": { "to": "Version.id" },
-        "templateId": { "to": "Version.itemId" },
-        "version": { "to": "Version.number" },
+        "id": { "to": ["Version.id", "owner export"] },
+        "templateId": { "to": ["Version.itemId", "owner export"] },
+        "version": { "to": ["Version.number", "owner export"] },
         "content": { "to": ["Version.archive", "Version.manifest", "Version.size"], "how": "Exact bytes." },
         "changelog": { "to": "Version.note", "how": "All of it, also when it is longer than `noteCharacters`." },
         "createdAt": { "to": "Version.createdAt" },

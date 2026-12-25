@@ -314,10 +314,11 @@ export const importId = (key: Buffer, what: string, source: string) =>
   createHmac("sha256", key).update(`lynxprompt import 1:${what}:${source}`).digest("hex").slice(0, 32);
 
 export type StoredVersion = { id: string; version: number; text: string };
+const IMPORT = readJson("migration/rules.json");
 
 export function repairVersions(pointer: number, text_: string, stored: StoredVersion[], newId: (n: number) => string) {
   const numbers = stored.map((v) => v.version);
-  if (pointer < 1 || numbers.some((n) => n < 1) || new Set(numbers).size !== numbers.length) return { stop: "version_number" as const };
+  if ([pointer, ...numbers].some((n) => n < 1 || n > IMPORT.versions.highestNumber) || new Set(numbers).size !== numbers.length) return { stop: "version_number" as const };
   const versions = [...stored].sort((a, b) => a.version - b.version).map((v): [string, number, string] => [v.id, v.version, v.text]);
   const newest = versions.at(-1);
   if (!newest || newest[2] !== text_) {
@@ -328,22 +329,94 @@ export function repairVersions(pointer: number, text_: string, stored: StoredVer
   return { versions, current, pointerDiffers: pointer !== current };
 }
 
+/** ISO dates sort as text. */
+export const addedVersionDate = (itemUpdatedAt: string, storedAt: string[]) => [itemUpdatedAt, ...storedAt].sort().at(-1)!;
+
 const TYPES = readJson("migration/types.json").types;
 
-export function importedFile(type: string, content: string, oldPath: string | null, itemId: string) {
-  const safe = oldPath !== null && pathRule(oldPath) === null;
-  const rule = TYPES[type];
-  const segments = safe ? oldPath.split("/") : [];
-  const file: string = rule.kind === "skill" ? "SKILL.md" : (segments.at(-1) ?? rule.file ?? itemId + rule.ext);
-  const data = new Map([[file, Buffer.from(content, "utf8")]]);
-  const fits = rule.kind === "instructions" || (rule.kind === "agent" ? file.endsWith(".md") : kindRule(rule.kind, data) === null);
-  const kind: string = fits ? rule.kind : "instructions";
-  const folder = safe && rule.kind !== "skill" ? segments.slice(0, -1).join("/") : null;
-  return { kind, file, fits, folder };
+function hasName(content: string): boolean {
+  try {
+    return typeof frontmatter(content)?.name === "string";
+  } catch {
+    return false;
+  }
 }
 
-export const staysPublic = (t: { visibility: string; isPublic: boolean; teamId: string | null; type: string }, fits: boolean) =>
-  t.visibility === "PUBLIC" && t.isPublic && t.teamId === null && fits && TYPES[t.type].public === "may stay";
+export function importedFile(type: string, content: string, oldPath: string | null, itemId: string) {
+  const rule = TYPES[type];
+  const path = oldPath || null;
+  const safe = path === null || (pathRule(path) === null && !isJunk(path));
+  const last = path?.split("/").at(-1);
+  const folder = path !== null && safe ? path.split("/").slice(0, -1).join("/") : null;
+  const data = (name: string) => new Map([[name, Buffer.from(content, "utf8")]]);
+  const fits = safe && {
+    instructions: () => true,
+    skill: () => kindRule("skill", data("SKILL.md")) === null,
+    agent: () => (path === null ? hasName(content) : last!.endsWith(".md")),
+    mcp: () => path !== null && mayInstall("project", "mcp", path) && kindRule("mcp", data(last!)) === null,
+  }[rule.kind as string]!();
+  if (fits && rule.kind === "skill") return { kind: "skill", file: "SKILL.md", folder: null, fits };
+  const usual: string = last && safe ? last : (rule.file ?? itemId + rule.ext);
+  if (fits) return { kind: rule.kind as string, file: usual, folder, fits };
+
+  const none = `${itemId}.txt`;
+  // Without a path, only a name that no agent reads may stay: TOML would hide behind `.md`.
+  if (path === null) return { kind: "instructions", file: rule.file ?? none, folder: null, fits };
+  if (safe && rule.kind === "agent" && mayInstall("project", "instructions", path) && matchesPattern(".codex/agents/*.toml", path)) return { kind: "instructions", file: usual, folder, fits };
+  const good = pathRule(last!) === null && !isJunk(last!) && ![last!, ...(folder ? [`${folder}/${last}`] : [])].some((p) => mayInstall("project", "instructions", p));
+  return { kind: "instructions", file: good ? last! : none, folder: good ? folder : null, fits };
+}
+
+export const staysPublic = (t: { visibility: string; isPublic: boolean; teamId: string | null; type: string }, fits: boolean, nameWasPublic: boolean) =>
+  t.visibility === "PUBLIC" && t.isPublic && t.teamId === null && fits && nameWasPublic && TYPES[t.type].public === "may stay";
+
+/** `publicPath` is what the last 4.x release shows to everyone for the old path. */
+export const nameWasPublic = (type: string, publicPath: string | null, file: string, itemId: string) =>
+  publicPath === null ? file === TYPES[type].file || file.startsWith(itemId) : publicPath.split("/").at(-1) === file;
+
+type OldLogin = { userId: string | null; apiTokenId: string | null; token: string | null };
+export function handoffs(logins: OldLogin[], tokens: { id: string; userId: string }[]) {
+  const revoked = new Set<string>();
+  let missing = 0;
+  for (const login of logins.filter((l) => l.token !== null)) {
+    const token = tokens.find((t) => t.id === login.apiTokenId);
+    if (!token) missing++;
+    else if (token.userId !== login.userId) return { stop: "handoff_owner_mismatch" as const };
+    else revoked.add(token.id);
+  }
+  return { revoked: [...revoked], missing };
+}
+
+type SignInConfig = { mail: boolean; providers: string[]; sso?: boolean };
+export function signInResult(account: { mail: "unique" | "shared" | null; providers: string[] }, source: SignInConfig, target: SignInConfig) {
+  const way = (c: SignInConfig) => (account.mail === "unique" && (c.mail || c.sso === true)) || account.providers.some((p) => c.providers.includes(p));
+  if (!way(source)) return "unreachable_before";
+  return way({ mail: target.mail, providers: target.providers }) ? "ok" : "lost";
+}
+export const mayGoOn = (lost: number, accepted: number | null) => lost === 0 ? accepted === null || accepted === 0 : accepted === lost;
+
+type OldStore = { migrations: { name: string; finished: boolean }[]; tables: string[] };
+type Sources = Record<string, OldStore | "absent" | "unreachable" | null>;
+export function checkSource(stores: Sources, target: { rows: number; sameAs: string | null; locked: boolean }): string {
+  if (target.locked) return "import_running";
+  const tables = readJson("migration/tables.json").tables as Record<string, { schema: string }>;
+  for (const [name, pinned] of Object.entries(IMPORT.source.migrations as Record<string, string[]>)) {
+    const store = stores[name];
+    if (store === "absent" && name !== "users") continue;
+    if (store === null || typeof store === "string") return "source_unreachable";
+    if (store.migrations.some((m) => !m.finished) || store.migrations.map((m) => m.name).sort().join() !== [...pinned].sort().join()) return "upgrade_first";
+    const want = Object.keys(tables).filter((t) => tables[t].schema === name).sort().join();
+    if (store.tables.filter((t) => t !== "_prisma_migrations").sort().join() !== want) return "unknown_schema";
+  }
+  return target.rows > 0 || target.sameAs !== null ? "target_not_empty" : "go";
+}
+
+/** One line of an export. JSON columns arrive as the text of `column::text`. */
+export function exportRow(table: string, to: string, row: Record<string, unknown>, jsonColumns: string[]) {
+  const fields = readJson("migration/tables.json").tables[table].fields as Record<string, { to: string | string[] }>;
+  const mine = Object.keys(fields).filter((f) => [fields[f].to].flat().includes(to));
+  return Object.fromEntries(mine.map((f) => [f, jsonColumns.includes(f) && row[f] !== null ? { jsonText: row[f] } : row[f]]));
+}
 
 // ---- tracking
 
