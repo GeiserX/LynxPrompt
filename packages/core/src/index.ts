@@ -5,7 +5,7 @@ export { LIMITS, type Limit } from "./limits";
 export { Refused } from "./refused";
 export { byBytes, checkSet, decodeUtf8, editFiles, HIDDEN, isJunk, pathKey, pathRule, setProblems, type FileContent, type PathProblem } from "./paths";
 export { AGENTS, matches, mayInstall, whatOf, type Agent, type Place, type What } from "./install";
-export { reviewOf, type Finding, type Review } from "./findings";
+export { holdsSecret, reviewOf, type Finding, type Review } from "./findings";
 export { asText, checkKind, frontmatter, kindRule, type Kind } from "./kinds";
 export { manifestOf, manifestText, readManifest, type FileEntry, type Manifest } from "./manifest";
 export { openZip, readZip, writeZip, ZipWriter, type ZipEntry } from "./zip";

@@ -16,7 +16,10 @@ export function asText(data: Uint8Array): string | null {
 }
 
 /** What the YAML between the first two `---` lines holds. Null without such lines, or when it breaks `frontmatter` of kinds.json. */
-export function frontmatter(text: string): unknown {
+export const frontmatter = (text: string): unknown => readFrontmatter(text)?.value ?? null;
+
+/** The same, and an empty frontmatter is not the same as none. */
+export function readFrontmatter(text: string): { value: unknown } | null {
   const lines = text.split("\n");
   const isEnd = (line: string) => line === "---" || line === "---\r";
   const end = lines.findIndex((line, i) => i > 0 && isEnd(line));
@@ -36,7 +39,7 @@ export function frontmatter(text: string): unknown {
         return visit.BREAK;
       },
     });
-    return good ? doc.toJS() : null;
+    return good ? { value: doc.toJS() } : null;
   } catch {
     return null;
   }

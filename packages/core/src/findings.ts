@@ -1,5 +1,5 @@
 import spec from "../../../spec/findings.json";
-import { asText, frontmatter, type Kind } from "./kinds";
+import { asText, readFrontmatter, type Kind } from "./kinds";
 import { byBytes, type FileContent } from "./paths";
 
 // The facts that a review shows, as spec/findings.json defines them. A fact is
@@ -16,6 +16,13 @@ export type Review = {
 const HIDDEN = new RegExp(spec.hiddenInText, "u");
 const SHELL = new RegExp(spec.shellLine);
 const SECRETS = spec.secretPatterns.map((pattern) => new RegExp(pattern));
+const SECRET_NAMES = spec.secretNames.map((pattern) => new RegExp(pattern));
+const NO_SECRET_NAMES = new RegExp(spec.noSecretNames);
+const HEAD = new RegExp(spec.frontmatterStart);
+const LINES = /\r\n|\r|\n/;
+
+/** Whether a line of the text looks like a password or a key. */
+export const holdsSecret = (text: string): boolean => text.split(LINES).some((line) => SECRETS.some((secret) => secret.test(line)));
 
 const has = (value: unknown, key: string) => typeof value === "object" && value !== null && Object.hasOwn(value, key);
 
@@ -24,8 +31,18 @@ function runsServer(kind: Kind, text: string): boolean {
   try {
     return Object.values(JSON.parse(text).mcpServers as object).some((server) => has(server, "command"));
   } catch {
-    return false;
+    // Another program may read more in it
+    return true;
   }
+}
+
+/** The frontmatter of a Markdown file. `unclear` when another program may see another one in it than this reader does. */
+function headOf(text: string): { value: unknown; unclear: boolean } {
+  if (!HEAD.test(text)) return { value: null, unclear: false };
+  const head = readFrontmatter(text);
+  const end = text.split("\n").findIndex((line, i) => i > 0 && line.trimEnd() === "---");
+  const lone = /\r(?!\n)/.test(text.split("\n").slice(0, end + 1).join("\n"));
+  return { value: head?.value, unclear: !head || lone || has(head.value, "<<") };
 }
 
 function findingsOf(kind: Kind, { path, data, executable }: FileContent): Finding[] {
@@ -36,12 +53,14 @@ function findingsOf(kind: Kind, { path, data, executable }: FileContent): Findin
   const text = asText(data);
   add("binary", text === null);
   add("executable", executable);
-  const head = text !== null && path.endsWith(".md") ? frontmatter(text) : null;
+  const name = path.toLowerCase();
+  const { value: head, unclear } = headOf(text !== null && name.endsWith(".md") ? text : "");
   add("hook", has(head, "hooks"));
   add("mcp_command", has(head, "mcpServers") || has(head, "mcp-servers") || (text !== null && runsServer(kind, text)));
-  const name = path.toLowerCase();
+  add("unclear_frontmatter", unclear);
+  add("secret_file_name", SECRET_NAMES.some((secret) => secret.test(name)) && !NO_SECRET_NAMES.test(name));
   add("script", spec.scriptEndings.some((ending) => name.endsWith(ending)) || (text?.startsWith("#!") ?? false));
-  text?.split(/\r\n|\n/).forEach((line, i) => {
+  text?.split(LINES).forEach((line, i) => {
     add("hidden_character", HIDDEN.test(line), i + 1);
     add("secret_like_text", SECRETS.some((secret) => secret.test(line)), i + 1);
     add("shell_line", SHELL.test(line), i + 1);

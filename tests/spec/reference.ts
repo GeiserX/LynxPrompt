@@ -567,24 +567,30 @@ export function findFacts(kind: string, files: ReadFile[]): Finding[] {
     const content = text(data);
     add("executable", executable);
     add("binary", content === null);
+    add("secret_file_name", FACTS.secretNames.some((n: string) => new RegExp(n).test(path.toLowerCase())) && !new RegExp(FACTS.noSecretNames).test(path.toLowerCase()));
     add("script", FACTS.scriptEndings.some((e: string) => path.toLowerCase().endsWith(e)) || (content !== null && data.subarray(0, 2).toString("latin1") === "#!"));
     if (content === null) continue;
     const has = (value: unknown, key: string) => typeof value === "object" && value !== null && key in value;
     let head: unknown;
-    try {
-      if (path.endsWith(".md")) head = frontmatter(content);
-    } catch {
-      // Broken frontmatter gives no fact of its own. The lines are still read.
+    if (/\.md$/i.test(path) && new RegExp(FACTS.frontmatterStart).test(content)) {
+      const [whole] = /^---\r?\n(?:---(?:\r?\n|$)|[\s\S]*?\n---(?:\r?\n|$))/.exec(content) ?? [];
+      let good = whole !== undefined && !/\r(?!\n)/.test(whole);
+      try {
+        head = whole && !/^---\r?\n---/.test(whole) ? frontmatter(whole) : null;
+      } catch {
+        good = false;
+      }
+      add("unclear_frontmatter", !good || has(head, "<<"));
     }
     add("hook", has(head, "hooks"));
     let servers: unknown[] = [];
     try {
       if (kind === "mcp") servers = Object.values(JSON.parse(content).mcpServers);
     } catch {
-      // Refused by the kind rules.
+      servers = [{ command: "unknown" }];
     }
     add("mcp_command", has(head, "mcpServers") || has(head, "mcp-servers") || servers.some((s) => has(s, "command")));
-    content.split(/\r\n|\n/).forEach((l, i) => {
+    content.split(/\r\n|\r|\n/).forEach((l, i) => {
       add("shell_line", new RegExp(FACTS.shellLine).test(l), i + 1);
       add("hidden_character", new RegExp(FACTS.hiddenInText, "u").test(l), i + 1);
       add("secret_like_text", FACTS.secretPatterns.some((p: string) => new RegExp(p).test(l)), i + 1);
