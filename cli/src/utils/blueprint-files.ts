@@ -27,6 +27,7 @@ import {
   mergeMcpConfig,
   type McpConfigTarget,
 } from "../../../packages/shared/src/platforms.js";
+import { cleanRepositoryPath, isProtectedPath } from "../../../packages/shared/src/repository-path.js";
 import { PLATFORM_FILES } from "./generator.js";
 
 const FALLBACK_FILE = "ai-config.md";
@@ -81,37 +82,57 @@ export function safePath(root: string, untrusted: string, pathImpl: path.Platfor
 }
 
 /**
- * Whether `untrusted` names a file inside `root`: safePath accepts it, and the
- * deepest part of it that exists, followed through any symlink, is still under
- * the real `root`. A path from .lynxprompt/blueprints.yml comes from the
- * repository, so a committed "../../.codex/config.toml" or a committed symlink
- * to one must never be read or written.
+ * Where a path is on disk: its deepest existing part followed through any
+ * symlink, plus the rest. Throws on a symlink whose target does not exist.
  */
+function realPathOf(p: string): string {
+  // lstat, so a dangling symlink counts as there (and realpath refuses it)
+  const there = (q: string) => {
+    try {
+      fs.lstatSync(q);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  let existing = p;
+  while (!there(existing) && path.dirname(existing) !== existing) existing = path.dirname(existing);
+  return path.join(fs.realpathSync(existing), path.relative(existing, p));
+}
+
+export interface ProjectFile {
+  /** Cleaned path relative to the root, with "/" separators */
+  file: string;
+  /** Absolute path to read and write */
+  path: string;
+  /** Absolute path after following symlinks */
+  realPath: string;
+}
+
+/**
+ * The file an untrusted path names under `root`, or null when it must not be
+ * read or written: the path breaks the shared rules (cleanRepositoryPath), or a
+ * symlink takes it out of the real `root`, into .git or .github/workflows. Every
+ * path from a server or from .lynxprompt/blueprints.yml (which comes with the
+ * repository) goes through here.
+ */
+export function resolveInRoot(root: string, untrusted: string): ProjectFile | null {
+  const file = cleanRepositoryPath(untrusted);
+  if (!file) return null;
+  try {
+    const target = safePath(root, file);
+    const realPath = realPathOf(target);
+    const rel = path.relative(realPathOf(path.resolve(root)), realPath);
+    if (rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return null;
+    return isProtectedPath(realPath) ? null : { file, path: target, realPath };
+  } catch {
+    return null;
+  }
+}
+
+/** Whether `untrusted` names a file resolveInRoot allows. */
 export function isInsideRoot(root: string, untrusted: string): boolean {
-  let target: string;
-  try {
-    target = safePath(root, untrusted);
-  } catch {
-    return false;
-  }
-  try {
-    const realRoot = fs.realpathSync(root);
-    // lstat, so a dangling symlink counts as there (and realpath refuses it)
-    const there = (p: string) => {
-      try {
-        fs.lstatSync(p);
-        return true;
-      } catch {
-        return false;
-      }
-    };
-    let existing = target;
-    while (!there(existing) && path.dirname(existing) !== existing) existing = path.dirname(existing);
-    const rel = path.relative(realRoot, fs.realpathSync(existing));
-    return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
-  } catch {
-    return false;
-  }
+  return resolveInRoot(root, untrusted) !== null;
 }
 
 /**

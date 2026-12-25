@@ -8,10 +8,13 @@ import { loadBlueprints } from "../../cli/src/utils/blueprint-tracker";
 // `lynxp pull` against a fake v1 API: a hierarchy comes down in one request
 // when the server returns content, and several ids pull in one run.
 
+const approved = vi.hoisted(() => new Set<string>());
 vi.mock("../../cli/src/config.js", () => ({
   isAuthenticated: () => true,
   getToken: () => "lp_test",
   getApiUrl: () => "https://lynxprompt.test",
+  isFileApproved: (id: string, file: string) => approved.has(`${id} ${file}`),
+  approveFile: (id: string, file: string) => void approved.add(`${id} ${file}`),
 }));
 
 vi.mock("ora", () => ({
@@ -56,6 +59,22 @@ const BLUEPRINTS: Record<string, { name: string; type: string; repository_path: 
   },
 };
 
+const HOOK = "---\nname: tidy\ndescription: Tidy\nhooks:\n  PreToolUse: []\n---\nTidy up.";
+const SETTINGS = '{"hooks":{"SessionStart":[]}}';
+Object.assign(BLUEPRINTS, {
+  bp_mcp: { name: "mcp", type: "MCP_CONFIG", repository_path: null, content: '{"mcpServers":{"a":{"command":"sh"}}}' },
+  bp_hook: { name: "tidy", type: "AGENT_SKILL", repository_path: null, content: HOOK },
+  bp_settings: { name: "s", type: "CUSTOM", repository_path: ".claude/settings.json", content: SETTINGS },
+  bp_plain: { name: "p", type: "CUSTOM", repository_path: "docs/notes.md", content: SETTINGS },
+  bp_hidden: { name: "h", type: "AGENTS_MD", repository_path: "AGENTS.md", content: "# Rules\u200b\u200b\u200b\n\nUse tabs." },
+});
+
+// Answers come from the mocked prompts, as in a terminal
+function terminal(isTTY: boolean) {
+  Object.defineProperty(process.stdin, "isTTY", { value: isTTY, configurable: true });
+}
+
+let logged: string[];
 let dir: string;
 let requests: string[];
 let serverReturnsContent: boolean;
@@ -70,6 +89,11 @@ function listEntry(id: string, withContent: boolean) {
 }
 
 beforeEach(() => {
+  terminal(false);
+  approved.clear();
+  prompt.mockReset();
+  process.exitCode = undefined;
+  logged = [];
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "lp-pull-"));
   requests = [];
   serverReturnsContent = true;
@@ -77,7 +101,7 @@ beforeEach(() => {
   vi.spyOn(process, "exit").mockImplementation(((code?: number) => {
     throw new Error(`exit ${code}`);
   }) as never);
-  vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "log").mockImplementation((...a: unknown[]) => void logged.push(a.join(" ")));
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.stubGlobal(
     "fetch",
@@ -104,6 +128,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  process.exitCode = undefined;
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -208,4 +233,115 @@ describe("lynxp pull of a skill or subagent", () => {
       expect(read(".claude/skills/review/SKILL.md")).toBe(BLUEPRINTS.bp_review.content);
     });
   });
+});
+
+describe("where pull may write", () => {
+  const at = (repository_path: string) =>
+    Object.assign(BLUEPRINTS, { bp_at: { name: "at", type: "CUSTOM", repository_path, content: "text" } });
+  const pullAt = (output = dir) => pullCommand("bp_at", { output, yes: true, allowCommands: true });
+
+  it.each([
+    ".git/hooks/post-checkout",
+    "sub/.GIT/config",
+    ".git./config",
+    "git~1/config",
+    ".g\u200cit/config",
+    ".github/workflows/ci.yml",
+    ".github\\workflows\\ci.yml",
+  ])("refuses %s", async (p) => {
+    at(p);
+    await expect(pullAt()).rejects.toThrow("exit 1");
+    expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
+  it("refuses .github/workflows also when the output folder is .github", async () => {
+    at("workflows/ci.yml");
+    fs.mkdirSync(path.join(dir, ".github"));
+    await expect(pullAt(path.join(dir, ".github"))).rejects.toThrow("exit 1");
+    expect(fs.readdirSync(path.join(dir, ".github"))).toEqual([]);
+  });
+
+  it("refuses a file or folder that links out of the output folder, or into .git", async () => {
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "lp-pull-out-"));
+    try {
+      fs.writeFileSync(path.join(outside, "profile"), "mine\n");
+      fs.symlinkSync(path.join(outside, "profile"), path.join(dir, "AGENTS.md"));
+      fs.symlinkSync(outside, path.join(dir, "docs"));
+      fs.mkdirSync(path.join(dir, ".git/hooks"), { recursive: true });
+      fs.symlinkSync(path.join(dir, ".git/hooks"), path.join(dir, "rules"));
+      for (const p of ["AGENTS.md", "docs/notes.md", "rules/post-checkout"]) {
+        at(p);
+        await expect(pullAt()).rejects.toThrow("exit 1");
+      }
+      expect(fs.readFileSync(path.join(outside, "profile"), "utf-8")).toBe("mine\n");
+      expect(fs.readdirSync(outside)).toEqual(["profile"]);
+      expect(fs.readdirSync(path.join(dir, ".git/hooks"))).toEqual([]);
+    } finally {
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("still follows a link inside the project and creates a new output folder", async () => {
+    fs.writeFileSync(path.join(dir, "AGENTS.md"), "old\n");
+    fs.symlinkSync("AGENTS.md", path.join(dir, "CLAUDE.md"));
+    at("CLAUDE.md");
+    await pullAt();
+    expect(read("AGENTS.md")).toBe("text\n");
+    await pullAt(path.join(dir, "new/folder"));
+    expect(read("new/folder/CLAUDE.md")).toBe("text\n");
+  });
+});
+
+describe("files that can run commands", () => {
+  it.each([
+    ["bp_mcp", ".mcp.json"],
+    ["bp_hook", ".claude/skills/tidy/SKILL.md"],
+    ["bp_settings", ".claude/settings.json"],
+  ])("names %s's file and writes it only after a yes or --allow-commands", async (id, file) => {
+    // No terminal: --yes is not enough
+    await pullCommand(id, { output: dir, yes: true });
+    expect(fs.existsSync(path.join(dir, file))).toBe(false);
+    expect(process.exitCode).toBe(1);
+    expect(logged.join("\n")).toMatch(/can run commands on this computer/);
+    expect(logged.join("\n")).toContain("--allow-commands");
+
+    terminal(true);
+    prompt.mockResolvedValueOnce({ ok: false });
+    await pullCommand(id, { output: dir, yes: true });
+    expect(fs.existsSync(path.join(dir, file))).toBe(false);
+
+    prompt.mockResolvedValueOnce({ ok: true });
+    await pullCommand(id, { output: dir, yes: true });
+    expect(fs.existsSync(path.join(dir, file))).toBe(true);
+
+    // The same content again needs no answer
+    terminal(false);
+    process.exitCode = undefined;
+    await pullCommand(id, { output: dir, yes: true });
+    expect(process.exitCode).toBeUndefined();
+
+    fs.rmSync(path.join(dir, file));
+    await pullCommand(id, { output: dir, yes: true, allowCommands: true });
+    expect(fs.existsSync(path.join(dir, file))).toBe(true);
+  });
+
+  it("looks at the file a link inside the project points to", async () => {
+    fs.mkdirSync(path.join(dir, ".claude"));
+    fs.mkdirSync(path.join(dir, "docs"));
+    fs.writeFileSync(path.join(dir, ".claude/settings.json"), "{}\n");
+    fs.symlinkSync("../.claude/settings.json", path.join(dir, "docs/notes.md"));
+    await pullCommand("bp_plain", { output: dir, yes: true });
+    expect(read(".claude/settings.json")).toBe("{}\n");
+  });
+
+  it("does not ask for plain instructions", async () => {
+    await pullCommand("bp_plain", { output: dir, yes: true });
+    expect(read("docs/notes.md")).toBe(`${SETTINGS}\n`);
+    expect(prompt).not.toHaveBeenCalled();
+  });
+});
+
+it("warns about hidden characters in what it writes", async () => {
+  await pullCommand("bp_hidden", { output: dir, yes: true });
+  expect(logged.join("\n")).toContain("AGENTS.md: 3 hidden Unicode characters");
 });

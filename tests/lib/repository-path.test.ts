@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { publicRepositoryPath } from "@/lib/repository-path";
+import { publicRepositoryPath, sanitizeRepositoryPath } from "@/lib/repository-path";
 import { COMMANDS, PLATFORMS } from "../../packages/shared/src/platforms";
 import { blueprintFilename, matchConfigFile } from "../../cli/src/utils/blueprint-files";
 
@@ -7,7 +7,43 @@ import { blueprintFilename, matchConfigFile } from "../../cli/src/utils/blueprin
 // never the owner's folders, always enough of the tool's path for `lynxp pull`
 // and the web download to put the file where its tool reads it
 
+describe("sanitizeRepositoryPath", () => {
+  it("keeps relative paths, with / separators", () => {
+    expect(sanitizeRepositoryPath(" packages/core/AGENTS.md ")).toBe("packages/core/AGENTS.md");
+    expect(sanitizeRepositoryPath("packages\\core\\AGENTS.md")).toBe("packages/core/AGENTS.md");
+    expect(sanitizeRepositoryPath("./a//b/../AGENTS.md")).toBe("a/AGENTS.md");
+    expect(sanitizeRepositoryPath("..notes/AGENTS.md")).toBe("..notes/AGENTS.md");
+  });
+
+  it.each([
+    "../AGENTS.md",
+    "a\\..\\..\\AGENTS.md",
+    "a/.. /.. /AGENTS.md",
+    "/etc/AGENTS.md",
+    "\\\\host\\share\\AGENTS.md",
+    "C:\\AGENTS.md",
+    "c:AGENTS.md",
+    "a\u0000.md",
+    "a\nb.md",
+    "a\u202e.md",
+    ".git/config",
+    ".github/workflows/ci.yml",
+    "",
+    null,
+    7,
+  ])("refuses %j", (p) => {
+    expect(sanitizeRepositoryPath(p)).toBeNull();
+  });
+});
+
 describe("publicRepositoryPath", () => {
+  it("never leaves the tool's folder for a row stored under older rules", () => {
+    const stored = ".gemini/commands/a\\..\\..\\..\\.cargo\\config.toml";
+    expect(publicRepositoryPath(stored)).toBeNull();
+    expect(publicRepositoryPath(".cursor/rules/a\\..\\b.md")).toBe(".cursor/rules/b.md");
+    expect(publicRepositoryPath(".git/x/.cursor/rules/b.md")).toBeNull();
+  });
+
   it("drops the owner's folders and keeps the tool's path", () => {
     expect(publicRepositoryPath("clients/acme-secret/CRUSH.md")).toBe("CRUSH.md");
     expect(publicRepositoryPath("clients/acme-secret/.gemini/commands/deploy.toml")).toBe(".gemini/commands/deploy.toml");

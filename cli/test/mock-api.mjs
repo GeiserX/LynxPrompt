@@ -76,7 +76,7 @@ const server = createServer((req, res) => {
     case "POST /api/v1/blueprints":
       return json(res, 500, { error: "create failed" });
     case "POST /api/cli-auth/init":
-      return json(res, 200, { session_id: "s_ci", auth_url: "http://127.0.0.1:9/never", expires_at: "" });
+      return json(res, 200, { session_id: "s_ci", auth_url: `http://${req.headers.host}/never`, expires_at: "" });
     case "GET /api/cli-auth/poll":
       return json(res, 200, { status: "expired" });
     default:

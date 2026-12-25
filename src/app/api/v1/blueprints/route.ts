@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { posix as posixPath } from "path";
 import { prismaUsers } from "@/lib/db-users";
+import { sanitizeRepositoryPath } from "@/lib/repository-path";
 import { contentChecksum } from "@/lib/content-checksum";
 import { parseLimit, parseOffset } from "@/lib/pagination";
 import { APP_URL } from "@/lib/feature-flags";
@@ -22,14 +22,6 @@ import {
   resolveBlueprintTeamId,
 } from "@/lib/blueprint-rules";
 import { BLUEPRINT_LIMITS } from "@/lib/subscription";
-
-function sanitizeRepositoryPath(input: string | null | undefined): string | null {
-  if (!input?.trim()) return null;
-  // Normalize to posix, strip leading slashes, reject traversal
-  const normalized = posixPath.normalize(input.trim()).replace(/^[/\\]+/, "");
-  if (normalized.startsWith("..") || normalized.includes("/..")) return null;
-  return normalized || null;
-}
 
 /**
  * GET /api/v1/blueprints

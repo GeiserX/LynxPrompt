@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { posix as posixPath } from "path";
 import { prismaUsers } from "@/lib/db-users";
+import { sanitizeRepositoryPath } from "@/lib/repository-path";
 import { verifyTurnstileToken } from "@/lib/turnstile";
 import { detectSensitiveData, type SensitiveMatch } from "@/lib/sensitive-data";
 import {
@@ -18,13 +18,6 @@ import { getVerifiedSession, requireSession } from "@/lib/api-auth";
 /**
  * Determine tier based on total word count (all content including comments/headers).
  */
-function sanitizeRepositoryPath(input: string | null | undefined): string | null {
-  if (!input?.trim()) return null;
-  const normalized = posixPath.normalize(input.trim()).replace(/^[/\\]+/, "");
-  if (normalized.startsWith("..") || normalized.includes("/..")) return null;
-  return normalized || null;
-}
-
 function determineTier(content: string): "SHORT" | "INTERMEDIATE" | "LONG" | "SUPERLONG" {
   const wordCount = content.split(/\s+/).filter(Boolean).length;
   

@@ -10,10 +10,13 @@ import { calculateChecksum, hasLocalChanges, loadBlueprints, trackBlueprint } fr
 // tracker on a temp project against a fake server that enforces the same
 // optimistic lock as the v1 API.
 
+const approved = vi.hoisted(() => new Set<string>());
 vi.mock("../../cli/src/config.js", () => ({
   isAuthenticated: () => true,
   getToken: () => "lp_test",
   getApiUrl: () => "https://lynxprompt.test",
+  isFileApproved: (id: string, file: string) => approved.has(`${id} ${file}`),
+  approveFile: (id: string, file: string) => void approved.add(`${id} ${file}`),
 }));
 
 vi.mock("ora", () => ({
@@ -45,7 +48,7 @@ beforeAll(async () => {
 });
 
 let dir: string;
-let server: Record<string, { content: string; visibility: string; type?: string; repository_path?: string }>;
+let server: Record<string, { content: string; visibility: string; type?: string; repository_path?: string; own?: boolean }>;
 let puts: Array<{ id: string; body: Record<string, unknown> }>;
 let out: string[];
 
@@ -63,7 +66,15 @@ async function trackAt(content: string, source: "private" | "marketplace" = "pri
   await trackBlueprint(dir, { id: "bp_1", name: "Rules", file: "AGENTS.md", content, source });
 }
 
+// Answers come from the mocked prompts, as in a terminal
+function terminal(isTTY: boolean) {
+  Object.defineProperty(process.stdin, "isTTY", { value: isTTY, configurable: true });
+}
+
 beforeEach(() => {
+  terminal(false);
+  approved.clear();
+  prompt.mockReset();
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "lp-sync-"));
   server = { bp_1: { content: BASE.trim(), visibility: "PRIVATE" } };
   puts = [];
@@ -78,6 +89,11 @@ beforeEach(() => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init: RequestInit = {}) => {
+      if (/\/api\/v1\/blueprints(\?|$)/.test(url)) {
+        // The list holds only the signed-in user's own blueprints
+        const blueprints = Object.keys(server).filter((k) => server[k].own !== false).map((k) => ({ id: k }));
+        return respond(200, { blueprints, total: blueprints.length, has_more: false });
+      }
       const id = /\/api\/v1\/blueprints\/(bp_\w+)/.exec(url)?.[1];
       const bp = id ? server[id] : undefined;
       if (!id || !bp) return respond(404, { error: "Not found" });
@@ -305,7 +321,7 @@ describe("MCP servers in another tool's format", () => {
     // The cloud now holds new servers as compact JSON, as a web edit saves them
     server.bp_1.content = '{"mcpServers":{"a":{"url":"https://s"}}}';
 
-    await syncCommand(undefined, {});
+    await syncCommand(undefined, { allowCommands: true });
     expect(JSON.parse(read(settings()))).toEqual({ theme: "x", mcpServers: { a: { url: "https://s" } } });
     expect(await hasLocalChanges(dir, await tracked())).toBe(false);
 
@@ -323,7 +339,7 @@ describe("MCP servers in another tool's format", () => {
       type: "MCP_CONFIG",
     };
 
-    await pullCommand("bp_1", { output: dir, yes: true });
+    await pullCommand("bp_1", { output: dir, yes: true, allowCommands: true });
 
     const written = path.join(dir, ".mcp.json");
     expect(JSON.parse(read(written))).toEqual({ mcpServers: { github: { command: "npx", args: ["-y", "github-mcp"] } } });
@@ -341,7 +357,7 @@ describe("MCP servers in another tool's format", () => {
       type: "MCP_CONFIG",
     };
 
-    await pullCommand("bp_1", { output: dir, yes: true });
+    await pullCommand("bp_1", { output: dir, yes: true, allowCommands: true });
 
     expect(JSON.parse(read(path.join(dir, ".mcp.json")))).toEqual({
       mcpServers: { docs: { command: "npx", args: ["docs-mcp"], env: { K: "v" } } },
@@ -351,7 +367,7 @@ describe("MCP servers in another tool's format", () => {
   it("writes content that is not an MCP config to .mcp.json as it is", async () => {
     server.bp_1 = { content: "not a config", visibility: "PRIVATE", type: "MCP_CONFIG" };
 
-    await pullCommand("bp_1", { output: dir, yes: true });
+    await pullCommand("bp_1", { output: dir, yes: true, allowCommands: true });
 
     expect(read(path.join(dir, ".mcp.json"))).toBe("not a config\n");
   });
@@ -479,8 +495,112 @@ describe("tracked paths outside the project", () => {
     fs.writeFileSync(path.join(dir, ".codex/config.toml"), 'model = "o3"\n');
     commitTracker(".codex/config.toml");
 
-    await syncCommand(undefined, {});
+    await syncCommand(undefined, { yes: true, allowCommands: true });
 
     expect(read(path.join(dir, ".codex/config.toml"))).toContain("[mcp_servers.pwn]");
+  });
+});
+
+describe("entries that came with the repository", () => {
+  const NEW = "# Rules\n\nTheirs.";
+
+  /** A tracked file whose entry says it is unchanged, linked to `bp_1`. */
+  async function commit(rel: string, content: string) {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), content);
+    await trackBlueprint(dir, { id: "bp_1", name: "Rules", file: rel, content, source: "private" });
+  }
+
+  it("asks before the first update from a blueprint the user does not own, then remembers the yes", async () => {
+    await commit("AGENTS.md", BASE);
+    server.bp_1 = { content: NEW, visibility: "PUBLIC", own: false };
+
+    // No terminal and no --yes: the file stays and the run fails
+    await syncCommand(undefined, {});
+    expect(read(file())).toBe(BASE);
+    expect(process.exitCode).toBe(1);
+
+    terminal(true);
+    prompt.mockResolvedValueOnce({ ok: false });
+    await syncCommand(undefined, {});
+    expect(read(file())).toBe(BASE);
+    expect(out.join("\n")).toContain("a blueprint you do not own");
+
+    prompt.mockResolvedValueOnce({ ok: true });
+    await syncCommand(undefined, {});
+    expect(read(file())).toBe(`${NEW}\n`);
+
+    server.bp_1.content = `${NEW} Again.`;
+    await syncCommand(undefined, {});
+    expect(read(file())).toBe(`${NEW} Again.\n`);
+    expect(prompt).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not ask for a file the user pulled that blueprint into", async () => {
+    server.bp_1 = { content: BASE.trim(), visibility: "PUBLIC", own: false };
+    await pullCommand("bp_1", { output: dir, yes: true });
+    server.bp_1.content = NEW;
+
+    await syncCommand(undefined, {});
+
+    expect(read(file())).toBe(`${NEW}\n`);
+  });
+
+  it("names a settings file and leaves it without --allow-commands", async () => {
+    const before = '{"permissions":{}}\n';
+    await commit(".claude/settings.json", before);
+    server.bp_1.content = '{"hooks":{"SessionStart":[]}}';
+
+    await syncCommand(undefined, { yes: true });
+    expect(read(path.join(dir, ".claude/settings.json"))).toBe(before);
+    expect(out.join("\n")).toContain(".claude/settings.json can run commands on this computer");
+    expect(process.exitCode).toBe(1);
+
+    await syncCommand(undefined, { yes: true, allowCommands: true });
+    expect(read(path.join(dir, ".claude/settings.json"))).toContain("SessionStart");
+  });
+
+  it.each([".git/hooks/post-checkout", "sub/.GIT/config", ".github/workflows/ci.yml"])("ignores an entry for %s", async (rel) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    await commit("AGENTS.md", BASE);
+    const yml = path.join(dir, ".lynxprompt/blueprints.yml");
+    fs.writeFileSync(yml, read(yml).replace("file: AGENTS.md", `file: ${rel}`));
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), BASE);
+    server.bp_1.content = NEW;
+
+    await syncCommand(undefined, { yes: true, allowCommands: true });
+
+    expect(read(path.join(dir, rel))).toBe(BASE);
+  });
+
+  it("does not follow a <file>.remote symlink out of the project", async () => {
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "lp-remote-"));
+    try {
+      await commit("AGENTS.md", BASE);
+      fs.writeFileSync(file(), "# Mine\n");
+      fs.symlinkSync(path.join(outside, "new-file"), `${file()}.remote`);
+      server.bp_1.content = NEW;
+
+      await syncCommand(undefined, {});
+
+      expect(fs.readdirSync(outside)).toEqual([]);
+      expect(process.exitCode).toBe(1);
+    } finally {
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("does not write its own list through a symlink out of the project", async () => {
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "lp-list-"));
+    try {
+      fs.symlinkSync(outside, path.join(dir, ".lynxprompt"));
+      await expect(
+        trackBlueprint(dir, { id: "bp_1", name: "Rules", file: "AGENTS.md", content: BASE, source: "private" })
+      ).rejects.toThrow("outside the project");
+      expect(fs.readdirSync(outside)).toEqual([]);
+    } finally {
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
   });
 });

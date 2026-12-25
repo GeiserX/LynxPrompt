@@ -15,7 +15,7 @@ import { readFile, writeFile, mkdir, access } from "fs/promises";
 import { join, dirname, isAbsolute, relative, sep } from "path";
 import { createHash } from "crypto";
 import * as yaml from "yaml";
-import { blueprintContentOf, isInsideRoot } from "./blueprint-files.js";
+import { blueprintContentOf, isInsideRoot, resolveInRoot } from "./blueprint-files.js";
 
 // Blueprint source types
 export type BlueprintSource = "marketplace" | "team" | "private" | "local";
@@ -89,13 +89,14 @@ export async function loadBlueprints(cwd: string): Promise<BlueprintsConfig> {
     await access(filePath);
     const content = await readFile(filePath, "utf-8");
     const config = (yaml.parse(content) as BlueprintsConfig) || { version: "1", blueprints: [] };
-    // The file is committed with the repository, so its paths are untrusted:
-    // an entry outside the project would let sync write there
+    // The file is committed with the repository, so its paths follow the same
+    // rules as a path from the server
     const blueprints = Array.isArray(config.blueprints) ? config.blueprints : [];
-    config.blueprints = blueprints.filter((b) => {
-      const ok = typeof b?.file === "string" && isInsideRoot(cwd, b.file);
-      if (!ok) console.warn(`Ignoring ${BLUEPRINTS_FILE} entry outside the project: ${JSON.stringify(b?.file)}`);
-      return ok;
+    config.blueprints = blueprints.flatMap((b) => {
+      const target = typeof b?.file === "string" ? resolveInRoot(cwd, b.file) : null;
+      if (target) return [{ ...b, file: target.file }];
+      console.warn(`Ignoring ${BLUEPRINTS_FILE} entry outside the project or in a protected folder: ${JSON.stringify(b?.file)}`);
+      return [];
     });
     return config;
   } catch {
@@ -109,6 +110,9 @@ export async function loadBlueprints(cwd: string): Promise<BlueprintsConfig> {
 export async function saveBlueprints(cwd: string, config: BlueprintsConfig): Promise<void> {
   const filePath = join(cwd, BLUEPRINTS_FILE);
   const dir = dirname(filePath);
+  if (!isInsideRoot(cwd, BLUEPRINTS_FILE)) {
+    throw new Error(`${BLUEPRINTS_FILE} links to a file outside the project`);
+  }
   
   await mkdir(dir, { recursive: true });
   

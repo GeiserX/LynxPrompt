@@ -2,7 +2,8 @@ import chalk from "chalk";
 import { createSpinner } from "../utils/spinner.js";
 import { createHash, randomBytes } from "node:crypto";
 import { api, ApiRequestError } from "../api.js";
-import { setToken, setUser, isAuthenticated } from "../config.js";
+import { setToken, setUser, isAuthenticated, getApiUrl } from "../config.js";
+import { isSameServer } from "../utils/server-origin.js";
 
 export async function loginCommand(): Promise<void> {
   if (isAuthenticated()) {
@@ -23,14 +24,21 @@ export async function loginCommand(): Promise<void> {
     const codeChallenge = createHash("sha256").update(verifier).digest("base64url");
     const session = await api.initCliSession(codeChallenge);
     spinner.stop();
+    let authUrl: string;
+    try {
+      authUrl = signInUrl(session.auth_url, getApiUrl());
+    } catch (error) {
+      console.error(chalk.red(`✗ ${(error as Error).message}`));
+      return process.exit(1);
+    }
 
     console.log();
     console.log(chalk.cyan("🔐 Opening browser to authenticate..."));
-    console.log(chalk.gray(`   ${session.auth_url}`));
+    console.log(chalk.gray(`   ${authUrl}`));
     console.log();
 
     // Try to open the browser
-    const openBrowser = await tryOpenBrowser(session.auth_url);
+    const openBrowser = await tryOpenBrowser(authUrl);
     if (!openBrowser) {
       console.log(
         chalk.yellow("Could not open browser automatically. Please open the URL above manually.")
@@ -91,35 +99,46 @@ export async function loginCommand(): Promise<void> {
   }
 }
 
-async function tryOpenBrowser(url: string): Promise<boolean> {
+/**
+ * The sign-in address the server returned, or an error when it is not a page of
+ * the server this login is for.
+ */
+export function signInUrl(authUrl: unknown, apiUrl: string): string {
+  if (typeof authUrl !== "string" || !isSameServer(authUrl, apiUrl)) {
+    let origin = "an invalid address";
+    try {
+      const parsed = new URL(String(authUrl));
+      if (parsed.origin !== "null") origin = parsed.origin;
+    } catch {
+      // Not a URL
+    }
+    throw new Error(
+      `The server's sign-in page is at ${origin}, but the CLI is set to ${apiUrl}. ` +
+        "If that is your server's address, set it with 'lynxp config set-url <url>' and log in again."
+    );
+  }
+  return new URL(authUrl).href;
+}
+
+export async function tryOpenBrowser(url: string): Promise<boolean> {
   try {
     // Dynamic import for open package
     const { default: open } = await import("open");
     await open(url);
     return true;
   } catch {
-    // If open package is not available or fails, try native commands
-    const { exec } = await import("child_process");
-    const { promisify } = await import("util");
-    const execAsync = promisify(exec);
-
-    const platform = process.platform;
-    let command: string;
-
-    if (platform === "darwin") {
-      command = `open "${url}"`;
-    } else if (platform === "win32") {
-      command = `start "" "${url}"`;
-    } else {
-      command = `xdg-open "${url}"`;
-    }
-
-    try {
-      await execAsync(command);
-      return true;
-    } catch {
-      return false;
-    }
+    // If open package is not available or fails, try the system's opener,
+    // started directly so no shell reads the address
+    const { execFile } = await import("child_process");
+    const [command, args] =
+      process.platform === "darwin"
+        ? ["open", [url]]
+        : process.platform === "win32"
+          ? ["rundll32", ["url.dll,FileProtocolHandler", url]]
+          : ["xdg-open", [url]];
+    return new Promise((resolve) => {
+      execFile(command as string, args as string[], (error) => resolve(!error));
+    });
   }
 }
 

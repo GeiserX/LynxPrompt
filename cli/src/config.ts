@@ -1,5 +1,8 @@
 import Conf from "conf";
 import { chmodSync } from "node:fs";
+import { DEFAULT_API_URL, LEGACY_DEFAULT_API_URL } from "./utils/server-origin.js";
+
+export { DEFAULT_API_URL };
 
 interface User {
   id: string;
@@ -18,14 +21,14 @@ interface ConfigSchema {
   apiUrl: string;
   // Keyed by the server URL, without a trailing slash.
   tokens?: Record<string, StoredLogin>;
+  // Files this user agreed to fill from a blueprint: "<server> <blueprint id> <file>".
+  // Kept here because a project's own files are not proof of the user's consent.
+  approvedFiles?: string[];
   // Single-login keys written by older versions; moved into `tokens` on load.
   token?: string;
   tokenApiUrl?: string;
   user?: User;
 }
-
-export const DEFAULT_API_URL = "https://lynxprompt.com";
-const LEGACY_DEFAULT_API_URL = "https://lynxprompt.geiser.cloud";
 
 const config = new Conf<ConfigSchema>({
   projectName: "lynxprompt",
@@ -181,6 +184,20 @@ export function clearToken(): void {
   const logins = getLogins();
   delete logins[normalizeUrl(getApiUrl())];
   setLogins(logins);
+}
+
+function approvalKey(blueprintId: string, file: string): string {
+  return `${normalizeUrl(getApiUrl())} ${blueprintId} ${file}`;
+}
+
+/** Whether the user already let this blueprint write this file (an absolute path). */
+export function isFileApproved(blueprintId: string, file: string): boolean {
+  return (config.get("approvedFiles") ?? []).includes(approvalKey(blueprintId, file));
+}
+
+export function approveFile(blueprintId: string, file: string): void {
+  if (isFileApproved(blueprintId, file)) return;
+  config.set("approvedFiles", [...(config.get("approvedFiles") ?? []), approvalKey(blueprintId, file)]);
 }
 
 export function getApiUrl(): string {

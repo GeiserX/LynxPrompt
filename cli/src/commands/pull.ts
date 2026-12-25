@@ -3,7 +3,7 @@ import { createSpinner } from "../utils/spinner.js";
 import prompts from "prompts";
 import { api, ApiRequestError, Blueprint } from "../api.js";
 import { safeText } from "../utils/terminal.js";
-import { isAuthenticated } from "../config.js";
+import { approveFile, isAuthenticated } from "../config.js";
 import { writeFile, mkdir, readFile } from "fs/promises";
 import { dirname, resolve } from "path";
 import { existsSync } from "fs";
@@ -13,13 +13,15 @@ import {
   toTrackedPath,
   type BlueprintSource,
 } from "../utils/blueprint-tracker.js";
-import { blueprintContentOf, blueprintFilename, fileTextFor, mcpPart, rulesWritePath, safePath, withFinalNewline, writeAssetCopies } from "../utils/blueprint-files.js";
+import { blueprintContentOf, blueprintFilename, fileTextFor, mcpPart, resolveInRoot, rulesWritePath, withFinalNewline, writeAssetCopies } from "../utils/blueprint-files.js";
+import { mayWriteCommands, warnHiddenUnicode } from "../utils/write-consent.js";
 import { parseVariablesString } from "../utils/generator.js";
 import { fillBlueprintVariables } from "../utils/variables.js";
 
 interface PullOptions {
   output: string;
   yes?: boolean;
+  allowCommands?: boolean; // Write files that can run commands without asking
   preview?: boolean;
   track?: boolean; // Track the blueprint for future syncs (default: true)
   vars?: string; // Fill [[VARIABLES]]: "VAR1=value1,VAR2=value2"
@@ -181,15 +183,15 @@ async function pullHierarchy(
 
     for (const bp of blueprints) {
       // Determine output path - use repository_path if available
-      const filename = rulesWritePath(resolve(options.output), blueprintFilename(bp));
-      let outputPath: string;
-      try {
-        outputPath = safePath(resolve(options.output), filename);
-      } catch {
-        console.log(chalk.red(`  ✗ Skipped (invalid path): ${filename}`));
+      const requested = rulesWritePath(resolve(options.output), blueprintFilename(bp));
+      const target = resolveInRoot(resolve(options.output), requested);
+      if (!target) {
+        console.log(chalk.red(`  ✗ Skipped (path not allowed): ${safeText(requested)}`));
+        process.exitCode = 1;
         skipped++;
         continue;
       }
+      const { file: filename, path: outputPath } = target;
 
       // Check if file exists
       if (existsSync(outputPath) && !options.yes) {
@@ -216,6 +218,17 @@ async function pullHierarchy(
         continue;
       }
 
+      const written = contentToWrite(blueprint.content, options, filename);
+      const existing = existsSync(outputPath) ? await readFile(outputPath, "utf-8") : null;
+      const fileText = fileTextFor(filename, existing, written);
+      warnHiddenUnicode(filename, written);
+      if (existing !== withFinalNewline(fileText) && !(await mayWriteCommands(target, fileText, options.allowCommands))) {
+        console.log(chalk.gray(`  ⏭ Skipped: ${filename}`));
+        if (!process.stdin.isTTY) process.exitCode = 1;
+        skipped++;
+        continue;
+      }
+
       // Create directory if needed
       const dir = dirname(outputPath);
       if (dir !== "." && dir !== options.output) {
@@ -223,9 +236,6 @@ async function pullHierarchy(
       }
 
       // Write the file (a settings file keeps its other settings)
-      const written = contentToWrite(blueprint.content, options, filename);
-      const existing = existsSync(outputPath) ? await readFile(outputPath, "utf-8") : null;
-      const fileText = fileTextFor(filename, existing, written);
       await writeFile(outputPath, withFinalNewline(fileText), "utf-8");
       await writeCopies(options, filename, written, existing, "    ");
 
@@ -245,6 +255,7 @@ async function pullHierarchy(
           localContent: blueprintContentOf(filename, fileText) ?? written,
           variables: pulledVariables(options, written, blueprint.content),
         });
+        approveFile(blueprint.id, target.realPath);
       }
 
       console.log(chalk.green(`  ✓ ${filename}`));
@@ -321,7 +332,7 @@ async function pullBlueprint(
       console.log();
       
       // Show first 50 lines with syntax highlighting hints
-      const lines = blueprint.content.split("\n");
+      const lines = safeText(blueprint.content).split("\n");
       const previewLines = lines.slice(0, 50);
       
       for (const line of previewLines) {
@@ -351,14 +362,13 @@ async function pullBlueprint(
     }
 
     // Determine output filename - use repository_path if available for hierarchy blueprints
-    const filename = rulesWritePath(resolve(options.output), blueprintFilename(blueprint));
-    let outputPath: string;
-    try {
-      outputPath = safePath(resolve(options.output), filename);
-    } catch {
-      console.error(chalk.red(`✗ Invalid file path: ${filename}`));
-      process.exit(1);
+    const requested = rulesWritePath(resolve(options.output), blueprintFilename(blueprint));
+    const target = resolveInRoot(resolve(options.output), requested);
+    if (!target) {
+      console.error(chalk.red(`✗ File path not allowed: ${safeText(requested)}`));
+      return process.exit(1);
     }
+    const { file: filename, path: outputPath } = target;
 
     // Check if file exists and show diff preview
     let localContent: string | null = null;
@@ -459,6 +469,15 @@ async function pullBlueprint(
       }
     }
 
+    const written = contentToWrite(blueprint.content, options, filename);
+    const fileText = fileTextFor(filename, localContent, written);
+    warnHiddenUnicode(filename, written);
+    if (localContent !== withFinalNewline(fileText) && !(await mayWriteCommands(target, fileText, options.allowCommands))) {
+      console.log(chalk.gray("Cancelled."));
+      if (!process.stdin.isTTY) process.exitCode = 1;
+      return;
+    }
+
     // Create directory if needed
     const dir = dirname(outputPath);
     if (dir !== ".") {
@@ -466,8 +485,6 @@ async function pullBlueprint(
     }
 
     // Write the file (a settings file keeps its other settings)
-    const written = contentToWrite(blueprint.content, options, filename);
-    const fileText = fileTextFor(filename, localContent, written);
     await writeFile(outputPath, withFinalNewline(fileText), "utf-8");
     await writeCopies(options, filename, written, localContent, "   ");
 
@@ -484,6 +501,7 @@ async function pullBlueprint(
         localContent: blueprintContentOf(filename, fileText) ?? written,
         variables: pulledVariables(options, written, blueprint.content),
       });
+      approveFile(blueprint.id, target.realPath);
     }
 
     console.log(chalk.green(`✅ Downloaded: ${chalk.bold(outputPath)}`));

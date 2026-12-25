@@ -140,6 +140,12 @@ A file pulled with `--vars` stays tracked: `lynxp sync` refills cloud updates
 with the same values, and `lynxp push` refuses to send your values over the
 blueprint's variables unless you pass `--force`.
 
+Pull writes only inside the output folder, and never into a `.git` folder or
+`.github/workflows`. A file that can run commands (an MCP config, a tool's settings file, or
+a skill, command or subagent that sets hooks) is named and written only after you say yes.
+`--yes` does not cover that question: in a script, pass `--allow-commands`. Pull also warns
+about hidden Unicode characters in the content.
+
 ### Link / Unlink
 
 Connect local files to cloud blueprints:
@@ -185,6 +191,11 @@ you last pulled or pushed:
 - both changed: the cloud version is written to `<file>.remote` and your file is left alone.
   Merge what you need into the file, delete `<file>.remote`, and run `lynxp sync` again.
   Until then sync and push leave that file alone.
+
+The first time a blueprint you do not own would replace a file, sync asks, because
+`.lynxprompt/blueprints.yml` comes with the repository. It does not ask for a file you pulled
+that blueprint into yourself. Without a terminal, pass `--yes`. Updates to a file that can run
+commands need a yes or `--allow-commands`, as in `lynxp pull`.
 
 Sync exits with code 1 when a file has a conflict or could not be synced.
 

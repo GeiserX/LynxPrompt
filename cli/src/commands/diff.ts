@@ -220,7 +220,7 @@ async function diffWithBlueprintId(cwd: string, blueprintId: string): Promise<vo
     }
 
     if (localContent === null) {
-      console.log(chalk.yellow(`⚠ ${localPath} not found.`));
+      console.log(chalk.yellow(`⚠ ${safeText(localPath)} not found.`));
       console.log(chalk.gray(`Run 'lynxp pull ${blueprintId}' to download the blueprint.`));
       return;
     }

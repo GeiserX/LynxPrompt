@@ -601,7 +601,8 @@ Arguments:
 
 Options:
   -o, --output <dir>    Output directory (default: current)
-  -y, --yes             Skip confirmation prompts
+  -y, --yes             Overwrite existing files without prompting
+  --allow-commands      Write files that can run commands without asking
   --preview             Preview content without downloading
   --no-track            Don't track for future syncs
   --vars <values>       Fill [[VARIABLES]]: VAR1=value1,VAR2=value2`}</code>
@@ -633,6 +634,15 @@ $ lynxp pull bp_abc123 --vars PROJECT_NAME=acme,TEAM=Platform`}</code>
             </pre>
           </div>
         </div>
+
+        <p className="text-sm text-muted-foreground">
+          Pull writes only inside the output folder, and never into a{" "}
+          <code className="rounded bg-muted px-1">.git</code> folder or{" "}
+          <code className="rounded bg-muted px-1">.github/workflows</code>. A file that can run
+          commands (an MCP config, a tool&apos;s settings file, or a skill, command or subagent that
+          sets hooks) is named and written only after you say yes. In a script, pass{" "}
+          <code className="rounded bg-muted px-1">--allow-commands</code>.
+        </p>
 
         <div className="rounded-lg border bg-card p-4">
           <h4 className="font-semibold text-sm mb-2">Blueprint Types</h4>
@@ -798,7 +808,9 @@ $ lynxp diff bp_newid123`}</code>
           <pre className="text-sm text-zinc-100">
             <code>{`lynxp sync               # Sync all tracked files
 lynxp sync <file>        # Sync one tracked file
-lynxp sync --dry-run     # Show what would happen, change nothing`}</code>
+lynxp sync --dry-run     # Show what would happen, change nothing
+lynxp sync --yes         # Take updates from blueprints you do not own without asking
+lynxp sync --allow-commands  # Update files that can run commands without asking`}</code>
           </pre>
         </div>
 
@@ -825,6 +837,7 @@ lynxp sync --dry-run     # Show what would happen, change nothing`}</code>
             <li>Marketplace blueprints are read-only: local edits stay local and are never pushed.</li>
             <li>A file pulled with <code className="rounded bg-muted px-1">--vars</code> gets cloud updates filled with the same values, and is not pushed back.</li>
             <li>While <code className="rounded bg-muted px-1">&lt;file&gt;.remote</code> exists, sync and push leave that file alone.</li>
+            <li>The first time a blueprint you do not own would replace a file, sync asks, unless you pulled it into that file yourself.</li>
             <li>Exits with code 1 when a file has a conflict or could not be synced.</li>
           </ul>
         </div>

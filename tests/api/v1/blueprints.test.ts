@@ -443,6 +443,16 @@ describe("PUT /api/v1/blueprints/[id]", () => {
   });
 });
 
+describe("v1 repository path", () => {
+  it("stores / separators and drops a path that leaves the repository", async () => {
+    await create({ repository_path: "packages\\core\\AGENTS.md" });
+    expect(created().repositoryPath).toBe("packages/core/AGENTS.md");
+    db.userTemplate.create.mockClear();
+    await create({ repository_path: "a\\..\\..\\AGENTS.md" });
+    expect(created().repositoryPath).toBeNull();
+  });
+});
+
 describe("v1 skill names", () => {
   it("refuses a skill whose name is not its folder", async () => {
     const res = await create({

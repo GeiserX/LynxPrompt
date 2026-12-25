@@ -85,6 +85,8 @@ interface CliConfig {
   getUser(): User | undefined;
   setUser(user: User): void;
   isAuthenticated(): boolean;
+  isFileApproved(blueprintId: string, file: string): boolean;
+  approveFile(blueprintId: string, file: string): void;
 }
 
 async function loadConfig(): Promise<CliConfig> {
@@ -123,6 +125,16 @@ describe("CLI config", () => {
       expect(statSync(state.path).mode & 0o777).toBe(0o600);
     }
   );
+
+  it("remembers an approved file per server, blueprint and path", async () => {
+    const config = await loadConfig();
+    config.approveFile("bp_1", "/p/AGENTS.md");
+    expect(config.isFileApproved("bp_1", "/p/AGENTS.md")).toBe(true);
+    expect(config.isFileApproved("bp_2", "/p/AGENTS.md")).toBe(false);
+    expect(config.isFileApproved("bp_1", "/p/CLAUDE.md")).toBe(false);
+    config.setApiUrl("https://other.example.com");
+    expect(config.isFileApproved("bp_1", "/p/AGENTS.md")).toBe(false);
+  });
 
   it("stops sending the token after set-url points at another server", async () => {
     const config = await loadConfig();
