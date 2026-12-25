@@ -1,0 +1,83 @@
+import spec from "../../../spec/findings.json";
+import { asText, readFrontmatter, type Kind } from "./kinds";
+import { byBytes, type FileContent } from "./paths";
+
+// The facts that a review shows, as spec/findings.json defines them. A fact is
+// no verdict, and the text that matched is never repeated. Pages run this in the
+// browser too, before an upload.
+
+export type Finding = { path: string; line: number | null; fact: string };
+export type Review = {
+  itemId: string | null;
+  version: number | null;
+  files: { path: string; size: number; executable: boolean }[];
+  findings: Finding[];
+};
+
+const HIDDEN = new RegExp(spec.hiddenInText, "u");
+const SHELL = new RegExp(spec.shellLine);
+const SECRETS = spec.secretPatterns.map((pattern) => new RegExp(pattern));
+const SECRET_NAMES = spec.secretNames.map((pattern) => new RegExp(pattern));
+const NO_SECRET_NAMES = new RegExp(spec.noSecretNames);
+const HEAD = new RegExp(spec.frontmatterStart);
+const LINES = /\r\n|\r|\n/;
+/** The lines that a finding counts. */
+export const linesOf = (text: string): string[] => text.split(LINES);
+
+/** Whether a line of the text looks like a password or a key. */
+export const holdsSecret = (text: string): boolean => linesOf(text).some((line) => SECRETS.some((secret) => secret.test(line)));
+
+const has = (value: unknown, key: string) => typeof value === "object" && value !== null && Object.hasOwn(value, key);
+
+function runsServer(kind: Kind, text: string): boolean {
+  if (kind !== "mcp") return false;
+  try {
+    return Object.values(JSON.parse(text).mcpServers as object).some((server) => has(server, "command"));
+  } catch {
+    // Another program may read more in it
+    return true;
+  }
+}
+
+/** The frontmatter of a Markdown file. `unclear` when another program may see another one in it than this reader does. */
+function headOf(text: string): { value: unknown; unclear: boolean } {
+  if (!HEAD.test(text)) return { value: null, unclear: false };
+  const head = readFrontmatter(text);
+  const end = text.split("\n").findIndex((line, i) => i > 0 && line.trimEnd() === "---");
+  const lone = /\r(?!\n)/.test(text.split("\n").slice(0, end + 1).join("\n"));
+  return { value: head?.value, unclear: !head || lone || has(head.value, "<<") };
+}
+
+function findingsOf(kind: Kind, { path, data, executable }: FileContent): Finding[] {
+  const out: Finding[] = [];
+  const add = (fact: string, found: boolean, line: number | null = null) => {
+    if (found) out.push({ path, line, fact });
+  };
+  const text = asText(data);
+  add("binary", text === null);
+  add("executable", executable);
+  const name = path.toLowerCase();
+  const { value: head, unclear } = headOf(text !== null && name.endsWith(".md") ? text : "");
+  add("hook", has(head, "hooks"));
+  add("mcp_command", has(head, "mcpServers") || has(head, "mcp-servers") || (text !== null && runsServer(kind, text)));
+  add("unclear_frontmatter", unclear);
+  add("secret_file_name", SECRET_NAMES.some((secret) => secret.test(name)) && !NO_SECRET_NAMES.test(name));
+  add("script", spec.scriptEndings.some((ending) => name.endsWith(ending)) || (text?.startsWith("#!") ?? false));
+  const ends = text?.match(new RegExp(LINES, "g")) ?? [];
+  if (text !== null) linesOf(text).forEach((line, i) => {
+    add("hidden_character", HIDDEN.test(line) || ends[i] === "\r", i + 1);
+    add("secret_like_text", SECRETS.some((secret) => secret.test(line)), i + 1);
+    add("shell_line", SHELL.test(line), i + 1);
+  });
+  return out;
+}
+
+/** The whole version that would become public. Whole-file facts come first per file, then line by line, both by name. */
+export function reviewOf(kind: Kind, files: FileContent[], from: { itemId: string | null; version: number | null }): Review {
+  const sorted = [...files].sort((a, b) => byBytes(a.path, b.path));
+  return {
+    ...from,
+    files: sorted.map(({ path, data, executable }) => ({ path, size: data.length, executable })),
+    findings: sorted.flatMap((file) => findingsOf(kind, file)),
+  };
+}

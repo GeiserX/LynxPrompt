@@ -12,7 +12,7 @@ import { count } from "@/lib/format";
 import { visible } from "@/lib/hidden";
 import { KIND, KINDS, starter, type Kind } from "@/lib/kinds";
 import type { CollectionDetail, CollectionSummary, ItemDetail, Listed } from "@/lib/types";
-import { reviewOf } from "@/server/findings";
+import { reviewOf } from "../../packages/core/src/findings";
 import { Command, Confirm, Waiting, usePatience, useStarted } from "./controls";
 import { DropZone } from "./drop-zone";
 import { Fold, Lines } from "./lines";

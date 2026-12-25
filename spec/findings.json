@@ -4,11 +4,13 @@
     "script": "The name ends in one of `scriptEndings`, in any case, or the file starts with `#!`. Whole file.",
     "executable": "The execute bit is set. Whole file.",
     "binary": "The file is not UTF-8 text, or it holds a NUL character. Whole file. No other fact is looked for in its content.",
-    "hook": "The YAML frontmatter of a `.md` file has `hooks` as a top-level key. Whole file.",
-    "mcp_command": "A server under `mcpServers` in an `mcp` file has a `command`, or the frontmatter of a `.md` file has `mcpServers` or `mcp-servers` as a top-level key. Whole file.",
-    "shell_line": "The line holds an exclamation mark directly before a backtick or an opening brace, or opens a code fence that has an exclamation mark directly after it.",
-    "hidden_character": "The line holds a match of `hiddenInText`: a character that nobody sees, a blank that is no space, or a carriage return that ends no line. Joined emoji and accents are not hidden.",
-    "secret_like_text": "The line matches one of `secretPatterns`."
+    "hook": "The YAML frontmatter of a Markdown file has `hooks` as a top-level key. Whole file. A Markdown file is one whose name ends in `.md`, in any case.",
+    "mcp_command": "A server under `mcpServers` in an `mcp` file has a `command`, or the `mcp` file is no JSON that has servers there, or the frontmatter of a Markdown file has `mcpServers` or `mcp-servers` as a top-level key. Whole file.",
+    "unclear_frontmatter": "A Markdown file starts like a frontmatter, and nobody can say for sure what it sets: other programs may find hooks or servers in it. It starts so when `frontmatterStart` matches. It is unclear when it breaks `frontmatter` of kinds.json, holds a CR without an LF after it, or has `<<` as a top-level key. Whole file.",
+    "shell_line": "The line holds an exclamation mark directly before a backtick or an opening brace, or opens a code fence that has an exclamation mark directly after it. For every fact about a line, a line ends in LF, CRLF or CR.",
+    "hidden_character": "A match of `hiddenInText` starts in the line, its end included: a character that nobody sees, a blank that is no space, or a CR without an LF after it. Joined emoji and accents are not hidden.",
+    "secret_like_text": "The line matches one of `secretPatterns`.",
+    "secret_file_name": "The path in lower case matches one of `secretNames` and not `noSecretNames`: such files mostly hold passwords or keys. Whole file. A client asks before it sends one."
   },
   "scriptEndings": [
     ".sh",
@@ -38,6 +40,16 @@
   ],
   "hiddenInText": "[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b\\u200c\\u200e\\u200f\\u2028-\\u202e\\u2060-\\u206f\\u2800\\u3164\\ufe00-\\ufe0d\\ufeff\\uffa0\\ufff0-\\ufffb\\u{1bca0}-\\u{1bca3}\\u{1d173}-\\u{1d17a}\\u{e0000}-\\u{e0fff}]|\\r(?!\\n)|(?<=[\\u0000-\\u007e])\\u200d|(?<=[\\ufe00-\\ufe0f])[\\ufe0e\\ufe0f]",
   "shellLine": "![`{]|^\\s*(`{3,}|~{3,})!",
+  "frontmatterStart": "^[\\s\\ufeff]*---(?!-)",
+  "secretNames": [
+    "(^|/)\\.env(\\.[^/]*)?$",
+    "\\.(pem|key|p12|pfx|ppk|jks|keystore)$",
+    "(^|/)id_(rsa|dsa|ecdsa|ed25519)(_sk)?$",
+    "(^|/)[._](npmrc|pypirc|netrc|pgpass|git-credentials|htpasswd)$",
+    "(^|/)\\.aws/credentials$",
+    "(^|/)\\.docker/config\\.json$"
+  ],
+  "noSecretNames": "\\.(example|sample|template|dist)$",
   "secretPatterns": [
     "-----BEGIN [A-Z ]*PRIVATE KEY-----",
     "\\b(gh[opsu]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{40,})",
@@ -197,6 +209,115 @@
       ]
     },
     { "kind": "instructions", "files": [{ "path": "a.md", "text": "---\nplain\n---\n" }], "findings": [] },
+    { "kind": "instructions", "files": [{ "path": "a.md", "text": "---\n---\nAn empty one.\n" }], "findings": [] },
+    { "kind": "instructions", "files": [{ "path": "a.md", "text": "-----\nA line, and no frontmatter.\n" }], "findings": [] },
+    { "kind": "skill", "files": [{ "path": "notes.txt", "text": "--- \nhooks: x\n---\n" }], "findings": [] },
+    {
+      "kind": "agent",
+      "why": "A space after the first line.",
+      "files": [{ "path": "a.md", "text": "--- \nname: a\nhooks:\n  Stop: []\n---\n" }],
+      "findings": [{ "path": "a.md", "line": null, "fact": "unclear_frontmatter" }]
+    },
+    {
+      "kind": "agent",
+      "why": "An alias.",
+      "files": [{ "path": "a.md", "text": "---\na: &x 1\nb: *x\nhooks:\n  Stop: []\n---\n" }],
+      "findings": [{ "path": "a.md", "line": null, "fact": "unclear_frontmatter" }]
+    },
+    {
+      "kind": "agent",
+      "why": "A key that stands twice.",
+      "files": [{ "path": "a.md", "text": "---\nx: 1\nx: 2\nmcpServers: {}\n---\n" }],
+      "findings": [{ "path": "a.md", "line": null, "fact": "unclear_frontmatter" }]
+    },
+    {
+      "kind": "agent",
+      "why": "A byte order mark.",
+      "files": [{ "path": "a.md", "text": "\ufeff---\nname: a\nhooks:\n  Stop: []\n---\n" }],
+      "findings": [{ "path": "a.md", "line": null, "fact": "unclear_frontmatter" }, { "path": "a.md", "line": 1, "fact": "hidden_character" }]
+    },
+    {
+      "kind": "agent",
+      "why": "An empty line before it.",
+      "files": [{ "path": "a.md", "text": "\n---\nhooks: {}\n---\n" }],
+      "findings": [{ "path": "a.md", "line": null, "fact": "unclear_frontmatter" }]
+    },
+    {
+      "kind": "agent",
+      "why": "No line that ends it.",
+      "files": [{ "path": "a.md", "text": "---\nhooks: {}\n" }],
+      "findings": [{ "path": "a.md", "line": null, "fact": "unclear_frontmatter" }]
+    },
+    {
+      "kind": "agent",
+      "why": "The name of a language after the first line.",
+      "files": [{ "path": "a.md", "text": "---json\n{\"hooks\": {}}\n---\n" }],
+      "findings": [{ "path": "a.md", "line": null, "fact": "unclear_frontmatter" }]
+    },
+    {
+      "kind": "agent",
+      "why": "Some programs merge what stands under this key.",
+      "files": [{ "path": "a.md", "text": "---\nname: a\n<<: { hooks: {} }\n---\n" }],
+      "findings": [{ "path": "a.md", "line": null, "fact": "unclear_frontmatter" }]
+    },
+    {
+      "kind": "agent",
+      "why": "Lines that end in CR only.",
+      "files": [{ "path": "a.md", "text": "---\rhooks: {}\r---\r" }],
+      "findings": [{ "path": "a.md", "line": null, "fact": "unclear_frontmatter" }, { "path": "a.md", "line": 1, "fact": "hidden_character" }, { "path": "a.md", "line": 2, "fact": "hidden_character" }, { "path": "a.md", "line": 3, "fact": "hidden_character" }]
+    },
+    {
+      "kind": "agent",
+      "why": "One line end that is a CR only.",
+      "files": [{ "path": "a.md", "text": "---\nname: a # b\rhooks: {}\n---\n" }],
+      "findings": [{ "path": "a.md", "line": null, "fact": "unclear_frontmatter" }, { "path": "a.md", "line": 2, "fact": "hidden_character" }]
+    },
+    {
+      "kind": "skill",
+      "why": "The end of the name in capitals.",
+      "files": [{ "path": "EXTRA.MD", "text": "---\nname: a\nhooks:\n  Stop: []\nmcpServers: {}\n---\n" }],
+      "findings": [{ "path": "EXTRA.MD", "line": null, "fact": "hook" }, { "path": "EXTRA.MD", "line": null, "fact": "mcp_command" }]
+    },
+    {
+      "kind": "instructions",
+      "why": "A line that ends in CR only.",
+      "files": [{ "path": "a.md", "text": "ok\r```!\ndate\n```\n" }],
+      "findings": [{ "path": "a.md", "line": 1, "fact": "hidden_character" }, { "path": "a.md", "line": 2, "fact": "shell_line" }]
+    },
+    {
+      "kind": "mcp",
+      "why": "A version of 4.x or of another server. New ones are refused by the kind rules.",
+      "files": [{ "path": "mcp.json", "text": "{ // a comment\n \"mcpServers\": {} }" }],
+      "findings": [{ "path": "mcp.json", "line": null, "fact": "mcp_command" }]
+    },
+    {
+      "kind": "skill",
+      "files": [
+        { "path": ".env", "text": "A=1\n" },
+        { "path": "certs/Server.PEM", "text": "x\n" },
+        { "path": "conf/.env.local", "text": "A=1\n" },
+        { "path": "conf/.npmrc", "text": "x\n" },
+        { "path": "id_ed25519", "text": "x\n" }
+      ],
+      "findings": [
+        { "path": ".env", "line": null, "fact": "secret_file_name" },
+        { "path": "certs/Server.PEM", "line": null, "fact": "secret_file_name" },
+        { "path": "conf/.env.local", "line": null, "fact": "secret_file_name" },
+        { "path": "conf/.npmrc", "line": null, "fact": "secret_file_name" },
+        { "path": "id_ed25519", "line": null, "fact": "secret_file_name" }
+      ]
+    },
+    {
+      "kind": "skill",
+      "files": [
+        { "path": ".env.example", "text": "A=\n" },
+        { "path": ".envrc.md", "text": "x\n" },
+        { "path": "environment.md", "text": "x\n" },
+        { "path": "id_rsa.pub", "text": "x\n" },
+        { "path": "keys.md", "text": "x\n" }
+      ],
+      "findings": []
+    },
     { "kind": "mcp", "files": [{ "path": "mcp.json", "text": "{\"mcpServers\":{\"docs\":null}}" }], "findings": [] }
   ]
 }

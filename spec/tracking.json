@@ -107,7 +107,7 @@
       "unconfirmed": "Optional, true on a link from 4.x until the person has agreed to the first write"
     },
     "states": {
-      "about": "`local` compares the SHA-256 of each file on disk with `files.local`, or with `sha256` when there is none, and its owner execute bit with `executable`. On Windows the execute bit is not compared, and push sends the recorded value. `server` compares the version number in the item list with `version`.",
+      "about": "`local` compares the SHA-256 of each file on disk with `files.local`, or with `sha256` when there is none, and its owner execute bit with `executable`. On Windows the execute bit is not compared, and push sends the recorded value. `server` compares the version number in the item list with `version`. `older` is a number below `version`: the server went back to an older state, or somebody changed the tracking file.",
       "rows": [
         { "local": "unchanged", "server": "same", "pull": "nothing", "push": "nothing" },
         { "local": "unchanged", "server": "newer", "pull": "write the new version", "push": "nothing" },
@@ -155,13 +155,14 @@
             "push": "refuse and name the files"
           }
         },
-        { "local": "any", "server": "gone", "pull": "nothing, and say so", "push": "refuse, and say so" }
+        { "local": "any", "server": "gone", "pull": "nothing, and say so", "push": "refuse, and say so" },
+        { "local": "any", "server": "older", "pull": "refuse, and say how to go on", "push": "refuse, and say how to go on" }
       ],
       "missing": "`missing` means that no file of the item is left. When some files are left, the item is `changed`, and push lists the missing ones and asks before it names them in `deleted`.",
       "copies": "Every target of an item is compared by itself. `copies differ` means that two of them do not hold the same files, bytes and execute bits."
     },
     "updates": {
-      "about": "What a pull does with single files. `tracked` are the files of the version on this machine, `disk` what lies there now, `next` the files of the new version. Files are compared as `v5.states` says, with `local` and the execute bit. `remove` happens only after the person agrees, and only for a tracked file that is unchanged. Anything in `refuse` stops the pull before the first write.",
+      "about": "What a pull does with single files. `tracked` are the files of the version on this machine, `disk` what lies there now, `next` the files of the new version. Files are compared as `v5.states` says, with `local` and the execute bit. `remove` happens only after the person agrees, and only for a tracked file that is unchanged. Anything in `refuse` stops the pull before the first write. On a disk where capitals make no difference, `path` in `disk` is the name that the disk has, and `also` holds the other names of the same file. A new name in `write` that differs only in capitals takes the place of the old one, in one step, and the old name in `remove` needs no yes.",
       "cases": [
         {
           "name": "a file is gone from the new version",
@@ -297,6 +298,71 @@
             { "path": "AGENTS.md", "sha256": "2e7d2c03a9507ae265ecf5b5356885a53393a2029d241394997265a1a25aefc6" }
           ],
           "expect": { "write": ["AGENTS.md"], "remove": [], "refuse": [] }
+        },
+        {
+          "name": "a file gets other capitals, on a disk where they make no difference",
+          "tracked": [
+            { "path": "log.txt", "sha256": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d" }
+          ],
+          "disk": [
+            { "path": "log.txt", "sha256": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d", "also": ["Log.txt"] }
+          ],
+          "next": [
+            { "path": "Log.txt", "sha256": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d" }
+          ],
+          "expect": { "write": ["Log.txt"], "remove": [], "refuse": [] }
+        },
+        {
+          "name": "a file gets other capitals and was changed here, on such a disk",
+          "tracked": [
+            { "path": "log.txt", "sha256": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d" }
+          ],
+          "disk": [
+            { "path": "log.txt", "sha256": "3fd30542fe3f61b14bd4a4b2dc0b6fb30fa6f63ebce52dd1778aaa8c4dc02cff", "also": ["Log.txt"] }
+          ],
+          "next": [
+            { "path": "Log.txt", "sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb" }
+          ],
+          "expect": { "write": [], "remove": [], "refuse": ["Log.txt"] }
+        },
+        {
+          "name": "a file gets other capitals and another text, on such a disk",
+          "tracked": [
+            { "path": "log.txt", "sha256": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d" }
+          ],
+          "disk": [
+            { "path": "log.txt", "sha256": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d", "also": ["Log.txt"] }
+          ],
+          "next": [
+            { "path": "Log.txt", "sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb" }
+          ],
+          "expect": { "write": ["Log.txt"], "remove": [], "refuse": [] }
+        },
+        {
+          "name": "a file gets other capitals, on a disk where they are two files",
+          "tracked": [
+            { "path": "log.txt", "sha256": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d" }
+          ],
+          "disk": [
+            { "path": "log.txt", "sha256": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d" }
+          ],
+          "next": [
+            { "path": "Log.txt", "sha256": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d" }
+          ],
+          "expect": { "write": ["Log.txt"], "remove": ["log.txt"], "refuse": [] }
+        },
+        {
+          "name": "a file becomes a folder",
+          "tracked": [
+            { "path": "notes", "sha256": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d" }
+          ],
+          "disk": [
+            { "path": "notes", "sha256": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d" }
+          ],
+          "next": [
+            { "path": "notes/a", "sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb" }
+          ],
+          "expect": { "write": ["notes/a"], "remove": ["notes"], "refuse": [] }
         }
       ]
     }

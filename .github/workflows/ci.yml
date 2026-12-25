@@ -83,7 +83,8 @@ jobs:
           DATABASE_URL_SUPPORT: "postgresql://mock:mock@localhost:5432/mock"
 
       - name: Run tests
-        run: npm test -- --coverage
+        # tests/client needs the built CLI. cli-tests.yml runs it on three systems.
+        run: npm test -- --coverage --exclude 'tests/client/**'
         env:
           MIGRATE_TEST_DATABASE_URL: "postgresql://postgres:postgres@localhost:5432/postgres"
 

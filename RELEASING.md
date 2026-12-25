@@ -103,14 +103,13 @@ Revert the faulty commit in a pull request and merge it; the release that follow
 |--------|---------|
 | `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN` | Image publish, the development deploy and the Docker Hub description |
 | `GITEA_USERNAME`, `GITEA_TOKEN` | The development deploy (GitOps repo) |
-| `LYNXPROMPT_DEV_TOKEN` | CLI tests against the development instance (only while the `DEV_URL` variable is set) |
 | `HOMEBREW_TAP_TOKEN`, `CHOCOLATEY_API_KEY`, `SNAPCRAFT_STORE_CREDENTIALS`, `AUR_SSH_PRIVATE_KEY` | CLI package channels (the Snap and AUR jobs print how to create theirs when it is missing) |
 | `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` | Signing and notarizing the macOS CLI binaries |
 
 ### GitHub Environments
 
 - **production**: lynxprompt.com, used by the "Verify Production Deployment" workflow (no approval rule)
-- **development**: the server the `DEV_URL` repository variable names, deployed on every push to `develop`. There is none today: with `DEV_URL` unset, the development deploy, the integration smoke tests and the authenticated CLI tests are skipped
+- **development**: the server the `DEV_URL` repository variable names, deployed on every push to `develop`. There is none today: with `DEV_URL` unset, the development deploy and the integration smoke tests are skipped
 
 ## Pre-Release Checklist
 

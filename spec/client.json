@@ -17,6 +17,9 @@
       { "address": "http://10.0.0.5", "expect": "ask" },
       { "address": "http://100.64.0.7", "expect": "ask" },
       { "address": "http://[fd00::5]", "expect": "ask" },
+      { "address": "http://[fe80::5]", "expect": "ask" },
+      { "address": "http://[fc::1]", "expect": "refused", "why": "Short for 00fc, which is no private range." },
+      { "address": "http://[fe8::1]", "expect": "refused" },
       { "address": "http://server.local", "expect": "ask" },
       { "address": "http://server", "expect": "ask" },
       { "address": "http://lynxprompt.example", "expect": "refused" },
@@ -33,7 +36,7 @@
     ]
   },
   "consent": {
-    "rule": "Before files are written. `mine` comes from the server, `group` is the `what` of the group in `install-paths.json` that takes the path. `change` compares the version to install with the one that this person agreed to on this machine: `first` when there is none, `none` when it is the same, else `newer`. `changes` has the cases. `exact` means that the command names the version and has `--allow-commands`.",
+    "rule": "Before files are written. `mine` comes from the server and counts only with the login of a person, `group` is the `what` of the group in `install-paths.json` that takes the path. `change` compares the version to install with the one that this person agreed to on this machine: `first` when there is none, `none` when it is the same, else `newer`. `changes` has the cases. `exact` means that the command names the version and has `--allow-commands`.",
     "cases": [
       {
         "what": "own skill",
@@ -150,7 +153,7 @@
     ]
   },
   "output": {
-    "rule": "For every text that comes from the server or from a repository. A control character, or a character of `path_hidden_character`, is shown as `\\u{hex}`. A normal space stays. In a CI log `::` becomes `: :` and `##[` becomes `## [`.",
+    "rule": "For every text that comes from the server or from a repository. A control character, or a character of `path_hidden_character`, is shown as `\\u{hex}`. A normal space stays. The secret of a token or a read link, `lp_` or `lpr_` in any case with 16 or more hex digits after it, and no letter before it, is shown with all letters and digits that follow as `lp_…` or `lpr_…`. In a CI log `::` becomes `: :`, and `##` gets a space after it when `[` follows, with or without letters between.",
     "cases": [
       { "text": "tidy notes", "ci": false, "shown": "tidy notes" },
       { "text": "a\u001b[31mb\nc", "ci": false, "shown": "a\\u{1b}[31mb\\u{a}c" },
@@ -158,7 +161,14 @@
       { "text": "::error::x", "ci": true, "shown": ": :error: :x" },
       { "text": "::error::x", "ci": false, "shown": "::error::x" },
       { "text": "a ##[group]b", "ci": true, "shown": "a ## [group]b" },
-      { "text": ":::set", "ci": true, "shown": ": : :set" }
+      { "text": ":::set", "ci": true, "shown": ": : :set" },
+      { "text": "##vso[task.setvariable]x", "ci": true, "shown": "## vso[task.setvariable]x" },
+      { "text": "## Title [1]", "ci": true, "shown": "## Title [1]" },
+      { "text": "https://lynxprompt.example/share#lpr_0000000000000000000000000000000000000000000000000000000000000000", "ci": false, "shown": "https://lynxprompt.example/share#lpr_…" },
+      { "text": "a LP_000000000000000000000000000000000000000000000000000000000000000, b", "ci": false, "shown": "a LP_…, b" },
+      { "text": "q=%23lpr_0000000000000000000000000000000000000000000000000000000000000000xyz", "ci": false, "shown": "q=%23lpr_…" },
+      { "text": "help_0123456789abcdef0", "ci": false, "shown": "help_0123456789abcdef0" },
+      { "text": "lpr_…", "ci": false, "shown": "lpr_…" }
     ]
   },
   "ids": {

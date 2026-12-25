@@ -11,7 +11,7 @@ import { mainFile } from "@/lib/files";
 import { count } from "@/lib/format";
 import { ApiError } from "@/server/api/errors";
 import { getCollection } from "@/server/collections";
-import { reviewOf } from "@/server/findings";
+import { reviewOf } from "../../../../../packages/core/src/findings";
 import { downloadItem, downloadVersion, getItem, getVersion, listVersions } from "@/server/items";
 import { allCollections } from "@/server/lists";
 import { address, filesIn, one, page, shown, versionIn, visitor, type Query } from "@/server/web";

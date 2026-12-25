@@ -8,7 +8,7 @@ import { mainFile } from "@/lib/files";
 import { ago, count } from "@/lib/format";
 import type { CollectionDetail, ItemSummary, Listed } from "@/lib/types";
 import { makeZip } from "@/lib/zip";
-import { reviewOf } from "@/server/findings";
+import { reviewOf } from "../../packages/core/src/findings";
 import { Command } from "./controls";
 import { FileView } from "./file-view";
 import { Findings } from "./review";

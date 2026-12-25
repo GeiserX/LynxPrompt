@@ -50,7 +50,7 @@ describe("the 4.x files that are still in use", () => {
   });
 
   it("state the CLI's real default URL", () => {
-    const cliDefault = read("cli/src/config.ts").match(/DEFAULT_API_URL = "([^"]+)"/)![1];
+    const cliDefault = read("packages/client/src/server.ts").match(/OFFICIAL = "([^"]+)"/)![1];
     // The mkdocs pages say it as "the hosted instance, `<url>`" or "... at `<url>`".
     const claims = readdirSync(resolve(root, "docs"))
       .filter((name) => name.endsWith(".md"))

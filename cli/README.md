@@ -1,367 +1,164 @@
-# LynxPrompt CLI
+# lynxp
 
-Generate AI IDE configuration files from your terminal.
+`lynxp` keeps the files that steer coding agents on a LynxPrompt server: skills, instructions such as `AGENTS.md`, agents and MCP configurations. It sends them, brings them to other projects and machines, and shows what changed.
 
-<p align="center">
-  <img src="https://raw.githubusercontent.com/GeiserX/LynxPrompt/main/docs/images/demo.gif" alt="LynxPrompt CLI Demo" width="900">
-</p>
-
-## Installation
+It needs Node 22 or newer, or one of the ready-made programs of a [release](https://github.com/GeiserX/LynxPrompt/releases). The package installs nothing else. It sends no usage data and calls no AI service.
 
 ```bash
-# npm (cross-platform)
-npm install -g lynxprompt
-
-# Homebrew (macOS)
-brew install GeiserX/lynxprompt/lynxprompt
-
-# Chocolatey (Windows)
-choco install lynxprompt
-
-# Snap (Linux)
-snap install lynxprompt
-
-# Or use with npx
-npx lynxprompt
+npm install -g lynxprompt                     # macOS, Linux and Windows
+brew install GeiserX/lynxprompt/lynxprompt    # macOS and Linux
+choco install lynxprompt                      # Windows
+sudo snap install lynxprompt                  # Linux, without -g: a snap may not read hidden folders in your home
 ```
 
-The CLI is available as both `lynxprompt` and the short alias `lynxp`.
+`npx lynxprompt <command>` works without installing. `lynxprompt` and `lynxp` are the same program.
 
-## Quick Start
+Version 5 of `lynxp` needs a server of version 5. If you used 4.x before, read [From 4.x](#from-4x).
+
+## Start
 
 ```bash
-# Generate an AI config file (recommended for most users)
-lynxp wizard
-
-# Quick generation with defaults (creates AGENTS.md)
-lynxp wizard -y
-
-# Generate for Cursor specifically
-lynxp wizard -f cursor
-
-# Login to sync with LynxPrompt cloud
-lynxp login
-
-# Download a blueprint from marketplace
-lynxp pull bp_abc123
-
-# Check config status
-lynxp status
+lynxp login                                   # opens the browser
+lynxp push .claude/skills/tidy-notes          # sends a skill
+cd ../other-project
+lynxp pull tidy-notes                         # installs it there
+lynxp status                                  # what differs between here and the server
 ```
+
+`push` and `pull` link the place to the item in `.lynxprompt/items.json`. Commit that file to share the links with your team. It holds no token.
 
 ## Commands
 
-### Wizard (`lynxp wizard`) ⭐ Recommended
+| Command | What it does |
+|---|---|
+| `lynxp login` | Signs in this machine |
+| `lynxp logout` | Ends the login of this machine, on the server first |
+| `lynxp push [<place> ...]` | Saves changed files as a new version, or sends something new |
+| `lynxp pull [<what> ...]` | Brings linked files up to date, or installs something |
+| `lynxp status` | Shows what differs between here and the server |
+| `lynxp diff [<what> ...]` | Compares files here with the current version on the server |
+| `lynxp check [<place> ...]` | Checks files here without the network |
+| `lynxp mcp` | Serves your library to an agent over MCP |
 
-Interactive wizard for generating AI IDE configurations:
+`lynxp <command> --help` shows every option. `push`, `pull`, `status`, `diff` and `check` work in the project around the current folder. With `-g` they work with the files of your own agents in your home folder.
 
-```bash
-# Interactive mode
-lynxp wizard
-
-# Quick mode with defaults (generates AGENTS.md)
-lynxp wizard -y
-
-# Generate for specific format
-lynxp wizard -f cursor        # .cursor/rules/
-lynxp wizard -f agents        # AGENTS.md (universal)
-lynxp wizard -f copilot       # .github/copilot-instructions.md
-
-# Generate for several tools: the rules go in AGENTS.md once. Tools that
-# read it (Cursor, Codex, Devin Desktop, Cline, Junie...) get no file of
-# their own, Copilot gets a full copy
-lynxp wizard -f agents,cursor,copilot
-
-# CLAUDE.md and GEMINI.md import AGENTS.md (@AGENTS.md), and Aider gets
-# a .aider.conf.yml that loads it; --no-pointers writes full copies instead
-lynxp wizard -f claude,gemini-cli,aider
-
-# Non-interactive with all options
-lynxp wizard \
-  --name "my-api" \
-  --description "REST API for user management" \
-  --stack typescript,express \
-  --format cursor \
-  --persona backend \
-  --boundaries conservative \
-  --yes
-```
-
-### Check (`lynxp check`)
-
-Validate AI configuration files for CI/CD pipelines:
+### login
 
 ```bash
-# Interactive validation
-lynxp check
-
-# CI mode (exit code 0=pass, 1=fail)
-lynxp check --ci
-
-# The result as JSON: { valid, files, errors, warnings }
-lynxp check --json
+lynxp login --server https://lynxprompt.example    # a server of your own, kept for later commands
+lynxp login --read-only --days 90
+lynxp login --collection <id>                      # this machine may use one collection only
 ```
 
-Besides empty files, placeholders and secrets, `check` fails on hidden Unicode: zero-width characters, bidi controls and tag characters that an agent reads as instructions but a reviewer cannot see. Each error names the line, column and code point. Emoji joiners, joiners inside Persian or Indic words and a byte order mark at the start of the file are not reported.
+`lynxp` shows a code and opens the page where you confirm it. `--no-browser` only prints the address. The address has to start with `https://`. Plain `http://` works for this computer, and for a private network after you said yes once.
 
-### Status (`lynxp status`)
-
-Show current AI configuration and tracked blueprints:
+### push
 
 ```bash
-lynxp status
+lynxp push                                    # every linked item with changes
+lynxp push AGENTS.md -m "Shorter"             # one item, with a note for the version
+lynxp push .agents/skills/tidy --collection Work
 ```
 
-### Pull (`lynxp pull`)
+A new item is private and goes to your Personal collection, unless you name another one. A place has to be one that an agent reads, such as `AGENTS.md`, `.claude/skills/<name>`, `.cursor/rules/<name>.mdc` or `.mcp.json`.
 
-Download and track a blueprint from the marketplace:
+- When someone saved another version meanwhile, nothing is sent. `lynxp pull` brings the two together.
+- `lynxp` names every file that goes up for the first time.
+- Files that you deleted, and text that looks like a password or key, need a yes. So do file names that mostly stand for one, such as `.env` or `id_ed25519`. `--yes` gives it.
+- When an item lies at several places, the other copies follow. That needs a yes too when it replaces or deletes files there. A file that you changed in another copy is never deleted.
+- When the server has no room for an upload, `lynxp` waits as long as the server says, 90 seconds at most. A command that gives up has saved nothing for that item.
+- A collection that is public takes no push. Save there on the web page, where you see what everyone will be able to read.
+
+### pull
 
 ```bash
-# Download and track
-lynxp pull bp_abc123
-
-# Several blueprints and hierarchies in one go
-lynxp pull bp_abc123 bp_def456 ha_xyz789
-
-# Push local file to cloud
-lynxp push
-
-# Preview content first
-lynxp pull bp_abc123 --preview
-
-# Don't track for future syncs
-lynxp pull bp_abc123 --no-track
-
-# Fill [[VARIABLES]] as you download (others get their [[NAME|default]])
-lynxp pull bp_abc123 --vars PROJECT_NAME=acme,TEAM=Platform
+lynxp pull                                    # everything that is linked here
+lynxp pull tidy-notes                         # an item of yours by its name or id
+lynxp pull Work                               # a whole collection
+lynxp pull https://lynxprompt.example/c/<collection>/<item>   # the address of its page
+lynxp pull 'https://lynxprompt.example/share#lpr_…'   # a read link, in quotes and as the first argument
+lynxp pull tidy --for claude-code             # at the place that this agent reads
+lynxp pull tidy --to .claude/skills/tidy --to .agents/skills/tidy
 ```
 
-A file pulled with `--vars` stays tracked: `lynxp sync` refills cloud updates
-with the same values, and `lynxp push` refuses to send your values over the
-blueprint's variables unless you pass `--force`.
+- An address chooses the server for this one command and is not kept. `lynxp` sends the login that it has for that server, or none. A private item needs `lynxp login --server <address>` first. One command, and one folder, works with one server.
+- Files that you changed are never replaced without your word. `--replace` takes the files of the server. `--keep` keeps yours as a change on top of the version of the server.
+- A file that you changed is never deleted. When the new version no longer has it, `lynxp` stops and names it.
+- When the server has an older version than your link, `lynxp` stops too. Go on with `--keep` or `--replace`.
+- When a skill got another name on the server, `lynxp` asks before it moves the link to the new folder. The old folder stays as it is. To choose the place yourself, use `--to`.
+- Files of someone else can run on your machine. `lynxp` lists them and asks before it writes the first one, and again for every new version. Without a login, every item counts as one of someone else. In a script, name the exact version: `lynxp pull <id>@<version> --allow-commands`.
+- `[[NAME]]` in a text is filled in with `--vars NAME=value`. The values stay on this machine, and such a copy cannot be pushed.
+- `pull` writes everything or nothing. If the disk stops it in the middle, it names the files that are done, and each of them is whole.
+- `--yes` deletes files that the new version no longer has, and moves the link of a skill that got another name. It answers nothing else.
+- Two commands never write in one folder at the same time. The second one waits a moment and then stops with the code `busy`.
 
-### Link / Unlink
+### status, diff and check
 
-Connect local files to cloud blueprints:
+`status` changes nothing. `diff` shows the server with `-` and your files with `+`. `check` finds files that an agent or the server would not take, and text that looks like a password or key. It needs no login and no network, so it fits in a CI job. Without a place it looks at everything that is linked, at the folders of the agents, and at files such as `AGENTS.md` in every folder without a dot. To check a file in another folder with a dot, name it.
 
-```bash
-# Link existing file to blueprint
-lynxp link AGENTS.md bp_abc123
+### mcp
 
-# List all tracked blueprints
-lynxp link --list
+`lynxp mcp` is an MCP server on standard input and output. It offers `search` and `get_item`. With `--write` it also offers `save_item`, which can make private items and new versions, and refuses text and file names that look like a password or key.
 
-# Disconnect from cloud
-lynxp unlink AGENTS.md
+```json
+{ "mcpServers": { "lynxprompt": { "command": "npx", "args": ["-y", "lynxprompt", "mcp"] } } }
 ```
 
-### Diff
+It uses the login of this machine. Without one it finds public items.
 
-Show changes between local and cloud:
+## In scripts
 
-```bash
-# Compare with cloud blueprint
-lynxp diff bp_abc123
+| Exit code | Meaning |
+|---|---|
+| 0 | Done, or nothing to do |
+| 1 | `status` or `check` found differences |
+| 2 | The command failed, or stopped at a question that nobody answered |
 
-# Compare local rules with exports
-lynxp diff --local
-```
+Without a terminal, the answer to every question is no. The message then names the option or the command that says yes.
 
-### Sync
+Every command but `mcp` takes `--json`. It prints one JSON object to standard output, and messages go to standard error. The object has `"ok": true` and the result. A command that failed prints `"ok": false` and an `error` with `code`, `message` and `details`. The codes do not change between minor versions. `lynxp --help --json` gives `help`, and `lynxp --version --json` gives `version`.
 
-Bring every tracked file and its cloud blueprint together in one step:
+Secrets of tokens and read links never appear in the output. They show as `lp_…` and `lpr_…`.
 
-```bash
-lynxp sync              # all tracked files
-lynxp sync AGENTS.md    # one file
-lynxp sync --dry-run    # show what would happen, change nothing
-```
+| Command | Fields of the result |
+|---|---|
+| `login` | `server`, `role`, `collectionId`, `expiresAt` |
+| `logout` | `server`, `revoked` |
+| `push` | `items` and `refused`. Each refused item has `code`, `message` and `details`. With one refused item `ok` is `false`, and the other items are saved. A push that stopped in the middle has `error`, `at` for the place where it stopped, and the same two lists |
+| `pull` | `items` with `result`, `version`, `targets`, `written` and `removed` |
+| `status` | `clean`, `server`, `signedIn`, `items`, and `old` for links of 4.x. Each item has `local` (`unchanged`, `changed`, `missing` or `copies differ`) and `server` (`same`, `newer`, `older` or `gone`) |
+| `diff` | `items` with `files`, and `hunks` for text. A line with `noNewline` is the last one of a file without a line end. An item with `unavailable` was not compared, because the server does not show it |
+| `check` | `clean` and `places` with `problems` and `notes` |
 
-For each file, sync compares the local file and the cloud with the version
-you last pulled or pushed:
-
-- only the cloud changed: the file is updated from the cloud
-- only the file changed: your changes are pushed (marketplace blueprints are read-only, so they stay local)
-- both changed: the cloud version is written to `<file>.remote` and your file is left alone.
-  Merge what you need into the file, delete `<file>.remote`, and run `lynxp sync` again.
-  Until then sync and push leave that file alone.
-
-Sync exits with code 1 when a file has a conflict or could not be synced.
-
-### Push (`lynxp push`)
-
-Upload a local configuration file to LynxPrompt cloud:
-
-```bash
-# Push current AGENTS.md (auto-detected)
-lynxp push
-
-# Push a specific file
-lynxp push .cursor/rules/project.mdc
-
-# Push with options
-lynxp push AGENTS.md \
-  --name "My Project Rules" \
-  --description "AI config for my project" \
-  --visibility PUBLIC \
-  --tags "nextjs,typescript,react"
-
-# Non-interactive mode
-lynxp push -y --name "My Config"
-```
-
-### Agent Skills, subagents and MCP servers
-
-A skill's `SKILL.md` in any agent's skills folder (`.agents/skills/`, `.claude/skills/`,
-`.github/skills/`, `.cursor/skills/`, `.kiro/skills/` and the rest), a subagent in any
-agents folder (`.claude/agents/`, `.agents/agents/`, `.github/agents/*.agent.md`,
-`.codex/agents/*.toml`, `.cursor/agents/` and the rest) and an MCP config (in any of the
-files below) push and pull like any rules file, and keep their path.
-
-`lynxp pull` also writes the copies every agent reads: a skill to `.agents/skills/<name>/`
-and `.claude/skills/<name>/`, a subagent to `.claude/agents/` and `.agents/agents/`. When the
-project already has `.kiro`, `.firebender`, `.github/agents` or `.codex`, those tools get a
-copy too. The `.claude` copy keeps every field you wrote; the others keep only the fields
-every agent accepts. A copy you already have with different content is kept, with a
-warning, unless you pass `--yes`. After `lynxp push` or `lynxp sync`, the copies already in
-the project are rewritten from the pushed file, and `lynxp push --all` pushes each skill or
-subagent once. A skill in another tool's own folder (`.github/skills`, `.cursor/skills`...)
-is not one of those copies, so it is pushed on its own. A subagent stored as Codex TOML or
-Kiro JSON is pulled and downloaded only to its own path.
-
-A skill name is 1 to 64 lowercase letters, digits and hyphens, and equals its folder name.
-
-MCP configs are read from and written to each tool's own file:
-
-| Tool | File | Servers under |
-|------|------|---------------|
-| Claude Code (also Copilot CLI, VS Code) | `.mcp.json` | `mcpServers` |
-| Cursor | `.cursor/mcp.json` | `mcpServers` |
-| VS Code (Copilot) | `.vscode/mcp.json` | `servers` |
-| Kiro | `.kiro/settings/mcp.json` | `mcpServers` |
-| GitHub Copilot CLI | `.github/mcp.json` | `mcpServers` |
-| Google Antigravity | `.agents/mcp_config.json` | `mcpServers` (`serverUrl`) |
-| Devin | `.devin/mcp_config.json` | `mcpServers` |
-| JetBrains Junie | `.junie/mcp/mcp.json` | `mcpServers` |
-| Factory | `.factory/mcp.json` | `mcpServers` |
-| Trae | `.trae/mcp.json` | `mcpServers` |
-| Zoo Code | `.roo/mcp.json` | `mcpServers` |
-| Kimi Code | `.kimi-code/mcp.json` | `mcpServers` |
-| Pi | `.pi/mcp.json` | `mcpServers` |
-| Warp | `.warp/.mcp.json` | `mcpServers` |
-| Gemini CLI | `.gemini/settings.json` * | `mcpServers` (`httpUrl`) |
-| Qwen Code | `.qwen/settings.json` * | `mcpServers` (`httpUrl`) |
-| Augment Code | `.augment/settings.json` * | `mcpServers` |
-| Firebender | `firebender.json` * | `mcpServers` |
-| Zed | `.zed/settings.json` * | `context_servers` |
-| Amp | `.amp/settings.json` * | `amp.mcpServers` |
-| OpenCode | `opencode.json` * | `mcp` |
-| Kilo Code | `kilo.jsonc` * | `mcp` |
-| OpenAI Codex | `.codex/config.toml` * | `[mcp_servers.<name>]` |
-| Mistral Vibe | `.vibe/config.toml` * | `[[mcp_servers]]` |
-
-\* A settings file: `convert`, `pull` and `sync` change only its MCP servers
-and keep every other setting (and the comments of `kilo.jsonc`), and `push`
-sends only its MCP servers. `opencode.json` and `firebender.json` are still
-pushed whole, as before. Antigravity, Codex and Vibe take streamable HTTP
-only, so SSE servers are left out of their files.
-
-```bash
-lynxp push .claude/skills/release-notes/SKILL.md
-lynxp push .claude/agents/reviewer.md
-lynxp push .mcp.json
-lynxp push .gemini/settings.json     # only its mcpServers
-
-# One copy for another tool
-lynxp convert .claude/agents/reviewer.md codex-agent      # .codex/agents/reviewer.toml
-lynxp convert .agents/skills/release-notes/SKILL.md kiro-skill
-
-# The same MCP servers in another tool's file
-lynxp convert .mcp.json vscode-mcp    # .vscode/mcp.json, "servers" key
-lynxp convert .mcp.json codex-mcp     # [mcp_servers.*] in .codex/config.toml
-lynxp convert cursor-mcp              # from the first MCP config found
-```
-
-### Search (`lynxp search`)
-
-Search public blueprints in the marketplace:
-
-```bash
-lynxp search "nextjs typescript"
-lynxp search react --limit 10
-lynxp search react --json
-```
-
-### List (`lynxp list`)
-
-List your own blueprints:
-
-```bash
-lynxp list
-lynxp list --visibility PUBLIC
-lynxp list --json
-```
-
-### Authentication
-
-```bash
-# Login (opens browser for OAuth)
-lynxp login
-
-# Show current user (--json for scripts)
-lynxp whoami
-
-# Logout
-lynxp logout
-```
-
-### Advanced: Multi-Format Generation
-
-For power users who want to generate configs for multiple AI editors at once:
-
-```bash
-# Generate for multiple formats at once
-lynxp wizard -f agents,cursor,copilot,windsurf
-
-# A full copy in every tool's own file instead of one AGENTS.md
-lynxp wizard -f agents,cursor,copilot,windsurf --no-pointers
-```
-
-## Blueprint Tracking
-
-When you pull a blueprint, LynxPrompt tracks it in `.lynxprompt/blueprints.yml`:
-
-- **Marketplace blueprints** - Read-only, can pull updates but changes won't sync back
-- **Team blueprints** - Full sync, push and pull changes with your team
-- **Private blueprints** - Your own, full control
-
-```bash
-# See all tracked blueprints
-lynxp status
-
-# Or
-lynxp link --list
-```
-
-## Environment Variables
-
-| Variable | Description |
-|----------|-------------|
-| `LYNXPROMPT_TOKEN` | API token for CI/CD (skips browser auth) |
-| `LYNXPROMPT_API_URL` | Custom API URL (for development) |
-
-## CI/CD Integration
+| Variable | What it does |
+|---|---|
+| `LYNXPROMPT_TOKEN` | A token to use in place of the saved login. It needs `LYNXPROMPT_API_URL`, so it never goes to another server |
+| `LYNXPROMPT_API_URL` | The server of this command, for example `https://lynxprompt.example` |
+| `LYNXPROMPT_CONFIG_DIR` | The folder for the login and your answers |
+| `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` | The proxy. It needs Node 22.21 or newer, or 24.5 or newer |
+| `NO_COLOR` | No colours |
 
 ```yaml
-# GitHub Actions example
-- name: Validate AI config
-  run: npx lynxprompt check --ci
+# A CI job that fails when the files of the agents are broken
+- run: npx -y lynxprompt@5 check
 ```
 
-## Documentation
+## What it keeps on your machine
 
-Full documentation: https://lynxprompt.com/docs/cli
+The login and your answers lie in `~/.config/lynxprompt`, or in `%APPDATA%\lynxprompt` on Windows, and only you can read them. An answer counts for one server, one item and one folder, and apart for receiving and for sending. So a link that comes with a repository does nothing until you said yes to it on your machine.
 
-## License
+`lynxp` writes only below the project, or below the folders of your agents with `-g`, and only at [places that an agent reads](https://github.com/GeiserX/LynxPrompt/blob/main/spec/install-paths.md). It writes through no symbolic link.
 
-See the main LynxPrompt repository for license information.
+## From 4.x
+
+- `lynxp` uses the login of 4.x until you run `lynxp login`. `lynxp logout` ends it on the server too.
+- Links in `.lynxprompt/blueprints.yml` move to `.lynxprompt/items.json` with the next `pull` or `push`. `lynxp` compares each file with the server first and asks once. It never changes the old file.
+- The commands `wizard`, `init`, `analyze`, `convert`, `merge`, `import`, `search`, `list`, `hierarchies`, `link`, `unlink`, `sync`, `whoami` and `config` are gone. Each of them prints one line that says what to use now.
+
+## Use it from a program
+
+The package also holds the client itself, as `lynxprompt/client`. [Its page](https://github.com/GeiserX/LynxPrompt/blob/main/packages/client/README.md) has an example.
+
+## Licence
+
+AGPL-3.0-or-later

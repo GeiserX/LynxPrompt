@@ -1,6 +1,6 @@
 import { asText, type Kind } from "../../packages/core/src/kinds";
 import { byBytes, type FileContent } from "../../packages/core/src/paths";
-import { reviewOf, type Finding } from "@/server/findings";
+import { linesOf, reviewOf, type Finding } from "../../packages/core/src/findings";
 import { byPath, sameBytes, sameFile } from "./files";
 
 export type Change = { path: string; what: "added" | "deleted" | "changed" | "switched"; before?: FileContent; after?: FileContent };
@@ -17,7 +17,7 @@ export function changesBetween(before: FileContent[], after: FileContent[]): Cha
 
 /** Every finding with the text of its line, so that a line that only moved is not new. */
 function factsOf(kind: Kind, files: FileContent[]): { key: string; finding: Finding }[] {
-  const lines = new Map(files.map((f) => [f.path, asText(f.data)?.split(/\r\n|\n/) ?? []]));
+  const lines = new Map(files.map((f) => [f.path, linesOf(asText(f.data) ?? "")]));
   return reviewOf(kind, files, { itemId: null, version: null }).findings.map((finding) => ({
     finding, key: JSON.stringify([finding.path, finding.fact, finding.line === null ? null : lines.get(finding.path)![finding.line - 1]]),
   }));

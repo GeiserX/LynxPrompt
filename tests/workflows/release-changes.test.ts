@@ -86,8 +86,10 @@ describe("release change detection", () => {
     expect(releasesAfter((dir) => git(dir, "mv", "src/app/page.tsx", "docs/page.tsx"))).toEqual({ app: true, cli: false });
   });
 
-  it("releases both when the shared package changes", () => {
-    expect(releasesAfter(touching("packages/shared/src/wizard/index.ts"))).toEqual({ app: true, cli: true });
+  it("releases both when something changes that both are built from", () => {
+    for (const path of ["packages/core/src/paths.ts", "spec/limits.json"]) expect(releasesAfter(touching(path)), path).toEqual({ app: true, cli: true });
+    expect(releasesAfter(touching("packages/client/src/pull.ts")).cli).toBe(true);
+    expect(releasesAfter(touching("packages/shared/src/wizard/index.ts"))).toEqual({ app: true, cli: false });
   });
 
   it("releases both for mixed changes", () => {

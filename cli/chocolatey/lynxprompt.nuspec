@@ -14,12 +14,12 @@
     <licenseUrl>https://github.com/GeiserX/LynxPrompt/blob/main/LICENSE</licenseUrl>
     <requireLicenseAcceptance>false</requireLicenseAcceptance>
     <iconUrl>https://lynxprompt.com/lynx-icon.png</iconUrl>
-    <description>CLI for LynxPrompt - Generate AI IDE configuration files (.cursorrules, AGENTS.md, copilot-instructions.md, etc.) from your terminal.</description>
-    <summary>Generate AI IDE configuration files from your terminal</summary>
-    <releaseNotes>Major update: Full CLI wizard with all steps, 30+ AI editor platforms support, enhanced code generation with testing strategy, boundaries customization, static file generation, and Teams AI features.</releaseNotes>
-    <tags>ai ide cursor copilot claude windsurf antigravity gemini cli developer-tools</tags>
+    <description>lynxp keeps skills, instructions such as AGENTS.md, agents and MCP configurations on a LynxPrompt server. It sends them, brings them to other projects and machines, and shows what changed.</description>
+    <summary>Keep, version and share the files that steer coding agents</summary>
+    <releaseNotes>https://github.com/GeiserX/LynxPrompt/releases</releaseNotes>
+    <tags>ai agents skills agents-md claude-code codex cursor copilot mcp cli developer-tools</tags>
     <dependencies>
-      <dependency id="nodejs-lts" version="[18.0,)" />
+      <dependency id="nodejs-lts" version="[22.0,)" />
     </dependencies>
   </metadata>
   <files>

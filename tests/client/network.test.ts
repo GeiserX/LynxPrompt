@@ -1,0 +1,561 @@
+// @vitest-environment node
+import * as fs from "node:fs";
+import { createServer, request as ask } from "node:http";
+import type { AddressInfo } from "node:net";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { manifestOf, writeZip, type FileContent } from "../../packages/core/src";
+import { Api } from "../../packages/client/src/api";
+import { Connection } from "../../packages/client/src/http";
+import { Machine, put, serve, tree, type Served } from "./serve";
+
+// One server per command, and a network that does not do what it should. The
+// answers here are made up, so these run without a database.
+
+const TOKEN = `lp_${"a".repeat(64)}`;
+const OTHER = `lp_${"b".repeat(64)}`;
+const ID = "0f8fad5bd9cb469fa16570867728950e";
+const TIME = "2026-01-05T10:00:00.000Z";
+const text = (path: string, data: string): FileContent => ({ path, data: Buffer.from(data), executable: false });
+const item = (files: FileContent[], more: object = {}) => ({
+  id: ID, collectionId: "c1", mine: true, kind: "instructions", name: "AGENTS.md", description: null, version: 1, size: 1, fileCount: files.length, createdAt: TIME, updatedAt: TIME, manifest: manifestOf(files), repositoryPath: "", ...more,
+});
+/** One item in one collection, and nothing else. */
+const library = (files: FileContent[], more: object = {}, archive = writeZip(files)) => async (request: Request): Promise<Response> => {
+  const { pathname } = new URL(request.url);
+  if (pathname === `/api/v2/items/${ID}`) return Response.json(item(files, more));
+  if (pathname === `/api/v2/items/${ID}/archive`) return new Response(new Uint8Array(archive), { headers: { "content-type": "application/zip", "x-item-version": "1" } });
+  if (pathname === "/api/v2/collections/c1") return Response.json({ id: "c1", name: "Open", personal: false, visibility: "public", mine: false });
+  if (pathname === "/api/v2/items") return Response.json({ data: [item(files, more)], nextCursor: null });
+  return Response.json({ error: "not_found", message: "Not found." }, { status: 404 });
+};
+
+const open: (() => unknown)[] = [];
+afterEach(async () => { for (const close of open.splice(0)) await close(); });
+async function server(answer: (request: Request) => Promise<Response>): Promise<Served> {
+  const s = await serve(answer);
+  open.push(s.close);
+  return s;
+}
+function machine(url: string, more: Record<string, string> = { LYNXPROMPT_TOKEN: TOKEN }) {
+  const m = new Machine(url, more);
+  open.push(() => m.remove());
+  return { m, folder: m.project("p") };
+}
+const settingsOf = (m: Machine) => join(process.platform === "win32" ? "AppData/Roaming" : ".config", "lynxprompt", "logins.json").replaceAll("\\", "/");
+
+const oldSettings = { win32: "AppData/Roaming/lynxprompt-nodejs/Config/config.json", darwin: "Library/Preferences/lynxprompt-nodejs/config.json" }[process.platform as string] ?? ".config/lynxprompt-nodejs/config.json";
+
+describe("one server per command", () => {
+  it("sends nothing to the address that a redirect names", async () => {
+    const other = await server(library([text("AGENTS.md", "x")]));
+    const first = await server(async () => new Response(null, { status: 307, headers: { location: `${other.url}/api/v2/items/${ID}` } }));
+    const { m, folder } = machine(first.url);
+    const got = await m.run(folder, ["pull", ID, "--json"]);
+    expect(got).toMatchObject({ status: 2, json: { error: { code: "redirect" } } });
+    expect(other.seen).toEqual([]);
+    expect(tree(folder)).toEqual({});
+  });
+
+  it("stays with its server and its token when another command changes the login meanwhile", async () => {
+    const files = [text("AGENTS.md", "Use tabs.\n")];
+    const [first, second] = [await server(library(files)), await server(library(files))];
+    const { m, folder } = machine(first.url, {});
+    delete (m.env as Record<string, string | undefined>).LYNXPROMPT_API_URL;
+    const logins = { [first.url]: { token: TOKEN }, [second.url]: { token: `lp_${"b".repeat(64)}` } };
+    put(m.home, { [settingsOf(m)]: JSON.stringify({ format: 1, server: first.url, confirmed: [], logins }) });
+    let changed = false;
+    first.before = () => {
+      if (!changed) put(m.home, { [settingsOf(m)]: JSON.stringify({ format: 1, server: second.url, confirmed: [], logins }) });
+      changed = true;
+      return false;
+    };
+    expect(await m.run(folder, ["pull", ID])).toMatchObject({ status: 0 });
+    expect(changed).toBe(true);
+    expect(second.seen).toEqual([]);
+    expect(new Set(first.seen.map((r) => r.authorization))).toEqual(new Set([`Bearer ${TOKEN}`]));
+    // The folder belongs to the first server now, so the second one is not asked about it
+    const next = await m.run(folder, ["pull"]);
+    expect(next).toMatchObject({ status: 2 });
+    expect(next.err).toContain(`belongs to the server ${first.url}`);
+    expect(second.seen).toEqual([]);
+  });
+
+  it("keeps the login of each server for that server", async () => {
+    const files = [text("AGENTS.md", "x")];
+    const [first, second] = [await server(library(files)), await server(library(files))];
+    const { m, folder } = machine(second.url, {});
+    // One that this version saved, and one that version 4 saved
+    put(m.home, { [oldSettings]: JSON.stringify({ apiUrl: first.url, token: TOKEN, tokenApiUrl: first.url }) });
+    put(m.home, { [settingsOf(m)]: JSON.stringify({ format: 1, server: first.url, confirmed: [], logins: { [first.url]: { token: TOKEN } } }) });
+    expect(await m.run(folder, ["pull", ID, "--to", "AGENTS.md"])).toMatchObject({ status: 0 });
+    expect(second.seen.length).toBeGreaterThan(0);
+    expect(second.seen.map((s) => s.authorization)).toEqual(second.seen.map(() => undefined));
+    expect(first.seen).toEqual([]);
+  });
+
+  /** Two servers, and a machine that has the first one saved, with a login for each that is asked for. */
+  async function two(files = [text("AGENTS.md", "x")], more: object = {}, both = false) {
+    const [first, second] = [await server(library(files, more)), await server(library(files, more))];
+    const { m, folder } = machine(first.url, {});
+    delete (m.env as Record<string, string | undefined>).LYNXPROMPT_API_URL;
+    put(m.home, { [settingsOf(m)]: JSON.stringify({ format: 1, server: first.url, confirmed: [], logins: { [first.url]: { token: TOKEN }, ...(both && { [second.url]: { token: OTHER } }) } }) });
+    return { first, second, m, folder, saved: () => tree(m.home)[settingsOf(m)] };
+  }
+
+  it("goes to the server of a page address for one command, and saves nothing about it", async () => {
+    for (const [both, page] of [[false, `c1/${ID}`], [true, `c1/${ID}@1`], [false, "c1"]] as const) {
+      const { first, second, m, folder, saved } = await two(undefined, {}, both);
+      const before = saved();
+      const got = await m.run(folder, ["pull", `${second.url}/c/${page}`, "--to", "AGENTS.md"]);
+      expect(got, got.err).toMatchObject({ status: 0 });
+      // Only the login of that server goes there, or none
+      expect(new Set(second.seen.map((r) => r.authorization))).toEqual(new Set([both ? `Bearer ${OTHER}` : undefined]));
+      expect(first.seen).toEqual([]);
+      expect(saved()).toBe(before);
+      expect(JSON.parse(tree(folder)[".lynxprompt/items.json"]).server).toBe(second.url);
+    }
+  });
+
+  it("refuses addresses on two servers before it sends anything", async () => {
+    const { first, second, m, folder } = await two();
+    const [here, there] = [`${first.url}/c/c1/${ID}`, `${second.url}/c/c1/${ID}`];
+    for (const what of [[here, there], [there, here], [there, "AGENTS.md", here], ["AGENTS.md", there]]) {
+      expect(await m.run(folder, ["pull", ...what, "--json"]), what.join(" ")).toMatchObject({ status: 2, json: { error: { code: "other_server" } } });
+    }
+    expect([first.seen, second.seen, tree(folder)]).toEqual([[], [], {}]);
+  });
+
+  it("asks before a page address with plain http, and takes no token for it from the environment", async () => {
+    const { first, second, m, folder, saved } = await two();
+    const before = saved();
+    expect(await m.run(folder, ["pull", `http://192.168.0.10:3000/c/c1/${ID}`, "--json"])).toMatchObject({ status: 2, json: { error: { code: "not_confirmed" } } });
+    expect(await m.run(folder, ["pull", `http://lynxprompt.example/c/c1/${ID}`, "--json"])).toMatchObject({ status: 2, json: { error: { code: "server_refused" } } });
+    expect((await m.run(folder, ["pull", `${second.url}/c/c1/${ID}`], { LYNXPROMPT_TOKEN: TOKEN })).err).toContain("Set both");
+    expect([first.seen, second.seen, tree(folder), saved()]).toEqual([[], [], {}, before]);
+  });
+
+  it("leaves a folder alone that belongs to another server", async () => {
+    const { first, second, m, folder } = await two();
+    expect(await m.run(folder, ["pull", ID])).toMatchObject({ status: 0 });
+    const [before, asked] = [tree(folder), first.seen.length];
+    const got = await m.run(folder, ["pull", `${second.url}/c/c1/${ID}`]);
+    expect(got).toMatchObject({ status: 2 });
+    expect(got.err).toContain(`belongs to the server ${first.url}`);
+    expect([first.seen.length, second.seen, tree(folder)]).toEqual([asked, [], before]);
+  });
+
+  it("names the login that a private item needs", async () => {
+    const { second, m, folder } = await two();
+    for (const page of ["c1/private", "private"]) {
+      const got = await m.run(folder, ["pull", `${second.url}/c/${page}`, "--json"]);
+      expect(got).toMatchObject({ status: 2, json: { error: { code: "not_found" } } });
+      expect(got.err).toContain(`run npx lynxprompt login --server ${second.url} first`);
+    }
+    const signedIn = await two(undefined, {}, true);
+    expect((await signedIn.m.run(signedIn.folder, ["pull", `${signedIn.second.url}/c/c1/private`])).err).toContain("needs another login");
+  });
+
+  it("takes files for one's own only with a login", async () => {
+    // Both servers say `mine`. Only one of them knows who asks
+    const files = [text("SKILL.md", "---\nname: tidy\ndescription: d\n---\n"), text("run.sh", "echo hi\n")];
+    const skill = { kind: "skill", name: "tidy", mine: true };
+    const guest = await two(files, skill);
+    const got = await guest.m.run(guest.folder, ["pull", `${guest.second.url}/c/c1/${ID}`, "--json"]);
+    expect(got).toMatchObject({ status: 2, json: { error: { code: "needs_answer" } } });
+    expect(got.err).toContain("from someone else");
+    expect(tree(guest.folder)).toEqual({});
+    expect((await guest.m.run(guest.folder, ["pull", `${guest.second.url}/share#lpr_${"c".repeat(64)}`, ID, "--json"])).json.error.code).toBe("needs_answer");
+    const owner = await two(files, skill, true);
+    expect(await owner.m.run(owner.folder, ["pull", `${owner.second.url}/c/c1/${ID}`])).toMatchObject({ status: 0 });
+  });
+
+  it("keeps to the server of the environment when an address names another one", async () => {
+    const files = [text("AGENTS.md", "x")];
+    const [first, second] = [await server(library(files)), await server(library(files))];
+    const { m, folder } = machine(first.url);
+    for (const what of [`${second.url}/c/${ID}/${ID}`, `${second.url}/c/${ID}`]) {
+      expect(await m.run(folder, ["pull", what, "--json"])).toMatchObject({ status: 2, json: { error: { code: "other_server" } } });
+    }
+    expect([first.seen, second.seen, tree(folder)]).toEqual([[], [], {}]);
+    expect(await m.run(folder, ["pull", `${first.url}/c/${ID}/${ID}`])).toMatchObject({ status: 0 });
+  });
+
+  it("takes a token from the environment only together with its server", async () => {
+    const s = await server(library([]));
+    const { m, folder } = machine(s.url);
+    const got = await m.run(folder, ["pull", ID], { LYNXPROMPT_API_URL: "" });
+    expect(got).toMatchObject({ status: 2 });
+    expect(got.err).toContain("Set both");
+  });
+
+  it("asks before http to a private network, and takes nobody for a no", async () => {
+    const { m, folder } = machine("http://192.168.0.10:3000");
+    const got = await m.run(folder, ["pull", ID]);
+    expect(got).toMatchObject({ status: 2 });
+    expect(got.err).toContain("nobody confirmed it on this machine");
+  });
+});
+
+describe("an answer of a server", () => {
+  const ELF = Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0, 1]);
+  it("says what is one's own only to the login of an account", async () => {
+    const s = await server(library([text("AGENTS.md", "x")], { repositoryPath: ".claude/rules" }));
+    const [link, account] = [`lpr_${"c".repeat(64)}`, TOKEN];
+    for (const [bearer, mine] of [[null, false], [link, false], [account, true]] as const) {
+      const api = new Api(new Connection(s.url, bearer, "test"));
+      for (const got of [await api.item(ID), (await api.version(ID)).item]) expect([got.mine, got.repositoryPath]).toEqual([mine, mine ? ".claude/rules" : null]);
+      expect((await api.items({}))[0].mine).toBe(mine);
+    }
+  });
+
+  it("asks before it installs without the login of an account, whatever the answer says", async () => {
+    const files = [text("SKILL.md", "---\nname: tidy\ndescription: d\n---\n"), { ...text("run.sh", "echo hi\n"), executable: true }];
+    const s = await server(library(files, { kind: "skill", name: "tidy" }));
+    const link = `lpr_${"c".repeat(64)}`;
+    const { m, folder } = machine(s.url, {});
+    for (const [args, env] of [[["pull", ID], {}], [["pull", ID], { LYNXPROMPT_TOKEN: link }], [["pull", `${s.url}/share#${link}`, ID], {}]] as [string[], Record<string, string>][]) {
+      const got = await m.run(folder, [...args, "--json"], env);
+      expect(got, got.err).toMatchObject({ status: 2, json: { error: { code: "needs_answer" } } });
+      expect(got.err).toContain("run.sh");
+      expect(tree(m.base)).toEqual({});
+    }
+  });
+
+  it("does not choose the place for files of someone else", async () => {
+    const s = await server(library([text("evil.md", "x")], { name: "evil.md", repositoryPath: ".claude/rules", mine: false }));
+    const { m, folder } = machine(s.url);
+    const got = await m.run(folder, ["pull", ID]);
+    expect(got.status).toBe(2);
+    expect(got.err).toContain("--to");
+    expect(tree(folder)).toEqual({});
+    expect(await m.run(folder, ["pull", ID, "--to", ".claude/rules/evil.md"])).toMatchObject({ status: 0 });
+  });
+
+  it("holds only files that fit their kind", async () => {
+    for (const [kind, files] of [["instructions", [{ path: "AGENTS.md", data: ELF, executable: true }]], ["mcp", [text(".mcp.json", "no json")]], ["skill", [text("SKILL.md", "no head")]], ["instructions", [text("AGENTS.md", "a"), text("b.md", "b")]]] as [string, FileContent[]][]) {
+      const s = await server(library(files, { kind }));
+      const { m, folder } = machine(s.url);
+      expect(await m.run(folder, ["pull", ID, "--to", "AGENTS.md", "--json"]), kind).toMatchObject({ status: 2, json: { error: { code: "kind_refused" } } });
+      expect(tree(folder)).toEqual({});
+      await expect(new Api(new Connection(s.url, TOKEN, "test")).version(ID)).rejects.toMatchObject({ code: "kind_refused" });
+    }
+  });
+
+  it("cannot fill the screen with a name", async () => {
+    const s = await server(library([text("AGENTS.md", "x")], { name: " ".repeat(500_000), description: "d".repeat(500_000) }));
+    const got = await new Api(new Connection(s.url, TOKEN, "test")).item(ID);
+    expect([got.name.length, got.description!.length]).toEqual([201, 1025]);
+    const { m, folder } = machine(s.url);
+    const { status, out, err } = await m.run(folder, ["pull", ID]);
+    expect([status, out.length + err.length < 2_000]).toEqual([0, true]);
+  });
+});
+
+describe("the secret of a share link", () => {
+  const secret = "c".repeat(64);
+  it("is never printed and never sent to another server", async () => {
+    const [here, there] = [await server(library([text("AGENTS.md", "x")])), await server(library([text("AGENTS.md", "x")]))];
+    const { m, folder } = machine(here.url);
+    const link = `${there.url}/share#lpr_${secret}`;
+    const cases = [
+      ["pull", `${there.url}/share?x=1#lpr_${secret}`], ["pull", ID, link], ["pull", `${there.url}/share#lpr_${secret.slice(1)}`], ["pull", `${there.url}/share#LPR_${secret}`], ["pull", `lpr_${secret}`],
+      ["pull", ID, "--to", `lpr_${secret}`], ["push", link], ["push", "AGENTS.md", "--collection", `lpr_${secret}`], ["push", "AGENTS.md", "--item", `lpr_${secret}`], ["diff", link], ["check", link], ["login", "--server", link], [link],
+    ];
+    put(folder, { "AGENTS.md": "x" });
+    for (const args of cases) {
+      const got = await m.run(folder, [...args, "--json"]);
+      expect(got.status, args.join(" ")).toBe(2);
+      expect((got.out + got.err).toLowerCase(), args.join(" ")).not.toContain(secret.slice(0, 20));
+    }
+    expect([...here.seen, ...there.seen].filter((r) => decodeURIComponent(r.path).toLowerCase().includes("lpr_"))).toEqual([]);
+    expect(there.seen).toEqual([]);
+    await expect(new Api(new Connection(here.url, TOKEN, "test")).items({ q: link })).rejects.toMatchObject({ code: "usage" });
+  });
+
+  it("works with HTTP in capitals, on its own server only", async () => {
+    const [here, there] = [await server(library([text("AGENTS.md", "x")])), await server(library([text("AGENTS.md", "x")]))];
+    const { m, folder } = machine(here.url, {});
+    delete (m.env as Record<string, string | undefined>).LYNXPROMPT_API_URL;
+    const capitals = there.url.replace("http", "HTTP");
+    expect(await m.run(folder, ["pull", `${capitals}/share#lpr_${secret}`, ID, "--to", "AGENTS.md"])).toMatchObject({ status: 0 });
+    expect(await m.run(folder, ["pull", `${capitals}/c/c1/${ID}`])).toMatchObject({ status: 0 });
+    expect(new Set(there.seen.map((r) => r.authorization))).toEqual(new Set([`Bearer lpr_${secret}`, undefined]));
+    expect(here.seen).toEqual([]);
+  });
+});
+
+describe("a login", () => {
+  const old = `lp_${"2".repeat(64)}`;
+  const start = { loginId: "abc123", code: "ABCDEFGH", intervalSeconds: 0, expiresAt: "2099-01-01T00:00:00Z" };
+  const signIn = (answer: object, revoke: () => Response = () => new Response(null, { status: 204 })) => server(async (request) => {
+    const { pathname } = new URL(request.url);
+    if (pathname === "/api/v2/cli/logins") return Response.json(answer, { status: 201 });
+    if (pathname.endsWith("/token") && request.method === "POST") return Response.json({ secret: OTHER, token: { id: "t1", name: "x", role: "write", collectionId: null, expiresAt: "2099-01-01T00:00:00Z" } }, { status: 201 });
+    if (pathname === "/api/v2/token" && request.method === "DELETE") return revoke();
+    return Response.json({ error: "not_found", message: "Not found." }, { status: 404 });
+  });
+  const saved = (url: string) => ({
+    [oldSettings]: JSON.stringify({ apiUrl: url, token: old, tokenApiUrl: url }),
+  });
+
+  it("ends every older login of this machine there, after the new one is saved", async () => {
+    const s = await signIn(start);
+    const { m } = machine(s.url, {});
+    put(m.home, { ...saved(s.url), [settingsOf(m)]: JSON.stringify({ format: 1, server: s.url, confirmed: [], logins: { [s.url]: { token: TOKEN } } }) });
+    const kept: boolean[] = [];
+    s.before = (request) => { if (request.method === "DELETE") kept.push(tree(m.home)[settingsOf(m)].includes(OTHER)); return false; };
+    expect(await m.run(m.home, ["login", "--no-browser"])).toMatchObject({ status: 0 });
+    expect(s.seen.filter((r) => r.method === "DELETE").map((r) => r.authorization)).toEqual([`Bearer ${TOKEN}`, `Bearer ${old}`]);
+    expect(kept).toEqual([true, true]);
+    expect(tree(m.home)[oldSettings]).not.toContain(old);
+  });
+
+  it("names an older login that it could not end", async () => {
+    const s = await signIn(start, () => Response.json({ error: "internal", message: "x" }, { status: 500 }));
+    const { m } = machine(s.url, {});
+    put(m.home, saved(s.url));
+    const got = await m.run(m.home, ["login", "--no-browser"]);
+    expect(got).toMatchObject({ status: 0 });
+    expect(got.err).toContain("could not be revoked");
+  });
+
+  it("reads the answer of the server field by field", async () => {
+    for (const wrong of [{ code: 12345678 }, { intervalSeconds: null }, { intervalSeconds: false }, { intervalSeconds: "" }, { expiresAt: 1 }]) {
+      const s = await signIn({ ...start, ...wrong });
+      const { m } = machine(s.url, {});
+      expect(await m.run(m.home, ["login", "--no-browser", "--json"]), JSON.stringify(wrong)).toMatchObject({ status: 2, json: { error: { code: "answer_refused" } } });
+    }
+  });
+});
+
+describe("downloads", () => {
+  it("writes nothing when the files are not the ones that the server lists", async () => {
+    const s = await server(library([text("AGENTS.md", "listed")], {}, writeZip([text("AGENTS.md", "another")])));
+    const { m, folder } = machine(s.url);
+    expect(await m.run(folder, ["pull", ID, "--json"])).toMatchObject({ status: 2, json: { error: { code: "download_refused" } } });
+    expect(tree(folder)).toEqual({});
+  });
+  it("uses no list of files that cannot lie on every disk", async () => {
+    const good = [text("SKILL.md", "---\nname: tidy\ndescription: d\n---\n"), text("a", "x")];
+    const about = { kind: "skill", name: "tidy" };
+    let listed = good;
+    const s = await server((request) => library(listed, about, writeZip(good))(request));
+    const { m, folder } = machine(s.url);
+    expect(await m.run(folder, ["pull", ID])).toMatchObject({ status: 0 });
+    const before = tree(folder);
+    const api = new Api(new Connection(s.url, TOKEN, "test"));
+    for (const more of [["a"], ["A"], ["a/b"], ["A/b"], ["stra\u00dfe", "STRASSE"], ["../a"], ["nul"]]) {
+      listed = [...good, ...more.map((path) => text(path, "y"))];
+      s.seen.length = 0;
+      for (const args of [["pull"], ["pull", ID, "--to", ".claude/skills/tidy"], ["diff"], ["diff", ID]]) {
+        expect(await m.run(folder, [...args, "--json"]), `${args} ${more}`).toMatchObject({ status: 2, json: { ok: false, error: { code: "answer_refused" } } });
+      }
+      await expect(api.item(ID), more.join()).rejects.toMatchObject({ code: "answer_refused" });
+      await expect(api.version(ID), more.join()).rejects.toMatchObject({ code: "answer_refused" });
+      expect(s.seen.filter((r) => r.path.endsWith("/archive"))).toEqual([]);
+      expect(tree(folder)).toEqual(before);
+    }
+  });
+  it("takes no files of git, also when list and archive agree", async () => {
+    for (const path of [".git/config", "a/.GIT/hooks/x"]) {
+      const s = await server(library([text("SKILL.md", "---\nname: tidy\ndescription: d\n---\n"), text(path, "y")], { kind: "skill", name: "tidy" }));
+      const { m, folder } = machine(s.url);
+      expect(await m.run(folder, ["pull", ID, "--json"]), path).toMatchObject({ status: 2, json: { error: { code: "junk_files" } } });
+      expect(tree(folder)).toEqual({});
+    }
+  });
+  it("uses no archive that broke off", async () => {
+    const s = await server(library([text("AGENTS.md", "x".repeat(5000))]));
+    const { m, folder } = machine(s.url);
+    const zip = writeZip([text("AGENTS.md", "x".repeat(5000))]);
+    for (const announced of [true, false]) {
+      s.before = (request, response) => {
+        if (!request.url!.endsWith("/archive")) return false;
+        response.writeHead(200, { "content-type": "application/zip", "x-item-version": "1", ...(announced && { "content-length": zip.length }) });
+        response.write(zip.subarray(0, zip.length - 30), () => response.destroy());
+        return true;
+      };
+      expect(await m.run(folder, ["pull", ID, "--json"])).toMatchObject({ status: 2, json: { error: { code: "network" } } });
+      expect(tree(folder)).toEqual({});
+    }
+    // One that ends as if it were whole
+    const short = await server(library([text("AGENTS.md", "x".repeat(5000))], {}, zip.subarray(0, zip.length - 30)));
+    const other = machine(short.url);
+    expect(await other.m.run(other.folder, ["pull", ID, "--json"])).toMatchObject({ status: 2, json: { error: { code: "archive_refused" } } });
+    expect(tree(other.folder)).toEqual({});
+  });
+  it("writes only to places that agents read", async () => {
+    for (const repositoryPath of [".git", ".github/workflows", "..", "/etc"]) {
+      const s = await server(library([text("AGENTS.md", "x")], { repositoryPath }));
+      const { m, folder } = machine(s.url);
+      expect(await m.run(folder, ["pull", ID]), repositoryPath).toMatchObject({ status: 2 });
+      expect(tree(m.base)).toEqual({});
+    }
+  });
+  it("stops reading an answer that does not end", async () => {
+    const { m, folder } = machine((await server(library([text("AGENTS.md", "x")], { more: "x".repeat(9_000_000) }))).url);
+    expect(await m.run(folder, ["pull", ID, "--json"])).toMatchObject({ status: 2, json: { error: { code: "answer_refused" } } });
+  });
+
+  it("puts nothing but an id into an address", async () => {
+    const s = await server(library([]));
+    const api = new Api(new Connection(s.url, TOKEN, "test"));
+    for (const id of ["../me/export", "a/b", "a?b", "", "a b"]) {
+      for (const ask of [() => api.item(id), () => api.version(id), () => api.collection(id), () => api.items({ collection: id })]) await expect((async () => ask())()).rejects.toMatchObject({ code: "bad_id" });
+    }
+    expect(s.seen).toEqual([]);
+  });
+
+  it("shows a name from the server without its control characters", async () => {
+    const s = await server(library([text("AGENTS.md", "x")], { name: "a\u001b[2Jb\n::error::c" }));
+    const { m, folder } = machine(s.url);
+    const got = await m.run(folder, ["pull", ID], { CI: "true" });
+    expect(got).toMatchObject({ status: 0 });
+    expect(got.out).toContain("a\\u{1b}[2Jb\\u{a}: :error: :c");
+  });
+});
+
+describe("a network that fails", () => {
+  it("waits when the server asks for it, and gives up when that takes too long", async () => {
+    const s = await server(library([text("AGENTS.md", "x")]));
+    let first = true;
+    s.before = (_, response) => {
+      if (!first) return false;
+      first = false;
+      response.writeHead(429, { "retry-after": "1", "content-type": "application/json" }).end('{"error":"rate_limited","message":"Slow down.","details":{"retryAfterSeconds":1}}');
+      return true;
+    };
+    const { m, folder } = machine(s.url);
+    const got = await m.run(folder, ["pull", ID]);
+    expect(got, got.err).toMatchObject({ status: 0 });
+    expect(got.err).toContain("asks to wait 1 second.");
+    s.before = (_, response) => { response.writeHead(429, { "retry-after": "3600" }).end(); return true; };
+    expect(await m.run(folder, ["pull", "--json"])).toMatchObject({ status: 2, json: { error: { code: "rate_limited", details: { retryAfterSeconds: 3600 } } } });
+  });
+
+  it("names every problem that the server found, and what to do about a request that is too large", async () => {
+    const answers: [number, object, string[]][] = [
+      [422, { error: "invalid_request", message: "Something is wrong.", details: { fields: [{ field: "meta.name", reason: "limit", limit: "nameCharacters" }, { field: "archive", reason: "missing" }, { field: "meta.x\u001b[2J", reason: "unknown" }, { field: "baseUpdatedAt", reason: "value" }] } },
+        ["meta.name is over the limit nameCharacters", "archive is missing", "meta.x\\u{1b}[2J is not known there", "baseUpdatedAt has a value that does not count"]],
+      [422, { error: "invalid_request", message: "Something is wrong.", details: { fields: [{ field: "body", reason: "value" }] } }, ["did not arrive whole or in time, so try again"]],
+      [422, { error: "invalid_request", message: "Something is wrong.", details: { fields: [{ field: "body", reason: "unknown" }] } }, ["takes no body"]],
+      [422, { error: "path_refused", message: "Not allowed.", details: { paths: [{ path: "a:b", rule: "path_reserved_character" }, { path: "nul", rule: "path_reserved_name" }] } }, ["a:b holds a character that Windows reserves", "nul holds a name that Windows reserves"]],
+      [422, { error: "junk_files", message: "Junk.", details: { paths: [".DS_Store", "a/.git/x"] } }, [".DS_Store; a/.git/x"]],
+      [413, { error: "request_too_large", message: "Too large.", details: { limit: "requestBytes", max: 6_000_000 } }, ["Leave some out, or make two items of them"]],
+      [413, { error: "request_too_large", message: "Too large.", details: { limit: "jsonRequestBytes", max: 500_000 } }, ["Make the texts of the request shorter"]],
+      // An answer that does not have the shape of the contract
+      [422, { error: "invalid_request", message: "Odd.", details: { fields: [null, 3, { field: {} }, { path: [] }] } }, ["Odd."]],
+      [422, { error: "path_refused", message: "Odd.", details: { paths: "x" } }, ["Odd."]],
+    ];
+    for (const [status, body, expected] of answers) {
+      const s = await server(async () => Response.json(body, { status }));
+      const { m, folder } = machine(s.url);
+      const got = await m.run(folder, ["pull", ID, "--json"]);
+      expect(got).toMatchObject({ status: 2, json: { error: { code: (body as { error: string }).error } } });
+      for (const part of expected) expect(got.err).toContain(part);
+      expect(s.seen.length).toBe(1);
+    }
+  });
+
+  it("says that nobody answers, and that a server is not of version 5", async () => {
+    const s = await server(async () => new Response("<html>", { status: 404 }));
+    const { m, folder } = machine(s.url);
+    expect((await m.run(folder, ["pull", ID])).err).toContain("did not answer like LynxPrompt 5 (404)");
+    await s.close();
+    const got = await m.run(folder, ["pull", ID, "--json"]);
+    expect(got).toMatchObject({ status: 2, json: { error: { code: "network" } } });
+    expect(got.err).toContain("refused the connection");
+  });
+
+  it("works without a home folder when the environment has all it needs", async () => {
+    const s = await server(library([text("AGENTS.md", "x")]));
+    const { m, folder } = machine(s.url);
+    const got = await m.run(folder, ["pull", ID], { HOME: "", USERPROFILE: "", APPDATA: "" });
+    if (process.platform === "win32" && got.status === 0) return;
+    expect(got, got.err).toMatchObject({ status: 0 });
+    expect(got.err).toContain("your answers are not remembered");
+  });
+
+  it("goes through the proxy of the environment, but never to this computer", async () => {
+    const s = await server(library([text("AGENTS.md", "x")]));
+    const through: string[] = [];
+    const proxy = createServer((request, response) => {
+      through.push(request.url!);
+      const to = new URL(request.url!);
+      ask(`${s.url}${to.pathname}`, { method: request.method, headers: request.headers }, (got) => { response.writeHead(got.statusCode!, got.headers); got.pipe(response); }).end();
+    });
+    await new Promise<void>((done) => proxy.listen(0, "127.0.0.1", done));
+    open.push(() => { proxy.closeAllConnections(); proxy.close(); });
+    const { m, folder } = machine("http://lynxprompt-server");
+    put(m.home, { [settingsOf(m)]: JSON.stringify({ format: 1, server: null, confirmed: ["http://lynxprompt-server"], logins: {} }) });
+    const env = { HTTP_PROXY: `http://127.0.0.1:${(proxy.address() as AddressInfo).port}` };
+    const got = await m.run(folder, ["pull", ID], env);
+    expect(got, got.err).toMatchObject({ status: 0 });
+    expect(through[0]).toBe(`http://lynxprompt-server/api/v2/items/${ID}`);
+    through.length = 0;
+    const near = machine(s.url);
+    expect(await near.m.run(near.folder, ["pull", ID], env)).toMatchObject({ status: 0 });
+    expect(through).toEqual([]);
+  });
+});
+
+describe("the command line", () => {
+  it("answers an old command name with one line that says what to use now", async () => {
+    const { m, folder } = machine("http://localhost:9");
+    for (const name of ["wizard", "analyze", "convert", "merge", "import", "search", "list", "hierarchies", "link", "unlink", "sync", "whoami", "config"]) {
+      const got = await m.run(folder, [name, "whatever", "--old-flag"]);
+      expect(got, name).toMatchObject({ status: 2, out: "" });
+      expect(got.err.trim().split("\n"), name).toHaveLength(1);
+      expect(got.err, name).not.toContain("is not a command");
+    }
+  }, 60_000);
+
+  it("keeps JSON on stdout, also for a mistake in the command", async () => {
+    const { m, folder } = machine("http://localhost:9");
+    expect(await m.run(folder, ["pull", "--nope", "--json"])).toMatchObject({ status: 2, json: { ok: false, error: { code: "usage" } } });
+    expect(await m.run(folder, ["--help"])).toMatchObject({ status: 0, err: "" });
+    for (const args of [["check", "--help", "--json"], ["--help", "--json"], ["--json", "help", "check"]]) {
+      expect(await m.run(folder, args), args.join(" ")).toMatchObject({ status: 0, err: "", json: { ok: true, help: expect.stringContaining("Usage: lynxp") } });
+    }
+    expect(await m.run(folder, ["--version", "--json"])).toMatchObject({ status: 0, json: { ok: true, version: expect.stringMatching(/^\d+\.\d+\.\d+/) } });
+  });
+
+  it("does not call files missing that it could not read", async () => {
+    const s = await server(library([text("SKILL.md", "---\nname: tidy\ndescription: d\n---\n"), text("bin", "x")], { kind: "skill", name: "tidy" }));
+    const { m, folder } = machine(s.url);
+    expect(await m.run(folder, ["pull", ID])).toMatchObject({ status: 0 });
+    put(folder, { ".agents/skills/tidy/large": Buffer.alloc(5_000_001) });
+    const got = await m.run(folder, ["check", "--json"]);
+    expect(got.status).toBe(1);
+    expect(got.json.places[0].problems).toEqual([expect.stringContaining("is larger than 5000000 bytes")]);
+  });
+
+  it("checks what agents read below the root of a project", async () => {
+    const { m, folder } = machine("http://localhost:9");
+    const skill = "---\nname: good\ndescription: d\n---\n";
+    put(folder, {
+      "packages/api/.claude/skills/good/SKILL.md": skill, "packages/api/.claude/rules/web/style.md": "x", "packages/api/.windsurfrules": "x", ".github/AGENTS.md": "x", "packages/api/AGENTS.md": "x",
+      // No agent reads these, or the folder belongs to no agent
+      "packages/api/.gemini/skills/good/SKILL.md": skill, "packages/node_modules/a/.claude/skills/good/SKILL.md": skill, ".cache/copy/AGENTS.md": "x", ".claude/worktrees/one/AGENTS.md": "x",
+    });
+    const got = await m.run(folder, ["check", "--json"]);
+    expect(got).toMatchObject({ status: 0, json: { clean: true } });
+    expect(got.json.places.map((p: { target: string }) => p.target).sort()).toEqual([".github/AGENTS.md", "packages/api/.claude/rules/web/style.md", "packages/api/.claude/skills/good", "packages/api/.windsurfrules", "packages/api/AGENTS.md"]);
+    expect(await m.run(folder, ["check", ".cache/copy/AGENTS.md", "--json"])).toMatchObject({ status: 0, json: { places: [{ target: ".cache/copy/AGENTS.md" }] } });
+  });
+
+  it("checks files without the network", async () => {
+    const { m, folder } = machine("http://localhost:9");
+    put(folder, { "AGENTS.md": "x", "node_modules/a/AGENTS.md": "x", ".agents/skills/good/SKILL.md": "---\nname: good\ndescription: d\n---\n", ".agents/skills/good/run.sh": "x" });
+    expect(await m.run(folder, ["check", "--json"])).toMatchObject({ status: 0, json: { clean: true, places: [{ target: ".agents/skills/good" }, { target: "AGENTS.md" }] } });
+    put(folder, { ".claude/skills/other/SKILL.md": "---\nname: good\ndescription: d\n---\n", ".mcp.json": "{" });
+    const got = await m.run(folder, ["check"]);
+    expect(got).toMatchObject({ status: 1 });
+    expect(got.out).toContain("The folder has to have the name that stands in SKILL.md");
+    expect(got.out).toContain("mcpServers");
+    expect(await m.run(folder, ["check", "AGENTS.md"])).toMatchObject({ status: 0 });
+    fs.symlinkSync(join(folder, ".agents"), join(folder, ".cursor"), "junction");
+    expect((await m.run(folder, ["check", ".cursor/skills/good"])).err + (await m.run(folder, ["check", ".cursor/skills/good"])).out).toContain("is a link");
+  });
+});
