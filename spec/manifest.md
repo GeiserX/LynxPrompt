@@ -31,4 +31,4 @@ Sort both, then compare `path`, `size`, `sha256` and `executable` of every entry
 
 ## Where digests may appear
 
-A digest confirms a guess of a short secret. It is shown only to an actor who may read the file itself. It is never in a readable column, a list, a log line, an error, an address or an `ETag`.
+A digest confirms a guess of a short secret. It is shown only to an actor who may read the file itself. It is never in a readable column, a list, a log line, an error, an address or an `ETag`. The file list of a review has none either, because the same list is part of an error.

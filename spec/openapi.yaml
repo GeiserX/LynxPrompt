@@ -36,7 +36,7 @@ paths:
       tags: [ Account ]
       summary: Change the account name
       x-access: [ account.update ]
-      x-errors: [ sign_in_required, origin_refused, request_too_large, unsupported_media_type, invalid_request ]
+      x-errors: [ sign_in_required, origin_refused, request_too_large, unsupported_media_type ]
       security: [ { session: [] } ]
       requestBody:
         required: true
@@ -61,19 +61,17 @@ paths:
         "415":
           description: "`unsupported_media_type`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "422":
-          description: "`invalid_request`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         default: { $ref: "#/components/responses/Common" }
   /me/delete:
     post:
       operationId: deleteMe
       tags: [ Account ]
       summary: Delete the account and everything in it
-      description: Ends every session, token, read link and open CLI login in the same transaction. Backups made before
-        still hold the data, and the page says so.
+      description: "`confirm` is compared exactly, and another value gives `invalid_request`. One transaction removes the
+        account with its sessions, linked sign-ins, open mail links for its address, tokens, read links, CLI logins,
+        collections, items and versions. Backups made before still hold the data, and the page says so."
       x-access: [ account.delete ]
-      x-errors: [ sign_in_required, origin_refused, request_too_large, unsupported_media_type, invalid_request ]
+      x-errors: [ sign_in_required, origin_refused, request_too_large, unsupported_media_type ]
       security: [ { session: [] } ]
       requestBody:
         required: true
@@ -85,7 +83,7 @@ paths:
               properties:
                 confirm:
                   type: string
-                  description: The email address of the account, or the account id when it has none.
+                  description: The email address of the account as `GET /me` gives it, or the account id when it has none.
               additionalProperties: false
       responses:
         "204": { description: Gone. The session cookie is cleared. }
@@ -101,9 +99,6 @@ paths:
         "415":
           description: "`unsupported_media_type`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "422":
-          description: "`invalid_request`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         default: { $ref: "#/components/responses/Common" }
   /me/export:
     get:
@@ -112,19 +107,18 @@ paths:
       summary: Download everything
       description: A streamed zip. The layout is in `api-v2.md`.
       x-access: [ account.export ]
-      x-errors: [ sign_in_required, invalid_request ]
+      x-errors: [ sign_in_required ]
       security: [ { session: [] } ]
       parameters: [ { name: versions, in: query, schema: { enum: [ all, current ], default: all } } ]
       responses:
         "200":
           description: The export.
-          headers: { Content-Disposition: { schema: { type: string }, description: Always `attachment`. } }
+          headers:
+            Content-Disposition: { schema: { type: string }, description: Always `attachment`. }
+            Content-Security-Policy: { schema: { type: string }, description: Always `default-src 'none'; sandbox`. }
           content: { application/zip: { schema: { type: string, contentMediaType: application/zip } } }
         "401":
           description: "`sign_in_required`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "422":
-          description: "`invalid_request`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         default: { $ref: "#/components/responses/Common" }
   /me/sessions:
@@ -132,7 +126,8 @@ paths:
       operationId: signOutEverywhere
       tags: [ Account ]
       summary: Sign out everywhere
-      description: "Ends every browser session, this one too, and every open CLI login. Tokens stay: they are revoked one by one."
+      description: "Ends every browser session, this one too. It also ends every CLI login that this account approved and no
+        terminal has collected, and revokes the token in it. Other tokens stay: they are revoked one by one."
       x-access: [ account.sign_out ]
       x-errors: [ sign_in_required, origin_refused ]
       security: [ { session: [] } ]
@@ -150,11 +145,15 @@ paths:
       operationId: listTokens
       tags: [ Tokens ]
       summary: List tokens and read links
-      description: Newest first, with expired and revoked ones.
+      description: Newest first. Without `live`, expired and revoked ones are in the list too.
       x-access: [ token.list ]
-      x-errors: [ sign_in_required, invalid_request ]
+      x-errors: [ sign_in_required ]
       security: [ { session: [] } ]
       parameters:
+        - name: live
+          in: query
+          description: "`true` leaves out expired and revoked ones."
+          schema: { type: boolean, default: false }
         - name: limit
           in: query
           schema: { type: integer, minimum: 1, maximum: 100, x-limit: pageSizeMax, default: 50 }
@@ -176,24 +175,20 @@ paths:
         "401":
           description: "`sign_in_required`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "422":
-          description: "`invalid_request`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         default: { $ref: "#/components/responses/Common" }
     post:
       operationId: createToken
       tags: [ Tokens ]
       summary: Create a token or a read link
-      description: "`collectionId` is needed for scope `collection` and refused for `all`. A read link always has scope
-        `collection` and never covers Personal."
+      description: "`collectionId` is needed for scope `collection` and refused for `all`. It must be a collection of this
+        account: any other id gives `not_found`, also that of another account's public collection. A read link always
+        has scope `collection` and never covers Personal."
       x-access: [ token.create ]
       x-errors:
         - sign_in_required
         - origin_refused
-        - not_found
         - request_too_large
         - unsupported_media_type
-        - invalid_request
         - limit_exceeded
         - personal_collection
       security: [ { session: [] } ]
@@ -221,9 +216,6 @@ paths:
         "403":
           description: "`origin_refused`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "404":
-          description: "`not_found`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "413":
           description: "`request_too_large`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
@@ -231,7 +223,7 @@ paths:
           description: "`unsupported_media_type`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "422":
-          description: "`invalid_request`, `limit_exceeded`, `personal_collection`"
+          description: "`limit_exceeded`, `personal_collection`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         default: { $ref: "#/components/responses/Common" }
   /tokens/{tokenId}:
@@ -239,9 +231,9 @@ paths:
       operationId: revokeToken
       tags: [ Tokens ]
       summary: Revoke a token or a read link
-      description: Revoking twice is fine. The first date stays.
+      description: Revoking twice is fine. The first date stays. A CLI login that still holds the token ends with it.
       x-access: [ token.revoke ]
-      x-errors: [ sign_in_required, origin_refused, not_found ]
+      x-errors: [ sign_in_required, origin_refused ]
       security: [ { session: [] } ]
       parameters: [ { name: tokenId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
       responses:
@@ -252,9 +244,6 @@ paths:
         "403":
           description: "`origin_refused`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "404":
-          description: "`not_found`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         default: { $ref: "#/components/responses/Common" }
   /token:
     delete:
@@ -263,15 +252,12 @@ paths:
       summary: Revoke the token that sends this request
       description: For `logout`. A read link cannot revoke itself.
       x-access: [ token.revoke_self ]
-      x-errors: [ sign_in_required, not_found ]
+      x-errors: [ sign_in_required ]
       security: [ { token: [] } ]
       responses:
         "204": { description: Revoked. }
         "401":
           description: "`sign_in_required`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "404":
-          description: "`not_found`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         default: { $ref: "#/components/responses/Common" }
   /cli/logins:
@@ -280,7 +266,7 @@ paths:
       tags: [ CLI login ]
       summary: Start a login from a terminal
       x-access: [ cli.start ]
-      x-errors: [ origin_refused, request_too_large, unsupported_media_type, invalid_request ]
+      x-errors: [ origin_refused, request_too_large, unsupported_media_type ]
       security: [ { session: [] }, { token: [] }, { readLink: [] }, {} ]
       requestBody:
         required: true
@@ -307,16 +293,15 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [ loginId, code, page, expiresAt, intervalSeconds ]
+                required: [ loginId, code, expiresAt, intervalSeconds ]
                 properties:
-                  loginId: { $ref: "#/components/schemas/Id" }
+                  loginId:
+                    $ref: "#/components/schemas/Id"
+                    description: The client opens `/signin?cli=<loginId>` at its own configured server.
                   code:
                     type: string
                     pattern: ^[A-HJ-NP-Z2-9]{8}$
                     description: The terminal shows it as `ABCD-EFGH`. It is never part of an address.
-                  page:
-                    type: string
-                    description: "Path of the page to open: `/signin?cli=<loginId>`. The client puts its configured server in front."
                   expiresAt: { $ref: "#/components/schemas/Time" }
                   intervalSeconds: { type: integer, default: 2, x-limit: cliPollSeconds }
         "403":
@@ -328,17 +313,16 @@ paths:
         "415":
           description: "`unsupported_media_type`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "422":
-          description: "`invalid_request`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         default: { $ref: "#/components/responses/Common" }
+      description: "`collectionId` is needed for scope `collection` and refused for `all`. Nobody is signed in here, so the
+        server does not say whether it exists. The approval checks it."
   /cli/logins/{loginId}:
     get:
       operationId: getCliLogin
       tags: [ CLI login ]
       summary: What a terminal asks for
       x-access: [ cli.decide ]
-      x-errors: [ sign_in_required, not_found, login_closed ]
+      x-errors: [ sign_in_required, login_closed ]
       security: [ { session: [] } ]
       parameters: [ { name: loginId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
       responses:
@@ -348,29 +332,28 @@ paths:
         "401":
           description: "`sign_in_required`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "404":
-          description: "`not_found`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "410":
           description: "`login_closed`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         default: { $ref: "#/components/responses/Common" }
+      description: Any signed-in account can see a login that nobody has decided. After the approval only the account that
+        approved it can.
   /cli/logins/{loginId}/approve:
     post:
       operationId: approveCliLogin
       tags: [ CLI login ]
       summary: Approve it with the code from the terminal
-      description: The person may narrow role, scope and life, never widen them. The code is compared without regard to
-        case, spaces and hyphens. A `not_found` for `collectionId` does not count as a wrong try.
+      description: The person may narrow role, scope and life, never widen them. Scope `all` may become one collection of
+        this account, and `collectionId` follows the rule of `POST /tokens`. Without `name` the token is called like
+        the machine. Its life counts from the approval. The code is compared last, without regard to case, spaces and
+        hyphens, so no other error uses up a try.
       x-access: [ cli.decide ]
       x-errors:
         - sign_in_required
         - origin_refused
-        - not_found
         - login_closed
         - request_too_large
         - unsupported_media_type
-        - invalid_request
         - limit_exceeded
         - scope_widened
         - wrong_code
@@ -399,9 +382,6 @@ paths:
         "403":
           description: "`origin_refused`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "404":
-          description: "`not_found`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "410":
           description: "`login_closed`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
@@ -412,7 +392,7 @@ paths:
           description: "`unsupported_media_type`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "422":
-          description: "`invalid_request`, `limit_exceeded`, `scope_widened`, `wrong_code`"
+          description: "`limit_exceeded`, `scope_widened`, `wrong_code`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         default: { $ref: "#/components/responses/Common" }
   /cli/logins/{loginId}/deny:
@@ -421,7 +401,7 @@ paths:
       tags: [ CLI login ]
       summary: Deny it
       x-access: [ cli.decide ]
-      x-errors: [ sign_in_required, origin_refused, not_found, login_closed ]
+      x-errors: [ sign_in_required, origin_refused, login_closed ]
       security: [ { session: [] } ]
       parameters: [ { name: loginId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
       responses:
@@ -432,22 +412,20 @@ paths:
         "403":
           description: "`origin_refused`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "404":
-          description: "`not_found`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "410":
           description: "`login_closed`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         default: { $ref: "#/components/responses/Common" }
+      description: Only a login that nobody has decided. To take back an approval, revoke the token.
   /cli/logins/{loginId}/token:
     post:
       operationId: collectCliLogin
       tags: [ CLI login ]
       summary: Collect the token
-      description: The terminal asks every `intervalSeconds`. The token is handed out once. A wrong verifier answers
-        `not_found`. A token that nobody collected before the login expired is revoked.
+      description: The terminal asks every `intervalSeconds`. The verifier is checked before anything else, and a wrong one
+        always answers `not_found`. The token is handed out once, also when two requests come together.
       x-access: [ cli.collect ]
-      x-errors: [ origin_refused, not_found, login_closed, request_too_large, unsupported_media_type, invalid_request ]
+      x-errors: [ origin_refused, login_closed, request_too_large, unsupported_media_type ]
       security: [ { session: [] }, { token: [] }, { readLink: [] }, {} ]
       parameters: [ { name: loginId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
       requestBody:
@@ -474,9 +452,6 @@ paths:
         "403":
           description: "`origin_refused`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "404":
-          description: "`not_found`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "410":
           description: "`login_closed`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
@@ -485,9 +460,6 @@ paths:
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "415":
           description: "`unsupported_media_type`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "422":
-          description: "`invalid_request`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         default: { $ref: "#/components/responses/Common" }
   /collections:
@@ -498,7 +470,7 @@ paths:
       description: A session and a token of scope `all` see every collection of the account. Other tokens and a read link
         see one. Personal comes first, then by name.
       x-access: [ collection.list ]
-      x-errors: [ sign_in_required, invalid_request ]
+      x-errors: [ sign_in_required ]
       security: [ { session: [] }, { token: [] }, { readLink: [] } ]
       parameters:
         - name: limit
@@ -522,22 +494,13 @@ paths:
         "401":
           description: "`sign_in_required`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "422":
-          description: "`invalid_request`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         default: { $ref: "#/components/responses/Common" }
     post:
       operationId: createCollection
       tags: [ Collections ]
       summary: Create a private collection
       x-access: [ collection.create ]
-      x-errors:
-        - sign_in_required
-        - origin_refused
-        - request_too_large
-        - unsupported_media_type
-        - invalid_request
-        - limit_exceeded
+      x-errors: [ sign_in_required, origin_refused, request_too_large, unsupported_media_type, limit_exceeded ]
       security: [ { session: [] } ]
       requestBody:
         required: true
@@ -549,7 +512,7 @@ paths:
               properties:
                 name: { type: string, minLength: 1, maxLength: 200, x-limit: nameCharacters }
                 description: { type: [ string, "null" ], maxLength: 1024, x-limit: descriptionCharacters }
-                repositoryRoot: { type: [ string, "null" ], maxLength: 1024, x-limit: pathBytes }
+                repositoryRoot: { type: [ string, "null" ], x-maxUtf8Bytes: 1024, x-limit: pathBytes }
               additionalProperties: false
       responses:
         "201":
@@ -568,7 +531,7 @@ paths:
           description: "`unsupported_media_type`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "422":
-          description: "`invalid_request`, `limit_exceeded`"
+          description: "`limit_exceeded`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         default: { $ref: "#/components/responses/Common" }
   /collections/{collectionId}:
@@ -577,16 +540,13 @@ paths:
       tags: [ Collections ]
       summary: One collection
       x-access: [ collection.read, collection.read_root ]
-      x-errors: [ not_found ]
+      x-errors: []
       security: [ { session: [] }, { token: [] }, { readLink: [] }, {} ]
       parameters: [ { name: collectionId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
       responses:
         "200":
           description: OK
           content: { application/json: { schema: { $ref: "#/components/schemas/CollectionDetail" } } }
-        "404":
-          description: "`not_found`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         default: { $ref: "#/components/responses/Common" }
     patch:
       operationId: updateCollection
@@ -597,11 +557,9 @@ paths:
       x-errors:
         - sign_in_required
         - origin_refused
-        - not_found
         - changed_since_read
         - request_too_large
         - unsupported_media_type
-        - invalid_request
         - personal_collection
       security: [ { session: [] } ]
       parameters: [ { name: collectionId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
@@ -616,7 +574,7 @@ paths:
                 baseUpdatedAt: { $ref: "#/components/schemas/Time" }
                 name: { type: string, minLength: 1, maxLength: 200, x-limit: nameCharacters }
                 description: { type: [ string, "null" ], maxLength: 1024, x-limit: descriptionCharacters }
-                repositoryRoot: { type: [ string, "null" ], maxLength: 1024, x-limit: pathBytes }
+                repositoryRoot: { type: [ string, "null" ], x-maxUtf8Bytes: 1024, x-limit: pathBytes }
               additionalProperties: false
       responses:
         "200":
@@ -628,9 +586,6 @@ paths:
         "403":
           description: "`origin_refused`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "404":
-          description: "`not_found`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "409":
           description: "`changed_since_read`"
           content: { application/json: { schema: { $ref: "#/components/schemas/ChangedSinceRead" } } }
@@ -641,23 +596,16 @@ paths:
           description: "`unsupported_media_type`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "422":
-          description: "`invalid_request`, `personal_collection`"
+          description: "`personal_collection`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         default: { $ref: "#/components/responses/Common" }
     delete:
       operationId: deleteCollection
       tags: [ Collections ]
       summary: Delete an empty collection
-      description: Revokes its tokens and read links in the same transaction.
+      description: Revokes its tokens and read links in the same transaction, and ends a CLI login that still holds one of them.
       x-access: [ collection.delete ]
-      x-errors:
-        - sign_in_required
-        - origin_refused
-        - not_found
-        - changed_since_read
-        - collection_not_empty
-        - invalid_request
-        - personal_collection
+      x-errors: [ sign_in_required, origin_refused, changed_since_read, collection_not_empty, personal_collection ]
       security: [ { session: [] } ]
       parameters:
         - { name: collectionId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
@@ -670,16 +618,13 @@ paths:
         "403":
           description: "`origin_refused`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "404":
-          description: "`not_found`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "409":
           description: "`changed_since_read`, `collection_not_empty`"
           content:
             application/json:
               schema: { anyOf: [ { $ref: "#/components/schemas/ChangedSinceRead" }, { $ref: "#/components/schemas/Error" } ] }
         "422":
-          description: "`invalid_request`, `personal_collection`"
+          description: "`personal_collection`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         default: { $ref: "#/components/responses/Common" }
   /collections/{collectionId}/publish:
@@ -687,19 +632,18 @@ paths:
       operationId: publishCollection
       tags: [ Collections ]
       summary: Make it public
-      description: "`reviewed` names every item of the collection with the version the person has seen. When the set is not
-        exactly the current one, nothing changes. An already public collection answers 200 and stays as it is."
+      description: "`reviewed` names every item of the collection with the version the person has seen. The checks run in
+        this order: `publishing_off`, `personal_collection`, `changed_since_read`, `review_outdated`. A collection
+        that is public already goes through the same checks, then answers 200 and stays as it is."
       x-access: [ collection.publish ]
       x-errors:
         - sign_in_required
         - origin_refused
         - publishing_off
-        - not_found
         - changed_since_read
         - review_outdated
         - request_too_large
         - unsupported_media_type
-        - invalid_request
         - personal_collection
       security: [ { session: [] } ]
       parameters: [ { name: collectionId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
@@ -728,9 +672,6 @@ paths:
         "403":
           description: "`origin_refused`, `publishing_off`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "404":
-          description: "`not_found`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "409":
           description: "`changed_since_read`, `review_outdated`"
           content:
@@ -744,7 +685,7 @@ paths:
           description: "`unsupported_media_type`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "422":
-          description: "`invalid_request`, `personal_collection`"
+          description: "`personal_collection`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         default: { $ref: "#/components/responses/Common" }
   /collections/{collectionId}/unpublish:
@@ -754,14 +695,7 @@ paths:
       summary: Make it private
       description: Works also when publishing is off. A private collection answers 200 and stays as it is.
       x-access: [ collection.unpublish ]
-      x-errors:
-        - sign_in_required
-        - origin_refused
-        - not_found
-        - changed_since_read
-        - request_too_large
-        - unsupported_media_type
-        - invalid_request
+      x-errors: [ sign_in_required, origin_refused, changed_since_read, request_too_large, unsupported_media_type ]
       security: [ { session: [] } ]
       parameters: [ { name: collectionId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
       requestBody:
@@ -783,9 +717,6 @@ paths:
         "403":
           description: "`origin_refused`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "404":
-          description: "`not_found`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "409":
           description: "`changed_since_read`"
           content: { application/json: { schema: { $ref: "#/components/schemas/ChangedSinceRead" } } }
@@ -795,20 +726,17 @@ paths:
         "415":
           description: "`unsupported_media_type`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "422":
-          description: "`invalid_request`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         default: { $ref: "#/components/responses/Common" }
   /items:
     get:
       operationId: listItems
       tags: [ Items ]
       summary: List and search items
-      description: "Without `collection`: every item in reach of the credential. With it: the items of that collection,
-        which may be another account's public one. Without a credential `collection` is needed, and its absence
-        answers 401. Order: `updated` newest first, `name` from A to Z, ties by id."
+      description: "Without `collection`: the items of the account that the credential reaches, never those of others. With
+        it: the items of that collection, which may be another account's public one. Without a credential `collection`
+        is needed, and its absence answers 401. Order: `updated` newest first, `name` from A to Z."
       x-access: [ item.list ]
-      x-errors: [ sign_in_required, not_found, invalid_request ]
+      x-errors: [ sign_in_required ]
       security: [ { session: [] }, { token: [] }, { readLink: [] }, {} ]
       parameters:
         - { name: collection, in: query, schema: { $ref: "#/components/schemas/Id" } }
@@ -839,29 +767,22 @@ paths:
         "401":
           description: "`sign_in_required`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "404":
-          description: "`not_found`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "422":
-          description: "`invalid_request`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         default: { $ref: "#/components/responses/Common" }
     post:
       operationId: createItem
       tags: [ Items ]
       summary: Create an item with version 1
       description: The zip holds the whole item. One common top folder is removed. Without `name` the item is called like
-        the skill, or like its file.
+        the skill, or like its file. When that is not a valid name, the answer is `invalid_request` for `meta.name`.
+        `repositoryPath` is refused for a skill, also as null.
       x-access: [ item.create ]
       x-errors:
         - sign_in_required
         - origin_refused
         - publishing_off
-        - not_found
         - review_required
         - request_too_large
         - unsupported_media_type
-        - invalid_request
         - limit_exceeded
         - path_refused
         - archive_refused
@@ -886,7 +807,7 @@ paths:
                     kind: { $ref: "#/components/schemas/Kind" }
                     name: { type: string, minLength: 1, maxLength: 200, x-limit: nameCharacters }
                     description: { type: [ string, "null" ], maxLength: 1024, x-limit: descriptionCharacters }
-                    repositoryPath: { type: [ string, "null" ], maxLength: 1024, x-limit: pathBytes }
+                    repositoryPath: { type: [ string, "null" ], x-maxUtf8Bytes: 1024, x-limit: pathBytes }
                     note: { type: string, maxLength: 500, x-limit: noteCharacters }
                     publicReviewed:
                       type: boolean
@@ -906,9 +827,6 @@ paths:
         "403":
           description: "`origin_refused`, `publishing_off`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "404":
-          description: "`not_found`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "409":
           description: "`review_required`"
           content: { application/json: { schema: { $ref: "#/components/schemas/ReviewRequired" } } }
@@ -919,7 +837,7 @@ paths:
           description: "`unsupported_media_type`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "422":
-          description: "`invalid_request`, `limit_exceeded`, `path_refused`, `archive_refused`, `junk_files`, `kind_refused`"
+          description: "`limit_exceeded`, `path_refused`, `archive_refused`, `junk_files`, `kind_refused`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "507":
           description: "`instance_full`"
@@ -930,18 +848,19 @@ paths:
       operationId: moveItems
       tags: [ Items ]
       summary: Move items to another collection
-      description: All of them or none. Both collections belong to the account.
+      description: All of them or none. Every collection belongs to the account, and the items may come from several. An id
+        that stands twice, or an item that is in the target already, gives `invalid_request`. The answer keeps the
+        order of the request.
       x-access: [ item.move_out, item.move_in ]
       x-errors:
         - sign_in_required
         - origin_refused
         - publishing_off
-        - not_found
         - version_conflict
+        - changed_since_read
         - review_required
         - request_too_large
         - unsupported_media_type
-        - invalid_request
       security: [ { session: [] } ]
       requestBody:
         required: true
@@ -955,10 +874,13 @@ paths:
                   type: array
                   items:
                     type: object
-                    required: [ itemId, baseVersion ]
+                    required: [ itemId, baseVersion, baseCollectionId ]
                     properties:
                       itemId: { $ref: "#/components/schemas/Id" }
                       baseVersion: { type: integer, minimum: 1, description: The version this change is based on. }
+                      baseCollectionId:
+                        $ref: "#/components/schemas/Id"
+                        description: The collection that the item was in when the client read it.
                     additionalProperties: false
                   minItems: 1
                   maxItems: 1000
@@ -985,23 +907,20 @@ paths:
         "403":
           description: "`origin_refused`, `publishing_off`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "404":
-          description: "`not_found`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "409":
-          description: "`version_conflict`, `review_required`"
+          description: "`version_conflict`, `changed_since_read`, `review_required`"
           content:
             application/json:
               schema:
-                anyOf: [ { $ref: "#/components/schemas/VersionConflict" }, { $ref: "#/components/schemas/ReviewRequired" } ]
+                anyOf:
+                  - { $ref: "#/components/schemas/VersionConflict" }
+                  - { $ref: "#/components/schemas/ChangedSinceRead" }
+                  - { $ref: "#/components/schemas/ReviewRequired" }
         "413":
           description: "`request_too_large`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "415":
           description: "`unsupported_media_type`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "422":
-          description: "`invalid_request`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         default: { $ref: "#/components/responses/Common" }
   /items/{itemId}:
@@ -1010,29 +929,24 @@ paths:
       tags: [ Items ]
       summary: "The current version: details and file list"
       x-access: [ item.read, item.read_placement ]
-      x-errors: [ not_found ]
+      x-errors: []
       security: [ { session: [] }, { token: [] }, { readLink: [] }, {} ]
       parameters: [ { name: itemId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Item" } } } }
-        "404":
-          description: "`not_found`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         default: { $ref: "#/components/responses/Common" }
     patch:
       operationId: updateItem
       tags: [ Items ]
       summary: Change name, description or repository path
-      description: Fields that are left out stay. No version is added. `repositoryPath` is refused for a skill.
+      description: Fields that are left out stay. No version is added. `repositoryPath` is refused for a skill, also as null.
       x-access: [ item.update ]
       x-errors:
         - sign_in_required
         - origin_refused
-        - not_found
         - changed_since_read
         - request_too_large
         - unsupported_media_type
-        - invalid_request
         - path_refused
       security: [ { session: [] }, { token: [] } ]
       parameters: [ { name: itemId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
@@ -1047,7 +961,7 @@ paths:
                 baseUpdatedAt: { $ref: "#/components/schemas/Time" }
                 name: { type: string, minLength: 1, maxLength: 200, x-limit: nameCharacters }
                 description: { type: [ string, "null" ], maxLength: 1024, x-limit: descriptionCharacters }
-                repositoryPath: { type: [ string, "null" ], maxLength: 1024, x-limit: pathBytes }
+                repositoryPath: { type: [ string, "null" ], x-maxUtf8Bytes: 1024, x-limit: pathBytes }
               additionalProperties: false
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Item" } } } }
@@ -1056,9 +970,6 @@ paths:
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "403":
           description: "`origin_refused`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "404":
-          description: "`not_found`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "409":
           description: "`changed_since_read`"
@@ -1070,7 +981,7 @@ paths:
           description: "`unsupported_media_type`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "422":
-          description: "`invalid_request`, `path_refused`"
+          description: "`path_refused`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         default: { $ref: "#/components/responses/Common" }
     delete:
@@ -1078,7 +989,7 @@ paths:
       tags: [ Items ]
       summary: Delete an item and all its versions
       x-access: [ item.delete ]
-      x-errors: [ sign_in_required, origin_refused, not_found, version_conflict, invalid_request ]
+      x-errors: [ sign_in_required, origin_refused, version_conflict, changed_since_read ]
       security: [ { session: [] } ]
       parameters:
         - { name: itemId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
@@ -1087,6 +998,11 @@ paths:
           required: true
           description: The version this change is based on.
           schema: { type: integer, minimum: 1 }
+        - name: baseCollectionId
+          in: query
+          required: true
+          description: The collection that the item was in when the client read it.
+          schema: { $ref: "#/components/schemas/Id" }
       responses:
         "204": { description: Deleted. }
         "401":
@@ -1095,15 +1011,12 @@ paths:
         "403":
           description: "`origin_refused`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "404":
-          description: "`not_found`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "409":
-          description: "`version_conflict`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/VersionConflict" } } }
-        "422":
-          description: "`invalid_request`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+          description: "`version_conflict`, `changed_since_read`"
+          content:
+            application/json:
+              schema:
+                anyOf: [ { $ref: "#/components/schemas/VersionConflict" }, { $ref: "#/components/schemas/ChangedSinceRead" } ]
         default: { $ref: "#/components/responses/Common" }
   /items/{itemId}/archive:
     get:
@@ -1113,7 +1026,7 @@ paths:
       description: "`X-Item-Version` tells which version the zip is, so a client that read the manifest before can see a
         change in between."
       x-access: [ item.download ]
-      x-errors: [ not_found ]
+      x-errors: []
       security: [ { session: [] }, { token: [] }, { readLink: [] }, {} ]
       parameters: [ { name: itemId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
       responses:
@@ -1124,10 +1037,8 @@ paths:
               schema: { type: string }
               description: Always `attachment`, with a name made of the item id and the version number.
             X-Item-Version: { schema: { type: integer, minimum: 1 } }
+            Content-Security-Policy: { schema: { type: string }, description: Always `default-src 'none'; sandbox`. }
           content: { application/zip: { schema: { type: string, contentMediaType: application/zip } } }
-        "404":
-          description: "`not_found`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         default: { $ref: "#/components/responses/Common" }
   /items/{itemId}/review:
     get:
@@ -1135,7 +1046,7 @@ paths:
       tags: [ Items ]
       summary: The facts to look at before the current version becomes public
       x-access: [ item.review ]
-      x-errors: [ sign_in_required, not_found ]
+      x-errors: [ sign_in_required ]
       security: [ { session: [] } ]
       parameters: [ { name: itemId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
       responses:
@@ -1144,9 +1055,6 @@ paths:
           content: { application/json: { schema: { $ref: "#/components/schemas/Review" } } }
         "401":
           description: "`sign_in_required`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "404":
-          description: "`not_found`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         default: { $ref: "#/components/responses/Common" }
   /items/{itemId}/versions:
@@ -1162,12 +1070,11 @@ paths:
         - sign_in_required
         - origin_refused
         - publishing_off
-        - not_found
         - version_conflict
+        - changed_since_read
         - review_required
         - request_too_large
         - unsupported_media_type
-        - invalid_request
         - limit_exceeded
         - path_refused
         - archive_refused
@@ -1188,9 +1095,12 @@ paths:
               properties:
                 meta:
                   type: object
-                  required: [ baseVersion ]
+                  required: [ baseVersion, baseCollectionId ]
                   properties:
                     baseVersion: { type: integer, minimum: 1, description: The version this change is based on. }
+                    baseCollectionId:
+                      $ref: "#/components/schemas/Id"
+                      description: The collection that the item was in when the client read it.
                     deleted:
                       type: array
                       items: { $ref: "#/components/schemas/Path" }
@@ -1218,15 +1128,15 @@ paths:
         "403":
           description: "`origin_refused`, `publishing_off`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "404":
-          description: "`not_found`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "409":
-          description: "`version_conflict`, `review_required`"
+          description: "`version_conflict`, `changed_since_read`, `review_required`"
           content:
             application/json:
               schema:
-                anyOf: [ { $ref: "#/components/schemas/VersionConflict" }, { $ref: "#/components/schemas/ReviewRequired" } ]
+                anyOf:
+                  - { $ref: "#/components/schemas/VersionConflict" }
+                  - { $ref: "#/components/schemas/ChangedSinceRead" }
+                  - { $ref: "#/components/schemas/ReviewRequired" }
         "413":
           description: "`request_too_large`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
@@ -1234,8 +1144,7 @@ paths:
           description: "`unsupported_media_type`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "422":
-          description: "`invalid_request`, `limit_exceeded`, `path_refused`, `archive_refused`, `junk_files`, `kind_refused`,
-            `edit_refused`"
+          description: "`limit_exceeded`, `path_refused`, `archive_refused`, `junk_files`, `kind_refused`, `edit_refused`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "507":
           description: "`instance_full`"
@@ -1246,7 +1155,7 @@ paths:
       tags: [ Versions ]
       summary: List all versions, newest first
       x-access: [ history.list ]
-      x-errors: [ sign_in_required, not_found, invalid_request ]
+      x-errors: [ sign_in_required ]
       security: [ { session: [] } ]
       parameters:
         - { name: itemId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
@@ -1271,12 +1180,6 @@ paths:
         "401":
           description: "`sign_in_required`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "404":
-          description: "`not_found`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "422":
-          description: "`invalid_request`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         default: { $ref: "#/components/responses/Common" }
   /items/{itemId}/versions/{number}:
     get:
@@ -1284,7 +1187,7 @@ paths:
       tags: [ Versions ]
       summary: "One version: note and file list"
       x-access: [ history.read ]
-      x-errors: [ sign_in_required, not_found ]
+      x-errors: [ sign_in_required ]
       security: [ { session: [] } ]
       parameters:
         - { name: itemId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
@@ -1296,9 +1199,6 @@ paths:
         "401":
           description: "`sign_in_required`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "404":
-          description: "`not_found`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         default: { $ref: "#/components/responses/Common" }
     delete:
       operationId: deleteVersion
@@ -1306,7 +1206,7 @@ paths:
       summary: Delete an old version for good
       description: The number is never used again. Backups made before still hold the version, and the page says so.
       x-access: [ history.delete ]
-      x-errors: [ sign_in_required, origin_refused, not_found, version_conflict, current_version, invalid_request ]
+      x-errors: [ sign_in_required, origin_refused, version_conflict, current_version ]
       security: [ { session: [] } ]
       parameters:
         - { name: itemId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
@@ -1324,17 +1224,11 @@ paths:
         "403":
           description: "`origin_refused`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "404":
-          description: "`not_found`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "409":
           description: "`version_conflict`, `current_version`"
           content:
             application/json:
               schema: { anyOf: [ { $ref: "#/components/schemas/VersionConflict" }, { $ref: "#/components/schemas/Error" } ] }
-        "422":
-          description: "`invalid_request`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         default: { $ref: "#/components/responses/Common" }
   /items/{itemId}/versions/{number}/archive:
     get:
@@ -1342,7 +1236,7 @@ paths:
       tags: [ Versions ]
       summary: Download one version
       x-access: [ history.download ]
-      x-errors: [ sign_in_required, not_found ]
+      x-errors: [ sign_in_required ]
       security: [ { session: [] } ]
       parameters:
         - { name: itemId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
@@ -1354,12 +1248,10 @@ paths:
             Content-Disposition:
               schema: { type: string }
               description: Always `attachment`, with a name made of the item id and the version number.
+            Content-Security-Policy: { schema: { type: string }, description: Always `default-src 'none'; sandbox`. }
           content: { application/zip: { schema: { type: string, contentMediaType: application/zip } } }
         "401":
           description: "`sign_in_required`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "404":
-          description: "`not_found`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         default: { $ref: "#/components/responses/Common" }
   /items/{itemId}/versions/{number}/restore:
@@ -1373,12 +1265,11 @@ paths:
         - sign_in_required
         - origin_refused
         - publishing_off
-        - not_found
         - version_conflict
+        - changed_since_read
         - review_required
         - request_too_large
         - unsupported_media_type
-        - invalid_request
         - limit_exceeded
         - path_refused
         - kind_refused
@@ -1393,9 +1284,12 @@ paths:
           application/json:
             schema:
               type: object
-              required: [ baseVersion ]
+              required: [ baseVersion, baseCollectionId ]
               properties:
                 baseVersion: { type: integer, minimum: 1, description: The version this change is based on. }
+                baseCollectionId:
+                  $ref: "#/components/schemas/Id"
+                  description: The collection that the item was in when the client read it.
                 note: { type: string, maxLength: 500, x-limit: noteCharacters }
                 publicReviewed:
                   type: boolean
@@ -1416,15 +1310,15 @@ paths:
         "403":
           description: "`origin_refused`, `publishing_off`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "404":
-          description: "`not_found`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "409":
-          description: "`version_conflict`, `review_required`"
+          description: "`version_conflict`, `changed_since_read`, `review_required`"
           content:
             application/json:
               schema:
-                anyOf: [ { $ref: "#/components/schemas/VersionConflict" }, { $ref: "#/components/schemas/ReviewRequired" } ]
+                anyOf:
+                  - { $ref: "#/components/schemas/VersionConflict" }
+                  - { $ref: "#/components/schemas/ChangedSinceRead" }
+                  - { $ref: "#/components/schemas/ReviewRequired" }
         "413":
           description: "`request_too_large`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
@@ -1432,7 +1326,7 @@ paths:
           description: "`unsupported_media_type`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "422":
-          description: "`invalid_request`, `limit_exceeded`, `path_refused`, `kind_refused`"
+          description: "`limit_exceeded`, `path_refused`, `kind_refused`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "507":
           description: "`instance_full`"
@@ -1445,7 +1339,7 @@ paths:
       summary: Search public items
       description: The same answer for everyone. It names no account.
       x-access: [ public.search ]
-      x-errors: [ invalid_request ]
+      x-errors: []
       security: [ { session: [] }, { token: [] }, { readLink: [] }, {} ]
       parameters:
         - name: q
@@ -1471,9 +1365,6 @@ paths:
                 properties:
                   data: { type: array, items: { $ref: "#/components/schemas/PublicItem" } }
                   nextCursor: { type: [ string, "null" ], description: Null on the last page. }
-        "422":
-          description: "`invalid_request`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         default: { $ref: "#/components/responses/Common" }
   /admin/users:
     get:
@@ -1482,7 +1373,7 @@ paths:
       summary: List users
       description: Numbers and dates, never names or content of items.
       x-access: [ admin.users ]
-      x-errors: [ sign_in_required, not_found, invalid_request ]
+      x-errors: [ sign_in_required ]
       security: [ { session: [] } ]
       parameters:
         - name: q
@@ -1510,28 +1401,16 @@ paths:
         "401":
           description: "`sign_in_required`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "404":
-          description: "`not_found`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "422":
-          description: "`invalid_request`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         default: { $ref: "#/components/responses/Common" }
   /admin/users/{userId}:
     patch:
       operationId: adminUpdateUser
       tags: [ Admin ]
       summary: Allow or stop publishing
-      description: Stopping it hides the public collections of the account from everyone else at once. Allowing it again
-        shows them again.
+      description: Also for the own account. Stopping it hides the public collections of the account from everyone else at
+        once. Allowing it again shows them again.
       x-access: [ admin.users ]
-      x-errors:
-        - sign_in_required
-        - origin_refused
-        - not_found
-        - request_too_large
-        - unsupported_media_type
-        - invalid_request
+      x-errors: [ sign_in_required, origin_refused, request_too_large, unsupported_media_type ]
       security: [ { session: [] } ]
       parameters: [ { name: userId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
       requestBody:
@@ -1553,17 +1432,11 @@ paths:
         "403":
           description: "`origin_refused`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "404":
-          description: "`not_found`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "413":
           description: "`request_too_large`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "415":
           description: "`unsupported_media_type`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "422":
-          description: "`invalid_request`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         default: { $ref: "#/components/responses/Common" }
   /admin/settings:
@@ -1572,7 +1445,7 @@ paths:
       tags: [ Admin ]
       summary: Sign-up and storage
       x-access: [ admin.settings ]
-      x-errors: [ sign_in_required, not_found ]
+      x-errors: [ sign_in_required ]
       security: [ { session: [] } ]
       responses:
         "200":
@@ -1581,22 +1454,13 @@ paths:
         "401":
           description: "`sign_in_required`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "404":
-          description: "`not_found`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         default: { $ref: "#/components/responses/Common" }
     patch:
       operationId: adminUpdateSettings
       tags: [ Admin ]
       summary: Open or close sign-up
       x-access: [ admin.settings ]
-      x-errors:
-        - sign_in_required
-        - origin_refused
-        - not_found
-        - request_too_large
-        - unsupported_media_type
-        - invalid_request
+      x-errors: [ sign_in_required, origin_refused, request_too_large, unsupported_media_type ]
       security: [ { session: [] } ]
       requestBody:
         required: true
@@ -1617,19 +1481,14 @@ paths:
         "403":
           description: "`origin_refused`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "404":
-          description: "`not_found`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "413":
           description: "`request_too_large`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "415":
           description: "`unsupported_media_type`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "422":
-          description: "`invalid_request`"
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         default: { $ref: "#/components/responses/Common" }
+      description: Opening gives `invalid_request` for `signupOpen` while `ALLOW_SIGNUP=false` is set.
 components:
   securitySchemes:
     session:
@@ -1644,8 +1503,8 @@ components:
       description: "`Authorization: Bearer lpr_…`. The page `/share` takes it from the part of its address after `#`."
   responses:
     Common:
-      description: "`invalid_credential`, `method_not_allowed`, `rate_limited`, `internal`, `unavailable`: possible on every
-        operation."
+      description: "`invalid_credential`, `not_found`, `method_not_allowed`, `invalid_request`, `rate_limited`, `internal`,
+        `unavailable`: possible on every operation."
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   schemas:
     Id:
@@ -1667,6 +1526,15 @@ components:
         size: { type: integer, minimum: 0 }
         sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
         executable: { type: boolean }
+      additionalProperties: false
+    ReviewFile:
+      type: object
+      required: [ path, size, executable ]
+      properties:
+        path: { $ref: "#/components/schemas/Path" }
+        size: { type: integer, minimum: 0 }
+        executable: { type: boolean }
+      description: A file without its digest. See `manifest.md`.
       additionalProperties: false
     Manifest:
       type: object
@@ -1735,7 +1603,9 @@ components:
         details:
           type: object
           required: [ currentUpdatedAt ]
-          properties: { currentUpdatedAt: { $ref: "#/components/schemas/Time" } }
+          properties:
+            itemId: { $ref: "#/components/schemas/Id", description: Present when the change is about an item. }
+            currentUpdatedAt: { $ref: "#/components/schemas/Time" }
     ReviewRequired:
       type: object
       required: [ error, message, details ]
@@ -1779,9 +1649,13 @@ components:
         updatedAt: { $ref: "#/components/schemas/Time" }
     CollectionDetail:
       type: object
-      required: [ id, name, description, visibility, personal, itemCount, createdAt, updatedAt ]
+      required: [ id, mine, name, description, visibility, personal, itemCount, createdAt, updatedAt ]
       properties:
         id: { $ref: "#/components/schemas/Id" }
+        mine:
+          type: boolean
+          description: True when it belongs to the account of the session or token. False without a credential and for a read
+            link.
         name: { type: string }
         description: { type: [ string, "null" ] }
         visibility: { enum: [ private, public ] }
@@ -1794,10 +1668,14 @@ components:
           description: Only for the owner and the owner's tokens. Left out for everyone else.
     ItemSummary:
       type: object
-      required: [ id, collectionId, kind, name, description, version, size, fileCount, createdAt, updatedAt ]
+      required: [ id, collectionId, mine, kind, name, description, version, size, fileCount, createdAt, updatedAt ]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         collectionId: { $ref: "#/components/schemas/Id" }
+        mine:
+          type: boolean
+          description: True when it belongs to the account of the session or token. False without a credential and for a read
+            link.
         kind: { $ref: "#/components/schemas/Kind" }
         name: { type: string }
         description: { type: [ string, "null" ] }
@@ -1843,6 +1721,7 @@ components:
       required:
         - id
         - collectionId
+        - mine
         - kind
         - name
         - description
@@ -1855,6 +1734,10 @@ components:
       properties:
         id: { $ref: "#/components/schemas/Id" }
         collectionId: { $ref: "#/components/schemas/Id" }
+        mine:
+          type: boolean
+          description: True when it belongs to the account of the session or token. False without a credential and for a read
+            link.
         kind: { $ref: "#/components/schemas/Kind" }
         name: { type: string }
         description: { type: [ string, "null" ] }
@@ -1908,7 +1791,10 @@ components:
       required: [ path, line, fact ]
       properties:
         path: { $ref: "#/components/schemas/Path" }
-        line: { type: [ integer, "null" ] }
+        line:
+          type: [ integer, "null" ]
+          minimum: 1
+          description: Counted from 1. Null when the fact is about the whole file.
         fact:
           enum: [ script, executable, binary, hook, mcp_command, shell_line, hidden_character, secret_like_text ]
       description: A fact, never a verdict. The matching text is not repeated.
@@ -1916,10 +1802,17 @@ components:
       type: object
       required: [ itemId, version, files, findings ]
       properties:
-        itemId: { anyOf: [ { $ref: "#/components/schemas/Id" }, { type: "null" } ] }
-        version: { type: [ integer, "null" ], description: Null for bytes that are not saved yet. }
-        files: { type: array, items: { $ref: "#/components/schemas/File" } }
+        itemId:
+          anyOf: [ { $ref: "#/components/schemas/Id" }, { type: "null" } ]
+          description: Null for an item that does not exist yet.
+        version:
+          type: [ integer, "null" ]
+          description: The version that the files were read from. Null for bytes that are not saved yet.
+        files: { type: array, items: { $ref: "#/components/schemas/ReviewFile" } }
         findings: { type: array, items: { $ref: "#/components/schemas/Finding" } }
+      description: The whole version that would become public, kept files included, and what was found in it. Files are in
+        manifest order. Findings are sorted by path, line and fact, with null first. `findings.json` defines every
+        fact.
     TokenRole: { enum: [ read, write, read_link ] }
     Token:
       type: object
@@ -1999,12 +1892,15 @@ components:
       required: [ machine, address, role, scope, collectionId, expiresInDays, status, expiresAt ]
       properties:
         machine: { type: string }
-        address: { type: string, description: The network address the login was started from. }
+        address:
+          type: string
+          description: The network address that started the login, as the configured proxy names it. A header that the terminal
+            sent itself never counts.
         role: { enum: [ read, write ] }
         scope: { enum: [ all, collection ] }
         collectionId: { anyOf: [ { $ref: "#/components/schemas/Id" }, { type: "null" } ] }
         expiresInDays: { type: integer }
-        status: { enum: [ pending, approved, denied, collected ] }
+        status: { enum: [ pending, approved ], description: A login in any other state answers 410. }
         expiresAt: { $ref: "#/components/schemas/Time" }
     AdminUser:
       type: object
@@ -2029,3 +1925,77 @@ components:
           description: True when `ALLOW_SIGNUP=false` is set. Then the switch cannot open sign-up.
         storedBytes: { type: integer }
         maxBytes: { type: integer }
+    ExportAccount:
+      type: object
+      required:
+        - id
+        - name
+        - email
+        - emailVerified
+        - role
+        - canPublish
+        - termsAcceptedAt
+        - termsVersion
+        - privacyAcceptedAt
+        - privacyVersion
+        - lastLoginAt
+        - createdAt
+        - updatedAt
+      properties:
+        id: { type: string }
+        name: { type: [ string, "null" ] }
+        email: { type: [ string, "null" ] }
+        emailVerified: { anyOf: [ { $ref: "#/components/schemas/Time" }, { type: "null" } ] }
+        role: { enum: [ user, admin ] }
+        canPublish: { type: boolean }
+        termsAcceptedAt: { anyOf: [ { $ref: "#/components/schemas/Time" }, { type: "null" } ] }
+        termsVersion: { type: [ string, "null" ] }
+        privacyAcceptedAt: { anyOf: [ { $ref: "#/components/schemas/Time" }, { type: "null" } ] }
+        privacyVersion: { type: [ string, "null" ] }
+        lastLoginAt: { anyOf: [ { $ref: "#/components/schemas/Time" }, { type: "null" } ] }
+        createdAt: { $ref: "#/components/schemas/Time" }
+        updatedAt: { $ref: "#/components/schemas/Time" }
+      description: "`account.json` in the export: every column of the account."
+    ExportItem:
+      type: object
+      required:
+        - id
+        - collectionId
+        - kind
+        - name
+        - description
+        - version
+        - size
+        - fileCount
+        - createdAt
+        - updatedAt
+        - repositoryPath
+        - versions
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        collectionId: { $ref: "#/components/schemas/Id" }
+        kind: { $ref: "#/components/schemas/Kind" }
+        name: { type: string }
+        description: { type: [ string, "null" ] }
+        version:
+          type: integer
+          minimum: 1
+          description: Number of the current version. The `baseVersion` of the next change.
+        size: { type: integer, description: Unpacked bytes. }
+        fileCount: { type: integer }
+        createdAt: { $ref: "#/components/schemas/Time" }
+        updatedAt: { $ref: "#/components/schemas/Time" }
+        repositoryPath: { type: [ string, "null" ] }
+        versions:
+          type: array
+          items:
+            type: object
+            required: [ id, number, createdAt, note, manifest ]
+            properties:
+              id: { $ref: "#/components/schemas/Id" }
+              number: { type: integer, minimum: 1 }
+              createdAt: { $ref: "#/components/schemas/Time" }
+              note: { type: [ string, "null" ] }
+              manifest: { $ref: "#/components/schemas/Manifest" }
+          description: Ascending by number. With `versions=current` only the current one.
+      description: "`item.json` in the export."

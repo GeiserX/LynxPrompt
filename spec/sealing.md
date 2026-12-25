@@ -1,6 +1,11 @@
 # Sealing
 
-These columns are encrypted before they reach the database: the list `sealedColumns` in [sealing.json](sealing.json), which matches the columns marked `sealed` in [database.json](database.json). All other columns are readable by anyone who holds the database. That includes names and descriptions, and the app says so.
+These columns are encrypted before they reach the database: the list `sealedColumns` in [sealing.json](sealing.json), which matches the columns marked `sealed` in [database.json](database.json). All other columns are readable by anyone who holds the database, and the app says so. A copy of the database without the key still shows:
+
+- email addresses, account names, linked sign-ins and all dates
+- names and descriptions of collections and items, their kind, and which account they belong to
+- names, roles, last four characters and dates of tokens, and machine and network address of CLI logins
+- number and size of files per version, whether a sealed value is null, and the exact length of each one. The length of a sealed file list hints at the length of the names in it.
 
 ## Layout
 
@@ -38,12 +43,18 @@ The bound data (the associated data of GCM) is the UTF-8 text `<table>:<column>:
 `rewrap` moves every value to the current key. The app can serve meanwhile.
 
 1. Start the app with the new key as `DATA_ENCRYPTION_KEY` and the old one as `DATA_ENCRYPTION_KEY_PREVIOUS`. Wait until every process that still writes with the old key alone has stopped. One that is left can write an old value after the last check.
-2. Run `rewrap`. It opens each sealed value that has another key id, and seals the same bytes with the current key and a new nonce. It writes the result only if the stored bytes are still the ones it read. The test value comes last.
-3. It then reads the key id of every sealed value again. It reports success only when every one is the current key id. An interrupted run is started again and does the rest.
-4. Take the previous key out of the configuration. Keep it as long as backups made with it exist.
+2. Run `rewrap`. It opens each sealed value that has another key id, and seals the same bytes with the current key and a new nonce. It writes the result only if the stored bytes are still the ones it read. It leaves the test value alone.
+3. It then reads the key id of every sealed value again. Only when no other key id is left does it seal the test value with the current key and report success. An interrupted run is started again and does the rest.
+4. After the success, take the previous key out of the configuration. Keep it as long as backups made with it exist, and not in the same place as the backups.
+
+Without the previous key the server does not start before a `rewrap` has succeeded, because the test value still needs that key. There is room for two keys only, so a second change of key starts after the first one is complete.
 
 Dates, version numbers and plain bytes do not change.
 
+## The code of a CLI login
+
+A code is short enough to be guessed from a plain hash. `CliSession.codeHash` is therefore keyed: the hex form of HMAC-SHA-256(key, `lynxprompt cli code 1:<login id>:<code>`), with the code in capitals and without spaces and hyphens. While there are two keys, a code is right when it matches under either one. `rewrap` leaves these hashes alone, because a login lasts minutes.
+
 ## Test vectors
 
-[sealing.json](sealing.json) has two test keys, values that must open, and values that must not. The nonces are fixed there so that the bytes can be compared. Product code has no way to pass a nonce.
+[sealing.json](sealing.json) has two test keys, values that must open, values that must not, and one code hash. The nonces are fixed there so that the bytes can be compared. Product code has no way to pass a nonce.

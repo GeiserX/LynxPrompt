@@ -13,10 +13,14 @@
       "status": 403,
       "when": "A browser write without an `Origin` header equal to the configured origin."
     },
-    "publishing_off": { "status": 403, "when": "The account may not make anything public." },
+    "publishing_off": {
+      "status": 403,
+      "when": "The account may not make anything public, and the request would. Also when the collection is marked public already."
+    },
     "not_found": {
       "status": 404,
-      "when": "The thing does not exist, or this actor has no access to it. Both give the same bytes."
+      "when": "The thing does not exist, or this actor has no access to it. Both give the same bytes: `body`.",
+      "body": { "error": "not_found", "message": "Not found." }
     },
     "method_not_allowed": { "status": 405, "when": "The path exists and does not take this method." },
     "version_conflict": {
@@ -26,7 +30,7 @@
     },
     "changed_since_read": {
       "status": 409,
-      "when": "`baseUpdatedAt` is not the current `updatedAt`.",
+      "when": "`baseUpdatedAt` is not the current `updatedAt`, or `baseCollectionId` is not the collection that the item is in now. `itemId` is present for an item.",
       "details": ["currentUpdatedAt"]
     },
     "review_required": {
@@ -51,7 +55,7 @@
     },
     "login_closed": {
       "status": 410,
-      "when": "The CLI login has expired, was denied, was already collected, or ended after too many wrong codes.",
+      "when": "The CLI login can no longer do this: it has expired, was approved, denied or collected, or ended after too many wrong codes.",
       "details": ["reason"]
     },
     "request_too_large": {
@@ -67,7 +71,7 @@
     },
     "limit_exceeded": {
       "status": 422,
-      "when": "The files, the account or the token count would pass a limit. `path` is present when one file is the reason.",
+      "when": "The files, the account or the token count would pass a limit. `path` is present when unpacking stopped in that file.",
       "details": ["limit", "max", "actual"]
     },
     "path_refused": { "status": 422, "when": "One or more paths break a rule of `paths.json`.", "details": ["paths"] },
@@ -111,20 +115,28 @@
     "limit": "Key of limits.json.",
     "max": "Number: the limit.",
     "actual": "Number: what the request would give. When unpacking stops early, the count at that moment.",
-    "path": "Text: one file of the version, as named in the zip. Only in `limit_exceeded` and `archive_refused`, when one file is the reason.",
+    "path": "Text: one file of the version, without a top folder that is removed. Only in `limit_exceeded` and `archive_refused`, when one file is the reason.",
     "paths": "For `path_refused` a list of `{ path, rule }` with a rule of paths.json. For `junk_files` and `edit_refused` a list of paths.",
     "rule": "Text: for `archive_refused` a rule of archive.json, for `kind_refused` a rule of kinds.json, for `edit_refused` either `delete_unknown` or `delete_and_upload`.",
     "kind": "One of the four kinds.",
     "itemId": "Id.",
     "baseVersion": "Number: what the request named.",
     "currentVersion": "Number.",
-    "currentUpdatedAt": "Date and time.",
+    "currentUpdatedAt": "Date and time: `updatedAt` of the row now.",
     "items": "List of `{ itemId, version }`.",
     "reviews": "List of `Review` of openapi.yaml.",
     "itemCount": "Number.",
     "triesLeft": "Number, at least 1.",
-    "reason": "`expired`, `denied`, `collected` or `too_many_tries`.",
+    "reason": "`expired`, `approved`, `denied`, `collected` or `too_many_tries`.",
     "retryAfterSeconds": "Number."
   },
-  "onEveryOperation": ["invalid_credential", "method_not_allowed", "rate_limited", "internal", "unavailable"]
+  "onEveryOperation": [
+    "invalid_credential",
+    "not_found",
+    "method_not_allowed",
+    "invalid_request",
+    "rate_limited",
+    "internal",
+    "unavailable"
+  ]
 }

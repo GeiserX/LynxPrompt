@@ -16,8 +16,8 @@
     "status": 410,
     "headers": { "Content-Type": "application/json", "Cache-Control": "no-store" },
     "body": {
-      "error": "This server runs LynxPrompt 5, and this client is too old for it. To upgrade the command line, run: npm install -g lynxprompt@latest. For the editor extension or the GitHub Action, install the newest version.",
-      "message": "This server runs LynxPrompt 5, and this client is too old for it. To upgrade the command line, run: npm install -g lynxprompt@latest. For the editor extension or the GitHub Action, install the newest version."
+      "error": "This server runs LynxPrompt 5, and this client is too old for it. To upgrade the command line, run: npm install -g lynxprompt@5. For the editor extension or the GitHub Action, install the newest version.",
+      "message": "This server runs LynxPrompt 5, and this client is too old for it. To upgrade the command line, run: npm install -g lynxprompt@5. For the editor extension or the GitHub Action, install the newest version."
     },
     "why": "The clients of 4.x print either `error` or `message`, so both hold the same sentence. The answer is given before any credential is read."
   },
@@ -32,5 +32,22 @@
         { "status": 401, "body": { "error": "Invalid or missing API token" } }
       ]
     }
-  ]
+  ],
+  "pages": {
+    "about": "Old page addresses, in the web app. `redirect` leads to the page of the item. All other answers are the common 404.",
+    "prefixes": ["bp_", "usr_"],
+    "cases": [
+      { "path": "/blueprints/tpl0000000000000000000001", "mayRead": true, "redirect": "tpl0000000000000000000001" },
+      { "path": "/blueprints/bp_tpl0000000000000000000001", "mayRead": true, "redirect": "tpl0000000000000000000001" },
+      {
+        "path": "/blueprints/usr_tpl0000000000000000000001",
+        "mayRead": true,
+        "redirect": "tpl0000000000000000000001"
+      },
+      { "path": "/blueprints/bp_tpl0000000000000000000001", "mayRead": false, "redirect": null },
+      { "path": "/blueprints/bp_usr_tpl0000000000000000000001", "mayRead": true, "redirect": null },
+      { "path": "/blueprints/sys_tpl0000000000000000000001", "mayRead": true, "redirect": null },
+      { "path": "/blueprints/bp_tpl0000000000000000000404", "mayRead": true, "redirect": null }
+    ]
+  }
 }

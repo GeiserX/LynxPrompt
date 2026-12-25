@@ -182,5 +182,20 @@
       "sealedHex": "0141f98bae1778e90800000000000000000000000210867122e48efaf9480375d66859a2"
     },
     { "name": "nothing", "keys": ["one"], "boundData": "Version:note:ver0000000000000000000001", "sealedHex": "" }
-  ]
+  ],
+  "cliCode": {
+    "about": "`CliSession.codeHash`: hex of HMAC-SHA-256(key, `lynxprompt cli code 1:<login id>:<code>`), with the code in capitals and without spaces and hyphens.",
+    "key": "one",
+    "loginId": "88888888888888888888888888888888",
+    "typed": ["ABCDEFGH", "abcd-efgh", " ABCD EFGH "],
+    "codeHash": "0493a5406b917a7d3f461612abed7bc9a431c13537d6c26e4012f38dc0acc017"
+  },
+  "rewrap": {
+    "about": "`found` holds the key of each sealed value when step 3 reads them. `keyCheck` is the key of the test value after the run. The old key is `two`, the new one `one`.",
+    "cases": [
+      { "found": ["one", "one"], "success": true, "keyCheck": "one" },
+      { "found": ["one", "two"], "success": false, "keyCheck": "two" },
+      { "found": [], "success": true, "keyCheck": "one" }
+    ]
+  }
 }

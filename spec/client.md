@@ -4,7 +4,7 @@ These rules hold for every client: command line, editor extension, GitHub Action
 
 ## One server
 
-- A command reads the server address once, from the settings of the person or the machine, and uses that origin for every request, for the token and for the sign-in page. It never takes a server or a token from a file of the repository or from workspace settings.
+- A command reads the server address once, from the settings of the person or the machine. It uses that origin for every request, for the token and for the sign-in page. It never takes a server or a token from a file of the repository or from workspace settings.
 - The address is `https`. Plain `http` is allowed for this computer, and for a private network after the person confirmed that server on this machine. The cases are under `server`.
 - The client follows no redirect. An answer with status 3xx is a failure.
 - Every id fits the pattern of `Id` in [openapi.yaml](openapi.yaml) before it goes into an address, wherever it comes from.

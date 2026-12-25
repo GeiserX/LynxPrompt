@@ -425,6 +425,137 @@ export function planUpdate(tracked: Entry[], disk: Entry[], next: Entry[]) {
   };
 }
 
+// ---- access and changes
+
+const ACCESS = readJson("access.json");
+
+/** `mayPublish` is the switch of the owner, `marked` the stored visibility. */
+export function decide(action: string, actor: string, marked: "private" | "public", mayPublish: boolean): string {
+  const rule = ACCESS.actions[action];
+  const seen = ACCESS.readsPublic.includes(action) && !mayPublish ? "private" : marked;
+  if ((rule.any ?? rule[seen])[actor] !== "allow") return "not_found";
+  const opens = action === "collection.publish" || marked === "public";
+  return ACCESS.makesPublic.includes(action) && opens && !mayPublish ? "publishing_off" : "allow";
+}
+
+type Base = { itemId: string; baseVersion: number; baseCollectionId: string };
+type Step = { op: string; items?: Base[]; to?: string } & Partial<Base>;
+export function runChanges(steps: Step[]) {
+  const rows: Record<string, { version: number; collection: string }> = { "item-1": { version: 7, collection: "A" }, "item-2": { version: 1, collection: "A" } };
+  const answers = steps.map((step) => {
+    if (step.op === "rename") return "ok";
+    const bases = step.items ?? [step as Base];
+    if (new Set(bases.map((b) => b.itemId)).size !== bases.length) return "invalid_request";
+    if (bases.some((b) => rows[b.itemId].version !== b.baseVersion)) return "version_conflict";
+    if (bases.some((b) => rows[b.itemId].collection !== b.baseCollectionId)) return "changed_since_read";
+    if (step.op === "move" && bases.some((b) => rows[b.itemId].collection === step.to)) return "invalid_request";
+    for (const b of bases) {
+      if (step.op === "move") rows[b.itemId].collection = step.to!;
+      else if (step.op === "delete") delete rows[b.itemId];
+      else rows[b.itemId].version++;
+    }
+    return "ok";
+  });
+  return { answers, rows };
+}
+
+export function reviewAnswer(c: { change: string; mayPublish: boolean; base: string; request: string }): string {
+  if (c.change === "publish" && c.request === "missing") return "invalid_request";
+  if (!c.mayPublish) return "publishing_off";
+  if (c.base === "old") return c.change === "publish" ? "changed_since_read" : "version_conflict";
+  if (c.request === "right") return "ok";
+  return c.change === "publish" ? "review_outdated" : "review_required";
+}
+
+/** Runs behind the lock of the instance and then of the account. */
+export function store(c: { user: number; instance: number; add: number[]; free?: number; unchanged?: boolean }) {
+  let instance = c.instance - (c.free ?? 0);
+  const answers = c.add.map((unpacked) => {
+    if (c.unchanged) return { answer: "ok" };
+    const charge = Math.max(limit("countedBytesPerVersion"), unpacked);
+    const user = c.user - (c.free ?? 0) + charge;
+    if (user > limit("storedBytesPerUser")) return { answer: "limit_exceeded", actual: user };
+    if (instance + charge > limit("storedBytesPerInstance")) return { answer: "instance_full" };
+    instance += charge;
+    return { answer: "ok" };
+  });
+  return { answers, instance };
+}
+
+type Named = { mine: boolean; personal: boolean };
+export function newToken(c: { role: string; scope: string; collection: Named | null }): string {
+  if ((c.scope === "collection") !== (c.collection !== null)) return "invalid_request";
+  if (c.role === "read_link" && c.scope !== "collection") return "invalid_request";
+  if (c.collection && !c.collection.mine) return "not_found";
+  return c.role === "read_link" && c.collection!.personal ? "personal_collection" : "ok";
+}
+
+export function oldPage(path: string, items: string[], mayRead: boolean): string | null {
+  const prefixes: string[] = readJson("v1.json").pages.prefixes;
+  const last = path.split("/").at(-1)!;
+  const id = last.slice(prefixes.find((p) => last.startsWith(p))?.length ?? 0);
+  return mayRead && items.includes(id) ? id : null;
+}
+
+/** What a run of `rewrap` leaves behind, by the keys that its last look finds. */
+export function rewrapEnd(found: string[], current: string, previous: string) {
+  const success = found.every((k) => k === current);
+  return { success, keyCheck: success ? current : previous };
+}
+
+export function checkField(field: string, value: string | null, kind = "instructions"): { stored: string | null } | { answer: string } {
+  const characters = (key: string) => [...value!].length <= limit(key);
+  const bad = { answer: "invalid_request" };
+  if (field === "repositoryPath") {
+    if (kind === "skill") return bad;
+    if (value === null || value === "") return { stored: value };
+    if (pathRule(value)) return { answer: "path_refused" };
+    return isJunk(value) ? bad : { stored: value };
+  }
+  if (field === "repositoryRoot") return value !== null && bytes(value) > limit("pathBytes") ? bad : { stored: value };
+  if (field === "note") return characters("noteCharacters") ? { stored: value } : bad;
+  const name = value!.trim();
+  return name === "" || [...name].length > limit("nameCharacters") || /\p{Cc}/u.test(name) ? bad : { stored: name };
+}
+
+export const cliCodeHash = (key: Buffer, loginId: string, typed: string) =>
+  createHmac("sha256", key).update(`lynxprompt cli code 1:${loginId}:${typed.replace(/[\s-]/g, "").toUpperCase()}`).digest("hex");
+
+export type Finding = { path: string; line: number | null; fact: string };
+const FACTS = readJson("findings.json");
+
+export function findFacts(kind: string, files: ReadFile[]): Finding[] {
+  const out: Finding[] = [];
+  for (const { path, data, executable } of files) {
+    const add = (fact: string, yes: boolean, line: number | null = null) => { if (yes) out.push({ path, line, fact }); };
+    const content = text(data);
+    add("executable", executable);
+    add("binary", content === null);
+    add("script", FACTS.scriptEndings.some((e: string) => path.toLowerCase().endsWith(e)) || data.subarray(0, 2).toString("latin1") === "#!");
+    if (content === null) continue;
+    let head: Record<string, unknown> = {};
+    try {
+      if (path.endsWith(".md")) head = frontmatter(content) ?? {};
+    } catch {
+      // Broken frontmatter gives no fact of its own. The lines are still read.
+    }
+    add("hook", "hooks" in head);
+    let servers: object[] = [];
+    try {
+      if (kind === "mcp") servers = Object.values(JSON.parse(content).mcpServers);
+    } catch {
+      // Refused by the kind rules.
+    }
+    add("mcp_command", "mcpServers" in head || "mcp-servers" in head || servers.some((s) => "command" in s));
+    content.split(/\r\n|\n/).forEach((l, i) => {
+      add("shell_line", new RegExp(FACTS.shellLine).test(l), i + 1);
+      add("hidden_character", new RegExp(FACTS.hiddenInText, "u").test(l), i + 1);
+      add("secret_like_text", FACTS.secretPatterns.some((p: string) => new RegExp(p).test(l)), i + 1);
+    });
+  }
+  return out.sort((a, b) => byBytes(a.path, b.path) || (a.line ?? 0) - (b.line ?? 0) || (a.fact < b.fact ? -1 : 1));
+}
+
 // ---- import
 
 export const importId = (key: Buffer, what: string, source: string) =>

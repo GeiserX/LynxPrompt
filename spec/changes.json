@@ -1,0 +1,379 @@
+{
+  "about": "Cases for changes that depend on order, on what another request did, or on who did it. `api-v2.md` has the rules. `ok` stands for any success.",
+  "bases": {
+    "about": "Every case starts with item-1 at version 7 and item-2 at version 1, both in collection A. The steps run one after the other, as they do behind the lock of the owner.",
+    "cases": [
+      {
+        "name": "two moves on one base",
+        "steps": [
+          { "op": "move", "items": [{ "itemId": "item-1", "baseVersion": 7, "baseCollectionId": "A" }], "to": "B" },
+          { "op": "move", "items": [{ "itemId": "item-1", "baseVersion": 7, "baseCollectionId": "A" }], "to": "C" }
+        ],
+        "answers": ["ok", "changed_since_read"],
+        "end": { "item-1": "B" }
+      },
+      {
+        "name": "a delete that did not see the move",
+        "steps": [
+          { "op": "move", "items": [{ "itemId": "item-1", "baseVersion": 7, "baseCollectionId": "A" }], "to": "B" },
+          { "op": "delete", "itemId": "item-1", "baseVersion": 7, "baseCollectionId": "A" }
+        ],
+        "answers": ["ok", "changed_since_read"],
+        "end": { "item-1": "B" }
+      },
+      {
+        "name": "a save that did not see the move",
+        "steps": [
+          { "op": "move", "items": [{ "itemId": "item-1", "baseVersion": 7, "baseCollectionId": "A" }], "to": "B" },
+          { "op": "save", "itemId": "item-1", "baseVersion": 7, "baseCollectionId": "A" }
+        ],
+        "answers": ["ok", "changed_since_read"],
+        "end": { "item-1": "B" }
+      },
+      {
+        "name": "a restore that did not see the move",
+        "steps": [
+          { "op": "move", "items": [{ "itemId": "item-1", "baseVersion": 7, "baseCollectionId": "A" }], "to": "B" },
+          { "op": "restore", "itemId": "item-1", "baseVersion": 7, "baseCollectionId": "A" }
+        ],
+        "answers": ["ok", "changed_since_read"],
+        "end": { "item-1": "B" }
+      },
+      {
+        "name": "a rename does not stop a save",
+        "steps": [
+          { "op": "rename", "itemId": "item-1" },
+          { "op": "save", "itemId": "item-1", "baseVersion": 7, "baseCollectionId": "A" }
+        ],
+        "answers": ["ok", "ok"],
+        "end": { "item-1": "A" }
+      },
+      {
+        "name": "two saves on one base",
+        "steps": [
+          { "op": "save", "itemId": "item-1", "baseVersion": 7, "baseCollectionId": "A" },
+          { "op": "save", "itemId": "item-1", "baseVersion": 7, "baseCollectionId": "A" }
+        ],
+        "answers": ["ok", "version_conflict"],
+        "end": { "item-1": "A" }
+      },
+      {
+        "name": "both bases are old: the version comes first",
+        "steps": [
+          { "op": "save", "itemId": "item-1", "baseVersion": 7, "baseCollectionId": "A" },
+          { "op": "move", "items": [{ "itemId": "item-1", "baseVersion": 8, "baseCollectionId": "A" }], "to": "B" },
+          { "op": "save", "itemId": "item-1", "baseVersion": 7, "baseCollectionId": "A" }
+        ],
+        "answers": ["ok", "ok", "version_conflict"],
+        "end": { "item-1": "B" }
+      },
+      {
+        "name": "one old entry stops the whole move",
+        "steps": [
+          {
+            "op": "move",
+            "items": [
+              { "itemId": "item-2", "baseVersion": 1, "baseCollectionId": "A" },
+              { "itemId": "item-1", "baseVersion": 6, "baseCollectionId": "A" }
+            ],
+            "to": "B"
+          }
+        ],
+        "answers": ["version_conflict"],
+        "end": { "item-1": "A", "item-2": "A" }
+      },
+      {
+        "name": "from two collections at once",
+        "steps": [
+          { "op": "move", "items": [{ "itemId": "item-1", "baseVersion": 7, "baseCollectionId": "A" }], "to": "B" },
+          {
+            "op": "move",
+            "items": [
+              { "itemId": "item-1", "baseVersion": 7, "baseCollectionId": "B" },
+              { "itemId": "item-2", "baseVersion": 1, "baseCollectionId": "A" }
+            ],
+            "to": "C"
+          }
+        ],
+        "answers": ["ok", "ok"],
+        "end": { "item-1": "C", "item-2": "C" }
+      },
+      {
+        "name": "an id twice",
+        "steps": [
+          {
+            "op": "move",
+            "items": [
+              { "itemId": "item-1", "baseVersion": 7, "baseCollectionId": "A" },
+              { "itemId": "item-1", "baseVersion": 7, "baseCollectionId": "A" }
+            ],
+            "to": "B"
+          }
+        ],
+        "answers": ["invalid_request"],
+        "end": { "item-1": "A" }
+      },
+      {
+        "name": "a move to where it is",
+        "steps": [
+          { "op": "move", "items": [{ "itemId": "item-1", "baseVersion": 7, "baseCollectionId": "A" }], "to": "A" }
+        ],
+        "answers": ["invalid_request"],
+        "end": { "item-1": "A" }
+      }
+    ]
+  },
+  "review": {
+    "about": "What stands in the way of a change that shows files to everyone. `request` says what the page sent: `right`, `old` or `missing`.",
+    "cases": [
+      { "change": "publish", "mayPublish": true, "base": "right", "request": "right", "answer": "ok" },
+      { "change": "publish", "mayPublish": true, "base": "right", "request": "old", "answer": "review_outdated" },
+      { "change": "publish", "mayPublish": true, "base": "old", "request": "old", "answer": "changed_since_read" },
+      { "change": "publish", "mayPublish": true, "base": "right", "request": "missing", "answer": "invalid_request" },
+      { "change": "publish", "mayPublish": false, "base": "old", "request": "old", "answer": "publishing_off" },
+      { "change": "save", "mayPublish": true, "base": "right", "request": "missing", "answer": "review_required" },
+      { "change": "save", "mayPublish": true, "base": "old", "request": "missing", "answer": "version_conflict" },
+      { "change": "save", "mayPublish": true, "base": "right", "request": "right", "answer": "ok" },
+      { "change": "save", "mayPublish": false, "base": "right", "request": "right", "answer": "publishing_off" }
+    ]
+  },
+  "storage": {
+    "about": "`user` and `instance` are the counted bytes before, `add` the unpacked bytes of each new version, one after the other and each by another account with the same total. `free` is given back. `unchanged` means that the result equals the current version.",
+    "cases": [
+      {
+        "name": "two accounts want the last room",
+        "user": 0,
+        "instance": 9999995904,
+        "add": [1, 1],
+        "answers": ["ok", "instance_full"],
+        "instanceAfter": 10000000000
+      },
+      {
+        "name": "a small edit of a large version counts whole",
+        "user": 0,
+        "instance": 0,
+        "add": [5000000],
+        "answers": ["ok"],
+        "instanceAfter": 5000000
+      },
+      {
+        "name": "an empty file counts too",
+        "user": 0,
+        "instance": 0,
+        "add": [0],
+        "answers": ["ok"],
+        "instanceAfter": 4096
+      },
+      {
+        "name": "nothing changed in a full account",
+        "user": 100000000,
+        "instance": 10000000000,
+        "add": [5000000],
+        "unchanged": true,
+        "answers": ["ok"],
+        "instanceAfter": 10000000000
+      },
+      {
+        "name": "both are full: the account comes first",
+        "user": 100000000,
+        "instance": 10000000000,
+        "add": [1],
+        "answers": ["limit_exceeded"],
+        "actual": 100004096,
+        "instanceAfter": 10000000000
+      },
+      {
+        "name": "above the limit after an import",
+        "user": 150000000,
+        "instance": 150000000,
+        "free": 5000000,
+        "add": [1],
+        "answers": ["limit_exceeded"],
+        "actual": 145004096,
+        "instanceAfter": 145000000
+      },
+      {
+        "name": "exactly the limit",
+        "user": 95000000,
+        "instance": 95000000,
+        "add": [5000000],
+        "answers": ["ok"],
+        "instanceAfter": 100000000
+      }
+    ]
+  },
+  "fields": {
+    "about": "Text in a request. `times` repeats the text. `stored` is what the server keeps.",
+    "cases": [
+      { "field": "name", "text": "  Tidy notes ", "stored": "Tidy notes" },
+      { "field": "name", "text": " ", "times": 3, "answer": "invalid_request" },
+      { "field": "name", "text": "a", "times": 200 },
+      { "field": "name", "text": "a", "times": 201, "answer": "invalid_request" },
+      { "field": "name", "text": "a\u0007", "answer": "invalid_request" },
+      { "field": "repositoryRoot", "text": "é", "times": 512 },
+      {
+        "field": "repositoryRoot",
+        "text": "é",
+        "times": 600,
+        "answer": "invalid_request",
+        "why": "600 characters are 1,200 bytes."
+      },
+      { "field": "repositoryPath", "text": "" },
+      { "field": "repositoryPath", "text": "packages/api" },
+      { "field": "repositoryPath", "text": "éé/", "times": 300, "answer": "path_refused" },
+      { "field": "repositoryPath", "text": "../up", "answer": "path_refused" },
+      { "field": "repositoryPath", "text": "a/.git/hooks", "answer": "invalid_request", "why": "A junk segment." },
+      { "field": "repositoryPath", "text": "docs", "kind": "skill", "answer": "invalid_request" },
+      { "field": "repositoryPath", "text": null, "kind": "skill", "answer": "invalid_request" },
+      { "field": "note", "text": "", "stored": "", "why": "An empty note is a note. Only a missing one is null." },
+      { "field": "note", "text": "a", "times": 501, "answer": "invalid_request" }
+    ]
+  },
+  "cliLogin": {
+    "about": "Every state of a CLI login by everything that can happen to it. `answer` is the status, with the `reason` for 410 and the code for 422. `revokes` means that the token in it is revoked and erased from the row. `last_wrong_code` is wrong try number `cliCodeWrongTries`. An event without an answer happens elsewhere. `locked`, `expired` and `gone` are not values of `CliSession.status`: they follow from `wrongTries`, `expiresAt` and a deleted row. `account_deleted` removes a row that names the account.",
+    "states": {
+      "pending": {
+        "get": { "answer": "200", "next": "pending" },
+        "approve": { "answer": "204", "next": "approved" },
+        "wrong_code": { "answer": "422 wrong_code", "next": "pending" },
+        "last_wrong_code": { "answer": "410 too_many_tries", "next": "locked" },
+        "deny": { "answer": "204", "next": "denied" },
+        "collect": { "answer": "202", "next": "pending" },
+        "wrong_verifier": { "answer": "404", "next": "pending" },
+        "sign_out": { "answer": null, "next": "pending" },
+        "token_revoked": { "answer": null, "next": "pending" },
+        "collection_deleted": { "answer": null, "next": "pending" },
+        "account_deleted": { "answer": null, "next": "pending" },
+        "time_passes": { "answer": null, "next": "expired" }
+      },
+      "approved": {
+        "get": { "answer": "200", "next": "approved" },
+        "approve": { "answer": "410 approved", "next": "approved" },
+        "wrong_code": { "answer": "410 approved", "next": "approved" },
+        "last_wrong_code": { "answer": "410 approved", "next": "approved" },
+        "deny": { "answer": "410 approved", "next": "approved" },
+        "collect": { "answer": "200", "next": "collected" },
+        "wrong_verifier": { "answer": "404", "next": "approved" },
+        "sign_out": { "answer": null, "next": "denied", "revokes": true },
+        "token_revoked": { "answer": null, "next": "denied", "revokes": true },
+        "collection_deleted": { "answer": null, "next": "denied", "revokes": true },
+        "account_deleted": { "answer": null, "next": "gone", "revokes": true },
+        "time_passes": { "answer": null, "next": "expired", "revokes": true }
+      },
+      "denied": {
+        "get": { "answer": "410 denied", "next": "denied" },
+        "approve": { "answer": "410 denied", "next": "denied" },
+        "wrong_code": { "answer": "410 denied", "next": "denied" },
+        "last_wrong_code": { "answer": "410 denied", "next": "denied" },
+        "deny": { "answer": "410 denied", "next": "denied" },
+        "collect": { "answer": "410 denied", "next": "denied" },
+        "wrong_verifier": { "answer": "404", "next": "denied" },
+        "sign_out": { "answer": null, "next": "denied" },
+        "token_revoked": { "answer": null, "next": "denied" },
+        "collection_deleted": { "answer": null, "next": "denied" },
+        "account_deleted": { "answer": null, "next": "gone" },
+        "time_passes": { "answer": null, "next": "denied" }
+      },
+      "collected": {
+        "get": { "answer": "410 collected", "next": "collected" },
+        "approve": { "answer": "410 collected", "next": "collected" },
+        "wrong_code": { "answer": "410 collected", "next": "collected" },
+        "last_wrong_code": { "answer": "410 collected", "next": "collected" },
+        "deny": { "answer": "410 collected", "next": "collected" },
+        "collect": { "answer": "410 collected", "next": "collected" },
+        "wrong_verifier": { "answer": "404", "next": "collected" },
+        "sign_out": { "answer": null, "next": "collected" },
+        "token_revoked": { "answer": null, "next": "collected" },
+        "collection_deleted": { "answer": null, "next": "collected" },
+        "account_deleted": { "answer": null, "next": "gone" },
+        "time_passes": { "answer": null, "next": "collected" }
+      },
+      "locked": {
+        "get": { "answer": "410 too_many_tries", "next": "locked" },
+        "approve": { "answer": "410 too_many_tries", "next": "locked" },
+        "wrong_code": { "answer": "410 too_many_tries", "next": "locked" },
+        "last_wrong_code": { "answer": "410 too_many_tries", "next": "locked" },
+        "deny": { "answer": "410 too_many_tries", "next": "locked" },
+        "collect": { "answer": "410 too_many_tries", "next": "locked" },
+        "wrong_verifier": { "answer": "404", "next": "locked" },
+        "sign_out": { "answer": null, "next": "locked" },
+        "token_revoked": { "answer": null, "next": "locked" },
+        "collection_deleted": { "answer": null, "next": "locked" },
+        "account_deleted": { "answer": null, "next": "locked" },
+        "time_passes": { "answer": null, "next": "locked" }
+      },
+      "expired": {
+        "get": { "answer": "410 expired", "next": "expired" },
+        "approve": { "answer": "410 expired", "next": "expired" },
+        "wrong_code": { "answer": "410 expired", "next": "expired" },
+        "last_wrong_code": { "answer": "410 expired", "next": "expired" },
+        "deny": { "answer": "410 expired", "next": "expired" },
+        "collect": { "answer": "410 expired", "next": "expired" },
+        "wrong_verifier": { "answer": "404", "next": "expired" },
+        "sign_out": { "answer": null, "next": "expired" },
+        "token_revoked": { "answer": null, "next": "expired" },
+        "collection_deleted": { "answer": null, "next": "expired" },
+        "account_deleted": { "answer": null, "next": "gone" },
+        "time_passes": { "answer": null, "next": "expired" }
+      },
+      "gone": {
+        "get": { "answer": "404", "next": "gone" },
+        "approve": { "answer": "404", "next": "gone" },
+        "wrong_code": { "answer": "404", "next": "gone" },
+        "last_wrong_code": { "answer": "404", "next": "gone" },
+        "deny": { "answer": "404", "next": "gone" },
+        "collect": { "answer": "404", "next": "gone" },
+        "wrong_verifier": { "answer": "404", "next": "gone" },
+        "sign_out": { "answer": null, "next": "gone" },
+        "token_revoked": { "answer": null, "next": "gone" },
+        "collection_deleted": { "answer": null, "next": "gone" },
+        "account_deleted": { "answer": null, "next": "gone" },
+        "time_passes": { "answer": null, "next": "gone" }
+      }
+    }
+  },
+  "tokens": {
+    "about": "Which collection a new token may name. `POST /tokens` and the approval of a CLI login follow the same rule. `collection` is the one that `collectionId` names.",
+    "cases": [
+      {
+        "role": "read_link",
+        "scope": "collection",
+        "collection": { "mine": true, "personal": false, "marked": "private" },
+        "answer": "ok"
+      },
+      {
+        "role": "read_link",
+        "scope": "collection",
+        "collection": { "mine": false, "personal": false, "marked": "public" },
+        "answer": "not_found"
+      },
+      {
+        "role": "write",
+        "scope": "collection",
+        "collection": { "mine": false, "personal": false, "marked": "public" },
+        "answer": "not_found"
+      },
+      {
+        "role": "read_link",
+        "scope": "collection",
+        "collection": { "mine": true, "personal": true, "marked": "private" },
+        "answer": "personal_collection"
+      },
+      {
+        "role": "read",
+        "scope": "collection",
+        "collection": { "mine": true, "personal": true, "marked": "private" },
+        "answer": "ok"
+      },
+      { "role": "read", "scope": "all", "collection": null, "answer": "ok" },
+      {
+        "role": "read",
+        "scope": "all",
+        "collection": { "mine": true, "personal": false, "marked": "private" },
+        "answer": "invalid_request"
+      },
+      { "role": "write", "scope": "collection", "collection": null, "answer": "invalid_request" },
+      { "role": "read_link", "scope": "all", "collection": null, "answer": "invalid_request" }
+    ]
+  }
+}
