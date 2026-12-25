@@ -13,6 +13,10 @@
 
 LynxPrompt is a self-hosted home for the files that steer your coding agents: skills, instructions such as `AGENTS.md`, agents and MCP configurations. You save them once, and `lynxp` installs them in every project for the agents that you use. Run it with Docker Compose or Helm, or try the hosted instance at [lynxprompt.com](https://lynxprompt.com) first.
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/GeiserX/LynxPrompt/main/docs/images/screenshots/library.png" alt="The library with skills, instructions, an agent and an MCP configuration in two collections" width="900">
+</p>
+
 > Coming from 4.x? Version 5 is a new installation next to it. [UPGRADING.md](UPGRADING.md) brings your data over.
 
 ## Features

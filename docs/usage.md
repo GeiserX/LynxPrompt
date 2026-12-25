@@ -2,29 +2,19 @@
 
 ## The web app
 
-- **Wizard** (`/wizard`): twelve steps (Project Basics, Tech Stack, Repository Setup, Security, Commands, Code
-  Style, AI Behavior, Boundaries, Testing Strategy, Static Files, Anything Else?, Generate). Every step is
-  available to every account. It works signed out; sign in to keep the result as a blueprint or a draft.
+- **First page** (`/`) and **New** (`/new`): drop a folder with one skill or many, a zip, or a single file such as `AGENTS.md`. The browser sorts the files and shows what it would save. Files that the system, git or a package manager made are left out, and the page names them. You can do this before you sign in.
+- **Library** (`/library`): all your items, with a search. Select several to move them into another collection.
 
-![The wizard on its last step, with the generated rules and the formats to export](images/screenshots/wizard.png)
+![The library with skills, instructions, an agent and an MCP configuration in two collections](images/screenshots/library.png)
 
-- **Blueprints** (`/blueprints`): the public list, searchable and sortable; each blueprint page shows the
-  content, its `[[VARIABLE|default]]` placeholders, tags, the author and a download button. Your own
-  blueprints are private, shared with a team or public.
+- **Item**: the files, the command that installs them, and a list of the scripts, hooks, commands and hidden characters in them. Every save makes a version. **History** restores an old one, and **Compare** shows what changed between two.
 
-![The public blueprint list with six seeded blueprints from two authors](images/screenshots/blueprints.png)
+![A skill with its install command, its file tree and a preview of SKILL.md](images/screenshots/item.png)
 
-![One blueprint: a Next.js AGENTS.md with a package-manager variable, tags and the download button](images/screenshots/blueprint.png)
-
-- **Dashboard** (`/dashboard`): Quick Actions, My Blueprints, Team Blueprints, Saved Drafts and the
-  hierarchical `AGENTS.md` sets for monorepos.
-- **Teams** (`/teams`): create a team with a name and a slug, invite members (the invite is mailed when
-  `SMTP_*` is set, and the team page always has a link to copy), and share blueprints with the team only. Team blueprints show on the
-  dashboard.
-
-![A team page with two members and the invite form](images/screenshots/teams.png)
-
-- **Settings** (`/settings`): profile, security (passkeys), API tokens.
+- **Editor**: add, rename and delete files, mark one as executable, and preview Markdown. A draft stays in your browser until you save. Each tab has its own draft, and every draft goes when you sign out. When somebody saved a newer version in the meantime, you choose for each file that both of you changed which side to keep, and the page names the files that it joined without a question.
+- **Collection**: private at first. A **read link** lets somebody without an account read and install one collection, until it ends or you revoke it. **Publish** opens the collection to everyone, after you have looked at its files. Read links go on working when you make the collection private again. An admin has to allow publishing for your account.
+- **Settings** (`/settings`): tokens for programs, the export of everything you have, and the deletion of the account.
+- **Admin** (`/admin`): who may publish, and whether new people can make an account. An admin sees no name and no content of an item.
 
 ## The CLI
 
