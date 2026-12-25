@@ -1,0 +1,315 @@
+import { parseArgs, styleText, type ParseArgsConfig } from "node:util";
+import { check, diff, forCi, json, line, listed, login, logout, Problem, pull, push, Settings, status, visible, count, type Checked, type ItemDiff, type ItemStatus, type Line, type Ui, type Values } from "../../packages/client/src";
+import { serveMcp } from "./mcp";
+
+export const VERSION = process.env.LYNXP_VERSION ?? "0.0.0";
+const USER_AGENT = `lynxp/${VERSION}`;
+
+type Flags = NonNullable<ParseArgsConfig["options"]>;
+type Values_ = Record<string, string | boolean | (string | boolean)[] | undefined>;
+type Command = {
+  about: string;
+  usage: string;
+  flags: Record<string, Flags[string] & { about: string; value?: string }>;
+  /** How many arguments it takes. */
+  most?: number;
+  run(args: string[], flags: Values_, out: Out): Promise<number>;
+};
+
+const EXIT = { clean: 0, differences: 1, failed: 2 };
+const GLOBAL = {
+  json: { type: "boolean", about: "Print the result as JSON" },
+  help: { type: "boolean", short: "h", about: "Show this help" },
+} as const satisfies Command["flags"];
+const USER = { user: { type: "boolean", short: "g", about: "The files of your own agents in your home folder, not a project" } } as const;
+const YES = { type: "boolean", short: "y" } as const;
+
+// ---- output
+
+const isOn = (value: string | undefined) => value !== undefined && value !== "" && value !== "0" && value.toLowerCase() !== "false";
+const CI = ["CI", "GITHUB_ACTIONS", "TF_BUILD"].some((name) => isOn(process.env[name]));
+const COLOR = Boolean(process.stdout.isTTY) && !process.env.NO_COLOR && process.env.TERM !== "dumb";
+
+/** Results go to stdout. Questions, progress and errors go to stderr, so `--json` stays JSON. */
+class Out {
+  constructor(readonly json: boolean) {}
+  say(text: Line): void { if (!this.json) process.stdout.write(`${CI ? forCi(text) : text}\n`); }
+  note(text: Line): void { process.stderr.write(`${CI ? forCi(text) : text}\n`); }
+  result(value: object): void { if (this.json) process.stdout.write(`${json({ ok: true, ...value }, CI)}\n`); }
+  readonly ui: Ui = {
+    tell: (text) => this.note(text),
+    ask: async (question, about) => {
+      if (!process.stdin.isTTY || !process.stderr.isTTY) return null;
+      about.forEach((text) => this.note(text));
+      const { createInterface } = await import("node:readline");
+      const prompt = createInterface({ input: process.stdin, output: process.stderr });
+      return new Promise((done) => {
+        // Ctrl-C and the end of the input are a no
+        prompt.on("close", () => done(false));
+        prompt.question(`${question} [y/N] `, (answer) => {
+          done(/^y(es)?$/i.test(answer.trim()));
+          prompt.close();
+        });
+      });
+    },
+  };
+}
+const contextOf = (out: Out) => ({ ui: out.ui, settings: new Settings(), userAgent: USER_AGENT });
+const colored = (color: "red" | "green" | "cyan" | "bold", text: Line): Line => (COLOR ? (styleText(color, text) as Line) : text);
+
+// ---- commands
+
+const whereOf = (flags: Values_) => ({ cwd: process.cwd(), user: flags.user === true });
+
+function valuesOf(given: unknown): Values | undefined {
+  if (!Array.isArray(given)) return undefined;
+  return Object.fromEntries(given.map((pair: string) => {
+    const at = pair.indexOf("=");
+    const name = pair.slice(0, at).toUpperCase();
+    if (at < 1 || !/^[A-Z_][A-Z0-9_]*$/.test(name)) throw new Problem("usage", line`--vars takes NAME=value, not ${pair}. Repeat it for more names.`);
+    return [name, pair.slice(at + 1)];
+  }));
+}
+
+const COMMANDS: Record<string, Command> = {
+  login: {
+    about: "Sign in this machine", usage: "login [--server <address>]", most: 0,
+    flags: {
+      server: { type: "string", value: "address", about: "The server, for example https://lynxprompt.example. It is kept for later commands" },
+      "read-only": { type: "boolean", about: "This machine may only read" },
+      collection: { type: "string", value: "id", about: "This machine may use one collection only" },
+      days: { type: "string", value: "number", about: "How long the login lives, 30 by default and 365 at most" },
+      "no-browser": { type: "boolean", about: "Print the address and do not open a browser" },
+    },
+    async run(_, flags, out) {
+      const done = await login(contextOf(out), {
+        server: flags.server as string | undefined, readOnly: flags["read-only"] === true, collection: flags.collection as string | undefined,
+        ...(flags.days !== undefined && { days: Number(flags.days) }), browser: flags["no-browser"] !== true,
+      });
+      out.say(line`Signed in at ${done.server}. This machine may ${done.role === "read" ? "read" : "read and write"} ${done.collectionId ? `the collection ${done.collectionId}` : "all collections"} until ${done.expiresAt.slice(0, 10)}.`);
+      out.result(done);
+      return EXIT.clean;
+    },
+  },
+  logout: {
+    about: "End the login of this machine, on the server first", usage: "logout", most: 0,
+    flags: { local: { type: "boolean", about: "Forget the login here also when the server cannot be reached" } },
+    async run(_, flags, out) {
+      const done = await logout(contextOf(out), { local: flags.local === true });
+      out.say(done.revoked ? line`Signed out of ${done.server}. The login no longer works.` : line`The login is forgotten on this machine, but it still works. Revoke it at ${done.server}/settings.`);
+      out.result(done);
+      return EXIT.clean;
+    },
+  },
+  pull: {
+    about: "Bring linked files up to date, or install something", usage: "pull [<item, collection, address or linked place> ...]",
+    flags: {
+      ...USER,
+      to: { type: "string", multiple: true, value: "place", about: "Where the item goes: the folder of the skill, or the file. Repeat it for copies" },
+      for: { type: "string", value: "agent", about: "Take the place that this agent reads, for example claude-code, codex or cursor" },
+      vars: { type: "string", multiple: true, value: "NAME=value", about: "Fill in [[NAME]] on this machine. Repeat it for more names" },
+      replace: { type: "boolean", about: "Take the server's files over the ones that are here" },
+      keep: { type: "boolean", about: "Keep the files that are here, as a change on top of the server's version" },
+      "allow-commands": { type: "boolean", about: "Together with <item>@<version>: install files of someone else without a question" },
+      yes: { ...YES, about: "Delete files that the new version no longer has" },
+    },
+    async run(what, flags, out) {
+      const items = await pull(contextOf(out), {
+        ...whereOf(flags), what, to: flags.to as string[] | undefined, agent: flags.for as string | undefined, values: valuesOf(flags.vars),
+        replace: flags.replace === true, keep: flags.keep === true, allowCommands: flags["allow-commands"] === true, yes: flags.yes === true,
+      });
+      for (const { result, name, kind, version, targets, written, removed } of items) {
+        const title = line`${name ?? targets[0]} (${kind}, version ${version})`;
+        if (result === "installed" || result === "updated") {
+          out.say(line`${result === "installed" ? "Installed" : "Updated"} ${title}`);
+          written.forEach((path) => out.say(line`  ${path}`));
+          removed.forEach((path) => out.say(line`  ${path} (deleted)`));
+        } else if (result === "kept") out.say(line`Kept your files of ${title}. Send them with lynxp push ${targets[0]}.`);
+      }
+      const same = items.filter((i) => i.result === "unchanged").length;
+      if (same) out.say(line`${count(same, "item is", "items are")} up to date.`);
+      out.result({ items });
+      return EXIT.clean;
+    },
+  },
+  push: {
+    about: "Save changed files as a new version, or send something new", usage: "push [<folder of a skill or file> ...]",
+    flags: {
+      ...USER,
+      collection: { type: "string", value: "name or id", about: "The collection for a new item, Personal by default" },
+      item: { type: "string", value: "id", about: "The item that this place belongs to, when it is not linked" },
+      note: { type: "string", short: "m", value: "text", about: "A note for the new version" },
+      yes: { ...YES, about: "Say yes to deleted files, to secret-like text and to a moved item" },
+    },
+    async run(what, flags, out) {
+      const { pushed, refused } = await push(contextOf(out), {
+        ...whereOf(flags), what, item: flags.item as string | undefined, collection: flags.collection as string | undefined, note: flags.note as string | undefined, yes: flags.yes === true,
+      });
+      for (const { result, id, name, kind, version, sent, deleted } of pushed) {
+        out.say(line`${result === "created" ? "Created" : result === "saved" ? "Saved" : "Nothing to send for"} ${name} (${kind}, version ${version}, ${id})`);
+        sent.forEach((path) => out.say(line`  ${path}`));
+        deleted.forEach((path) => out.say(line`  ${path} (deleted)`));
+      }
+      if (!pushed.length && !refused.length) out.say(line`Nothing to push.`);
+      refused.forEach((problem) => out.note(problem.line));
+      if (out.json) process.stdout.write(`${json({ ok: !refused.length, items: pushed, refused: refused.map(errorOf) }, CI)}\n`);
+      return refused.length ? EXIT.failed : EXIT.clean;
+    },
+  },
+  status: {
+    about: "Show what differs between here and the server", usage: "status", most: 0, flags: { ...USER },
+    async run(_, flags, out) {
+      const found = await status(contextOf(out), whereOf(flags));
+      out.say(line`${found.server}${found.signedIn ? "" : ", without a login"}`);
+      found.items.forEach((item) => sayStatus(item, out));
+      found.old.forEach((o) => out.say(o.note));
+      if (!found.items.length && !found.old.length) out.say(line`Nothing is linked here. Get an item with lynxp pull <item or collection>, or send one with lynxp push <place>.`);
+      out.result(found);
+      return found.clean ? EXIT.clean : EXIT.differences;
+    },
+  },
+  diff: {
+    about: "Compare files here with the current version on the server", usage: "diff [<linked place or item> ...]", flags: { ...USER },
+    async run(what, flags, out) {
+      const items = await diff(contextOf(out), { ...whereOf(flags), what });
+      items.forEach((item) => sayDiff(item, out));
+      if (!items.length) out.say(line`No differences.`);
+      out.result({ items });
+      return EXIT.clean;
+    },
+  },
+  check: {
+    about: "Check files here without the network", usage: "check [<place> ...]", flags: { ...USER },
+    async run(what, flags, out) {
+      const places = check({ ...whereOf(flags), what });
+      const bad = places.filter((p) => p.problems.length);
+      places.filter((p) => p.problems.length || p.notes.length).forEach((place) => sayChecked(place, out));
+      out.say(places.length ? line`${count(places.length, "place", "places")} checked, ${count(bad.length, "problem place", "places with problems")}.` : line`No agent reads anything here.`);
+      out.result({ clean: !bad.length, places });
+      return bad.length ? EXIT.differences : EXIT.clean;
+    },
+  },
+  mcp: {
+    about: "Serve your library to an agent over MCP, on stdin and stdout", usage: "mcp [--write]", most: 0,
+    flags: { write: { type: "boolean", about: "Also offer save_item" } },
+    async run(_, flags, out) {
+      await serveMcp(contextOf(out), { write: flags.write === true, version: VERSION });
+      return EXIT.clean;
+    },
+  },
+};
+
+function sayStatus({ name, kind, targets, version, currentVersion, local, server, files, notes, clean }: ItemStatus, out: Out): void {
+  const states: string[] = [];
+  if (local === "copies differ") states.push("the copies differ");
+  else if (local !== "unchanged") states.push(local === "missing" ? "gone here" : "changed here");
+  if (server === "newer") states.push(`version ${currentVersion} on the server, ${version} here`);
+  if (server === "gone") states.push("not shown by the server");
+  out.say(line`${clean ? "=" : "!"} ${name ?? targets[0]} (${kind}): ${states.join(", ") || "up to date"}`);
+  if (name !== null) out.say(line`    at ${targets.join(", ")}`);
+  files.forEach((f) => out.say(line`    ${f.path} (${f.state})`));
+  notes.forEach((note) => out.say(line`    ${note}`));
+}
+function sayDiff({ name, version, target, files }: ItemDiff, out: Out): void {
+  out.say(colored("bold", line`${name}, version ${version} on the server against ${target} here`));
+  for (const { path, state, facts, hunks } of files) {
+    out.say(line`${path}: ${state}`);
+    if (facts) out.say(facts);
+    if (state === "execute bit") continue;
+    if (!hunks) out.say(line`    not text, or too different to show line by line`);
+    for (const { from, to, lines } of hunks ?? []) {
+      out.say(colored("cyan", line`@@ -${from} +${to} @@`));
+      for (const { sign, text } of lines) {
+        const shown = line`${sign}${text}`;
+        out.say(sign === " " ? shown : colored(sign === "-" ? "red" : "green", shown));
+      }
+    }
+  }
+}
+function sayChecked({ target, kind, problems, notes }: Checked, out: Out): void {
+  out.say(line`${problems.length ? "!" : "="} ${target} (${kind})`);
+  problems.forEach((text) => out.say(line`    ${text}`));
+  notes.forEach((text) => out.say(line`    ${text.trim()}`));
+}
+
+// ---- names of 4.x
+
+const OLD: Record<string, string> = {
+  wizard: "The wizard is gone. Write the file yourself or with your agent, then send it with lynxp push <file>.",
+  init: "There is nothing to set up. Send a file with lynxp push <file>, or get one with lynxp pull <item>.",
+  analyze: "analyze is gone. lynxp check looks at the files that agents read here.",
+  convert: "convert is gone. Most agents read AGENTS.md and .agents/skills, so one file is enough.",
+  merge: "merge is gone. Bring the files together by hand, then send them with lynxp push <file>.",
+  import: "import is now lynxp push <file or folder>.",
+  search: "search is now on the web page of your server, and for agents in lynxp mcp.",
+  list: "list is now lynxp status for what is linked here, and the library on the web page for the rest.",
+  hierarchies: "Hierarchies are collections now. Get a whole one with lynxp pull <collection>.",
+  link: "link is now lynxp push <place> --item <id>, or lynxp pull <id> --to <place>.",
+  unlink: "unlink is gone. Remove the entry from .lynxprompt/items.json.",
+  sync: "sync is now lynxp pull, then lynxp push.",
+  whoami: "whoami is gone. lynxp status names the server and whether this machine is signed in.",
+  config: "config is gone. Choose a server with lynxp login --server <address>.",
+};
+
+// ---- start
+
+const errorOf = ({ code, line: message, details }: Problem) => ({ code, message, details });
+
+function help(name?: string): Line {
+  const rows = (list: [string, string][]) => {
+    const width = Math.max(...list.map(([left]) => left.length));
+    return list.map(([left, right]) => `  ${left.padEnd(width)}  ${right}`).join("\n");
+  };
+  const flags = (all: Command["flags"]) => rows(Object.entries(all).map(([key, f]) => [`${f.short ? `-${f.short}, ` : ""}--${key}${f.value ? ` <${f.value}>` : ""}`, f.about]));
+  if (name) return `Usage: lynxp ${COMMANDS[name].usage}\n\n${COMMANDS[name].about}.\n\n${flags({ ...COMMANDS[name].flags, ...GLOBAL })}` as Line;
+  return `lynxp ${VERSION}: keep, version and share the files that steer coding agents
+
+Usage: lynxp <command> [options]
+
+${rows(Object.entries(COMMANDS).map(([key, c]) => [key, c.about]))}
+
+lynxp <command> --help shows the options of a command. All commands but mcp take --json.
+Exit codes: 0 clean, 1 check or status found differences, 2 failed or stopped at a question that nobody answered.
+Settings from the environment: LYNXPROMPT_API_URL with LYNXPROMPT_TOKEN, LYNXPROMPT_CONFIG_DIR.` as Line;
+}
+
+async function main(argv: string[]): Promise<number> {
+  const [name, ...rest] = argv;
+  // Before anything can go wrong, so an error comes as JSON too
+  const out = new Out(argv.includes("--json") && name !== "mcp");
+  try {
+    if (name === undefined || name === "help" || name === "--help" || name === "-h") {
+      process.stdout.write(`${help(rest[0] !== undefined && Object.hasOwn(COMMANDS, rest[0]) ? rest[0] : undefined)}\n`);
+      return name === undefined ? EXIT.failed : EXIT.clean;
+    }
+    if (name === "--version" || name === "-V" || name === "-v" || name === "version") {
+      process.stdout.write(`${VERSION}\n`);
+      return EXIT.clean;
+    }
+    if (Object.hasOwn(OLD, name)) throw new Problem("old_command", visible(OLD[name]));
+    if (!Object.hasOwn(COMMANDS, name)) throw new Problem("usage", line`${name} is not a command. lynxp has ${listed(Object.keys(COMMANDS))}.`);
+    const command = COMMANDS[name];
+    let parsed: { values: Values_; positionals: string[] };
+    try {
+      parsed = parseArgs({ args: rest, options: { ...command.flags, ...GLOBAL }, allowPositionals: true, strict: true }) as typeof parsed;
+    } catch (error) {
+      throw new Problem("usage", line`${(error as Error).message.split(". ")[0]}. See lynxp ${name} --help.`);
+    }
+    if (parsed.values.help) {
+      process.stdout.write(`${help(name)}\n`);
+      return EXIT.clean;
+    }
+    if (parsed.positionals.length > (command.most ?? Infinity)) throw new Problem("usage", line`lynxp ${name} takes no ${parsed.positionals[0]}. See lynxp ${name} --help.`);
+    if (parsed.positionals.includes("")) throw new Problem("usage", line`An argument is empty. See lynxp ${name} --help.`);
+    return await command.run(parsed.positionals, parsed.values, out);
+  } catch (error) {
+    const problem = error instanceof Problem ? error : new Problem("internal", line`lynxp failed in a way that it did not expect: ${error instanceof Error ? error.message : String(error)}. Please report it at https://github.com/GeiserX/LynxPrompt/issues.`);
+    problem.line.split("\n").forEach((text) => out.note(text as Line));
+    if (out.json) process.stdout.write(`${json({ ok: false, error: errorOf(problem) }, CI)}\n`);
+    return EXIT.failed;
+  }
+}
+
+// A reader that has seen enough closes the pipe, as `| head` does
+process.stdout.on("error", (error: NodeJS.ErrnoException) => { if (error.code === "EPIPE") process.exit(EXIT.clean); });
+main(process.argv.slice(2)).then((code) => { process.exitCode = code; });
