@@ -206,6 +206,9 @@ test("a collection that becomes public, is read without an account, and becomes 
   await expect(guest.getByRole("link", { name: "Edit files" })).toHaveCount(0);
   await expect(guest.getByRole("link", { name: "History" })).toHaveCount(0);
   await expect(guest.locator("body")).not.toContainText(email);
+  // Whoever may read an item can still not edit it
+  expect((await admin.page.goto(`/c/${place.id}/${made.id}`))!.status()).toBe(200);
+  expect((await admin.page.goto(`/c/${place.id}/${made.id}/edit`))!.status()).toBe(404);
 
   // A save into a public collection shows its files first
   await page.goto(`/c/${place.id}/${made.id}/edit`);
