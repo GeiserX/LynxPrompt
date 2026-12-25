@@ -12,7 +12,7 @@ The server reads these at its start. It ends with a message when one is wrong or
 | `DATA_ENCRYPTION_KEY_PREVIOUS` | no | The old key, only while the key changes |
 | `NEXTAUTH_SECRET` | yes | Signs the steps of a sign-in: `openssl rand -hex 32` |
 | `NEXTAUTH_URL` | yes, or `APP_URL` | The address that people open. Only its pages may write, and links in mails start with it |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | for mail links | Without `SMTP_HOST` there is no sign-in by mail |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | for mail links | Without `SMTP_HOST` there is no sign-in by mail. `SMTP_PORT` is a whole number from 1 to 65535, and 587 without it |
 | `ENABLE_EMAIL_AUTH` | no | `false` turns the sign-in by mail off |
 | `ENABLE_GITHUB_OAUTH`, `ENABLE_GOOGLE_OAUTH` | no | `true` needs `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`, or `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` |
 | `ENABLE_TURNSTILE` | no | `true` needs `TURNSTILE_SECRET_KEY`, and checks every request for a mail link |
@@ -20,9 +20,39 @@ The server reads these at its start. It ends with a message when one is wrong or
 | `SUPERADMIN_EMAIL` | no | The account with this verified address becomes admin at the next start |
 | `INSTANCE_STORAGE_BYTES` | no | How much all accounts may store together. The usual number is in [limits.json](../../spec/limits.json) |
 | `TERMS_VERSION`, `PRIVACY_VERSION` | no | What a new sign-in agrees to, noted with the account |
-| `TRUSTED_PROXY` | behind a proxy | The number of proxies in front, or `cloudflare`. Rate limits count by the address that the outermost one wrote. Without it they count by the connection, so behind a proxy all people would share one count |
+| `TRUSTED_PROXY` | behind a proxy | The number of proxies in front, or `cloudflare`. Rate limits count by the address that the outermost one wrote. Without it they count by the connection, so behind a proxy all people would share one count, and the start writes a warning. `0` says that there is no proxy, without the warning |
 
 `GET /api/health` answers 200 when the server is ready. The image holds the server only, so the commands below run from a checkout of the same version.
+
+## Sign-in by mail
+
+A link in a mail opens a page, and only the button on that page signs in. Many programs open links before the person does, and that must not use the link up or sign anyone in.
+
+**The page** is `GET /signin/confirm?callbackUrl=…&token=…&email=…`. To open it changes nothing and reads nothing from the database. Without `token` or `email` it leads to `/signin?error=Verification`.
+
+**Its form** is `POST /api/auth/callback/email` with the content type `application/x-www-form-urlencoded`:
+
+| Field | Needed | Value |
+|---|---|---|
+| `token` | yes | `token` of the page, unchanged |
+| `email` | yes | `email` of the page, unchanged |
+| `callbackUrl` | no | `callbackUrl` of the page, unchanged. An address on another server is not followed |
+
+The answer is always a 302. When the link is good, it sets the session cookie and leads to `callbackUrl`. Otherwise it leads to `/signin?error=<code>`:
+
+| Code | Why |
+|---|---|
+| `Verification` | The link is wrong, used or too old. Also every request that is not this form: a `GET`, a field that is missing, or an `Origin` that is not the one of `NEXTAUTH_URL` |
+| `TooManyTries` | Over `signInsPerMinute` for this network address |
+| `SignupClosed` | There is no account with this address, and sign-up is closed |
+| `Failed` | The server failed. The reason is in its log |
+
+What a new version of the page has to keep:
+
+- It is a plain form that the browser sends itself, so that the browser follows the 302 and sends `Origin`. The page may not have `Referrer-Policy: no-referrer`, because the browser then sends `Origin: null`.
+- It shows `email` as text, so that a person sees whose account this is. A link can come from someone else.
+- It never sends the form by itself.
+- It loads nothing from another server, because its address holds the token. The proxy sets a stricter content policy for exactly this path.
 
 ## Commands
 
