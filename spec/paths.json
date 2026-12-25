@@ -142,7 +142,6 @@
     { "path": "con ", "rule": "path_trailing_dot_or_space" },
     { "path": "cafe\u0301.md", "rule": "path_not_nfc" },
     { "path": "Ångstrom.md", "rule": "path_not_nfc", "why": "U+212B turns into U+00C5 in NFC." },
-    { "path": "bad\ud800.md", "rule": "path_not_utf8" },
     { "path": "SKILL\ufe0f.md", "rule": "path_hidden_character" },
     { "path": "file\udb40\udd00.md", "rule": "path_hidden_character" },
     { "path": "AGENTS\u3164.md", "rule": "path_hidden_character" },
@@ -157,6 +156,11 @@
     { "hex": "c0ae2f61", "rule": "path_not_utf8", "why": "An overlong form." }
   ],
   "refusedGenerated": [
+    {
+      "utf16": [98, 97, 100, 55296, 46, 109, 100],
+      "rule": "path_not_utf8",
+      "why": "`bad`, U+D800 alone, `.md`. Written as UTF-16 units, because a strict JSON parser refuses the file for a lone surrogate."
+    },
     { "segments": [{ "repeat": "a", "times": 256 }], "rule": "path_segment_too_long" },
     {
       "segments": [

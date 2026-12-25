@@ -203,8 +203,6 @@ const NOT_GATED: Record<string, string> = {
   "v1/blueprints/[id] PUT": "API token only; the passkey check is for browser sessions",
   "v1/blueprints/[id] DELETE": "API token only; the passkey check is for browser sessions",
   "v1/blueprints POST": "API token only; the passkey check is for browser sessions",
-  "v1/federation/heartbeat POST": "instance to instance, no user",
-  "v1/federation/register POST": "instance to instance, no user",
   "v1/hierarchies/[id] PATCH": "API token only; the passkey check is for browser sessions",
   "v1/hierarchies/[id] DELETE": "API token only; the passkey check is for browser sessions",
   "v1/hierarchies POST": "API token only; the passkey check is for browser sessions",

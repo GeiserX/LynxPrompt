@@ -58,28 +58,34 @@ export const pathKey = (path: string) => path.normalize("NFD").toUpperCase().toL
 const JUNK = new Set(spec.junk.segments.map(pathKey));
 export const isJunk = (path: string) => path.split("/").some((s) => JUNK.has(pathKey(s)));
 
-function foldersOf(path: string): string[] {
-  const out: string[] = [];
-  for (let at = path.indexOf("/"); at >= 0; at = path.indexOf("/", at + 1)) out.push(path.slice(0, at));
-  return out;
-}
+/** One place in the tree of all paths, whatever the case of its name: the names it was given, and what it is. */
+type Place = { names: Set<string>; file: boolean; inside: Map<string, Place> };
 
-/** What is wrong with the paths of one version together. Names every path that takes part. */
+/**
+ * What is wrong with the paths of one version together. Names every path that
+ * takes part. It goes through every path once, so its time grows with their
+ * length only: the key of a path is the keys of its segments.
+ */
 export function setProblems(paths: string[]): PathProblem[] {
   const times = new Map<string, number>();
-  const files = new Map<string, Set<string>>();
-  const folders = new Map<string, Set<string>>();
-  const put = (map: Map<string, Set<string>>, p: string) => map.set(pathKey(p), (map.get(pathKey(p)) ?? new Set()).add(p));
-  for (const p of paths) {
-    times.set(p, (times.get(p) ?? 0) + 1);
-    put(files, p);
-    foldersOf(p).forEach((f) => put(folders, f));
-  }
-  return [...times].flatMap(([path, count]) => {
-    const mine = foldersOf(path);
+  for (const p of paths) times.set(p, (times.get(p) ?? 0) + 1);
+  const root: Place = { names: new Set(), file: false, inside: new Map() };
+  const ways = [...times].map(([path, count]) => {
+    const names = path.split("/");
+    let at = root;
+    const way = pathKey(path).split("/").map((key, i) => {
+      if (!at.inside.has(key)) at.inside.set(key, { names: new Set(), file: false, inside: new Map() });
+      at = at.inside.get(key)!;
+      at.names.add(names[i]);
+      return at;
+    });
+    at.file = true;
+    return { path, count, way, end: at };
+  });
+  return ways.flatMap(({ path, count, way, end }) => {
     if (count > 1) return [{ path, rule: "path_duplicate" }];
-    if (folders.has(pathKey(path)) || mine.some((f) => files.has(pathKey(f)))) return [{ path, rule: "path_file_and_folder" }];
-    if (files.get(pathKey(path))!.size > 1 || mine.some((f) => folders.get(pathKey(f))!.size > 1)) return [{ path, rule: "path_collision" }];
+    if (end.inside.size || way.some((place) => place !== end && place.file)) return [{ path, rule: "path_file_and_folder" }];
+    if (way.some((place) => place.names.size > 1)) return [{ path, rule: "path_collision" }];
     return [];
   });
 }
