@@ -113,7 +113,11 @@ export function compareExports(folder: string, plan: Plan, uploads: Upload[]): s
     }
   }
   names.add("ids.json");
-  if (!existsSync(join(folder, "ids.json")) || readFileSync(join(folder, "ids.json"), "utf8") !== idsText(plan)) wrong.push("ids.json");
+  try {
+    if (readFileSync(join(folder, "ids.json"), "utf8") !== idsText(plan)) wrong.push("ids.json");
+  } catch {
+    wrong.push("ids.json");
+  }
   const there = [...readdirSync(join(folder, "owners")).map((n) => `owners/${n}`), ...readdirSync(folder).filter((n) => n !== "owners")];
   return [...wrong, ...there.filter((n) => !names.has(n))];
 }
