@@ -143,6 +143,8 @@ jobs:
           # An older release must not take the latest dist-tag from the newest
           if [[ "${{ needs.check.outputs.latest }}" == "true" ]]; then
             npm publish --access public --loglevel verbose
+          elif [[ "${{ needs.check.outputs.version }}" == *-* ]]; then
+            npm publish --access public --tag next --loglevel verbose
           else
             npm publish --access public --tag previous --loglevel verbose
           fi
@@ -359,7 +361,7 @@ jobs:
   # ===========================================
   publish-chocolatey:
     needs: [check, publish-npm]
-    if: ${{ needs.check.outputs.platforms == 'all' || needs.check.outputs.platforms == 'npm-chocolatey' }}
+    if: ${{ (needs.check.outputs.platforms == 'all' || needs.check.outputs.platforms == 'npm-chocolatey') && !contains(needs.check.outputs.version, '-') }}
     runs-on: windows-latest
     # Secondary channel (npm is primary), so a failure here does not fail the
     # run, but the summary reports it: `published` is set only when the push
