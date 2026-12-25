@@ -20,6 +20,7 @@ The server reads these at its start. It ends with a message when one is wrong or
 | `SUPERADMIN_EMAIL` | no | The account with this verified address becomes admin at the next start |
 | `INSTANCE_STORAGE_BYTES` | no | How much all accounts may store together. The usual number is in [limits.json](../../spec/limits.json) |
 | `TERMS_VERSION`, `PRIVACY_VERSION` | no | What a new sign-in agrees to, noted with the account |
+| `TMPDIR` | no | The folder for temporary files, `/tmp` without it. An export writes there what does not fit in memory: nothing for most accounts, and up to about 3 GB for the largest one that the limits allow. Use a disk, not a file system in memory. The files are sealed, have no name, and are gone when the export or the server ends |
 | `TRUSTED_PROXY` | behind a proxy | The number of proxies in front, or `cloudflare`. Rate limits count by the address that the outermost one wrote. Without it they count by the connection, so behind a proxy all people would share one count, and the start writes a warning. `0` says that there is no proxy, without the warning |
 
 `GET /api/health` answers 200 when the server is ready. The image holds the server only, so the commands below run from a checkout of the same version.
@@ -53,6 +54,10 @@ What a new version of the page has to keep:
 - It shows `email` as text, so that a person sees whose account this is. A link can come from someone else.
 - It never sends the form by itself.
 - It loads nothing from another server, because its address holds the token. The proxy sets a stricter content policy for exactly this path.
+
+## Export
+
+`GET /api/v2/me/export` holds one connection to the database until it ends. So the server runs three at once, and one for an account. It ends an export when the client reads nothing for 30 seconds, and after 15 minutes at most. The log says why.
 
 ## Commands
 

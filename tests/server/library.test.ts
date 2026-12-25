@@ -1,12 +1,16 @@
 // @vitest-environment node
 import { randomBytes } from "node:crypto";
+import { readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import contract from "../../spec/database.json";
 import findings from "../../spec/findings.json";
 import { LIMITS, manifestOf, manifestText, openZip, writeZip } from "../../packages/core/src";
 import { archiveOf } from "@/server/items";
 import { reviewOf } from "@/server/findings";
+import { newId } from "@/server/change";
 import { seal } from "@/server/sealing";
+import { Spool } from "@/server/spool";
 import { handle } from "@/server/api/handler";
 import { grantFirstAdmin, useRuntime, type Runtime } from "@/server/runtime";
 import { base, dropDatabases } from "./databases";
@@ -133,7 +137,8 @@ describe.runIf(base)("the library", () => {
     it("stops at the number of items", async () => {
       const row = { kind: "agent" as const, name: "n", currentVersion: 1, collectionId: owner.personal, createdAt: new Date(), updatedAt: new Date() };
       await rt.db.item.createMany({ data: Array.from({ length: LIMITS.itemsPerUser - 1 }, (_, i) => ({ ...row, id: `${owner.id.slice(0, 20)}-${i}` })) });
-      const answers = await Promise.all([1, 2, 3].map(() => call(as, "POST", "/items", { meta: { collectionId: owner.personal, kind: "skill" }, archive: skill() })));
+      const create = () => call(as, "POST", "/items", { meta: { collectionId: owner.personal, kind: "skill" }, archive: skill() });
+      const answers = [...(await Promise.all([create(), create()])), await create()];
       expect(answers.map((a) => a.error ?? "ok").sort()).toEqual(["limit_exceeded", "limit_exceeded", "ok"]);
       expect(answers.find((a) => a.error)!.body.details).toEqual({ limit: "itemsPerUser", max: LIMITS.itemsPerUser, actual: LIMITS.itemsPerUser + 1 });
     });
@@ -429,9 +434,46 @@ describe.runIf(base)("the library", () => {
       }
     });
 
+    it("exports more files than their directory fits in memory, and frees its temporary file however it ends", async () => {
+      const made = await item(as, owner.personal);
+      // Straight into the table: 90 versions of 100 empty files with long names
+      const files = Array.from({ length: 100 }, (_, i) => file(`${"long name/".repeat(99)}${i}`, ""));
+      const [archive, manifest] = [writeZip(files), manifestText(manifestOf(files))];
+      const sealed = (column: "Version.archive" | "Version.manifest", id: string, plain: string | Uint8Array) => new Uint8Array(seal(rt.keys, column, id, plain));
+      const rows = Array.from({ length: 90 }, (_, i) => ({ id: newId(), number: i + 2 }));
+      for (const { id, number } of rows) {
+        await rt.db.version.create({ data: { id, itemId: made.id, number, fileCount: 100, size: 0, archive: sealed("Version.archive", id, archive), manifest: sealed("Version.manifest", id, manifest), createdAt: new Date() } });
+      }
+      const closed = vi.spyOn(Spool.prototype, "close");
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      const large = () => handle(request(as, "GET", "/me/export"));
+      const filesOfSpools = () => (closed.mock.contexts as unknown as { file?: { fd: number } }[]).map((spool) => spool.file?.fd);
+      const names = () => readdirSync(tmpdir()).filter((name) => name.startsWith("lynxprompt-"));
+
+      const bytes = Buffer.from(await (await large()).arrayBuffer());
+      expect(openZip(bytes, Infinity)).toHaveLength(9000 + 4);
+      await until(() => closed.mock.settledResults.length === 1 && closed.mock.settledResults[0].type === "fulfilled");
+
+      // The client goes away while the directory is in the file
+      const reader = (await large()).body!.getReader();
+      for (let read = 0; read < bytes.length * 0.9; ) read += (await reader.read()).value!.length;
+      expect(names()).toEqual([]);
+      await reader.cancel();
+      await until(() => closed.mock.settledResults[1]?.type === "fulfilled");
+
+      // The last version does not open
+      await rt.db.version.update({ where: { id: rows.at(-1)!.id }, data: { archive: sealed("Version.archive", "another", archive) } });
+      await expect((await large()).arrayBuffer()).rejects.toBeTruthy();
+      await until(() => closed.mock.settledResults[2]?.type === "fulfilled");
+      // Each one had a file, and it is closed
+      expect(filesOfSpools()).toEqual([-1, -1, -1]);
+      closed.mockRestore();
+      log.mockRestore();
+    });
+
     it("sees one moment in an export", async () => {
       const place = await collection(rt, owner.id);
-      const made = await Promise.all([1, 2, 3].map(() => item(as, place)));
+      const made = [await item(as, place), await item(as, place), await item(as, place)];
       const response = await handle(request(as, "GET", "/me/export"));
       const reader = response.body!.getReader();
       const chunks = [(await reader.read()).value!];

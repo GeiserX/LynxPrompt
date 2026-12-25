@@ -5,6 +5,7 @@ import { exportedCollections } from "./collections";
 import { exportedItem, filesOf } from "./items";
 import { logError } from "./log";
 import type { Runtime } from "./runtime";
+import { Spool } from "./spool";
 
 // An export keeps one connection and one snapshot open while the client reads.
 // So an account has one at a time, the server a few, none lasts for ever, and
@@ -41,6 +42,8 @@ export function exportMe(rt: Runtime, who: Who, versions: "all" | "current"): Re
     }
   }
   const zip = new ZipWriter();
+  // The directory of the zip grows with every file and goes out last
+  const records = new Spool();
   const json = (path: string, value: unknown) => send(zip.file({ path, data: Buffer.from(`${JSON.stringify(value, null, 2)}\n`), executable: false }));
 
   const timer = setTimeout(stop, LONGEST_MS, new Error("the export took too long"));
@@ -58,6 +61,7 @@ export function exportMe(rt: Runtime, who: Who, versions: "all" | "current"): Re
         for await (const bytes of zip.stream(`items/${itemId}/item.json`, item)) await send(bytes);
         for (const version of stored) {
           for (const file of await filesOf(rt, db, version)) await send(zip.file({ ...file, path: `items/${itemId}/versions/${version.number}/${file.path}` }));
+          await records.add(zip.takeRecords());
         }
       }
     },
@@ -65,6 +69,7 @@ export function exportMe(rt: Runtime, who: Who, versions: "all" | "current"): Re
   );
   void work
     .then(async () => {
+      for await (const bytes of records.read()) await send(bytes);
       for (const bytes of zip.endPieces()) await send(bytes);
       await out.close();
     })
@@ -73,8 +78,9 @@ export function exportMe(rt: Runtime, who: Who, versions: "all" | "current"): Re
       // Ends only when the client comes back, so nothing waits for it
       void out.abort(error).catch(() => {});
     })
-    .finally(() => {
+    .finally(async () => {
       clearTimeout(timer);
+      await records.close().catch((error) => logError("export: temporary file", error));
       running.delete(userId);
     });
   return readable;

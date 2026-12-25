@@ -311,7 +311,11 @@ export class ZipWriter {
     yield next(Buffer.concat([DESCRIPTOR, crc, packed, size].map(u32)));
   }
 
-  /** `end` in several buffers, for a directory that is large itself. */
+  /** Hands over the records of the directory so far, but for the last few. They come right before `endPieces`, for a directory that is too large for memory itself. */
+  takeRecords(): Uint8Array[] {
+    return this.directory.splice(0);
+  }
+  /** `end` in several buffers. */
   endPieces(): Uint8Array[] {
     const wide = this.count >= 0xffff || this.at >= ONES || this.length >= ONES;
     const end64 = wide
