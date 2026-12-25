@@ -65,6 +65,8 @@ What the design left open, and the simplest safe choice. One line each: choice, 
 - Limits never stop or cut an import: bytes stay, and the report counts what is above a limit.
 - Items of a team go to their author, private: the team ends.
 - An item in another account's hierarchy goes to Personal of its own owner: its reach must not grow.
+- A skill keeps no repository path: its folder comes from its name, and the old path is in the owner export.
+- The operator gives the cutover time to the job: a second run then writes the same dates.
 - Variables are not part of the version comparison: version 5 has no variables, and the owner export keeps them.
 - A token in a CLI login that nobody collected is revoked: nobody can use it any more.
 - The owner of an account with no way to sign in before the import does not stop it: nothing is lost.

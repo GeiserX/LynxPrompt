@@ -1,7 +1,7 @@
 {
-  "about": "One small made-up 4.x database and what the import gives. Columns that are copied unchanged and not needed to follow a rule are left out. `testKey` is a key of sealing.json.",
+  "about": "One small made-up 4.x database and what the import gives. Columns that are copied unchanged and not needed to follow a rule are left out. `testKey` is a key of sealing.json, `cutoverAt` the cutover time.",
   "testKey": "one",
-  "importedAt": "2026-02-01T00:00:00.000Z",
+  "cutoverAt": "2026-02-01T00:00:00.000Z",
   "source": {
     "User": [
       {

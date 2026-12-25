@@ -81,7 +81,7 @@ The server does the whole change in one transaction. It locks the row of the own
 - To change the executable switch, send the file again with the other mode.
 - `deleted` with a path that the base does not have, or that is also in the zip, gives `edit_refused`.
 - When the result equals the current version, no version is added and the answer is 200 with `created: false`.
-- When a client did not get the answer to a save, it sends the save again. On `version_conflict` it reads the item: if the manifest is the one it wanted, the first try worked.
+- When a client did not get the answer to a save, it sends the save again. On `version_conflict` it reads the item. When the manifest is the one it wanted, the files are saved and there is nothing left to send. That does not prove that this client saved them: another one may have saved the same files with another note.
 
 Version numbers only grow. The next one is the current number plus one. The current version cannot be deleted, so no number is used twice.
 

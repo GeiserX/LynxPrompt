@@ -14,21 +14,21 @@ The import is one offline run from a frozen copy of 4.x into a new, empty databa
 ## The run
 
 1. The operator stops all writers and makes the copy.
-2. The job gets the source databases by name, one setting each, and the target. It reads what tables and enum values the source really has. Anything without a rule stops it with `unknown_schema`.
+2. The job gets the source databases by name, one setting each, the target, and the cutover time. The cutover time stays the same when the import runs again. It reads what tables and enum values the source really has. Anything without a rule stops it with `unknown_schema`.
 3. A source that the operator names as absent is absent. A source that is named and cannot be read stops the job. An empty or unreachable source is never a fresh install.
 4. The target must be empty and must not be the source.
 5. The job writes the private exports, then the new database.
 6. It compares by owner, item, version, collection, path and exact bytes, by opening every sealed value. Equal totals are not enough.
 7. It sets `Instance.readyAt` last. The app serves nothing without it and never starts an import by itself.
 
-An interrupted run leaves `readyAt` empty. The operator throws the target away and starts again. A second run from the same copy gives the same ids, numbers, dates and plain bytes. Only nonces differ.
+An interrupted run leaves `readyAt` empty. The operator throws the target away and starts again. A second run from the same copy, with the same data key and the same cutover time, gives the same ids, numbers, dates and plain bytes. Only nonces and `Instance.readyAt` differ.
 
 The report holds counts per rule. It names rows by id only, and never holds content, names, addresses or digests.
 
 ## Items
 
 - **Kind and file name** come from [types.json](migration/types.json). An item whose current text does not fit its kind becomes `instructions` with its file name, private.
-- **The repository path** of 4.x is a whole file path. Its folder becomes `Item.repositoryPath` and its last segment the file name. When the path breaks a rule of [paths.json](paths.json), the item gets neither. The old path is then only in the owner export.
+- **The repository path** of 4.x is a whole file path. Its folder becomes `Item.repositoryPath` and its last segment the file name. A skill gets no `repositoryPath`, because its place comes from its name. When the path breaks a rule of [paths.json](paths.json), the item gets neither. The old path is then only in the owner export.
 - **Commands** stay the file they were. Nothing turns them into skills.
 - **Placeholders** such as `[[NAME|default]]` stay as text. Saved values go to the owner export.
 

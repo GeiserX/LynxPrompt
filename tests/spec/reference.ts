@@ -94,7 +94,7 @@ function text(data: Buffer): string | null {
 }
 
 export function kindRule(kind: string, files: Map<string, Buffer>): string | null {
-  const [[name, data]] = files;
+  const [name, data] = [...files][0] ?? ["", Buffer.alloc(0)];
   const checks: Record<string, () => boolean> = {
     skill_file_missing: () => !files.has("SKILL.md"),
     skill_frontmatter_invalid: () => {
@@ -129,6 +129,15 @@ export function kindRule(kind: string, files: Map<string, Buffer>): string | nul
 }
 
 // ---- zip
+
+function holdsContent(method: number, packed: Buffer): boolean {
+  if (method !== 8) return packed.length > 0;
+  try {
+    return inflateRawSync(packed, { maxOutputLength: 1 }).length > 0;
+  } catch {
+    return true;
+  }
+}
 
 export type ReadFile = { path: string; data: Buffer; executable: boolean };
 
@@ -170,8 +179,8 @@ export function readZip(zip: Buffer, use: "create" | "edit", kind?: string): Rea
     const sameName = zip.subarray(e.at + 30, e.at + 30 + nameLength).equals(e.raw);
     if (!sameName || zip.readUInt16LE(e.at + 6) !== e.flags || zip.readUInt16LE(e.at + 8) !== e.method) throw refuse("broken", e.name);
     if (e.extra.length > 9 && e.extra.readUInt16LE(0) === 0x7075 && !e.extra.subarray(9).equals(e.raw)) throw refuse("broken", e.name);
-    if (e.name.endsWith("/") && e.size > 0) throw refuse("broken", e.name);
     data.set(e, zip.subarray(from, from + e.packed));
+    if (e.name.endsWith("/") && (e.size > 0 || holdsContent(e.method, data.get(e)!))) throw refuse("broken", e.name);
     next = from + e.packed;
   }
   if (next !== start) throw refuse("broken");
@@ -338,29 +347,33 @@ export const staysPublic = (t: { visibility: string; isPublic: boolean; teamId: 
 export const oldChecksum = (content: string) => sha256(content.replace(/\r\n?/g, "\n").trim()).slice(0, 16);
 
 export type OldEntry = { id: string; file: string; checksum: string; localChecksum?: string; variables?: Record<string, string> };
-export type ServerItem = { id: string; kind: string; version: number; file: string; text: string };
+export type ServerItem = { id: string; kind: string; version: number; file: string; text: string; moreFiles?: boolean };
+export type Link = { id: string; kind: string; version: number; targets: string[]; files: (FileEntry & { local?: string })[]; unconfirmed?: boolean; filled?: boolean };
 
-export function moveEntry(entry: OldEntry, disk: string | null, server: ServerItem | null, conflictFile = false) {
+export function moveEntry(entry: OldEntry, disk: string | null, server: ServerItem | null, conflictFile = false, linked?: Link) {
+  const skill = server?.kind === "skill" ? /^name: (.+)$/m.exec(server.text)?.[1] : undefined;
   const outcome = (() => {
     if (pathRule(entry.file) !== null) return "ignored";
     if (entry.id.startsWith("sys_")) return "retired";
     if (!server) return "gone";
-    if (!mayInstall("project", server.kind, entry.file)) return "no_place";
+    if (!mayInstall("project", server.kind, entry.file, skill)) return "no_place";
     if (conflictFile) return "settle";
     if (disk === null) return "missing";
+    if (linked) return sha256(disk) === (linked.files[0].local ?? linked.files[0].sha256) ? "place" : "choose";
     const untouched = oldChecksum(disk) === (entry.localChecksum ?? entry.checksum);
-    const serverSame = oldChecksum(server.text) === entry.checksum;
-    if (entry.variables ? untouched && serverSame : oldChecksum(disk) === oldChecksum(server.text)) return "same";
+    const serverSame = !server.moreFiles && oldChecksum(server.text) === entry.checksum;
+    if (entry.variables ? untouched && serverSame : !server.moreFiles && oldChecksum(disk) === oldChecksum(server.text)) return "same";
     if (untouched) return "pull";
     if (entry.variables) return "choose";
     return serverSame ? "push" : "choose";
   })();
+  if (outcome === "place") return { outcome, link: { ...linked!, targets: [...linked!.targets, entry.file] } };
   if (outcome !== "same" && outcome !== "push") return { outcome, link: null };
   const keepLocal = outcome === "same" && disk !== server!.text;
   return {
     outcome,
     link: {
-      id: server!.id, kind: server!.kind, version: server!.version, targets: [entry.file],
+      id: server!.id, kind: server!.kind, version: server!.version, targets: [skill ? entry.file.replace(/\/SKILL\.md$/, "") : entry.file],
       files: [{ path: server!.file, size: bytes(server!.text), sha256: sha256(server!.text), executable: false, ...(keepLocal ? { local: sha256(disk!) } : {}) }],
       unconfirmed: true,
       ...(entry.variables ? { filled: true } : {}),

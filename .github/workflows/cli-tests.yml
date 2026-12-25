@@ -126,7 +126,8 @@ jobs:
   # no development server today, so with DEV_URL unset the job only says so.
   authenticated-tests:
     name: Authenticated CLI Tests
-    if: ${{ !inputs.release && needs.build-test.outputs.cli == 'true' }}
+    # The development server runs 4.x, which a CLI from the v5 branch cannot talk to.
+    if: ${{ !inputs.release && needs.build-test.outputs.cli == 'true' && github.base_ref != 'v5' }}
     runs-on: ubuntu-latest
     needs: [build-test]  # Uses the CLI that job built
     env:

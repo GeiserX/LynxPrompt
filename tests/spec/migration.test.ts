@@ -93,6 +93,15 @@ describe("every value of an old enum has one rule", () => {
     }
   });
 
+  it("names every enum and every value of it", () => {
+    const { about: _about, ...listed } = readJson("migration/tables.json").enums;
+    expect(Object.keys(listed).sort()).toEqual([...new Set(enums.map((e) => e.name))].sort());
+    for (const [name, e] of Object.entries(listed as Record<string, any>)) {
+      if (e.values) for (const real of values(name)) expect([...e.values].sort(), name).toEqual([...real].sort());
+      else expect(e.rule, name).toMatch(/^(types|rules)\.json/);
+    }
+  });
+
   it("maps every token role and user role", () => {
     expect(Object.keys(rules.tokens.roles).sort()).toEqual([...values("ApiTokenRole")[0]].sort());
     expect(Object.keys(rules.roles).sort()).toEqual([...values("UserRole")[0]].sort());
@@ -113,8 +122,8 @@ describe("the examples follow the rules", () => {
 
   it("files, visibility and dates", () => {
     for (const c of types.fitExamples) {
-      const { kind, file, fits } = importedFile(c.type, c.text, c.oldPath, c.itemId ?? "id");
-      expect({ kind, file, fits }, `${c.type} ${c.oldPath}`).toEqual({ kind: c.kind, file: c.file, fits: c.fits });
+      const { kind, file, fits, folder } = importedFile(c.type, c.text, c.oldPath, c.itemId ?? "id");
+      expect({ kind, file, fits, folder }, `${c.type} ${c.oldPath}`).toEqual({ kind: c.kind, file: c.file, fits: c.fits, folder: c.folder });
     }
     for (const c of rules.visibility.examples) expect(staysPublic(c, c.fits), JSON.stringify(c)).toBe(c.public);
     for (const c of rules.versions.dateExamples) expect([c.itemUpdatedAt, c.newestStoredAt ?? ""].sort().at(-1)).toBe(c.addedAt);
@@ -129,7 +138,7 @@ describe("the examples follow the rules", () => {
   });
 
   it("the worked import gives exactly the expected rows", () => {
-    const { source, expected, testKey: keyName, importedAt } = readJson("migration/example.json");
+    const { source, expected, testKey: keyName, cutoverAt } = readJson("migration/example.json");
     const id = (what: string, from: string) => importId(testKey(keyName), what, from);
     const got: Record<string, any[]> = { User: [], Collection: [], Item: [], Version: [], ApiToken: [] };
     const publicOwners = new Set<string>();
@@ -158,7 +167,7 @@ describe("the examples follow the rules", () => {
     const waiting = new Set(source.CliSession.filter((s: any) => s.token !== null).map((s: any) => s.apiTokenId));
     for (const t of source.ApiToken) {
       const role = rules.tokens.roles[t.role];
-      got.ApiToken.push({ id: t.id, role: role.role, scope: "all", revokedAt: t.revokedAt ?? (role.revoked || waiting.has(t.id) ? importedAt : null) });
+      got.ApiToken.push({ id: t.id, role: role.role, scope: "all", revokedAt: t.revokedAt ?? (role.revoked || waiting.has(t.id) ? cutoverAt : null) });
     }
 
     const byId = (list: any[]) => [...list].sort((a, b) => (a.id < b.id ? -1 : 1));

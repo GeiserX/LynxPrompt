@@ -18,6 +18,20 @@
     "end": "Deleted `oldDataDays` days after the cutover.",
     "uploads": "Uploaded images (avatars, logos, blog pictures) are files and not rows. All of them, used or not, go into the operator export."
   },
+  "enums": {
+    "about": "Where the rule for every enum value is. A value that is missing here stops the job. `copied as text` means that the export keeps the old value.",
+    "TemplateType": { "rule": "types.json" },
+    "ApiTokenRole": { "rule": "rules.json, tokens" },
+    "UserRole": { "rule": "rules.json, roles" },
+    "BlueprintVisibility": { "rule": "rules.json, visibility", "values": ["PRIVATE", "TEAM", "PUBLIC"] },
+    "TeamRole": { "rule": "copied as text", "values": ["ADMIN", "MEMBER"] },
+    "TeamInvitationStatus": { "rule": "copied as text", "values": ["PENDING", "ACCEPTED", "EXPIRED", "REVOKED"] },
+    "SSOProvider": { "rule": "copied as text", "values": ["SAML", "OIDC", "LDAP"] },
+    "TemplateTier": { "rule": "copied as text", "values": ["SHORT", "INTERMEDIATE", "LONG", "SUPERLONG"] },
+    "BlogStatus": { "rule": "copied as text", "values": ["DRAFT", "PUBLISHED"] },
+    "PostStatus": { "rule": "copied as text", "values": ["OPEN", "IN_PROGRESS", "COMPLETED", "CLOSED", "DUPLICATE"] },
+    "CliSessionStatus": { "rule": "dropped with the row", "values": ["PENDING", "COMPLETED"] }
+  },
   "tables": {
     "User": {
       "schema": "users",
@@ -351,7 +365,7 @@
         "hierarchyId": { "to": ["Item.collectionId", "owner export"], "how": "See `collections` in rules.json." },
         "repositoryPath": {
           "to": ["Item.repositoryPath", "Version.manifest", "owner export"],
-          "how": "The folder and the file name part ways. A path that `paths.json` refuses is only in the owner export."
+          "how": "The folder goes to the first and the file name to the second. A skill gets no folder, because its place comes from its name. A path that `paths.json` refuses is only in the owner export."
         },
         "createdAt": { "to": "Item.createdAt" },
         "updatedAt": {

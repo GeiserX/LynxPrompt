@@ -35,9 +35,9 @@ The bound data (the associated data of GCM) is the UTF-8 text `<table>:<column>:
 
 ## Rewrap
 
-`rewrap` moves every value to the current key. The app keeps running.
+`rewrap` moves every value to the current key. The app can serve meanwhile.
 
-1. Start the app with the new key as `DATA_ENCRYPTION_KEY` and the old one as `DATA_ENCRYPTION_KEY_PREVIOUS`.
+1. Start the app with the new key as `DATA_ENCRYPTION_KEY` and the old one as `DATA_ENCRYPTION_KEY_PREVIOUS`. Wait until every process that still writes with the old key alone has stopped. One that is left can write an old value after the last check.
 2. Run `rewrap`. It opens each sealed value that has another key id, and seals the same bytes with the current key and a new nonce. It writes the result only if the stored bytes are still the ones it read. The test value comes last.
 3. It then reads the key id of every sealed value again. It reports success only when every one is the current key id. An interrupted run is started again and does the rest.
 4. Take the previous key out of the configuration. Keep it as long as backups made with it exist.

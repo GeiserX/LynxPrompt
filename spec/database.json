@@ -110,7 +110,7 @@
         "repositoryPath": {
           "type": "string?",
           "sealed": true,
-          "note": "The folder in the repository, without the file name. Empty text is the root, null is unknown"
+          "note": "The folder in the repository, without the file name. Empty text is the root. Null is unknown, and always so for a skill"
         },
         "createdAt": { "type": "timestamp" },
         "updatedAt": { "type": "timestamp" }

@@ -214,7 +214,7 @@ describe("tracking.json", () => {
   });
 
   it("moves every entry as it says", () => {
-    for (const c of spec.move.cases) expect(moveEntry(c.entry, c.disk, c.server, c.conflictFile), c.name).toEqual(c.expect);
+    for (const c of spec.move.cases) expect(moveEntry(c.entry, c.disk, c.server, c.conflictFile, c.linked), c.name).toEqual(c.expect);
   });
 
   it("has a case for every outcome, and an outcome for every state", () => {

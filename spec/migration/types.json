@@ -228,6 +228,7 @@
       "oldPath": ".claude/skills/tidy-notes/SKILL.md",
       "kind": "skill",
       "file": "SKILL.md",
+      "folder": null,
       "fits": true
     },
     {
@@ -236,6 +237,7 @@
       "oldPath": null,
       "kind": "instructions",
       "file": "SKILL.md",
+      "folder": null,
       "fits": false
     },
     {
@@ -244,6 +246,7 @@
       "oldPath": ".claude/agents/reviewer.md",
       "kind": "agent",
       "file": "reviewer.md",
+      "folder": ".claude/agents",
       "fits": true
     },
     {
@@ -252,6 +255,7 @@
       "oldPath": ".codex/agents/reviewer.toml",
       "kind": "instructions",
       "file": "reviewer.toml",
+      "folder": ".codex/agents",
       "fits": false
     },
     {
@@ -260,6 +264,7 @@
       "oldPath": ".mcp.json",
       "kind": "mcp",
       "file": ".mcp.json",
+      "folder": "",
       "fits": true
     },
     {
@@ -268,6 +273,7 @@
       "oldPath": ".vscode/mcp.json",
       "kind": "instructions",
       "file": "mcp.json",
+      "folder": ".vscode",
       "fits": false
     },
     {
@@ -276,6 +282,7 @@
       "oldPath": ".codex/config.toml",
       "kind": "instructions",
       "file": "config.toml",
+      "folder": ".codex",
       "fits": false
     },
     {
@@ -284,6 +291,7 @@
       "oldPath": ".claude/commands/deploy.md",
       "kind": "instructions",
       "file": "deploy.md",
+      "folder": ".claude/commands",
       "fits": true
     },
     {
@@ -292,6 +300,7 @@
       "oldPath": "../outside.sh",
       "kind": "instructions",
       "file": "tpl0000000000000000000001.txt",
+      "folder": null,
       "fits": true,
       "itemId": "tpl0000000000000000000001"
     },
@@ -301,6 +310,7 @@
       "oldPath": ".github/workflows/build.yml",
       "kind": "instructions",
       "file": "build.yml",
+      "folder": ".github/workflows",
       "fits": true
     }
   ]

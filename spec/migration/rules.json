@@ -260,7 +260,7 @@
     "rule": [
       "The scope is `all`: every collection of the owner. Items of a team that others wrote are no longer in reach.",
       "A revoked token keeps its date. An expired one keeps its expiry. Nothing becomes live again and no expiry moves.",
-      "`revoked at the cutover` sets `revokedAt` to the time of the import, unless it is set already."
+      "`revoked at the cutover` sets `revokedAt` to the cutover time, unless it is set already. The operator gives the cutover time to the job once and uses the same one when the import runs again."
     ],
     "roles": {
       "BLUEPRINTS_READONLY": { "role": "read" },

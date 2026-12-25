@@ -43,7 +43,7 @@ The file comes with a repository, so a client does not trust it:
 
 ## From 4 to 5
 
-A 5.x client looks at `.lynxprompt/blueprints.yml` on `status`, `pull`, `push` and `diff`, and handles every entry whose id is not yet in `items.json`. It removes `bp_` or `usr_` from the id, reads the current version from the server, and makes a fresh comparison. The first line that fits decides:
+A 5.x client looks at `.lynxprompt/blueprints.yml` on `status`, `pull`, `push` and `diff`, and handles every entry whose file is not yet in the `targets` of its item in `items.json`. The same item may stand at two places. It removes `bp_` or `usr_` from the id, reads the current version from the server, and makes a fresh comparison. The first line that fits decides:
 
 | # | Found | Outcome |
 |---|---|---|
@@ -53,15 +53,18 @@ A 5.x client looks at `.lynxprompt/blueprints.yml` on `status`, `pull`, `push` a
 | 4 | `install-paths.json` does not allow the path for the kind | `no_place` |
 | 5 | `<file>.remote` exists | `settle` |
 | 6 | The file is gone | `missing` |
-| 7 | Without variables: file and server text have the same old checksum. With variables: file and server are both as 4.x left them | `same` |
-| 8 | The file is as 4.x left it | `pull` |
-| 9 | Variables were filled in | `choose` |
-| 10 | The server text still has the recorded checksum | `push` |
-| 11 | Anything else | `choose` |
+| 7 | The item is already linked at another path | `place` when this file has the same bytes as that copy, else `choose` |
+| 8 | Without variables: file and server text have the same old checksum. With variables: file and server are both as 4.x left them | `same` |
+| 9 | The file is as 4.x left it | `pull` |
+| 10 | Variables were filled in | `choose` |
+| 11 | The server text still has the recorded checksum | `push` |
+| 12 | Anything else | `choose` |
 
 "As 4.x left it" means that the old checksum of the file equals `localChecksum`, or `checksum` when there is none.
 
-`same` and `push` make a link to the current version at once, because the comparison has just shown what it is. The link has `unconfirmed: true`. Before the first write from such a link, in either direction, the client shows the comparison and asks once. Then it removes the mark. Without a terminal it refuses. The other outcomes make no link until the person has chosen.
+For a skill the path is `<folder>/<name>/SKILL.md`, where `<name>` is the name in the server's `SKILL.md`, and the link names the folder. An old link knows only that one file. When the item has more files now, its text counts as changed on the server.
+
+`place` adds the path to the link that exists. `same` and `push` make a link to the current version at once, because the comparison has just shown what it is. The link has `unconfirmed: true`. Before the first write from such a link, in either direction, the client shows the comparison and asks once. Then it removes the mark. Without a terminal it refuses. The other outcomes make no link until the person has chosen.
 
 - When the bytes on disk differ only in line ends or white space at the ends, the entry keeps the digest of the file as `local`. So the file does not look changed.
 - A link with filled-in variables has `filled: true`. The values are not copied, and push refuses such an item.

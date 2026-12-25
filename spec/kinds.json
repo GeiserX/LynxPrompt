@@ -49,6 +49,8 @@
       "rule": "skill_frontmatter_invalid"
     },
     { "kind": "skill", "files": { "SKILL.md": "---\nname: tidy-notes\n---\n" }, "rule": "skill_frontmatter_invalid" },
+    { "kind": "skill", "files": {}, "rule": "skill_file_missing" },
+    { "kind": "instructions", "files": {}, "rule": "not_one_file" },
     { "kind": "instructions", "files": { "AGENTS.md": "Use tabs.\n" }, "rule": null },
     { "kind": "instructions", "files": { "legacy.toml": "" }, "rule": null },
     { "kind": "instructions", "files": { "AGENTS.md": "a", "CLAUDE.md": "b" }, "rule": "not_one_file" },

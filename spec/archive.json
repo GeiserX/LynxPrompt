@@ -15,7 +15,7 @@
     { "id": "not_a_zip", "refuses": "No end record, or a directory that cannot be read." },
     {
       "id": "broken",
-      "refuses": "Bytes before the first entry, entries that overlap or point outside the file, two headers of one entry that disagree on name, method or flags, a Unicode path field with another name, a folder entry with content, a wrong checksum, data that does not unpack, or a zip in several parts."
+      "refuses": "Bytes before the first entry, entries that overlap or point outside the file, two headers of one entry that disagree on name, method or flags, a Unicode path field with another name, a folder entry with content (whatever size its header claims), a wrong checksum, data that does not unpack, or a zip in several parts."
     },
     { "id": "encrypted", "refuses": "An entry with the encryption bit." },
     {
@@ -123,6 +123,14 @@
       "name": "folder entries are not files",
       "use": "edit",
       "recipe": { "entries": [{ "name": "docs/", "mode": "40755" }, { "name": "docs/a.md", "text": "a" }] },
+      "expect": { "files": [{ "path": "docs/a.md", "executable": false }] }
+    },
+    {
+      "name": "empty folder entry that was packed",
+      "use": "edit",
+      "recipe": {
+        "entries": [{ "name": "docs/", "mode": "40755", "method": "deflate" }, { "name": "docs/a.md", "text": "a" }]
+      },
       "expect": { "files": [{ "path": "docs/a.md", "executable": false }] }
     },
     {
@@ -344,6 +352,42 @@
         ]
       },
       "expect": { "error": "archive_refused", "details": { "rule": "broken", "path": "docs/" } }
+    },
+    {
+      "name": "folder entry hides content behind size 0",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "docs/", "text": "hidden", "mode": "40755", "claimSize": 0 }
+        ]
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "broken", "path": "docs/" } }
+    },
+    {
+      "name": "packed folder entry with content",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "docs/", "text": "hidden", "mode": "40755", "method": "deflate", "claimSize": 0 }
+        ]
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "broken", "path": "docs/" } }
+    },
+    {
+      "name": "empty zip for a skill",
+      "use": "create",
+      "kind": "skill",
+      "recipe": { "entries": [] },
+      "expect": { "error": "kind_refused", "details": { "kind": "skill", "rule": "skill_file_missing" } }
+    },
+    {
+      "name": "empty zip for instructions",
+      "use": "create",
+      "kind": "instructions",
+      "recipe": { "entries": [] },
+      "expect": { "error": "kind_refused", "details": { "kind": "instructions", "rule": "not_one_file" } }
     },
     {
       "name": "entries share their data",

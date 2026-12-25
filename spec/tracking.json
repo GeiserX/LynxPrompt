@@ -99,7 +99,7 @@
       "unconfirmed": "Optional, true on a link from 4.x until the person has agreed to the first write"
     },
     "states": {
-      "about": "`local` compares each file on disk with `local` or else `sha256`. `server` compares the version number in the item list with `version`.",
+      "about": "`local` compares the SHA-256 of each file on disk with `files.local`, or with `sha256` when there is none, and its owner execute bit with `executable`. On Windows the execute bit is not compared, and push sends the recorded value. `server` compares the version number in the item list with `version`.",
       "rows": [
         { "local": "unchanged", "server": "same", "pull": "nothing", "push": "nothing" },
         { "local": "unchanged", "server": "newer", "pull": "write the new version", "push": "nothing" },
@@ -151,6 +151,7 @@
       "pull": "The file is as 4.x left it and the server has another text. Linked to the current version as base only when the person takes the pull.",
       "push": "The server still has the text that 4.x recorded and the file has changed. Linked to the current version. A push may follow.",
       "choose": "Both changed. The client shows the comparison. The person keeps the file or takes the server's. Not linked before that.",
+      "place": "The item is already linked at another path, and this file holds the same bytes as that copy. The path is added to `targets`. With other bytes the outcome is `choose`.",
       "settle": "A `.remote` file lies next to it. The client asks to settle that first.",
       "missing": "The file is gone. The person may take the current version.",
       "gone": "The server answers 404. The entry stays in the old file and nothing changes.",
@@ -543,6 +544,181 @@
           "text": "Use [[TOOL]]."
         },
         "expect": { "outcome": "choose", "link": null }
+      },
+      {
+        "name": "second place, same bytes",
+        "entry": {
+          "id": "bp_tpl0000000000000000000001",
+          "source": "private",
+          "file": "sub/AGENTS.md",
+          "name": "Example",
+          "pulledAt": "2026-01-02T10:00:00.000Z",
+          "checksum": "3daa6bb31940f085",
+          "editable": true,
+          "canPull": true
+        },
+        "disk": "Use tabs.",
+        "server": {
+          "id": "tpl0000000000000000000001",
+          "kind": "instructions",
+          "version": 4,
+          "file": "AGENTS.md",
+          "text": "Use tabs."
+        },
+        "linked": {
+          "id": "tpl0000000000000000000001",
+          "kind": "instructions",
+          "version": 4,
+          "targets": ["AGENTS.md"],
+          "files": [
+            {
+              "path": "AGENTS.md",
+              "size": 9,
+              "sha256": "3daa6bb31940f085636347a3b35f70c917d89e6cde3ed69c46d31e148a607df1",
+              "executable": false
+            }
+          ],
+          "unconfirmed": true
+        },
+        "expect": {
+          "outcome": "place",
+          "link": {
+            "id": "tpl0000000000000000000001",
+            "kind": "instructions",
+            "version": 4,
+            "targets": ["AGENTS.md", "sub/AGENTS.md"],
+            "files": [
+              {
+                "path": "AGENTS.md",
+                "size": 9,
+                "sha256": "3daa6bb31940f085636347a3b35f70c917d89e6cde3ed69c46d31e148a607df1",
+                "executable": false
+              }
+            ],
+            "unconfirmed": true
+          }
+        }
+      },
+      {
+        "name": "second place, other bytes",
+        "entry": {
+          "id": "bp_tpl0000000000000000000001",
+          "source": "private",
+          "file": "sub/AGENTS.md",
+          "name": "Example",
+          "pulledAt": "2026-01-02T10:00:00.000Z",
+          "checksum": "3daa6bb31940f085",
+          "editable": true,
+          "canPull": true
+        },
+        "disk": "Use two tabs.",
+        "server": {
+          "id": "tpl0000000000000000000001",
+          "kind": "instructions",
+          "version": 4,
+          "file": "AGENTS.md",
+          "text": "Use tabs."
+        },
+        "linked": {
+          "id": "tpl0000000000000000000001",
+          "kind": "instructions",
+          "version": 4,
+          "targets": ["AGENTS.md"],
+          "files": [
+            {
+              "path": "AGENTS.md",
+              "size": 9,
+              "sha256": "3daa6bb31940f085636347a3b35f70c917d89e6cde3ed69c46d31e148a607df1",
+              "executable": false
+            }
+          ],
+          "unconfirmed": true
+        },
+        "expect": { "outcome": "choose", "link": null }
+      },
+      {
+        "name": "a skill",
+        "entry": {
+          "id": "bp_tpl0000000000000000000001",
+          "source": "private",
+          "file": ".claude/skills/tidy-notes/SKILL.md",
+          "name": "Example",
+          "pulledAt": "2026-01-02T10:00:00.000Z",
+          "checksum": "ba25aad4c833690a",
+          "editable": true,
+          "canPull": true
+        },
+        "disk": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.",
+        "server": {
+          "id": "tpl0000000000000000000001",
+          "kind": "skill",
+          "version": 4,
+          "file": "SKILL.md",
+          "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps."
+        },
+        "expect": {
+          "outcome": "same",
+          "link": {
+            "id": "tpl0000000000000000000001",
+            "kind": "skill",
+            "version": 4,
+            "targets": [".claude/skills/tidy-notes"],
+            "files": [
+              {
+                "path": "SKILL.md",
+                "size": 58,
+                "sha256": "ba25aad4c833690af335f808c98cc9f00cf2994fe152a85d4e42169f9f3c4319",
+                "executable": false
+              }
+            ],
+            "unconfirmed": true
+          }
+        }
+      },
+      {
+        "name": "a skill in a folder with another name",
+        "entry": {
+          "id": "bp_tpl0000000000000000000001",
+          "source": "private",
+          "file": ".claude/skills/other/SKILL.md",
+          "name": "Example",
+          "pulledAt": "2026-01-02T10:00:00.000Z",
+          "checksum": "ba25aad4c833690a",
+          "editable": true,
+          "canPull": true
+        },
+        "disk": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.",
+        "server": {
+          "id": "tpl0000000000000000000001",
+          "kind": "skill",
+          "version": 4,
+          "file": "SKILL.md",
+          "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps."
+        },
+        "expect": { "outcome": "no_place", "link": null }
+      },
+      {
+        "name": "a skill that has more files now",
+        "entry": {
+          "id": "bp_tpl0000000000000000000001",
+          "source": "private",
+          "file": ".claude/skills/tidy-notes/SKILL.md",
+          "name": "Example",
+          "pulledAt": "2026-01-02T10:00:00.000Z",
+          "checksum": "ba25aad4c833690a",
+          "editable": true,
+          "canPull": true
+        },
+        "disk": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.",
+        "server": {
+          "id": "tpl0000000000000000000001",
+          "kind": "skill",
+          "version": 5,
+          "file": "SKILL.md",
+          "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.",
+          "moreFiles": true
+        },
+        "expect": { "outcome": "pull", "link": null }
       },
       {
         "name": "file outside the known places",

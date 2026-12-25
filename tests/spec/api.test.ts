@@ -124,6 +124,8 @@ describe("openapi.yaml", () => {
     expect(Object.keys(op.responses).some((s) => s.startsWith("2"))).toBe(true);
     expect(op.responses.default.$ref).toBe("#/components/responses/Common");
     for (const e of op["x-errors"]) expect(op.responses[String(errors[e].status)].description).toContain(`\`${e}\``);
+    // `Error` also fits every special body, so `oneOf` would refuse valid answers.
+    for (const status of got) expect(op.responses[status].content["application/json"].schema, status).not.toHaveProperty("oneOf");
     expect([...op.path.matchAll(/\{(\w+)\}/g)].map((m: any) => m[1])).toEqual((op.parameters ?? []).filter((p: any) => p.in === "path").map((p: any) => p.name));
   });
 
