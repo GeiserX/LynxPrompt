@@ -226,6 +226,17 @@ describe("an answer of a server", () => {
     expect(s.seen).toEqual([]);
   });
 
+  it("says the same about a collection", async () => {
+    const open_ = { id: "c1", name: "Open", personal: false, visibility: "public" };
+    for (const more of [{ mine: true }, {}]) {
+      const s = await server(async (request) => Response.json(request.url.endsWith("/c1") ? { ...open_, ...more } : { data: [{ ...open_, ...more }], nextCursor: null }));
+      for (const [bearer, mine] of [[null, false], [`lpr_${"c".repeat(64)}`, false], [TOKEN, true]] as const) {
+        const api = new Api(new Connection(s.url, bearer, "test"));
+        expect([(await api.collection("c1")).mine, (await api.collections())[0].mine]).toEqual([mine, mine]);
+      }
+    }
+  });
+
   it("asks before it installs without the login of an account, whatever the answer says", async () => {
     const files = [text("SKILL.md", "---\nname: tidy\ndescription: d\n---\n"), { ...text("run.sh", "echo hi\n"), executable: true }];
     const s = await server(library(files, { kind: "skill", name: "tidy" }));

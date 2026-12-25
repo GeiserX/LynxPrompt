@@ -278,6 +278,15 @@ describe("the file writer", () => {
       expect(tree(project)).toEqual({ [`${locks}/${held}`]: "" });
     }, 20_000);
 
+    it("takes a folder with the name of a lock for no lock", async () => {
+      const folder = lockName(1, "another machine");
+      put(project, { [`${locks}/${folder}/x`]: "" });
+      const made = new Date(Date.now() - 2 * 3_600_000);
+      fs.utimesSync(join(project, locks, folder), made, made);
+      expect(await update()).toMatchObject({ got: "none" });
+      expect(tree(project)).toEqual({ [`${locks}/${folder}/x`]: "", "a.md": "a" });
+    });
+
     it("does not wait for a command that has ended", async () => {
       lock(lockName(await endedPid()));
       const { got, ms } = await update();
