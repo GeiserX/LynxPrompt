@@ -1,11 +1,13 @@
 // @vitest-environment node
 import { spawnSync } from "node:child_process";
+import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import example from "../../spec/migration/example.json";
 import { checkInstance } from "@/server/instance";
 import { runImport, type ImportStep } from "@/server/import/run";
-import { base, logins } from "../server/databases";
+import type { ImportSettings } from "@/server/import/settings";
+import { base, database, logins, serverOf, withClient } from "../server/databases";
 import { cleanUp, KEYS, newRows, rowsIn, settings, small, target, uploadFolder, using, type Sources } from "./fixture";
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -57,13 +59,51 @@ describe.runIf(base)("the import", () => {
       spawnSync(resolve("node_modules/.bin/tsx"), ["src/server/command.ts", name], { encoding: "utf8", env: { PATH: process.env.PATH!, ...env } as unknown as NodeJS.ProcessEnv });
     const DATA_ENCRYPTION_KEY = "c1".repeat(32);
 
+    const envOf = (run: ImportSettings) => ({
+      ...logins(run.target), DATA_ENCRYPTION_KEY, IMPORT_USERS_URL: sources.users, IMPORT_APP_URL: sources.app, IMPORT_BLOG_URL: "absent", IMPORT_SUPPORT_URL: "absent",
+      IMPORT_UPLOADS: `images=${uploadFolder()}`, IMPORT_CUTOVER_AT: "2026-02-01T00:00:00Z", IMPORT_OLD_SIGN_IN: "mail,github", IMPORT_NEW_SIGN_IN: "none", IMPORT_OLD_SIGN_UP: "closed",
+      IMPORT_EXPORT_FOLDER: run.exportFolder,
+    });
+    const newPassword = (address: string) => Object.assign(new URL(serverOf(address).url), { password: "another" }).toString();
+    const tablesIn = async (url: string) => (await withClient(url, (db) => db.query("SELECT 1 FROM pg_tables WHERE schemaname = 'public'"))).rowCount;
+
+    it("leaves the login of the server alone when it refuses a database that is in use", async () => {
+      const run = settings(sources, await database("in_use"));
+      const env = envOf(run);
+      expect(command("fresh", env)).toMatchObject({ status: 0, stderr: "" });
+      const other = { ...env, DATABASE_URL: newPassword(run.target), IMPORT_ACCEPT_LOST: "3" };
+      expect(command("fresh", other)).toMatchObject({ status: 1, stderr: expect.stringMatching(/^not_empty: /) });
+      expect(command("import", other)).toMatchObject({ status: 1, stderr: expect.stringMatching(/^target_not_empty: /) });
+      await withClient(env.DATABASE_URL, (db) => checkInstance(db, { current: Buffer.from(DATA_ENCRYPTION_KEY, "hex") }));
+      // The same command with another password goes through where nothing refuses it
+      expect(command("migrate", other)).toMatchObject({ status: 0 });
+      await withClient(other.DATABASE_URL, async () => {});
+    }, 60_000);
+
+    it.each([
+      ["the export folder is there already", "export_folder", (run: ImportSettings) => (mkdirSync(run.exportFolder), {})],
+      ["a 4.x database does not answer", "source_unreachable", () => ({ IMPORT_USERS_URL: "postgresql://name:hidden@127.0.0.1:1/x" })],
+      ["a file of the uploads cannot be read", "source_unreachable", () => ({ IMPORT_UPLOADS: "images=/nowhere/at-all" })],
+      ["accounts would lose their sign-in", "sign_in_lost", () => ({ IMPORT_ACCEPT_LOST: "" })],
+    ] as const)("an import changes neither the login nor the database when %s", async (why, code, more) => {
+      const run = settings(sources, await database(`stop_${why.replace(/\W/g, "").slice(0, 20)}`));
+      const { login, url } = serverOf(run.target);
+      await withClient(run.target, (db) => db.query(`CREATE ROLE "${login.name}" LOGIN PASSWORD 'made-up'`));
+      const env = { ...envOf(run), IMPORT_ACCEPT_LOST: "3", DATABASE_URL: newPassword(run.target) };
+      expect(command("import", { ...env, ...more(run) })).toMatchObject({ status: 1, stdout: "", stderr: expect.stringMatching(new RegExp(`^${code}: `)) });
+      await withClient(Object.assign(new URL(url), { password: "made-up" }).toString(), async () => {});
+      expect(await tablesIn(run.target)).toBe(0);
+    }, 60_000);
+
+    it("says so when the database does not take the login of the owner", async () => {
+      const env = envOf(settings(sources, await target()));
+      const DATABASE_OWNER_URL = Object.assign(new URL(env.DATABASE_OWNER_URL), { password: "wrong" }).toString();
+      for (const name of ["fresh", "import"]) expect(command(name, { ...env, DATABASE_OWNER_URL }).stderr, name).toBe("The database does not take the login in DATABASE_OWNER_URL\n");
+    }, 60_000);
+
     it("imports, changes the key, and prints counts only", async () => {
       const run = settings(sources, await target());
-      const env = {
-        ...logins(run.target), DATA_ENCRYPTION_KEY, IMPORT_USERS_URL: sources.users, IMPORT_APP_URL: sources.app, IMPORT_BLOG_URL: "absent", IMPORT_SUPPORT_URL: "absent",
-        IMPORT_UPLOADS: `images=${uploadFolder()}`, IMPORT_CUTOVER_AT: "2026-02-01T00:00:00Z", IMPORT_OLD_SIGN_IN: "mail,github", IMPORT_NEW_SIGN_IN: "none", IMPORT_OLD_SIGN_UP: "closed",
-        IMPORT_EXPORT_FOLDER: run.exportFolder,
-      };
+      const env = envOf(run);
       const stopped = command("import", env);
       expect([stopped.status, stopped.stdout, stopped.stderr.split("\n")]).toEqual([1, "", [
         "sign_in_lost: 3 accounts would lose their only way to sign in. The accepted number is not given.", ...example.source.User.map((u) => u.id), "",

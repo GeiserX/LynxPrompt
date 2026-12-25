@@ -71,10 +71,11 @@ export function serverOf(address: string): { login: Login; url: string } {
 export const logins = (address: string) => ({ DATABASE_OWNER_URL: address, DATABASE_URL: serverOf(address).url });
 
 export async function dropDatabases(): Promise<void> {
-  if (made.size) await withClient(base!, async (c) => { for (const l of made) {
-    await c.query(`DROP DATABASE IF EXISTS "${nameOf(l)}" WITH (FORCE)`);
-    await c.query(`DROP ROLE IF EXISTS "${serverOf(urlOf(l)).login.name}"`);
-  } });
+  if (made.size) await withClient(base!, async (c) => {
+    for (const l of made) await c.query(`DROP DATABASE IF EXISTS "${nameOf(l)}" WITH (FORCE)`);
+    // Afterwards, because a login can have rights in the database of another one
+    for (const l of made) await c.query(`DROP ROLE IF EXISTS "${serverOf(urlOf(l)).login.name}"`);
+  });
 }
 
 /** Runs the Prisma command line, as an operator does. */

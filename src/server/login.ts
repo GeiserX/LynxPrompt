@@ -1,5 +1,5 @@
 import { createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto";
-import { escapeIdentifier, escapeLiteral, type ClientBase } from "pg";
+import { Client, escapeIdentifier, escapeLiteral, type ClientBase } from "pg";
 import database from "../../spec/database.json";
 import { InstanceError } from "./instance";
 import { mayNot } from "./schema";
@@ -12,11 +12,10 @@ type Queryable = Pick<ClientBase, "query">;
 // or the password of the owner.
 export type Login = { name: string; password: string };
 
-/** What PostgreSQL stores of a password (RFC 5803), so that the password itself is in no statement that a log could keep. */
+/** What PostgreSQL stores of a password (RFC 5803), so that the password itself is in no statement that a log could keep. The commands take ASCII only, which needs no other preparation. */
 function verifier(text: string): string {
   const salt = randomBytes(16);
-  const normal = text.normalize("NFKC");
-  const salted = pbkdf2Sync(normal, salt, 4096, 32, "sha256");
+  const salted = pbkdf2Sync(text, salt, 4096, 32, "sha256");
   const hmac = (message: string) => createHmac("sha256", salted).update(message).digest();
   const stored = createHash("sha256").update(hmac("Client Key")).digest("base64");
   return `SCRAM-SHA-256$4096:${salt.toString("base64")}$${stored}:${hmac("Server Key").toString("base64")}`;
@@ -37,7 +36,8 @@ async function mayMore(db: Queryable, name: string | null): Promise<boolean> {
     `SELECT r.oid, r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication OR r.rolbypassrls
        OR EXISTS (SELECT FROM pg_auth_members m WHERE m.member = r.oid)
        OR EXISTS (SELECT FROM pg_shdepend d WHERE d.refclassid = 'pg_authid'::regclass AND d.refobjid = r.oid AND d.deptype = 'o')
-       OR has_database_privilege(r.oid, current_database(), 'CREATE') OR has_schema_privilege(r.oid, current_schema(), 'CREATE') AS strong
+       OR has_database_privilege(r.oid, current_database(), 'CREATE')
+       OR EXISTS (SELECT FROM pg_namespace n WHERE n.nspname !~ '^pg_(toast_)?temp_' AND has_schema_privilege(r.oid, n.oid, 'CREATE')) AS strong
      FROM pg_roles r WHERE r.rolname = COALESCE($1, current_user)`,
     [name]
   );
@@ -59,13 +59,37 @@ async function mayMore(db: Queryable, name: string | null): Promise<boolean> {
 
 const MORE = "may do more than read and write rows. Name one that owns nothing, belongs to no other role, has no other rights, also not through PUBLIC, and is not the one in DATABASE_OWNER_URL.";
 
+/** Fails when this PostgreSQL does not take the login with this password. */
+async function trySignIn({ host, port, database, ssl }: Client, { name, password }: Login): Promise<void> {
+  const client = new Client({ host, port, database, ssl, user: name, password, connectionTimeoutMillis: 10_000 });
+  client.on("error", () => {});
+  try {
+    await client.connect();
+  } catch (error) {
+    // The password was right, and this database has not let the login in yet
+    if (mayNot(error)) return;
+    if (!turnedAway(error)) throw error;
+    throw new InstanceError("server_login", "The login in DATABASE_URL also serves another database of this PostgreSQL, and its password is another one. Name another login, or give the password that it has. Nothing was changed.");
+  } finally {
+    await client.end().catch(() => {});
+  }
+}
+
 /** The role of the server ends up with exactly these rights, whatever it had. Part of the transaction of `migrate`. */
-export async function letServerIn(db: Queryable, { name, password }: Login): Promise<void> {
+export async function letServerIn(db: Client, { name, password }: Login): Promise<void> {
   const role = escapeIdentifier(name);
-  const exists = (await db.query("SELECT 1 FROM pg_roles WHERE rolname = $1", [name])).rowCount;
+  const { rows: [{ exists, elsewhere, database }] } = await db.query(
+    `SELECT current_database() AS database, EXISTS (SELECT FROM pg_roles WHERE rolname = $1) AS exists, EXISTS (
+       SELECT FROM pg_shdepend d JOIN pg_roles r ON r.oid = d.refobjid AND d.refclassid = 'pg_authid'::regclass
+       WHERE r.rolname = $1 AND d.dbid NOT IN (0, (SELECT oid FROM pg_database WHERE datname = current_database()))) AS elsewhere`,
+    [name]
+  );
+  // One login has one password in all databases, and the server of the other one uses it
+  const keep = elsewhere && password;
+  if (keep) await trySignIn(db, { name, password });
   await db.query("SAVEPOINT login");
   try {
-    await db.query(`${exists ? "ALTER" : "CREATE"} ROLE ${role} LOGIN${password ? ` PASSWORD ${escapeLiteral(verifier(password))}` : ""}`);
+    if (!keep) await db.query(`${exists ? "ALTER" : "CREATE"} ROLE ${role} LOGIN${password ? ` PASSWORD ${escapeLiteral(verifier(password))}` : ""}`);
   } catch (error) {
     if (!mayNot(error)) throw error;
     if (!exists) throw new InstanceError("server_login", "The login in DATABASE_OWNER_URL may not make the login of the server. Make the one that DATABASE_URL names by hand, and run this again. Nothing was changed.");
@@ -79,6 +103,7 @@ export async function letServerIn(db: Queryable, { name, password }: Login): Pro
   await db.query(`REVOKE ALL ON ${ours} FROM PUBLIC, ${role}`);
   // PostgreSQL 14 and older let everyone make tables in `public`
   await db.query(`REVOKE CREATE ON SCHEMA ${schema} FROM PUBLIC, ${role}`);
+  await db.query(`GRANT CONNECT ON DATABASE ${escapeIdentifier(database)} TO ${role}`);
   await db.query(`GRANT USAGE ON SCHEMA ${schema} TO ${role}`);
   for (const [table, rights] of Object.entries(RIGHTS)) await db.query(`GRANT ${rights.join()} ON ${escapeIdentifier(table)} TO ${role}`);
   if (await mayMore(db, name)) throw new InstanceError("server_login", `The login of the server in DATABASE_URL ${MORE} Nothing was changed.`);

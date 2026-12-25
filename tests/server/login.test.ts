@@ -86,7 +86,7 @@ describe.runIf(base)("the login of the server", () => {
       address.password = encodeURIComponent(password);
       return code(withClient(address.toString(), async () => {}));
     };
-    for (const password of [login.password, login.password, "another\\one'", "Pä\u00a0ssword"]) {
+    for (const password of [login.password, login.password, "another\\one'", " !~ "]) {
       await give(url, { ...login, password });
       expect(await enter(password)).toBe("done");
       await withClient(url, async (db) => {
@@ -105,6 +105,38 @@ describe.runIf(base)("the login of the server", () => {
     await withClient(serverOf(url).url, async (db) => expect(Object.values(await attempts(db))).toContain("done"));
     await give(url);
     await withClient(serverOf(url).url, async (db) => expect(await attempts(db)).toEqual(all(NO)));
+  });
+
+  it("may connect also where not everyone may", async () => {
+    const url = await database("closed");
+    await withClient(url, (db) => db.query(`REVOKE CONNECT ON DATABASE "${new URL(url).pathname.slice(1)}" FROM PUBLIC`));
+    await give(url);
+    expect(await code(withClient(serverOf(url).url, checkServerLogin))).toBe("done");
+  });
+
+  describe("that serves two databases", () => {
+    /** The address of a database with the login of another one. */
+    const at = (address: string, login: Login) => Object.assign(new URL(address), { username: login.name, password: encodeURIComponent(login.password) }).toString();
+    const enter = (address: string, login: Login) => code(withClient(at(address, login), checkServerLogin));
+
+    it("works in both with one password, as after a restore into a second one", async () => {
+      const [one, two] = [await database("first"), await database("second")];
+      const { login } = serverOf(one);
+      await give(one);
+      // Also while the second one lets nobody in
+      await withClient(two, (db) => db.query(`REVOKE CONNECT ON DATABASE "${new URL(two).pathname.slice(1)}" FROM PUBLIC`));
+      for (let i = 0; i < 2; i++) await give(two, login);
+      expect([await enter(one, login), await enter(two, login)]).toEqual(["done", "done"]);
+    });
+
+    it("keeps its password when a command for the second one brings another, and that database stays as it was", async () => {
+      const [one, two] = [await database("mine"), await database("theirs")];
+      const { login } = serverOf(one);
+      await give(one);
+      expect(await give(two, { ...login, password: "another" }).catch((e) => e)).toMatchObject({ code: "server_login", message: expect.stringMatching(/another database.*Name another login.*Nothing was changed/) });
+      expect((await withClient(two, (db) => db.query("SELECT 1 FROM pg_tables WHERE schemaname = 'public'"))).rowCount).toBe(0);
+      expect([await enter(one, login), await enter(one, { ...login, password: "another" })]).toEqual(["done", "28P01"]);
+    });
   });
 
   it("comes back with migrate when a dump brought the tables only", async () => {
@@ -163,11 +195,17 @@ describe.runIf(base)("the login of the server", () => {
       ["owns a table", "CREATE TABLE theirs (id int); ALTER TABLE theirs OWNER TO ME; REVOKE ALL ON theirs FROM ME"],
       ["owns the schema", "ALTER SCHEMA public OWNER TO ME; REVOKE CREATE ON SCHEMA public FROM ME"],
       ["makes schemas", `DO $$ BEGIN EXECUTE format('GRANT CREATE ON DATABASE %I TO ME', current_database()); END $$`],
+      ["makes tables in another schema", "CREATE SCHEMA other; GRANT USAGE, CREATE ON SCHEMA other TO ME"],
+      ["makes tables in another schema, as everyone", "CREATE SCHEMA other; GRANT CREATE ON SCHEMA other TO PUBLIC"],
       ["writes a table of somebody else", "CREATE TABLE not_ours (id int); GRANT INSERT ON not_ours TO ME"],
       ["writes a table of somebody else, as everyone", "CREATE TABLE not_ours (id int); GRANT INSERT ON not_ours TO PUBLIC"],
       ["writes a table in another schema, as everyone", "CREATE SCHEMA other; GRANT USAGE ON SCHEMA other TO PUBLIC; CREATE TABLE other.not_ours (id int); GRANT DELETE ON other.not_ours TO PUBLIC"],
     ])("is refused by the server and by migrate when it %s", async (_, sql) => {
       expect(await ask(sql)).toEqual({ start: "server_login", command: "server_login" });
+    });
+
+    it("may make temporary tables, which end with its connection", async () => {
+      expect(await ask("CREATE TEMP TABLE for_now (id int)")).toEqual({ start: "done", command: "done" });
     });
 
     it.each([
@@ -281,6 +319,19 @@ describe.runIf(base)("the login of the server", () => {
       expect([status, stderr]).toEqual([0, ""]);
       expect(stdout).not.toContain(login.password);
       expect(await code(withClient(url, async () => {}))).toBe("done");
+    });
+
+    it.each(["Pässword", "pass\u00adword", "pass\tword", "\u007f"])("takes no password with other signs than those of ASCII, before it changes anything: %j", async (password) => {
+      const url = await database("signs");
+      const bare = new URL(serverOf(url).url);
+      bare.password = "";
+      for (const settings of [{ DATABASE_URL: Object.assign(new URL(bare), { password: encodeURIComponent(password) }).toString() }, { DATABASE_URL: bare.toString(), DB_PASSWORD: password }]) {
+        const { status, stderr } = command({ DATABASE_OWNER_URL: url, ...(settings as Record<string, string>) });
+        expect([status, stderr]).toEqual([1, expect.stringMatching(/^The password in DATABASE_URL or DB_PASSWORD .*openssl rand -hex 32\n$/)]);
+        expect(stderr).not.toContain(password);
+      }
+      const { rows } = await withClient(url, (db) => db.query("SELECT (SELECT count(*) FROM pg_tables WHERE schemaname = 'public')::int AS tables, (SELECT count(*) FROM pg_roles WHERE rolname = $1)::int AS logins", [serverOf(url).login.name]));
+      expect(rows).toEqual([{ tables: 0, logins: 0 }]);
     });
 
     it("names the address that is missing or wrong", async () => {

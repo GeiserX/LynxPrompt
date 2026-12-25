@@ -1,9 +1,10 @@
 import pg, { type ClientConfig } from "pg";
 import tablesSpec from "../../../spec/migration/tables.json";
 import rules from "../../../spec/migration/rules.json";
+import { turnedAway } from "../login";
 import { readAddress, readSchema, sameNames, seeAllOrFail, selectSchema, targetProblem, type Column } from "../schema";
 import { ImportStop, TYPES } from "./rules";
-import { STORES, type ImportSettings, type Store } from "./settings";
+import { SettingsError, STORES, type ImportSettings, type Store } from "./settings";
 
 export type Row = Record<string, unknown> & { id: string };
 export type OldTable = keyof typeof tablesSpec.tables;
@@ -45,6 +46,12 @@ export async function connect(address: string, tls: Pick<ClientConfig, "ssl"> = 
     throw error;
   }
 }
+
+/** The new database, for the commands. */
+export const connectOwner = (address: string, tls?: Pick<ClientConfig, "ssl">): Promise<pg.Client> =>
+  connect(address, tls).catch((error) => {
+    throw turnedAway(error) ? new SettingsError("The database does not take the login in DATABASE_OWNER_URL") : error;
+  });
 
 const listed = (columns: { table: string; column: string }[]) => columns.map((c) => `${c.table}.${c.column}`);
 

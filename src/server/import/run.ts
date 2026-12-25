@@ -4,11 +4,11 @@ import sealing from "../../../spec/sealing.json";
 import { manifestOf, manifestText, writeZip, type FileContent } from "../../../packages/core/src";
 import { lockTarget } from "../instance";
 import { seal, SEALED_COLUMNS, type Keys, type SealedColumn } from "../sealing";
-import { checkExportFolder, readUploads, writeExports } from "./files";
+import { checkExportFolder, readUploads, writeExports, type Upload } from "./files";
 import { makePlan, type NewRow, type NewVersion, type Plan } from "./plan";
 import { ImportStop } from "./rules";
 import type { ImportSettings } from "./settings";
-import { connect, readSource } from "./source";
+import { connectOwner, readSource } from "./source";
 import { verifyImport } from "./verify";
 
 type Table = keyof typeof database.tables;
@@ -42,14 +42,25 @@ export type ImportStep = "planned" | "exported" | "written";
  * database, compare both, and set `readyAt` last. The comparison reads the copy
  * again and has rules of its own: see verify.ts. `onStep` runs after each
  * step, so that a test can interrupt the run or change what was written.
+ * `prepare` makes the tables and the login of the server. It takes the checks, and
+ * leaves the database and the login as they were when one of them stops the run.
  */
-export async function runImport(settings: ImportSettings, keys: Keys, onStep: (step: ImportStep) => Promise<void> = async () => {}): Promise<Plan["report"]> {
+export async function runImport(
+  settings: ImportSettings,
+  keys: Keys,
+  onStep: (step: ImportStep) => Promise<void> = async () => {},
+  prepare: (target: pg.Client, checks: () => Promise<void>) => Promise<unknown> = (_, checks) => checks()
+): Promise<Plan["report"]> {
   checkExportFolder(settings.exportFolder, settings.uploads);
-  const target = await connect(settings.target, settings.tls);
+  const target = await connectOwner(settings.target, settings.tls);
   try {
     if (!(await lockTarget(target))) throw new ImportStop("import_running", "Another import holds the lock of the new database.");
-    const plan = makePlan(await readSource(settings.sources, target), keys.current, settings);
-    const uploads = readUploads(settings.uploads);
+    let plan!: Plan;
+    let uploads!: Upload[];
+    await prepare(target, async () => {
+      plan = makePlan(await readSource(settings.sources, target), keys.current, settings);
+      uploads = readUploads(settings.uploads);
+    });
     await onStep("planned");
     writeExports(settings.exportFolder, plan, uploads);
     await onStep("exported");

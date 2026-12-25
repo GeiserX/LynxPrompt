@@ -6,7 +6,7 @@ The server reads these at its start. It ends with a message when one is wrong or
 
 | Variable | Needed | What it does |
 |---|---|---|
-| `DATABASE_URL` | yes | The one database, with the login of the server. This login reads and writes rows and owns nothing, and the server does not start with another one. With `?schema=name` the server uses that schema of it |
+| `DATABASE_URL` | yes | The one database, with the login of the server. This login reads and writes rows and owns nothing, and the server does not start with another one. Its password has printable ASCII characters only: `openssl rand -hex 32` makes one. With `?schema=name` the server uses that schema of it |
 | `DATABASE_OWNER_URL` | for the commands | The same database and the same schema, with the login of its owner. Never give it to the server |
 | `DB_SSL`, `DB_SSL_REJECT_UNAUTHORIZED` | no | `DB_SSL=true` uses TLS to the database. With `DB_SSL_REJECT_UNAUTHORIZED=false` any certificate is taken |
 | `DATA_ENCRYPTION_KEY` | yes | Seals the contents. Keep a copy apart from the backups of the database |
@@ -21,7 +21,7 @@ The server reads these at its start. It ends with a message when one is wrong or
 | `SUPERADMIN_EMAIL` | no | The account with this verified address becomes admin at the next start |
 | `INSTANCE_STORAGE_BYTES` | no | How much all accounts may store together. The usual number is in [limits.json](../../spec/limits.json) |
 | `TERMS_VERSION`, `PRIVACY_VERSION` | no | What a new sign-in agrees to, noted with the account |
-| `TMPDIR` | no | The folder for temporary files, `/tmp` without it. The image sets `/data/tmp`. An export writes there what does not fit in memory: nothing for most accounts, and up to about 3 GB for the largest one that the limits allow. Use a disk, not a file system in memory. The files are sealed, have no name, and are gone when the export or the server ends |
+| `TMPDIR` | no | The folder for temporary files, `/tmp` without it. The image sets `/data/tmp`, so a container with a read-only file system needs a writable `/data/tmp`, or a `TMPDIR` of its own. An export writes there what does not fit in memory: nothing for most accounts, and up to about 3 GB for the largest one that the limits allow. Use a disk, not a file system in memory. The files are sealed, have no name, and are gone when the export or the server ends |
 | `TRUSTED_PROXY` | behind a proxy | The number of proxies in front, or `cloudflare`. Rate limits count by the address that the outermost one wrote. Without it they count by the connection, so behind a proxy all people would share one count, and the start writes a warning. `0` says that there is no proxy, without the warning |
 
 `GET /api/health` answers 200 when the server is ready. The image holds the server and the commands below.
@@ -75,13 +75,17 @@ Use the owner of the new database: these commands write to it. For a 4.x databas
 | `migrate` | Makes the tables of this version, the login of the server and its rights. Run it after an update, a restore or a new password |
 | `rewrap` | Seals every value with a new key. It holds the same lock as `fresh` and `import`, and refuses a database whose import did not finish. The steps are in [spec/sealing.md](../../spec/sealing.md) |
 
-`fresh` and `import` make the tables themselves. When the owner may not make logins, make the one of the server by hand first, and run the command again:
+`fresh` and `import` make the tables and the login themselves. When they refuse the database, the export folder or the 4.x data, they have changed nothing.
+
+When the owner may not make logins, make the one of the server by hand first, and run the command again:
 
 ```sql
 CREATE ROLE lynxprompt_server LOGIN PASSWORD 'the password in DATABASE_URL';
 ```
 
-Give it nothing else, and make it a member of no other role. The commands and the server refuse a login that may do more, also when it is through `PUBLIC`.
+Give it nothing else, and make it a member of no other role. The commands and the server refuse a login that may do more, also when it is through `PUBLIC`. On PostgreSQL 14 and older they can refuse it because everyone may make tables in `public`. Then a superuser has to run `REVOKE CREATE ON SCHEMA public FROM PUBLIC;` in this database.
+
+One login can serve two databases of the same PostgreSQL, for example after a restore into a second one. It has one password for both, so the commands never change it then. They stop when `DATABASE_URL` has another password. Name another login, or change the password yourself with `ALTER ROLE`.
 
 `npm run instance -- admin <user id>` makes an account an admin, and may run while the server does. `GET /api/v2/me` gives the id of the own account. The other way is `SUPERADMIN_EMAIL`.
 

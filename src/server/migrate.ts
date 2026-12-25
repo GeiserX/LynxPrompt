@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { escapeIdentifier, type ClientBase } from "pg";
+import { escapeIdentifier, type Client, type ClientBase } from "pg";
 import { InstanceError, lockTarget, NEWER } from "./instance";
 import { letServerIn, type Login } from "./login";
 import { mayNot, MIGRATIONS, readSchema, selectSchema, stateOf } from "./schema";
@@ -36,11 +36,12 @@ async function pending(db: Queryable): Promise<string[]> {
 /**
  * Makes the tables, or brings them to this version, and says which migrations
  * ran. Then it gives the login of the server its rights, also when no migration ran:
- * a restored dump brings none. All of it is one transaction, so an error leaves the
- * database as it was.
+ * a restored dump brings none. `first` runs between the two: `fresh` and `import` refuse
+ * a database there. All of it is one transaction, so an error leaves the database and
+ * the login as they were.
  * The files are the ones of the folder that the command starts in.
  */
-export async function migrate(db: Queryable, schema: string, server: Login): Promise<string[]> {
+export async function migrate(db: Client, schema: string, server: Login, first: () => Promise<void> = async () => {}): Promise<string[]> {
   if (!(await lockTarget(db))) throw new InstanceError("busy", "Another start, import, migration or rewrap is running on this database.");
   await db.query("BEGIN");
   try {
@@ -60,6 +61,7 @@ export async function migrate(db: Queryable, schema: string, server: Login): Pro
     }
     // A row of a migration that failed can be all that a database holds
     if ((await stateOf(db)) !== "ready") throw refuse(OTHER);
+    await first();
     await letServerIn(db, server);
     await db.query("COMMIT");
     return names;

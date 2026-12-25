@@ -1,11 +1,12 @@
+import type { Client } from "pg";
 import { freshStart, InstanceError, MAKE_ADMIN, rewrap } from "./instance";
-import { turnedAway, type Login } from "./login";
+import type { Login } from "./login";
 import { migrate } from "./migrate";
 import { readAddress, tlsOf } from "./schema";
 import { ImportStop } from "./import/rules";
 import { runImport } from "./import/run";
 import { readSettings, SettingsError } from "./import/settings";
-import { connect } from "./import/source";
+import { connectOwner } from "./import/source";
 import { KeyError, readKeys, SealError } from "./sealing";
 
 // node instance.cjs fresh | import | migrate | rewrap | admin <user id>
@@ -18,14 +19,15 @@ import { KeyError, readKeys, SealError } from "./sealing";
 function readLogin(env: Record<string, string | undefined>): Login {
   const url = URL.canParse(env.DATABASE_URL ?? "") ? new URL(env.DATABASE_URL!) : null;
   if (!url?.username) throw new SettingsError("DATABASE_URL has to be the address of the database, with the login of the server");
-  return { name: decodeURIComponent(url.username), password: decodeURIComponent(url.password) || env.DB_PASSWORD || "" };
+  const password = decodeURIComponent(url.password) || env.DB_PASSWORD || "";
+  // PostgreSQL and its clients prepare every other character in ways of their own
+  if (/[^ -~]/.test(password)) throw new SettingsError("The password in DATABASE_URL or DB_PASSWORD may have the letters, digits and signs of ASCII only. Make one with: openssl rand -hex 32");
+  return { name: decodeURIComponent(url.username), password };
 }
 
-async function withTarget<T>(work: (db: Awaited<ReturnType<typeof connect>>) => Promise<T>): Promise<T> {
+async function withTarget<T>(work: (db: Client) => Promise<T>): Promise<T> {
   if (!URL.canParse(process.env.DATABASE_OWNER_URL ?? "")) throw new SettingsError("DATABASE_OWNER_URL has to be the address of the database, with the login of its owner");
-  const db = await connect(process.env.DATABASE_OWNER_URL!, tlsOf(process.env)).catch((error) => {
-    throw turnedAway(error) ? new SettingsError("The database does not take the login in DATABASE_OWNER_URL") : error;
-  });
+  const db = await connectOwner(process.env.DATABASE_OWNER_URL!, tlsOf(process.env));
   try {
     return await work(db);
   } finally {
@@ -33,24 +35,23 @@ async function withTarget<T>(work: (db: Awaited<ReturnType<typeof connect>>) => 
   }
 }
 
-const makeTables = (db: Awaited<ReturnType<typeof connect>>) => migrate(db, readAddress(process.env.DATABASE_OWNER_URL!).schema, readLogin(process.env));
+const makeTables = (login: Login, db: Client, first?: () => Promise<void>) => migrate(db, readAddress(process.env.DATABASE_OWNER_URL!).schema, login, first);
 
 const COMMANDS: Record<string, (id?: string) => Promise<unknown>> = {
   // Sign-up starts open, unless the operator closed it
   fresh: async () => {
-    const keys = readKeys();
-    await withTarget(async (db) => {
-      await makeTables(db);
-      await freshStart(db, keys, process.env.ALLOW_SIGNUP !== "false");
-    });
+    const [keys, login] = [readKeys(), readLogin(process.env)];
+    await withTarget((db) => makeTables(login, db, () => freshStart(db, keys, process.env.ALLOW_SIGNUP !== "false")));
     return { ready: true };
   },
   import: async () => {
-    const [keys, settings] = [readKeys(), readSettings()];
-    await withTarget(makeTables);
-    return { ready: true, report: await runImport(settings, keys) };
+    const [keys, settings, login] = [readKeys(), readSettings(), readLogin(process.env)];
+    return { ready: true, report: await runImport(settings, keys, undefined, (db, checks) => makeTables(login, db, checks)) };
   },
-  migrate: async () => ({ migrated: await withTarget(makeTables) }),
+  migrate: async () => {
+    const login = readLogin(process.env);
+    return { migrated: await withTarget((db) => makeTables(login, db)) };
+  },
   rewrap: async () => {
     const keys = readKeys();
     return { ready: true, sealedAgain: await withTarget((db) => rewrap(db, keys)) };
