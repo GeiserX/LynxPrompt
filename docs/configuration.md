@@ -12,7 +12,8 @@ The server reads them when it starts. When one is missing or wrong, it does not 
 | `NEXTAUTH_SECRET` | Signs the steps of a sign-in: `openssl rand -hex 32` |
 | `NEXTAUTH_URL` | The address that people open. Only its pages may write, and links in mails start with it. `APP_URL` is another name for it |
 | `TRUSTED_PROXY` | How many reverse proxies stand in front. See [Behind a proxy](#behind-a-proxy) |
-| `DB_PASSWORD` | Docker Compose only: the password of the bundled PostgreSQL. It counts at the first start of the database only |
+| `DB_PASSWORD` | The password of the server for the bundled PostgreSQL: `openssl rand -hex 24`. After a change, run `migrate` |
+| `DB_OWNER_PASSWORD` | The password of the owner of the tables: `openssl rand -hex 24`. Only the [commands](#commands) use it, and the server never gets it. It counts at the first start of the database only |
 
 ## Behind a proxy
 
@@ -24,6 +25,14 @@ The server limits how often one network address may try something, such as a sig
 | `1` | One proxy, such as Caddy or nginx. This is the usual case |
 | `2` and more | That many proxies in a row |
 | `cloudflare` | Cloudflare is in front, and nobody can reach the server around it |
+
+**Every proxy that you count has to add the address it was called from to the header `X-Forwarded-For`.** Caddy and Traefik do. nginx passes on what the client wrote, until you add this next to `proxy_pass`:
+
+```nginx
+proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+```
+
+With two or more proxies, an inner Caddy or Traefik drops what the one in front wrote, until it trusts that one: `trusted_proxies` in Caddy, `forwardedHeaders.trustedIPs` in Traefik.
 
 - **Too low:** all people share one count, and one person can lock the others out.
 - **Too high:** a person can write a false address into the request and escape the limits.
@@ -71,7 +80,7 @@ services:
       - ./legal:/legal:ro
 ```
 
-Then set `TERMS_FILE=/legal/terms.md` and `PRIVACY_FILE=/legal/privacy.md`.
+Then set `TERMS_FILE=/legal/terms.md` and `PRIVACY_FILE=/legal/privacy.md`. The server has to be allowed to read them: `chmod -R a+rX legal`.
 
 ## The database and the disk
 
@@ -79,10 +88,19 @@ The compose file sets these itself. You need them for a PostgreSQL of your own.
 
 | Setting | What it does |
 |---|---|
-| `DATABASE_URL` | The one database, such as `postgresql://user:password@host:5432/lynxprompt`. With `?schema=name` LynxPrompt uses that schema of it. Name the owner of the database, and connect directly, not through a pooler that shares connections between transactions |
+| `DATABASE_URL` | The one database with the login of the server, such as `postgresql://lynxprompt_server:password@host:5432/lynxprompt`. With `?schema=name` LynxPrompt uses that schema of it. Connect directly, not through a pooler that shares connections between transactions |
+| `DATABASE_OWNER_URL` | The same address with the login of the owner of the database. Only the commands take it. Never give it to the server |
 | `DB_SSL` | `true` uses TLS to the database |
 | `DB_SSL_REJECT_UNAUTHORIZED` | `false` takes any certificate of the database |
 | `TMPDIR` | The folder for temporary files, `/data/tmp` in the image. An export of a large account needs up to 3 GB there, and three can run at once. Use a disk, not a file system in memory |
+
+**Two logins.** The server reads and writes rows, and cannot change a table. `fresh`, `import` and `migrate` make its login and give it these rights. When the owner may not make logins, make it by hand first, and run the command again:
+
+```sql
+CREATE ROLE lynxprompt_server LOGIN PASSWORD 'the password in DATABASE_URL';
+```
+
+Give it nothing else. A command and the server refuse a login that may do more. On PostgreSQL 14 and older they can refuse it because everyone may make tables in `public`. Then a superuser has to run `REVOKE CREATE ON SCHEMA public FROM PUBLIC;` in this database.
 
 The bundled PostgreSQL has version 18, no port on your machine and a network of its own.
 
@@ -101,7 +119,7 @@ The image holds the commands of the operator. `docker compose run --rm instance 
 |---|---|
 | `fresh` | Makes the tables in an empty database, and makes it ready for a new installation |
 | `import` | Makes the tables in an empty database, and brings a 4.x installation into it. See [the upgrade guide](https://github.com/GeiserX/LynxPrompt/blob/main/UPGRADING.md) |
-| `migrate` | Brings the tables to the version of the image, after [an update](getting-started.md#update) |
+| `migrate` | Brings the tables to the version of the image, after [an update](getting-started.md#update). Also gives the server its login, after [a restore](backup.md#restore) or a new `DB_PASSWORD` |
 | `rewrap` | Seals everything with a new key. See [Change the key](backup.md#change-the-key) |
 | `admin <account id>` | Makes an account an admin. The server may run meanwhile |
 

@@ -9,10 +9,11 @@ Coming from LynxPrompt 4.x? Follow [the upgrade guide](https://github.com/Geiser
 Make a folder that only you can open. It gets the compose file and `.env` with your settings.
 
 ```sh
-mkdir -m 700 lynxprompt && cd lynxprompt
-curl -fsSL -o compose.yml https://raw.githubusercontent.com/GeiserX/LynxPrompt/main/docker-compose.selfhost.yml
-[ -e .env ] || cat > .env <<EOF
+mkdir -m 700 lynxprompt && cd lynxprompt &&
+curl -fsSL -o compose.yml https://raw.githubusercontent.com/GeiserX/LynxPrompt/main/docker-compose.selfhost.yml &&
+(umask 077; cat > .env) <<EOF
 DB_PASSWORD=$(openssl rand -hex 24)
+DB_OWNER_PASSWORD=$(openssl rand -hex 24)
 DATA_ENCRYPTION_KEY=$(openssl rand -hex 32)
 NEXTAUTH_SECRET=$(openssl rand -hex 32)
 NEXTAUTH_URL=http://localhost:3000
@@ -24,31 +25,38 @@ EOF
 
 Now choose how people sign in. The server needs at least one way:
 
-- **To try it out**, add a mailbox on your own machine. It catches the sign-in links:
-
-    ```sh
-    curl -fsSL -o compose.override.yml https://raw.githubusercontent.com/GeiserX/LynxPrompt/main/docker-compose.mailpit.yml
-    ```
-
 - **For real use**, write your mail server into `.env`, or GitHub or Google: see [Sign-in](configuration.md#sign-in).
+- **To try it out**, skip that. A mailbox on your own machine can catch the sign-in links.
 
-Make the database ready, once. Then start the server:
+Make the database ready, once:
 
 ```sh
 docker compose run --rm instance fresh
+```
+
+Then start the server:
+
+```sh
 docker compose up -d --wait
 ```
 
-Open <http://localhost:3000> and sign in with your address. With the try-out mailbox, the mail is at <http://localhost:8025>.
+Or start it with the try-out mailbox, and read the mail at <http://localhost:8025>:
 
-If the second command fails, `docker compose logs lynxprompt` says why. [Troubleshooting](troubleshooting.md) has the messages.
+```sh
+curl -fsSL -o compose.trial.yml https://raw.githubusercontent.com/GeiserX/LynxPrompt/main/docker-compose.mailpit.yml &&
+docker compose -f compose.yml -f compose.trial.yml up -d --wait
+```
+
+The mailbox counts only while a command names its file. The plain start command goes back to your own settings.
+
+Open <http://localhost:3000> and sign in with your address. If the start fails, `docker compose logs lynxprompt` says why. [Troubleshooting](troubleshooting.md) has the messages.
 
 ## Become the admin
 
 Sign in once. Then write your address into `.env` and start again:
 
 ```sh
-echo 'SUPERADMIN_EMAIL=you@example.com' >> .env
+echo 'SUPERADMIN_EMAIL=you@example.com' >> .env &&
 docker compose up -d --wait
 ```
 
@@ -56,10 +64,10 @@ An admin decides who may publish, and whether new people can make an account.
 
 ## Open it to others
 
-1. Put a reverse proxy with HTTPS in front, such as Caddy, nginx or Traefik.
+1. Put a reverse proxy with HTTPS in front, such as Caddy, nginx or Traefik. nginx needs [one line](configuration.md#behind-a-proxy) that the others do not.
 2. Set `NEXTAUTH_URL` in `.env` to the address that people open, such as `https://prompts.example.com`.
 3. Set `TRUSTED_PROXY` to the number of proxies in front, usually `1`. [Behind a proxy](configuration.md#behind-a-proxy) says why the number matters.
-4. Run `docker compose up -d --wait`.
+4. Run `docker compose up -d --wait --remove-orphans`. This also removes the try-out mailbox.
 
 The server listens on `127.0.0.1:3000`, so only this machine reaches it. A proxy on another machine needs `LISTEN=0.0.0.0:3000`. Then make sure that people cannot reach that port around the proxy.
 
@@ -70,12 +78,12 @@ Set up [a backup](backup.md) before you store anything that you need.
 Make [a backup](backup.md) first. Change the version of `drumsergio/lynxprompt` in `compose.yml`, or download the file again. Then:
 
 ```sh
-docker compose stop lynxprompt
-docker compose run --rm instance migrate
+docker compose stop lynxprompt &&
+docker compose run --rm instance migrate &&
 docker compose up -d --wait
 ```
 
-`migrate` brings the tables to the new version. It does nothing when they are already right. The server never changes tables by itself: when a step is missing, it does not start and names the command.
+`migrate` brings the tables to the new version. When it stops, it has changed nothing and says why, and the server stays stopped. The server never changes tables by itself. It does not start on tables of another version, so do not go back to an older image after an update.
 
 ## Install the other parts
 

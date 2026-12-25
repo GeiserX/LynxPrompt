@@ -12,7 +12,7 @@ The server reads the settings at its start. It ends with a message when one is w
 - `migrate.ts` applies `prisma/migrations` in one transaction, and writes the same history as Prisma. So `prisma migrate deploy` finds nothing left to do. It refuses a database with other tables, or with a migration that this version does not know or that did not finish. It does not notice that a file of an old migration was changed.
 - `fresh` and `import` begin with `migrate`.
 - `migrate` also makes the login of the server, the one in `DATABASE_URL`, and gives it exactly the rights in `login.ts`: it reads and writes rows, and it cannot change a table, a migration or the state of the instance. A new table needs no line there, because the list comes from `spec/database.json`. The server checks its own login at the start, and ends when it may do more. Only the commands use `DATABASE_OWNER_URL`.
-- `rewrap` works while servers run that have both keys. The steps are in [spec/sealing.md](../../spec/sealing.md).
+- `rewrap` seals in small steps, so a run that stopped can start again. The guides stop the server for it, so that no server writes with an old key. The rules are in [spec/sealing.md](../../spec/sealing.md).
 
 ## Sign-in by mail
 
@@ -57,7 +57,7 @@ What a new version of the page has to keep:
 - **`sign_in_lost`** lists the accounts that could sign in before and could not any more. Look at them, then set `IMPORT_ACCEPT_LOST` to exactly that number.
 - **`above_limit`** counts by the numbers in [limits.json](../../spec/limits.json), also when the new server gets another `INSTANCE_STORAGE_BYTES`. Nothing is cut.
 - **`place_not_allowed`** counts items whose old place no client may write, and **`place_shared`** counts items that have one place with another item of their collection. Nothing is lost, but the first are for download only, and a client does not install the second together. Their ids are in `ids.json`, so you can tell the owners.
-- **After an interrupted run**, first look at `SELECT "readyAt" FROM "Instance"`. A date there means that the run had finished and only its report was lost, and a server may already have saved new work in that database: keep it. Without a date, throw the new database away and delete the export folder of that run. It can be incomplete, and it holds private data.
+- **After an interrupted run**, first look at `SELECT "readyAt" FROM "Instance"`. The block in the upgrade guide does it. A date there means that the run had finished and only its report was lost, and a server may already have saved new work in that database: keep it. Without a date, throw the new database away and delete the export folder of that run. It can be incomplete, and it holds private data.
 - **Run it again** with a new empty database and a new export folder. It stops with `export_folder` when the folder exists already. With the same copy, key, time and sign-in settings the result is the same.
 - **The export folder** holds `owners/<user id>.zip`, `operator.zip` and `ids.json`, the ids behind every count. An owner export can hold secrets that the person saved in a text. Say so when you hand it on. Delete the folder 14 days after the cutover.
 - **Memory:** the job holds the whole installation in memory, twice while it compares, and reads back an export of up to 2 GB. The uploads all go into `operator.zip`. When they would make it larger, set `IMPORT_UPLOADS=absent` and keep the copy of the upload folder yourself.

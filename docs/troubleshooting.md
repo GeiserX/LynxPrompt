@@ -18,22 +18,28 @@ On Kubernetes: `kubectl logs deployment/lynxprompt`.
 | `The import did not finish` | Step 4 of [the upgrade guide](https://github.com/GeiserX/LynxPrompt/blob/main/UPGRADING.md) says how to throw it away and import again |
 | `DATA_ENCRYPTION_KEY is not the key that this database was written with` | Put the right key back into `.env`. Look for it where you keep [your backups' key](backup.md) |
 | `This database has rows` | `fresh` needs an empty database. This one is in use, so start the server |
-| `This database does not have the schema of version 5` | It is not a LynxPrompt 5 database, or the user in `DATABASE_URL` is not its owner. Use an empty database and its owner |
+| `This database does not have the schema of version 5` | It is not a LynxPrompt 5 database, or the login in `DATABASE_OWNER_URL` is not its owner. Use an empty database and its owner |
+| `it is not whole, as after a restore that stopped` | Make a new, empty database and [restore](backup.md#restore) again |
+| `A newer version of LynxPrompt made these tables` | Put the newer version back into `compose.yml` |
+| `The database does not let the login in DATABASE_URL in` | New installation: run `fresh` once. After an update, a restore or a new `DB_PASSWORD`: run `migrate` |
+| `may do more than read and write rows` | `DATABASE_URL` names the owner or a superuser. Give the server [a login of its own](configuration.md#the-database-and-the-disk) |
 | `Another start, import, migration or rewrap is running` | Wait until it ends, and run the command again |
 | `These are the settings of 4.x` | Follow [the upgrade guide](https://github.com/GeiserX/LynxPrompt/blob/main/UPGRADING.md). Nothing was changed |
 | `Nobody can sign in` | The server runs, but no way to [sign in](configuration.md#sign-in) is set up |
 
-## `password authentication failed`
+## `The database does not take the login in DATABASE_OWNER_URL`
 
-`DB_PASSWORD` counts at the first start of the database only. When you change it later in `.env`, change it in the database too:
+`DB_OWNER_PASSWORD` counts at the first start of the database only. When you change it later in `.env`, change it in the database too:
 
 ```sh
-docker compose up -d --wait postgres
-docker compose exec -T postgres sh -c 'psql -U lynxprompt -v password="$POSTGRES_PASSWORD"' <<'EOF'
+docker compose up -d --wait postgres &&
+docker compose exec -T postgres psql -U lynxprompt <<'EOF'
+\getenv password POSTGRES_PASSWORD
 ALTER USER lynxprompt PASSWORD :'password';
 EOF
-docker compose up -d --wait
 ```
+
+A new `DB_PASSWORD` needs only `docker compose run --rm instance migrate` and a new start.
 
 ## A value in `.env` arrives wrong
 

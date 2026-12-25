@@ -12,9 +12,11 @@ cd LynxPrompt
 npm install
 npm run db:generate
 docker run -d --name lynxprompt-dev -p 127.0.0.1:5432:5432 -e POSTGRES_PASSWORD=postgres postgres:18.6-alpine3.23
+docker exec lynxprompt-dev sh -c 'until pg_isready -q; do sleep 1; done'
 docker run -d --name lynxprompt-mail -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 axllent/mailpit:v1.31.3
 
-export DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/postgres
+export DATABASE_OWNER_URL=postgresql://postgres:postgres@127.0.0.1:5432/postgres
+export DATABASE_URL=postgresql://lynxprompt_server:lynxprompt@127.0.0.1:5432/postgres   # `fresh` makes this login
 export DATA_ENCRYPTION_KEY=$(openssl rand -hex 32)
 export NEXTAUTH_SECRET=$(openssl rand -hex 32)
 export NEXTAUTH_URL=http://localhost:3000 TRUSTED_PROXY=0
@@ -28,7 +30,7 @@ The sign-in links arrive at <http://localhost:8025>.
 ## Test
 
 ```bash
-export MIGRATE_TEST_DATABASE_URL=$DATABASE_URL   # without it, the tests that need a database are skipped
+export MIGRATE_TEST_DATABASE_URL=$DATABASE_OWNER_URL   # without it, the tests that need a database are skipped
 npx vitest run
 npm run typecheck
 ```
@@ -44,8 +46,9 @@ git show origin/main:prisma/schema.prisma > /tmp/old.prisma
 dir=prisma/migrations/$(date -u +%Y%m%d%H%M%S)_add_something
 mkdir -p "$dir"
 npx prisma migrate diff --from-schema /tmp/old.prisma --to-schema prisma/schema.prisma --script -o "$dir/migration.sql"
-npm run instance -- migrate
 ```
+
+Add the name of the folder to `MIGRATIONS` in `src/server/schema.ts`. With a new foreign key, raise `FOREIGN_KEYS` there too. Then run `npm run instance -- migrate`.
 
 Never change a migration that was released. The commands in the image apply the same files, in the order of their names.
 

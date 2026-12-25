@@ -31,7 +31,7 @@ The branch `v5` is a rebuild. `spec/` is the contract: when code and contract di
 - `src/server/log.ts` is the only way to write to the log, never with a message of a foreign error.
 - `tests/server/` runs against a real PostgreSQL (`MIGRATE_TEST_DATABASE_URL`), and `tests/image/` in CI against the built image.
 - `tests/selfhost/` runs the commands of `docs/getting-started.md`, `docs/backup.md`, `docs/kubernetes.md` and `UPGRADING.md` in CI, exactly as they are written. Change a page and its test together.
-- One image holds the server and the operator's commands (`node instance.cjs <command>`, bundled from `src/server/command.ts`). The server never changes a table. Only `fresh`, `import` and `migrate` do.
+- One image holds the server and the operator's commands (`node instance.cjs <command>`, bundled from `src/server/command.ts`). The server never changes a table. Only `fresh`, `import` and `migrate` do, with the login in `DATABASE_OWNER_URL`. The login of the server, in `DATABASE_URL`, reads and writes rows only (`src/server/login.ts`).
 
 The rest of this file describes 4.x, whose pages the rebuild replaces step by step.
 
@@ -39,7 +39,7 @@ The rest of this file describes 4.x, whose pages the rebuild replaces step by st
 
 Version 5 has one PostgreSQL database: `prisma/schema.prisma` and `prisma/migrations/`. The command `migrate` applies the migrations and writes the same history as `prisma migrate deploy`.
 
-- A schema change is a new timestamped folder, written with `prisma migrate diff` (recipe in [`docs/development.md`](docs/development.md)), together with `spec/database.json`.
+- A schema change is a new timestamped folder, written with `prisma migrate diff` (recipe in [`docs/development.md`](docs/development.md)), together with `spec/database.json` and `MIGRATIONS` in `src/server/schema.ts`.
 - Never edit a migration that was released. A database that has run it never runs it again.
 - A migration that drops columns makes rollback by image tag impossible. Say so in the release's "Upgrade notes".
 

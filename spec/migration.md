@@ -102,4 +102,4 @@ One case interrupts a run and starts again with an empty target, and must succee
 
 ## Going back
 
-Until writes open, the operator switches back to the frozen 4.x database and image. After that, faults are fixed forward. The frozen copy, its dumps and the exports are deleted after `limits.oldDataDays`.
+The import never changes the 4.x installation, so the operator can always switch back to its frozen databases and image. What was saved in version 5 since then does not come along. So once people save in version 5, faults are fixed forward. The frozen copy, its dumps and the exports are deleted after `limits.oldDataDays`.

@@ -33,18 +33,19 @@ LynxPrompt is a self-hosted home for the files that steer your coding agents: sk
 You need Docker with Compose 2.24 or newer.
 
 ```sh
-mkdir -m 700 lynxprompt && cd lynxprompt
-curl -fsSL -o compose.yml https://raw.githubusercontent.com/GeiserX/LynxPrompt/main/docker-compose.selfhost.yml
-curl -fsSL -o compose.override.yml https://raw.githubusercontent.com/GeiserX/LynxPrompt/main/docker-compose.mailpit.yml
-cat > .env <<EOF
+mkdir -m 700 lynxprompt && cd lynxprompt &&
+curl -fsSL -o compose.yml https://raw.githubusercontent.com/GeiserX/LynxPrompt/main/docker-compose.selfhost.yml &&
+curl -fsSL -o compose.trial.yml https://raw.githubusercontent.com/GeiserX/LynxPrompt/main/docker-compose.mailpit.yml &&
+(umask 077; cat > .env) <<EOF &&
 DB_PASSWORD=$(openssl rand -hex 24)
+DB_OWNER_PASSWORD=$(openssl rand -hex 24)
 DATA_ENCRYPTION_KEY=$(openssl rand -hex 32)
 NEXTAUTH_SECRET=$(openssl rand -hex 32)
 NEXTAUTH_URL=http://localhost:3000
 TRUSTED_PROXY=0
 EOF
-docker compose run --rm instance fresh
-docker compose up -d --wait
+docker compose run --rm instance fresh &&
+docker compose -f compose.yml -f compose.trial.yml up -d --wait
 ```
 
 Open http://localhost:3000 and sign in with any address. The mail is at http://localhost:8025, a mailbox for trying it out. Copy `DATA_ENCRYPTION_KEY` to a safe place: without it, nobody can read the data again. For real use, follow [Getting started](https://geiserx.github.io/LynxPrompt/getting-started/).

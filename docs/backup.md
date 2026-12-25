@@ -12,7 +12,7 @@ There is nothing else to save: LynxPrompt keeps no uploads, and the volume `tmp`
 The server can run meanwhile.
 
 ```sh
-docker compose exec -T postgres pg_dump -U lynxprompt -Fc lynxprompt > lynxprompt.dump
+(umask 077; docker compose exec -T postgres pg_dump -U lynxprompt -Fc lynxprompt > lynxprompt.dump)
 ```
 
 Run it every day, and copy the file to another machine. When the command fails, the file is not a backup, so check its exit code in your script.
@@ -22,45 +22,42 @@ Run it every day, and copy the file to another machine. When the command fails, 
 This puts a dump into a new, empty installation. You need `compose.yml`, `.env` with **the same `DATA_ENCRYPTION_KEY`**, and `lynxprompt.dump` in one folder. The version in `compose.yml` is the one that made the dump, or a newer one.
 
 ```sh
-docker compose up -d --wait postgres
-docker compose exec -T postgres pg_restore -U lynxprompt -d lynxprompt --exit-on-error < lynxprompt.dump
-docker compose run --rm instance migrate
+docker compose up -d --wait postgres &&
+docker compose exec -T postgres pg_restore -U lynxprompt -d lynxprompt --single-transaction --exit-on-error --no-acl < lynxprompt.dump &&
+docker compose run --rm instance migrate &&
 docker compose up -d --wait
 ```
 
-`pg_restore` stops when the database is not empty, so it cannot overwrite an installation that you still use.
+`pg_restore` brings everything or nothing. It stops at an installation that you still use, and leaves it as it was. `migrate` then gives the server its login, which is not in the dump.
 
 Try this once on another machine, before you need it. The server starts only when the key fits the dump, so a start is a good test.
 
 ## Change the key
 
-Change it when somebody may have seen it. Everything is sealed again, and the server can run meanwhile.
+Change it when somebody may have seen it. Everything is sealed again, and the server is stopped meanwhile.
 
-1. Make [a backup](#back-up).
-2. In `.env`, move the old key to `DATA_ENCRYPTION_KEY_PREVIOUS`, and put a new one into `DATA_ENCRYPTION_KEY`. Copy the new key to its safe place too. These lines do it:
+1. Make [a backup](#back-up). Then make no other one until step 3 is done: it would need both keys.
+2. Stop the server, and put a new key into `.env` next to the old one:
 
     ```sh
-    OLD_KEY=$(sed -n 's/^DATA_ENCRYPTION_KEY=//p' .env)
-    grep -v '^DATA_ENCRYPTION_KEY' .env > .env.new
-    printf 'DATA_ENCRYPTION_KEY=%s\nDATA_ENCRYPTION_KEY_PREVIOUS=%s\n' "$(openssl rand -hex 32)" "$OLD_KEY" >> .env.new
-    chmod 600 .env.new && mv .env.new .env
+    docker compose stop lynxprompt &&
+    ! grep '^DATA_ENCRYPTION_KEY_PREVIOUS=.' .env &&
+    (umask 077; sed 's/^DATA_ENCRYPTION_KEY=/DATA_ENCRYPTION_KEY_PREVIOUS=/' .env > .env.new &&
+      echo "DATA_ENCRYPTION_KEY=$(openssl rand -hex 32)" >> .env.new) &&
+    mv .env.new .env
     ```
 
-3. Start every server with both keys, and seal everything again:
+    Copy the new key to its safe place too. If the block prints a line, another change is not done yet. Go on with step 3.
+
+3. Seal everything again, take the old key out, and start:
 
     ```sh
-    docker compose up -d --wait
-    docker compose run --rm instance rewrap
-    ```
-
-4. When `rewrap` has printed `"ready": true`, remove `DATA_ENCRYPTION_KEY_PREVIOUS` from `.env`, and start again:
-
-    ```sh
-    grep -v '^DATA_ENCRYPTION_KEY_PREVIOUS=' .env > .env.new
-    chmod 600 .env.new && mv .env.new .env
+    docker compose run --rm instance rewrap &&
+    (umask 077; grep -v '^DATA_ENCRYPTION_KEY_PREVIOUS=' .env > .env.new) &&
+    mv .env.new .env &&
     docker compose up -d --wait
     ```
 
-**Keep the old key as long as you keep backups from before the change.** They open only with it.
+If `rewrap` stops, nothing is lost. Both keys are still in `.env`, so run step 3 again.
 
-If `rewrap` stops, nothing is lost. Leave both keys in `.env` and run it again.
+**Keep the old key as long as you keep backups from before the change.** They open only with it. To restore a backup from the middle of a change, write both keys into `.env`, and run `rewrap` after `migrate`.

@@ -1,6 +1,8 @@
 // @vitest-environment node
-import { readdirSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { spawnSync } from "node:child_process";
+import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 // An operator sets what env.example and docs/configuration.md name. A name that
@@ -50,7 +52,7 @@ describe("the settings", () => {
 
   it("are found by the extractor", () => {
     expect(readByTheCode().length).toBeGreaterThan(40);
-    expect(readByCompose()).toEqual(["DB_PASSWORD", "LISTEN", "MAILPIT_PORT"]);
+    expect(readByCompose()).toEqual(["DB_OWNER_PASSWORD", "LISTEN", "MAILPIT_PORT"]);
   });
 
   it("stand in env.example once each, and nothing else does", () => {
@@ -84,7 +86,7 @@ describe("the settings", () => {
     expect(inGuide.filter((name) => !names.has(name))).toEqual([]);
     for (const file of ["docs/getting-started.md", "docs/backup.md", "docs/kubernetes.md", "docs/troubleshooting.md"]) {
       const written = [...read(file).matchAll(/(?:^|[ `])([A-Z][A-Z0-9]*_[A-Z0-9_]+)(?==|`)/gm)].map((m) => m[1]);
-      expect(written.filter((name) => !names.has(name) && !["OLD_KEY"].includes(name)), file).toEqual([]);
+      expect(written.filter((name) => !names.has(name) && !["KEYS"].includes(name)), file).toEqual([]);
     }
   });
 });
@@ -99,6 +101,52 @@ describe("the pages for operators", () => {
     expect(claims.length, "docs/*.md default URL claims not found").toBeGreaterThan(1);
     for (const claim of claims) expect(claim).toBe(cliDefault);
   });
+});
+
+// A person pastes a whole block. When one command fails, the shell of a person goes
+// on with the next line, and that one may delete or overwrite something.
+describe("the blocks of the pages for operators", () => {
+  const PAGES = ["README.md", "UPGRADING.md", "docs/getting-started.md", "docs/backup.md", "docs/kubernetes.md", "docs/troubleshooting.md"];
+  const PROGRAMS = ["base64", "cat", "curl", "date", "docker", "grep", "helm", "kubectl", "mkdir", "mv", "openssl", "rm", "sed", "tar"];
+  const blocks = (file: string) => [...read(file).matchAll(/^( *)```sh\n([\s\S]*?)^\1```$/gm)].map(([, indent, code]) => code.replaceAll(new RegExp(`^${indent}`, "gm"), ""));
+
+  /** Runs a block with programs that only write down how they were called. One of them fails. */
+  function calls(code: string, fails = ""): string[] {
+    const home = mkdtempSync(join(tmpdir(), "pasted-"));
+    try {
+      for (const folder of ["bin", "at", "at/copy"]) mkdirSync(join(home, folder));
+      for (const file of ["log", "at/lynxprompt.dump"]) appendFileSync(join(home, file), "");
+      for (const name of PROGRAMS) {
+        const really = name === "mkdir" ? 'exec /bin/mkdir -p "$HOME/made"' : "exit 0";
+        writeFileSync(join(home, "bin", name), `#!/bin/sh\ncall="${name} $*"\necho "$call" >> "$HOME/log"\n[ "$call" != "$FAILS" ] || exit 1\n${really}\n`);
+        chmodSync(join(home, "bin", name), 0o755);
+      }
+      // `cd` has to find the folder that the block made. A guard with `!` lets the block go on when nothing is found
+      const script = `set -o pipefail\nOLD=old NEW=new\nold() { docker compose -f old.yml "$@"; }\ncd() { :; }\n${code.replaceAll(/^! /gm, "")}`;
+      const ran = spawnSync("/bin/bash", ["-c", script], { cwd: join(home, "at"), encoding: "utf8", env: { HOME: home, PATH: join(home, "bin"), FAILS: fails.replaceAll("~", home) } as unknown as NodeJS.ProcessEnv });
+      expect(ran.stderr, code).not.toMatch(/not found|syntax error/);
+      return readFileSync(join(home, "log"), "utf8").replaceAll(home, "~").split("\n").filter(Boolean);
+    } finally {
+      rmSync(home, { recursive: true });
+    }
+  }
+
+  it.each(PAGES)("stop at the first command that fails: %s", (file) => {
+    const all = blocks(file);
+    expect(all.length).toBeGreaterThan(0);
+    for (const code of all) {
+      const whole = calls(code);
+      whole.forEach((call, i) => {
+        if (/^(openssl|date) /.test(call)) return; // a part of a text that the block writes
+        const after = calls(code, call).filter((c) => !whole.slice(0, i + 1).includes(c) && !/^(openssl|date) /.test(c));
+        // The two ends of a pipe start together
+        const pipes = code.split("\n").filter((line) => / \| /.test(line));
+        const program = (c = "\0") => c.split(" ")[0];
+        const partner = [whole[i - 1], whole[i + 1]].filter((c) => pipes.some((line) => [c, call].every((end) => line.includes(program(end).replace("docker", "old ")) || line.includes(program(end)))));
+        expect(after.filter((c) => !partner.includes(c)), `after "${call}" failed in\n${code}`).toEqual([]);
+      });
+    }
+  }, 60_000);
 });
 
 describe("CLI package", () => {
