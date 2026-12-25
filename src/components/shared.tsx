@@ -2,11 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FileContent } from "../../packages/core/src/paths";
-import { api, filesOf, textOf } from "@/lib/api";
+import { api, apiAll, filesOf, textOf } from "@/lib/api";
 import { hasPlace, pullShared } from "@/lib/commands";
 import { mainFile } from "@/lib/files";
 import { ago, count } from "@/lib/format";
-import type { CollectionDetail, ItemSummary, Listed } from "@/lib/types";
+import type { CollectionDetail, ItemSummary } from "@/lib/types";
 import { makeZip } from "@/lib/zip";
 import { reviewOf } from "../../packages/core/src/findings";
 import { Command } from "./controls";
@@ -31,20 +31,25 @@ export function Shared({ origin }: { origin: string }) {
   const heading = useRef<HTMLHeadingElement>(null);
   /** What the address is compared with when the browser goes back or forward. */
   const here = useRef<{ secret: string; items: ItemSummary[]; open: Open | null }>({ secret: "", items: [], open: null });
+  /** Counts where the person went. An answer that comes after they went on somewhere else is dropped. */
+  const turn = useRef(0);
   const put = useCallback((next: Open | null) => { here.current.open = next; setOpen(next); }, []);
 
   const show = useCallback(async (item: ItemSummary) => {
+    const mine = ++turn.current;
     setError(null);
     // The browser goes forward to the one that was open last
     if (here.current.open?.item.id === item.id) return setOpen(here.current.open);
     try {
       const { files, version } = await filesOf(item.id, here.current.secret);
+      if (mine !== turn.current) return;
       put({ item, files, version, file: mainFile(item.kind, files)!.path, source: false });
       heading.current?.focus();
-    } catch (problem) { setError(textOf(problem)); }
+    } catch (problem) { if (mine === turn.current) setError(textOf(problem)); }
   }, [put]);
 
   const start = useCallback(async (bearer: string) => {
+    const mine = ++turn.current;
     here.current = { secret: bearer, items: [], open: null };
     setSecret(bearer);
     setFound(null);
@@ -54,15 +59,11 @@ export function Shared({ origin }: { origin: string }) {
     try {
       const { readLink } = await api<{ readLink: { collectionId: string; expiresAt: string } }>("GET", "/me", { bearer });
       const collection = await api<CollectionDetail>("GET", `/collections/${readLink.collectionId}`, { bearer });
-      const items: ItemSummary[] = [];
-      for (let cursor: string | null = ""; cursor !== null; ) {
-        const page: Listed<ItemSummary> = await api("GET", "/items", { bearer, query: { collection: collection.id, sort: "name", limit: "100", ...(cursor ? { cursor } : {}) } });
-        items.push(...page.data);
-        cursor = page.nextCursor;
-      }
+      const items = await apiAll<ItemSummary>("/items", { collection: collection.id, sort: "name" }, { bearer });
+      if (mine !== turn.current) return;
       here.current.items = items;
       setFound({ collection, items, expiresAt: readLink.expiresAt });
-    } catch (problem) { setError(textOf(problem)); }
+    } catch (problem) { if (mine === turn.current) setError(textOf(problem)); }
   }, []);
 
   /**
@@ -85,7 +86,10 @@ export function Shared({ origin }: { origin: string }) {
       if (!here.current.secret) return void start(bearer);
       const item = here.current.items.find((i) => !bearer && i.id === wanted);
       if (item) void show(item);
-      else setOpen(null);
+      else {
+        turn.current++;
+        setOpen(null);
+      }
     };
     look();
     window.addEventListener("hashchange", look);
