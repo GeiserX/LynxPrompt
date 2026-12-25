@@ -16,7 +16,7 @@ services:
     user: postgres
     read_only: true
     tmpfs:
-      - /tmp
+      - /tmp:size=64m,noexec,nosuid,nodev
       - /var/run/postgresql:uid=70,gid=70
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -42,7 +42,9 @@ services:
     volumes:
       - ./copy:/copy:ro
     networks: [old]
-    user: postgres
+    # The dumps belong to you alone. This lets the container read them, and nothing else
+    user: root
+    cap_add: [DAC_READ_SEARCH]
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -57,7 +59,7 @@ services:
             return 0
           fi
           [ -e /$$file ] || stop "$$file is missing.$$3"
-          [ -r /$$file ] || stop "The container may not read $$file: chmod -R a+rX copy"
+          [ -r /$$file ] || stop "The container may not read $$file."
           dropdb --if-exists --force $$1
           createdb $$1
           pg_restore --exit-on-error --no-owner --no-acl -d $$1 /$$file || stop "$$file is not a complete dump. Make it again."
@@ -79,7 +81,13 @@ services:
       IMPORT_UPLOADS: ${IMPORT_UPLOADS:-uploads=/copy/uploads}
       IMPORT_EXPORT_FOLDER: /data/export/4.x
     volumes:
-      - ./copy:/copy:ro
+      # A folder that is missing stops this. Docker would make an empty one
+      - type: bind
+        source: ./copy/uploads
+        target: /copy/uploads
+        read_only: true
+        bind:
+          create_host_path: false
       - export:/data/export
     networks: [db, old]
 
@@ -89,4 +97,6 @@ networks:
 
 volumes:
   old:
+    name: lynxprompt5-old
   export:
+    name: lynxprompt5-export

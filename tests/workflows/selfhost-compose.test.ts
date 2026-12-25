@@ -18,7 +18,10 @@ describe("the self-host compose files", () => {
     expect(all.map(([service]) => service)).toEqual(["postgres", "lynxprompt", "instance", "old-postgres", "old-copy"]);
     for (const [service, made] of all) {
       expect(made, service).toMatchObject({ read_only: true, cap_drop: ["ALL"], security_opt: ["no-new-privileges:true"] });
-      expect(made.privileged ?? made.cap_add ?? made.network_mode, service).toBeUndefined();
+      expect(made.privileged ?? made.network_mode, service).toBeUndefined();
+      // The dumps belong to the operator alone, so this one may read them. It may not write
+      expect([made.cap_add, made.user === "root"], service).toEqual(service === "old-copy" ? [["DAC_READ_SEARCH"], true] : [undefined, false]);
+      for (const place of made.tmpfs ?? []) if (place.startsWith("/tmp")) expect(place, service).toBe("/tmp:size=64m,noexec,nosuid,nodev");
     }
   });
 
@@ -35,15 +38,23 @@ describe("the self-host compose files", () => {
     for (const [variable, setting] of [["PGPASSWORD", "DB_PASSWORD"], ["DATA_ENCRYPTION_KEY"], ["NEXTAUTH_SECRET"], ["NEXTAUTH_URL"], ["TRUSTED_PROXY"]]) {
       expect(environment[variable], variable).toMatch(new RegExp(`^\\$\\{${setting ?? variable}:\\?set it in \\.env`));
     }
-    expect(services.postgres.environment.POSTGRES_PASSWORD).toMatch(/^\$\{DB_PASSWORD:\?/);
+    for (const value of [services.postgres.environment.POSTGRES_PASSWORD, services.instance.environment.PGPASSWORD]) expect(value).toMatch(/^\$\{DB_OWNER_PASSWORD:\?set it in \.env/);
     // `:-` and `-` are the two ways to write a default
     expect(compose.match(/\$\{\w*(KEY|SECRET|PASSWORD)\w*:?-/g)).toBeNull();
+  });
+
+  it("give the login of the owner to the commands, and not to the server", () => {
+    // .env has both, and what stands here wins over it
+    expect(services.lynxprompt.environment).toMatchObject({ DATABASE_URL: "postgresql://lynxprompt_server@postgres:5432/lynxprompt", DATABASE_OWNER_URL: "", DB_OWNER_PASSWORD: "" });
+    expect(services.instance.environment).toMatchObject({ DATABASE_URL: services.lynxprompt.environment.DATABASE_URL, DATABASE_OWNER_URL: "postgresql://lynxprompt@postgres:5432/lynxprompt", DB_OWNER_PASSWORD: "" });
+    expect(services.instance.environment.DB_PASSWORD).toBe(services.lynxprompt.environment.PGPASSWORD);
+    expect(services.postgres.environment.POSTGRES_USER).toBe("lynxprompt");
   });
 
   it("hand every setting of .env to the server and to the commands, and keep the port inside", () => {
     for (const made of [services.lynxprompt, services.instance]) {
       expect(made.env_file).toBe(".env");
-      expect(made.environment).toMatchObject({ PORT: "3000", HOSTNAME: "0.0.0.0", TMPDIR: "/data/tmp" });
+      expect(made.environment).toMatchObject({ PORT: "3000", HOSTNAME: "0.0.0.0", TMPDIR: "/data/tmp", NODE_OPTIONS: "--use-openssl-ca", NODE_TLS_REJECT_UNAUTHORIZED: "1" });
     }
   });
 
@@ -63,12 +74,19 @@ describe("the self-host compose files", () => {
     // Without a name, the folder gives one, and version 5 in the folder of 4.x would open its data
     expect(name).toBe("lynxprompt5");
     expect(upgrade.name).toBeUndefined();
+    // A project name from outside wins over that one, so the volumes do not go by it. 4.x never had these names
+    expect({ ...volumes, ...upgrade.volumes }).toEqual({ pgdata: { name: "lynxprompt5-pgdata" }, tmp: { name: "lynxprompt5-tmp" }, old: { name: "lynxprompt5-old" }, export: { name: "lynxprompt5-export" } });
     // postgres:18 refuses a volume at /var/lib/postgresql/data
     expect(services.postgres.volumes).toEqual(["pgdata:/var/lib/postgresql"]);
     expect(upgrade.services["old-copy"].volumes).toEqual(["./copy:/copy:ro"]);
   });
 
-  it("publish the try-out mailbox on this machine only", () => {
+  it("hand the import only the uploads, and stop when they are missing", () => {
+    expect(upgrade.services.instance.volumes).toEqual([{ type: "bind", source: "./copy/uploads", target: "/copy/uploads", read_only: true, bind: { create_host_path: false } }, "export:/data/export"]);
+  });
+
+  it("lock the try-out mailbox down, and publish it on this machine only", () => {
+    expect(mailpit.services.mailpit).toMatchObject({ read_only: true, cap_drop: ["ALL"], security_opt: ["no-new-privileges:true"] });
     // It holds working sign-in links
     expect(mailpit.services.mailpit.ports).toEqual(["127.0.0.1:${MAILPIT_PORT:-8025}:8025"]);
   });
