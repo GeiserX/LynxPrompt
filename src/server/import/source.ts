@@ -1,7 +1,7 @@
 import pg from "pg";
 import tablesSpec from "../../../spec/migration/tables.json";
 import rules from "../../../spec/migration/rules.json";
-import { readAddress, readSchema, sameNames, targetProblem, useSchema, type Column } from "../schema";
+import { readAddress, readSchema, sameNames, targetProblem, selectSchema, type Column } from "../schema";
 import { ImportStop, TYPES } from "./rules";
 import { STORES, type ImportSettings, type Store } from "./settings";
 
@@ -36,7 +36,7 @@ export async function connect(address: string): Promise<pg.Client> {
   // A connection that breaks between two queries: the next query says so
   client.on("error", () => {});
   await client.connect();
-  await useSchema(client, schema);
+  await selectSchema(client, schema);
   return client;
 }
 

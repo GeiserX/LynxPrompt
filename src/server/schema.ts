@@ -26,7 +26,7 @@ export function readAddress(address: string): { connectionString: string; schema
   return { connectionString: url.toString(), schema };
 }
 /** Every name without a schema means this one, for as long as the connection lives. */
-export async function useSchema(db: Queryable, schema: string): Promise<void> {
+export async function selectSchema(db: Queryable, schema: string): Promise<void> {
   await db.query(`SET search_path TO ${escapeIdentifier(schema)}`);
 }
 
