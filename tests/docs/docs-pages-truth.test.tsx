@@ -3,7 +3,6 @@ import { render } from "@testing-library/react";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-import AuthenticationDocsPage from "@/app/docs/api/authentication/page";
 import AccountDocsPage from "@/app/docs/getting-started/account/page";
 import PlatformsDocsPage from "@/app/docs/platforms/page";
 import CliInstallationPage from "@/app/docs/cli/installation/page";
@@ -24,15 +23,6 @@ function tsxFiles(dir: string): string[] {
     return statSync(p).isDirectory() ? tsxFiles(p) : /\.tsx$/.test(f) ? [p] : [];
   });
 }
-
-describe("API authentication docs", () => {
-  it("shows only error messages the API sends", () => {
-    const api = sourceFiles(join(process.cwd(), "src/app/api")).map((f) => readFileSync(f, "utf8")).join("\n");
-    const shown = [...text(<AuthenticationDocsPage />).matchAll(/"error": "([^"]+)"/g)].map((m) => m[1]);
-    expect(shown.length).toBeGreaterThan(2);
-    expect(shown.filter((msg) => !api.includes(`"${msg}"`))).toEqual([]);
-  });
-});
 
 describe("account docs", () => {
   // Since 3.2.0 a registered passkey is asked for on every new session

@@ -1,0 +1,81 @@
+// @vitest-environment node
+import { readdirSync } from "node:fs";
+import { NextRequest } from "next/server";
+import { unstable_doesMiddlewareMatch as doesProxyMatch } from "next/experimental/testing/server";
+import { describe, expect, it } from "vitest";
+import v1 from "../../spec/v1.json";
+import { config, proxy } from "@/proxy";
+
+const ORIGIN = "http://localhost:3000";
+const ask = (path: string, method = "GET", headers = {}) => proxy(new NextRequest(ORIGIN + path, { method, headers }));
+const passes = (path: string) => ask(path).headers.get("x-middleware-next") === "1";
+const guarded = (path: string) => doesProxyMatch({ config, nextConfig: {}, url: path });
+
+/** Every page and route of the tree as an address, with a value for each name in it. */
+function addresses(): string[] {
+  const found: string[] = [];
+  for (const file of readdirSync("src/app", { recursive: true, encoding: "utf8" })) {
+    if (!/(^|\/)(page\.tsx|route\.ts|robots\.ts|sitemap\.ts)$/.test(file)) continue;
+    const path = `/${file}`.replace(/\/(page\.tsx|route\.ts)$/, "").replace("robots.ts", "robots.txt").replace("sitemap.ts", "sitemap.xml");
+    found.push(path.replace("[...nextauth]", "session").replace("[[...path]]", "me").replace(/\[\w+\]/g, "abc") || "/");
+  }
+  return found.sort();
+}
+
+describe("the addresses of version 5", () => {
+  it("serves these pages and routes of the tree, and no other one", () => {
+    expect(addresses().filter((path) => !guarded(path) || passes(path))).toEqual([
+      "/.well-known/security.txt",
+      "/api/auth/session",
+      "/api/cli-auth/revoke",
+      "/api/health",
+      "/api/health/live",
+      "/api/v2/me",
+      "/blueprints/abc",
+      "/robots.txt",
+    ]);
+  });
+
+  it.each(["/api/uploads/blog/a.png", "/api/user/profile/avatar/abc/a.jpg", "/blog/a.svg", "/users/a.webp"])("keeps %s closed too, though it looks like an image", (path) => {
+    expect(guarded(path)).toBe(true);
+    expect(ask(path).status === 404 || ask(path).headers.has("x-middleware-rewrite")).toBe(true);
+  });
+
+  it.each(["/api/auth/signin/email", "/api/auth/callback/github", "/api/auth/csrf", "/logo.png", "/logos/agents/codex.svg", "/favicon.ico"])("serves %s", (path) => {
+    expect(passes(path)).toBe(true);
+  });
+
+  it("answers 404 in the form of the API below /api, and with the common page elsewhere", async () => {
+    const api = ask("/api/teams", "POST");
+    expect([api.status, await api.json()]).toEqual([404, { error: "not_found", message: "Not found." }]);
+    expect(ask("/dashboard").headers.get("x-middleware-rewrite")).toBe(`${ORIGIN}/_nothing/here`);
+  });
+
+  it("leaves /api/v2 to its own handler, which reads a body while it arrives", () => {
+    expect(guarded("/api/v2/items")).toBe(false);
+    expect(guarded("/api/v2")).toBe(false);
+    expect(guarded("/api/v20")).toBe(true);
+  });
+
+  it.each(["/blueprints/abc", "/dashboard", "/api/teams", "/api/v1/user"])("sends the security headers with %s", (path) => {
+    const { headers } = ask(path);
+    expect(headers.get("X-Frame-Options")).toBe("DENY");
+    expect(headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(headers.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
+  });
+});
+
+describe("v1.json: what is gone", () => {
+  const paths = v1.gone.paths.flatMap((path) => (path.endsWith("/*") ? [path.replace("*", "a"), path.replace("*", "a/b.png")] : [path]));
+  it.each(paths)("%s says so for every method, with or without a credential", async (path) => {
+    expect(guarded(path)).toBe(true);
+    for (const method of ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
+      for (const headers of [{}, { authorization: "Bearer something" }]) {
+        const answer = ask(path, method, headers);
+        expect(answer.status).toBe(v1.gone.status);
+        for (const [name, value] of Object.entries(v1.gone.headers)) expect(answer.headers.get(name)).toBe(value);
+        expect(await answer.json()).toEqual(v1.gone.body);
+      }
+    }
+  });
+});
