@@ -23,4 +23,12 @@ describe("the text of a refusal", () => {
   });
   it.each([...Object.keys(kinds.rules), ...archive.rules.map((r) => r.id)])("the rule %s has a text", (rule) => expect(VAGUE).not.toContain(ruleText(rule)));
   it.each([...paths.rules, ...paths.setRules].map((r: any) => r.id))("the rule %s has a text", (rule) => expect(VAGUE).not.toContain(pathText(rule)));
+  it.each(["filesPerVersion", "rawZipEntries", "unpackedBytesPerVersion", "storedBytesPerUser", "itemsPerUser", "collectionsPerUser", "tokensPerUser", "entries", "bytes"])("the limit %s has a text of its own", (limit) => {
+    const text = explain("limit_exceeded", { limit, max: 2000, actual: 2001 });
+    expect(text).not.toMatch(/undefined|NaN|goes over a limit/);
+    expect(text).toMatch(/2,?000|2 kB/);
+  });
+  it("names an unknown limit by its numbers", () => expect(explain("limit_exceeded", { limit: "new", max: 5, actual: 1200 })).toBe("This goes over a limit: 1,200 of 5."));
+  it("names every field that does not fit", () =>
+    expect(explain("invalid_request", { fields: [{ field: "meta.name", reason: "missing" }, { field: "note", reason: "limit" }, { field: "sort", reason: "invalid" }] })).toBe("The name is missing. The note is too long or too large. The field sort is not valid."));
 });
