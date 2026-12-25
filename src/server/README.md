@@ -1,4 +1,30 @@
-# Operator commands of version 5
+# The server of version 5
+
+## Settings
+
+The server reads these at its start. It ends with a message when one is wrong or missing, when the database was never made ready, or when the key is another one.
+
+| Variable | Needed | What it does |
+|---|---|---|
+| `DATABASE_URL` | yes | The one database |
+| `DB_SSL`, `DB_SSL_REJECT_UNAUTHORIZED` | no | `DB_SSL=true` uses TLS to the database. With `DB_SSL_REJECT_UNAUTHORIZED=false` any certificate is taken |
+| `DATA_ENCRYPTION_KEY` | yes | Seals the contents. Keep a copy apart from the backups of the database |
+| `DATA_ENCRYPTION_KEY_PREVIOUS` | no | The old key, only while the key changes |
+| `NEXTAUTH_SECRET` | yes | Signs the steps of a sign-in: `openssl rand -hex 32` |
+| `NEXTAUTH_URL` | yes, or `APP_URL` | The address that people open. Only its pages may write, and links in mails start with it |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | for mail links | Without `SMTP_HOST` there is no sign-in by mail |
+| `ENABLE_EMAIL_AUTH` | no | `false` turns the sign-in by mail off |
+| `ENABLE_GITHUB_OAUTH`, `ENABLE_GOOGLE_OAUTH` | no | `true` needs `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`, or `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` |
+| `ENABLE_TURNSTILE` | no | `true` needs `TURNSTILE_SECRET_KEY`, and checks every request for a mail link |
+| `ALLOW_SIGNUP` | no | `false` closes sign-up, and no admin can open it. Otherwise an admin decides |
+| `SUPERADMIN_EMAIL` | no | The account with this verified address becomes admin at the next start |
+| `INSTANCE_STORAGE_BYTES` | no | How much all accounts may store together. The usual number is in [limits.json](../../spec/limits.json) |
+| `TERMS_VERSION`, `PRIVACY_VERSION` | no | What a new sign-in agrees to, noted with the account |
+| `TRUSTED_PROXY` | behind a proxy | The number of proxies in front, or `cloudflare`. Rate limits count by the address that the outermost one wrote. Without it they count by the connection, so behind a proxy all people would share one count |
+
+`GET /api/health` answers 200 when the server is ready. The image holds the server only, so the commands below run from a checkout of the same version.
+
+## Commands
 
 `npm run instance -- <command>` runs one command and prints counts and ids as JSON. It never prints content, an address of a person or a key. A command that stops exits with 1, and the reason goes to standard error.
 
@@ -12,7 +38,7 @@ Every command needs `DATABASE_URL`, and all but `admin` need `DATA_ENCRYPTION_KE
 
 `DATABASE_URL=... npm run db:migrate` makes the tables first.
 
-`npm run instance -- admin <user id>` makes an account an admin, and may run while the server does. `GET /api/v2/me` gives the id of the own account. Without the command, the account whose verified address is `SUPERADMIN_EMAIL` becomes admin at the next start of the server.
+`npm run instance -- admin <user id>` makes an account an admin, and may run while the server does. `GET /api/v2/me` gives the id of the own account. The other way is `SUPERADMIN_EMAIL`.
 
 ## Import from 4.x
 
