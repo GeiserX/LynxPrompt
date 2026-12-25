@@ -153,8 +153,8 @@ async function fetchFromServer(url: string, init: RequestInit): Promise<Response
 }
 
 class ApiClient {
-  private getHeaders(): Record<string, string> {
-    const token = getToken();
+  private getHeaders(baseUrl: string): Record<string, string> {
+    const token = getToken(baseUrl);
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
     };
@@ -166,15 +166,16 @@ class ApiClient {
 
   private async request<T>(
     endpoint: string,
-    options: RequestInit = {}
+    options: RequestInit = {},
+    // Read once, so the token below is the one of this server
+    baseUrl: string = getApiUrl()
   ): Promise<T> {
-    const baseUrl = getApiUrl();
     const url = `${baseUrl}${endpoint}`;
 
     const response = await fetchFromServer(url, {
       ...options,
       headers: {
-        ...this.getHeaders(),
+        ...this.getHeaders(baseUrl),
         ...options.headers,
       },
     });
@@ -208,18 +209,20 @@ class ApiClient {
   // Auth endpoints
   // codeChallenge is the SHA-256 of a verifier that never leaves this process;
   // polling sends the verifier, so the session ID in the sign-in URL is not
-  // enough to collect the token.
-  async initCliSession(codeChallenge: string): Promise<CliSessionResponse> {
-    return this.request<CliSessionResponse>("/api/cli-auth/init", {
-      method: "POST",
-      body: JSON.stringify({ code_challenge: codeChallenge }),
-    });
+  // enough to collect the token. Every step of a login names its server.
+  async initCliSession(codeChallenge: string, apiUrl: string): Promise<CliSessionResponse> {
+    return this.request<CliSessionResponse>(
+      "/api/cli-auth/init",
+      { method: "POST", body: JSON.stringify({ code_challenge: codeChallenge }) },
+      apiUrl
+    );
   }
 
-  async pollCliSession(sessionId: string, verifier: string): Promise<CliPollResponse> {
+  async pollCliSession(sessionId: string, verifier: string, apiUrl: string): Promise<CliPollResponse> {
     return this.request<CliPollResponse>(
       `/api/cli-auth/poll?session=${encodeURIComponent(sessionId)}`,
-      { headers: { "X-CLI-Verifier": verifier } }
+      { headers: { "X-CLI-Verifier": verifier } },
+      apiUrl
     );
   }
 
@@ -262,8 +265,8 @@ class ApiClient {
   }
 
   // User endpoints
-  async getUser(): Promise<UserResponse> {
-    return this.request<UserResponse>("/api/v1/user");
+  async getUser(apiUrl?: string): Promise<UserResponse> {
+    return this.request<UserResponse>("/api/v1/user", {}, apiUrl);
   }
 
   // Blueprint endpoints

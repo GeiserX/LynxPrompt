@@ -13,6 +13,8 @@ export interface SensitiveMatch {
 
 // Patterns to detect sensitive data
 // A name may be quoted ("apiKey": "...", as in JSON), hence ["']? before the separator.
+// A key can start with a short prefix ("v1.", "ak:"): (?:[\w-]{1,12}[.:](?=[\w-]*\d))?
+// The digit after it keeps code such as "token = config.accessToken" out.
 const SENSITIVE_PATTERNS = [
   // ===================
   // PROVIDER-SPECIFIC API KEYS
@@ -50,20 +52,24 @@ const SENSITIVE_PATTERNS = [
   // ===================
   // GENERIC API KEYS
   // ===================
-  { type: "API Key", regex: /(?:api[_-]?key|apikey)["']?\s*[:=]\s*["']?([a-zA-Z0-9_-]{20,})["']?/gi },
+  { type: "API Key", regex: /(?:api[_-]?key|apikey)["']?\s*[:=]\s*["']?(?:[\w-]{1,12}[.:](?=[\w-]*\d))?([a-zA-Z0-9_-]{20,})["']?/gi },
   
   // ===================
   // PASSWORDS
   // ===================
-  { type: "Password", regex: /(?:password\d*|passwd\d*|pwd\d*|pass\d*|pw\d*)["']?\s*[:=]\s*["']([^"']{4,})["']/gi },
-  { type: "Password", regex: /(?:password\d*|passwd\d*|pwd\d*|pass\d*|pw\d*)["']?\s*[:=]\s*(?!(?:true|false|null)\b|""|'')([^\s,;]{6,})/gi },
+  { type: "Password", regex: /(?:password\d*|passwd\d*|pwd\d*|(?<!by|com|sur|tres)pass\d*|pw\d*)["']?\s*[:=]\s*["']([^"']{4,})["']/gi },
+  { type: "Password", regex: /(?:password\d*|passwd\d*|pwd\d*|(?<!by|com|sur|tres)pass\d*|pw\d*)["']?\s*[:=]\s*(?!(?:true|false|null)\b|""|'')([^\s,;]{6,})/gi },
   
   // ===================
   // TOKENS
   // ===================
-  { type: "Token", regex: /(?:access[_-]?token|auth[_-]?token|bearer|token\d*)["']?\s*[:=]\s*["']?([a-zA-Z0-9_-]{8,})["']?/gi },
+  { type: "Token", regex: /(?:access[_-]?token|auth[_-]?token|bearer|token\d*)["']?\s*[:=]\s*["']?(?:[\w-]{1,12}[.:](?=[\w-]*\d))?([a-zA-Z0-9_-]{8,})["']?/gi },
   // An HTTP header value. The digit keeps prose such as "bearer authentication" out.
   { type: "Token", regex: /\bbearer\s+(?=[\w.~+/-]*\d)[\w.~+/-]{16,}=*/gi },
+  // The other schemes, only as a value (after a quote, ":" or "="). Base64 has a
+  // digit or changes case inside a word, which prose does not.
+  { type: "Token", regex: /["':=]\s*[Bb]asic\s+(?=[A-Za-z+/]*(?:\d|[a-z][A-Z]))[A-Za-z0-9+/]{12,}=*/g },
+  { type: "Token", regex: /["':=]\s*token\s+(?=[\w.~+/-]*\d)[\w.~+/-]{16,}=*/gi },
   { type: "GitHub Token", regex: /(?:ghp|gho|ghu|ghs|ghr)_[a-zA-Z0-9]{36,}/gi },
   { type: "Slack Token", regex: /xox[baprs]-[a-zA-Z0-9-]{10,}/gi },
   // The lookbehind starts a match only where a run of token characters begins,
@@ -75,13 +81,13 @@ const SENSITIVE_PATTERNS = [
   // ===================
   // SECRETS
   // ===================
-  { type: "Secret", regex: /(?:secret\d*|private[_-]?key|key\d*)["']?\s*[:=]\s*["']?([a-zA-Z0-9_/+=]{8,})["']?/gi },
+  { type: "Secret", regex: /(?:secret\d*|private[_-]?key|key\d*)["']?\s*[:=]\s*["']?(?:[\w-]{1,12}[.:](?=[\w-]*\d))?([a-zA-Z0-9_/+=]{8,})["']?/gi },
   { type: "Secret", regex: /(?:client[_-]?secret)["']?\s*[:=]\s*["']?([a-zA-Z0-9_-]{20,})["']?/gi },
   
   // ===================
   // CREDENTIALS
   // ===================
-  { type: "Credential", regex: /(?:credential\d*|cred\d*|auth\d*)["']?\s*[:=]\s*["']?([a-zA-Z0-9_-]{8,})["']?/gi },
+  { type: "Credential", regex: /(?:credential\d*|cred\d*|auth\d*)["']?\s*[:=]\s*["']?(?:[\w-]{1,12}[.:](?=[\w-]*\d))?([a-zA-Z0-9_-]{8,})["']?/gi },
   
   // ===================
   // AWS

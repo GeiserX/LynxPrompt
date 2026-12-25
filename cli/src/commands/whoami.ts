@@ -1,7 +1,7 @@
 import chalk from "chalk";
 import { createSpinner } from "../utils/spinner.js";
 import { api, ApiRequestError } from "../api.js";
-import { isAuthenticated, setUser } from "../config.js";
+import { getApiUrl, isAuthenticated, setUser } from "../config.js";
 
 interface WhoamiOptions {
   json?: boolean;
@@ -16,7 +16,8 @@ export async function whoamiCommand(options: WhoamiOptions = {}): Promise<void> 
   const spinner = createSpinner("Fetching user info...").start();
 
   try {
-    const { user } = await api.getUser();
+    const apiUrl = getApiUrl();
+    const { user } = await api.getUser(apiUrl);
     spinner.stop();
 
     // Update cached user info
@@ -24,7 +25,7 @@ export async function whoamiCommand(options: WhoamiOptions = {}): Promise<void> 
       id: user.id,
       email: user.email,
       name: user.name,
-    });
+    }, apiUrl);
 
     if (options.json) {
       console.log(JSON.stringify({ user }, null, 2));

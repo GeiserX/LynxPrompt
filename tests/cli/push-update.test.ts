@@ -109,7 +109,12 @@ async function trackAgents() {
   write("AGENTS.md", LOCAL);
   rows.bp_1 = row("AGENTS.md");
   await trackBlueprint(dir, { id: "bp_1", name: "Rules", file: "AGENTS.md", content: CLOUD, source: "private" });
+  approved.add(approval()); // linked by the user on this computer
 }
+/** How the yes for AGENTS.md is remembered. */
+const approval = () => `bp_1 ${fs.realpathSync(path.join(dir, "AGENTS.md"))}`;
+const terminal = (isTTY: boolean) => Object.defineProperty(process.stdin, "isTTY", { value: isTTY, configurable: true });
+const uploads = () => writes.filter((w) => w.url.includes("/blueprints"));
 
 describe("details of an existing blueprint", () => {
   it("sends the visibility, name, description and tags given as options", async () => {
@@ -183,6 +188,129 @@ describe("the link to a blueprint found on the server", () => {
     await syncCommand(undefined, {});
     expect(prompt).not.toHaveBeenCalled();
     expect(rows.bp_1.content).toContain("One more line.");
+  });
+});
+
+describe("a link that came with the repository", () => {
+  const push = (options: Record<string, unknown>, all: boolean) =>
+    pushCommand(all ? undefined : path.join(dir, "AGENTS.md"), { ...options, ...(all ? { all } : {}) }).catch(() => {
+      process.exitCode = 1; // process.exit
+    });
+  beforeEach(async () => {
+    await trackAgents();
+    approved.clear();
+  });
+
+  // In --all a prompt for the whole push and its name comes first
+  const answer = (all: boolean, ok: boolean) => {
+    if (all) prompt.mockResolvedValueOnce({ confirm: true }).mockResolvedValueOnce({ name: "Monorepo" });
+    prompt.mockResolvedValueOnce({ ok });
+  };
+
+  describe.each([["push", false], ["push --all", true]])("%s", (_, all) => {
+    it("asks before it replaces the blueprint, and remembers the yes", async () => {
+      answer(all, false);
+      await push({}, all);
+      expect(uploads()).toEqual([]);
+      expect(out.join("\n")).toContain('your blueprint "Name of AGENTS.md" (bp_1, PUBLIC)');
+      expect(approved.size).toBe(0);
+
+      answer(all, true);
+      await push({}, all);
+      expect(rows.bp_1.content).toBe(LOCAL.trim());
+      expect([...approved]).toEqual([approval()]);
+
+      write("AGENTS.md", `${LOCAL}\nMore.\n`);
+      terminal(false);
+      await push({ yes: true }, all);
+      expect(rows.bp_1.content).toContain("More.");
+    });
+
+    it("needs --yes without a terminal, and more than that for a public blueprint", async () => {
+      terminal(false);
+      if (!all) await push({}, all); // --all asks for its name first
+      await push({ yes: true }, all);
+      expect(uploads()).toEqual([]);
+      expect(process.exitCode).toBe(1);
+      expect(out.join("\n")).toContain("--yes does not cover a public blueprint");
+
+      await push({ yes: true, force: true }, all);
+      expect(uploads()).toHaveLength(1);
+    });
+
+    it("takes --yes for a private one, unless the push would publish it", async () => {
+      terminal(false);
+      rows.bp_1.visibility = "PRIVATE";
+      await push({ yes: true, visibility: "PUBLIC" }, all);
+      expect(uploads()).toEqual([]);
+      await push({ yes: true }, all);
+      expect(uploads()).toHaveLength(1);
+    });
+
+    it("does not remember a yes for an upload the server refused", async () => {
+      rows.bp_1.visibility = "PRIVATE";
+      refuse = 403;
+      await push({ yes: true }, all);
+      expect(uploads()).toHaveLength(1);
+      expect(approved.size).toBe(0);
+    });
+  });
+});
+
+describe("links in the project", () => {
+  let outside: string;
+  const link = (target: string, name = "AGENTS.md") => fs.symlinkSync(target, path.join(dir, name));
+  beforeEach(() => {
+    outside = fs.mkdtempSync(path.join(os.tmpdir(), "lp-push-outside-"));
+    fs.writeFileSync(path.join(outside, "notes.md"), "# Mine\n");
+  });
+  afterEach(() => fs.rmSync(outside, { recursive: true, force: true }));
+
+  it("are skipped with a warning by push --all and by the scan for AGENTS.md files", async () => {
+    link(path.join(outside, "notes.md"));
+    link("web/AGENTS.md", "CLAUDE.md");
+    write("web/AGENTS.md", LOCAL);
+    await pushCommand(undefined, { all: true, yes: true });
+    expect(uploads().map((w) => w.body.repository_path)).toEqual(["web/AGENTS.md"]);
+    expect(out.join("\n")).toContain("Skipped AGENTS.md: it is a link");
+    expect(out.join("\n")).toContain("Skipped CLAUDE.md: it is a link");
+
+    write("api/AGENTS.md", LOCAL);
+    prompt.mockResolvedValue({ ok: true });
+    await pushCommand(undefined, { yes: true }); // finds AGENTS.md, then offers the hierarchy
+    expect(uploads()).toHaveLength(3);
+    expect(Object.values(rows).map((r) => r.repository_path).sort()).toEqual(["api/AGENTS.md", "web/AGENTS.md"]);
+  });
+
+  it.each([
+    ["a file outside the project", () => path.join(outside, "notes.md")],
+    ["a file that holds no instructions", () => ".env"],
+    ["a file in .git", () => ".git/notes.md"],
+  ])("to %s are pushed only after a yes in a terminal", async (_, target) => {
+    write(".env", "A=b\n");
+    write(".git/notes.md", "x\n");
+    link(target());
+    terminal(false);
+    await expect(pushCommand(path.join(dir, "AGENTS.md"), { yes: true, force: true })).rejects.toThrow("exit 1");
+    expect(writes).toEqual([]);
+    expect(out.join("\n")).toContain(`AGENTS.md is a link to ${target().startsWith("/") ? fs.realpathSync(target()) : target()}`);
+
+    terminal(true);
+    prompt.mockResolvedValueOnce({ ok: false });
+    await expect(pushCommand(path.join(dir, "AGENTS.md"), { yes: true })).rejects.toThrow("exit 1");
+    expect(writes).toEqual([]);
+
+    prompt.mockResolvedValueOnce({ ok: true });
+    await pushCommand(path.join(dir, "AGENTS.md"), { yes: true });
+    expect(uploads()).toHaveLength(1);
+  });
+
+  it("to another instruction file of the project need no answer", async () => {
+    write("docs/rules.md", LOCAL);
+    link("docs/rules.md");
+    terminal(false);
+    await pushCommand(path.join(dir, "AGENTS.md"), { yes: true });
+    expect(uploads()).toHaveLength(1);
   });
 });
 

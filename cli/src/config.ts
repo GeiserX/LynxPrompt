@@ -138,23 +138,26 @@ for (const key of ["token", "tokenApiUrl", "user"] as const) {
   }
 }
 
-function currentLogin(): StoredLogin | undefined {
-  return getLogins()[normalizeUrl(getApiUrl())];
+function loginFor(apiUrl: string): StoredLogin | undefined {
+  return getLogins()[normalizeUrl(apiUrl)];
 }
 
-export function getToken(): string | undefined {
+// The saved URL can change while a command runs (another terminal). A caller
+// that uses the URL and the login together reads the URL once and passes it.
+
+export function getToken(apiUrl: string = getApiUrl()): string | undefined {
   // Environment variable takes precedence
   const envToken = process.env.LYNXPROMPT_TOKEN;
   if (envToken) {
     return envToken;
   }
   // Only the token issued by the current server is ever sent to it.
-  return currentLogin()?.token;
+  return loginFor(apiUrl)?.token;
 }
 
-export function setToken(token: string): void {
+export function setToken(token: string, apiUrl: string = getApiUrl()): void {
   const logins = getLogins();
-  logins[normalizeUrl(getApiUrl())] = { token };
+  logins[normalizeUrl(apiUrl)] = { token };
   setLogins(logins);
 }
 
@@ -202,11 +205,7 @@ export function approveFile(blueprintId: string, file: string): void {
 
 export function getApiUrl(): string {
   // Allow override via environment variable
-  const envUrl = process.env.LYNXPROMPT_API_URL;
-  if (envUrl) {
-    return envUrl;
-  }
-  return config.get("apiUrl");
+  return normalizeUrl(process.env.LYNXPROMPT_API_URL || config.get("apiUrl"));
 }
 
 export function setApiUrl(url: string): void {
@@ -220,12 +219,12 @@ export function resetApiUrl(): string {
 }
 
 export function getUser(): User | undefined {
-  return currentLogin()?.user;
+  return loginFor(getApiUrl())?.user;
 }
 
-/** Cache the account behind the current server's saved login. */
-export function setUser(user: User): void {
-  const url = normalizeUrl(getApiUrl());
+/** Cache the account behind a server's saved login. */
+export function setUser(user: User, apiUrl: string = getApiUrl()): void {
+  const url = normalizeUrl(apiUrl);
   const logins = getLogins();
   if (!logins[url]) {
     // No saved login here (LYNXPROMPT_TOKEN, say): nothing to attach it to.

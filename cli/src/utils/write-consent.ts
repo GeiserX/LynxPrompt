@@ -4,10 +4,13 @@
  * Also records the links the user made themselves, which sync does not ask about.
  */
 
+import fs from "fs";
+import path from "path";
 import chalk from "chalk";
 import prompts from "prompts";
-import { approveFile } from "../config.js";
-import { resolveInRoot, type PlannedFile } from "./blueprint-files.js";
+import { approveFile, isFileApproved } from "../config.js";
+import { isProtectedPath } from "../../../packages/shared/src/repository-path.js";
+import { matchConfigFile, resolveInRoot, type PlannedFile, type ProjectFile } from "./blueprint-files.js";
 import { toTrackedPath } from "./blueprint-tracker.js";
 import { commandReason } from "./command-reason.js";
 import { describeHiddenUnicode, findHiddenUnicode } from "./hidden-unicode.js";
@@ -45,6 +48,50 @@ export async function mayWriteCommands(files: PlannedFile[], allowCommands: bool
   }
   if (named.length === 0 || allowCommands) return true;
   return askYesNo(`Write ${named.join(" and ")}?`, "--allow-commands");
+}
+
+/**
+ * Whether push or sync may replace a blueprint with a file the project links to
+ * it. The link can come with the repository, so without an earlier yes on this
+ * computer the user is asked. --yes answers for a private or team blueprint; a
+ * public one needs an answer in a terminal, or `--force` (push). The caller
+ * records the yes with approveFile once the upload succeeded.
+ */
+export async function mayReplaceBlueprint(
+  target: ProjectFile,
+  blueprint: { id: string; name: string; visibility: string },
+  { yes, force, visibility }: { yes?: boolean; force?: boolean; visibility?: string } = {}
+): Promise<boolean> {
+  if (force || isFileApproved(blueprint.id, target.realPath)) return true;
+  // Public now, public after this push, or a visibility this version does not know
+  const isPublic = [blueprint.visibility, visibility ?? "PRIVATE"].some((v) => v !== "PRIVATE" && v !== "TEAM");
+  console.log(
+    chalk.yellow(
+      `⚠ ${target.file}: this project links it to your blueprint "${safeText(blueprint.name)}" (${safeText(blueprint.id)}, ${safeText(String(blueprint.visibility))}).`
+    )
+  );
+  if (yes && !isPublic) return true;
+  return askYesNo(
+    `Replace the ${isPublic ? "public " : ""}blueprint with ${target.file}, now and later?`,
+    isPublic ? `'lynxp push ${target.file} --force' (--yes does not cover a public blueprint)` : "--yes"
+  );
+}
+
+/**
+ * Whether `file`, named by the user, may be read for a push. A link that ends
+ * outside the project, in a protected folder or at a file that holds no
+ * instructions could send something else than its name says, so the user is told
+ * the real file and asked. Without a terminal the answer is no, also with --yes.
+ */
+export async function mayReadLink(cwd: string, file: string): Promise<boolean> {
+  const root = fs.realpathSync(cwd);
+  const real = fs.realpathSync(path.resolve(cwd, file));
+  if (real === path.join(root, path.relative(cwd, path.resolve(cwd, file)))) return true;
+  const inside = path.relative(root, real);
+  const outside = inside === ".." || inside.startsWith(`..${path.sep}`) || path.isAbsolute(inside);
+  if (!outside && !isProtectedPath(inside) && (/\.(md|mdc|markdown)$/i.test(inside) || matchConfigFile(inside))) return true;
+  console.log(chalk.yellow(`⚠ ${safeText(file)} is a link to ${safeText(outside ? real : inside)}.`));
+  return askYesNo("Push the content of that file?", "the real file's path");
 }
 
 /** Remember that the user linked this file to this blueprint on this computer. */

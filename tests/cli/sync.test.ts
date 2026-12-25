@@ -139,6 +139,25 @@ describe("lynxp sync", () => {
     expect(puts).toHaveLength(0);
   });
 
+  it("leaves another hard link of a file it pulls or updates as it was", async () => {
+    await trackAt(BASE);
+    fs.linkSync(file(), path.join(dir, "elsewhere"));
+    fs.linkSync(path.join(dir, ".lynxprompt/blueprints.yml"), path.join(dir, "list"));
+    const list = read(path.join(dir, "list"));
+    server.bp_1.content = "# Rules\n\nNew.";
+    await syncCommand(undefined, {});
+    expect(read(file())).toBe("# Rules\n\nNew.\n");
+    expect(read(path.join(dir, "elsewhere"))).toBe(BASE);
+    expect(read(path.join(dir, "list"))).toBe(list);
+
+    fs.rmSync(file());
+    fs.linkSync(path.join(dir, "elsewhere"), file());
+    server.bp_1.repository_path = "AGENTS.md";
+    await pullCommand("bp_1", { output: dir, yes: true });
+    expect(read(file())).toBe("# Rules\n\nNew.\n");
+    expect(read(path.join(dir, "elsewhere"))).toBe(BASE);
+  });
+
   it("pushes local edits against the stored base when the cloud did not move", async () => {
     await trackAt(BASE);
     fs.writeFileSync(file(), "# Rules\n\nUse tabs. Always.\n");
@@ -574,7 +593,45 @@ describe("entries that came with the repository", () => {
   it("pushes without asking with --yes", async () => {
     await editedEntry();
     await syncCommand(undefined, { yes: true });
+    expect(puts).toHaveLength(0); // Public: --yes is not enough
+    expect(process.exitCode).toBe(1);
+    expect(out.join("\n")).toContain("lynxp push AGENTS.md --force");
+
+    server.bp_1.visibility = "PRIVATE";
+    await syncCommand(undefined, { yes: true });
     expect(server.bp_1.content).toContain("Text from the project.");
+  });
+
+  it("remembers a yes only once the file is written or uploaded", async () => {
+    await commit(".mcp.json", "{}\n");
+    server.bp_1 = { content: '{"mcpServers":{"a":{"command":"x"}}}', visibility: "PRIVATE", own: false };
+    await syncCommand(undefined, { yes: true }); // Refused: it needs --allow-commands
+    expect(read(path.join(dir, ".mcp.json"))).toBe("{}\n");
+    expect(approved.size).toBe(0);
+    await syncCommand(undefined, { yes: true, allowCommands: true });
+    expect(approved.size).toBe(1);
+
+    approved.clear();
+    fs.rmSync(path.join(dir, ".lynxprompt"), { recursive: true });
+    server.bp_1 = { content: BASE.trim(), visibility: "PRIVATE" };
+    await editedEntry();
+    server.bp_1.visibility = "PRIVATE";
+    const answering = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url, init) =>
+      init?.method === "PUT" ? respond(403, { error: "Refused" }) : answering(url, init)
+    );
+    await syncCommand(undefined, { yes: true });
+    expect(approved.size).toBe(0);
+  });
+
+  it("asks before it uploads a file AGENTS.md only links to, when that holds no instructions", async () => {
+    await editedEntry();
+    server.bp_1.visibility = "PRIVATE";
+    fs.renameSync(file(), path.join(dir, ".env"));
+    fs.symlinkSync(".env", file());
+    await syncCommand(undefined, { yes: true });
+    expect(puts).toHaveLength(0);
+    expect(out.join("\n")).toContain("AGENTS.md is a link to .env");
   });
 
   it("does not take an update from the user's own blueprint as a yes to push", async () => {

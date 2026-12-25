@@ -3,14 +3,15 @@ import prompts from "prompts";
 import { createSpinner } from "../utils/spinner.js";
 import * as readline from "readline";
 import * as os from "os";
-import { writeFile, mkdir, access, readFile } from "fs/promises";
+import { mkdir, access, readFile } from "fs/promises";
 import { join, dirname, relative } from "path";
 import { detectProject, detectFromRemoteUrl, isGitUrl } from "../utils/detect.js";
 import { generateConfig, GenerateOptions, mergeAiderConfig, parseVariablesString, PLATFORM_FILES } from "../utils/generator.js";
 import { PLATFORMS, AGENTS_MD_POINTER, resolvePlatformId } from "../../../packages/shared/src/platforms.js";
 import { trackBlueprint } from "../utils/blueprint-tracker.js";
 import { approveLink } from "../utils/write-consent.js";
-import { rulesWritePath } from "../utils/blueprint-files.js";
+import { replaceFile } from "../utils/replace-file.js";
+import { resolveInRoot, rulesWritePath } from "../utils/blueprint-files.js";
 import { saveSyncedBlueprint } from "../utils/cloud-sync.js";
 import { buildPromptOverrides } from "../utils/prompt-overrides.js";
 import { isAuthenticated, getUser, getApiUrl } from "../config.js";
@@ -41,7 +42,6 @@ interface WizardDraft {
 
 async function saveDraftLocally(name: string, config: Record<string, unknown>, stepReached?: number): Promise<void> {
   const draftsPath = join(process.cwd(), DRAFTS_DIR);
-  await mkdir(draftsPath, { recursive: true });
   
   const draft: WizardDraft = {
     name,
@@ -53,7 +53,11 @@ async function saveDraftLocally(name: string, config: Record<string, unknown>, s
   };
   
   const filename = `${name.replace(/[^a-zA-Z0-9-_]/g, "_")}.json`;
-  await writeFile(join(draftsPath, filename), JSON.stringify(draft, null, 2), "utf-8");
+  if (!resolveInRoot(process.cwd(), `${DRAFTS_DIR}/${filename}`)) {
+    throw new Error(`${DRAFTS_DIR}/${filename} links to a file outside the project`);
+  }
+  await mkdir(draftsPath, { recursive: true });
+  await replaceFile(join(draftsPath, filename), JSON.stringify(draft, null, 2));
 }
 
 async function loadDraftLocally(name: string): Promise<WizardDraft | null> {
@@ -1331,6 +1335,11 @@ async function runWizardWithDraftProtection(options: WizardOptions): Promise<voi
       const filename = rulesWritePath(outputDir, generatedName);
       let content = generatedContent;
       const outputPath = join(outputDir, filename);
+      if (!resolveInRoot(outputDir, filename)) {
+        console.log(chalk.yellow(`     ⏭️  Skipped: ${filename} links to a file outside the project`));
+        process.exitCode = 1;
+        continue;
+      }
       
       // Check if file exists
       let exists = false;
@@ -1382,7 +1391,7 @@ async function runWizardWithDraftProtection(options: WizardOptions): Promise<voi
         await mkdir(dir, { recursive: true });
       }
 
-      await writeFile(outputPath, content, "utf-8");
+      await replaceFile(outputPath, content);
       const note = content === AGENTS_MD_POINTER
         ? chalk.gray(" (imports AGENTS.md; --no-pointers for a full copy)")
         : merged ? chalk.gray(" (added AGENTS.md to read:)") : "";

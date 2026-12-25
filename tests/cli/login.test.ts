@@ -3,8 +3,28 @@ import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vite
 
 // `lynxp login` opens the sign-in page the server names: only a page of the
 // server the CLI is set to, and never through a shell.
-const state = vi.hoisted(() => ({ apiUrl: "https://lynxprompt.com", authUrl: "", opened: [] as string[], openFails: false }));
-const run = vi.hoisted(() => ({ exec: vi.fn(), execFile: vi.fn() }));
+const state = vi.hoisted(() => ({ apiUrl: "https://lynxprompt.com", authUrl: "", started: [] as string[][], fails: "" }));
+const run = vi.hoisted(() => {
+  const never = () => {
+    throw new Error("starts a shell");
+  };
+  return {
+    exec: never,
+    execFile: never,
+    spawn: (command: string, args: string[], options: { shell?: unknown }) => {
+      if (options.shell) never();
+      state.started.push([command, ...args]);
+      const child = {
+        on: (event: string, listener: (code: number) => void) => {
+          if (event === (state.fails || "exit")) listener(state.fails ? 1 : 0);
+          return child;
+        },
+        unref: () => {},
+      };
+      return child;
+    },
+  };
+});
 
 vi.mock("../../cli/src/config.js", () => ({
   isAuthenticated: () => false,
@@ -25,13 +45,8 @@ vi.mock("ora", () => ({
     return s;
   },
 }));
-const open = vi.hoisted(() => async (url: string) => {
-  if (state.openFails) throw new Error("no opener");
-  state.opened.push(url);
-});
-vi.mock("open", () => ({ default: open }));
-vi.mock("../../cli/node_modules/open/index.js", () => ({ default: open }));
 vi.mock("child_process", () => ({ ...run, default: run }));
+vi.mock("node:child_process", () => ({ ...run, default: run }));
 
 const LOGIN = "../../cli/src/commands/login";
 let loginCommand: () => Promise<void>;
@@ -39,12 +54,14 @@ beforeAll(async () => {
   ({ loginCommand } = await import(/* @vite-ignore */ LOGIN));
 });
 
+const platform = process.platform;
+const on = (name: string) => Object.defineProperty(process, "platform", { value: name, configurable: true });
+
 let printed: string[];
 beforeEach(() => {
-  Object.assign(state, { apiUrl: "https://lynxprompt.com", opened: [], openFails: false });
+  Object.assign(state, { apiUrl: "https://lynxprompt.com", started: [], fails: "" });
   printed = [];
-  run.exec.mockReset().mockImplementation((_c: string, cb: (e: null, out: string) => void) => cb(null, ""));
-  run.execFile.mockReset().mockImplementation((_c: string, _a: string[], cb: (e: null) => void) => cb(null));
+  on("darwin");
   vi.stubGlobal("setTimeout", (f: () => void) => void queueMicrotask(f));
   vi.spyOn(console, "log").mockImplementation((...a: unknown[]) => void printed.push(a.join(" ")));
   vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => void printed.push(a.join(" ")));
@@ -55,6 +72,8 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  on(platform);
 });
 
 describe("lynxp login", () => {
@@ -66,31 +85,63 @@ describe("lynxp login", () => {
   ])("set to %s, opens %s", async (apiUrl, authUrl) => {
     Object.assign(state, { apiUrl, authUrl });
     await loginCommand();
-    expect(state.opened).toEqual([authUrl]);
+    expect(state.started).toEqual([["open", authUrl]]);
   });
 
   it.each([
     "https://other.example.org/auth/signin",
     "http://lynxprompt.com/auth/signin",
     "https://lynxprompt.com@other.example.org/",
+    "https://user:pass@lynxprompt.com/auth/signin",
+    "https://user@lynxprompt.com/auth/signin",
     "file:///Applications/Some.app",
     "vscode://extension/x",
     "not a url",
   ])("does not open %s", async (authUrl) => {
     state.authUrl = authUrl;
     await expect(loginCommand()).rejects.toThrow("exit 1");
-    expect(state.opened).toEqual([]);
-    expect(run.exec).not.toHaveBeenCalled();
-    expect(run.execFile).not.toHaveBeenCalled();
-    expect(printed.join("\n")).toContain("lynxp config set-url");
+    expect(state.started).toEqual([]);
+    expect(printed.join("\n")).toMatch(/lynxp config set-url|holds a user name/);
   });
 
-  it("starts the system opener without a shell when the package cannot", async () => {
-    state.openFails = true;
-    state.authUrl = 'https://lynxprompt.com/auth/signin?cli_session=$(id)"`x`';
+  it.each([
+    ["darwin", "open"],
+    ["linux", "xdg-open"],
+    ["win32", "D:\\Windows\\System32\\rundll32.exe"],
+  ])("on %s starts %s with the address as one argument", async (name, command) => {
+    on(name);
+    vi.stubEnv("SystemRoot", "D:\\Windows");
+    vi.stubEnv("WSL_DISTRO_NAME", "");
+    state.authUrl = "https://lynxprompt.com/auth/signin?cli_session=s1&next=%2Fdocs";
     await loginCommand();
-    expect(run.exec).not.toHaveBeenCalled();
-    expect(run.execFile).toHaveBeenCalledTimes(1);
-    expect(run.execFile.mock.calls[0][1]).toContain(new URL(state.authUrl).href);
+    const [started] = state.started;
+    expect([started[0], started.at(-1), state.started.length]).toEqual([command, state.authUrl, 1]);
+  });
+
+  it("encodes characters that are more than text to a shell or a terminal", async () => {
+    state.authUrl = "https://lynxprompt.com/auth/sign'in;(x)?a=$(id)&b=`x`&c=\"q\"&d='s';e f\tg\u001b[1m|h\\i#$(j)`k`";
+    await loginCommand();
+    const url = state.started[0][1];
+    expect(url).toMatch(/^https:\/\/lynxprompt\.com\/[\w\-.~:/?#[\]@!&*+,=%]+$/);
+    // The same page: decoded, only the tab the URL standard drops is missing
+    expect(decodeURIComponent(url)).toBe(state.authUrl.replace("\t", ""));
+    expect(printed.join("\n")).toContain(url);
+  });
+
+  it("prints the address on WSL without starting anything", async () => {
+    on("linux");
+    vi.stubEnv("WSL_DISTRO_NAME", "Ubuntu");
+    state.authUrl = "https://lynxprompt.com/auth/signin?cli_session=s1";
+    await loginCommand();
+    expect(state.started).toEqual([]);
+    expect(printed.join("\n")).toContain(state.authUrl);
+    expect(printed.join("\n")).toContain("open the URL above manually");
+  });
+
+  it.each(["error", "exit"])("asks to open the address by hand when the opener ends with %s", async (event) => {
+    state.fails = event;
+    state.authUrl = "https://lynxprompt.com/auth/signin?cli_session=s1";
+    await loginCommand();
+    expect(printed.join("\n")).toContain("open the URL above manually");
   });
 });

@@ -11,11 +11,12 @@
  * Storage: .lynxprompt/blueprints.yml
  */
 
-import { readFile, writeFile, mkdir, access } from "fs/promises";
+import { readFile, mkdir, access } from "fs/promises";
 import { join, dirname, isAbsolute, relative, sep } from "path";
 import { createHash } from "crypto";
 import * as yaml from "yaml";
 import { blueprintContentOf, isInsideRoot, resolveInRoot } from "./blueprint-files.js";
+import { replaceFile } from "./replace-file.js";
 
 // Blueprint source types
 export type BlueprintSource = "marketplace" | "team" | "private" | "local";
@@ -128,7 +129,7 @@ export async function saveBlueprints(cwd: string, config: BlueprintsConfig): Pro
     singleQuote: false,
   });
   
-  await writeFile(filePath, content, "utf-8");
+  await replaceFile(filePath, content);
 }
 
 /**

@@ -17,11 +17,13 @@
  * .lynxprompt/blueprints.yml comes with the repository, so an entry there is not
  * the user's consent. Unless the user made the link on this computer (pull, push,
  * link, wizard), sync asks once before it pushes the file to the blueprint, and
- * before a blueprint they do not own replaces the file.
+ * before a blueprint they do not own replaces the file. The yes is remembered
+ * once the write or the upload succeeded. --yes does not cover a push to a public
+ * blueprint.
  */
 
 import chalk from "chalk";
-import { readFile, writeFile, mkdir } from "fs/promises";
+import { readFile, mkdir } from "fs/promises";
 import { existsSync } from "fs";
 import { dirname } from "path";
 import { api, ApiRequestError } from "../api.js";
@@ -38,8 +40,9 @@ import {
 } from "../utils/blueprint-tracker.js";
 import { fillBlueprintVariables } from "../utils/variables.js";
 import { blueprintContentOf, fileTextFor, otherSkillFiles, resolveInRoot, planAssetCopies, withFinalNewline, writeAssetCopies, writePlanned } from "../utils/blueprint-files.js";
-import { askYesNo, mayWriteCommands, warnHiddenUnicode } from "../utils/write-consent.js";
+import { askYesNo, mayReadLink, mayReplaceBlueprint, mayWriteCommands, warnHiddenUnicode } from "../utils/write-consent.js";
 import { safeText } from "../utils/terminal.js";
+import { replaceFile } from "../utils/replace-file.js";
 
 interface SyncOptions {
   dryRun?: boolean;
@@ -186,13 +189,13 @@ async function syncOne(cwd: string, tracked: TrackedBlueprint, options: SyncOpti
     }
     if (!dry) {
       warnHiddenUnicode(file, rendered);
-      if (!isFileApproved(tracked.id, target.realPath) && !(await isOwn(tracked.id))) {
+      const ask = !isFileApproved(tracked.id, target.realPath) && !(await isOwn(tracked.id));
+      if (ask) {
         console.log(chalk.yellow(`⚠ ${file}: linked to "${safeText(name)}" (${safeText(tracked.id)}), a blueprint you do not own.`));
         if (!options.yes && !(await askYesNo(`Replace ${file} with it, now and on later syncs?`, "--yes"))) {
           console.log(chalk.yellow(`● ${file}: kept as it is`));
           return process.stdin.isTTY ? "kept" : "error";
         }
-        approveFile(tracked.id, target.realPath);
       }
       const text = withFinalNewline(fileText);
       const copies = await planAssetCopies(cwd, file, fileText, { onlyExisting: true });
@@ -200,9 +203,10 @@ async function syncOne(cwd: string, tracked: TrackedBlueprint, options: SyncOpti
         console.log(chalk.yellow(`● ${file}: kept as it is`));
         return process.stdin.isTTY ? "kept" : "error";
       }
-      await writeFile(filePath, text, "utf-8");
+      await replaceFile(filePath, text);
       await record(cwd, tracked, remote, wanted);
       await writePlanned(copies.files);
+      if (ask) approveFile(tracked.id, target.realPath);
     }
     console.log(chalk.cyan(`↓ ${file}: ${dry ? "would update from the cloud" : "updated from the cloud"}`));
     return "pulled";
@@ -225,16 +229,16 @@ async function syncOne(cwd: string, tracked: TrackedBlueprint, options: SyncOpti
       console.log(chalk.cyan(`↑ ${file}: would push local changes`));
       return "pushed";
     }
-    if (!isFileApproved(tracked.id, target.realPath)) {
-      console.log(chalk.yellow(`⚠ ${file}: this project links it to your blueprint "${safeText(name)}" (${safeText(tracked.id)}, ${safeText(visibility)}).`));
-      if (!options.yes && !(await askYesNo(`Replace the blueprint with ${file}, now and on later syncs?`, "--yes"))) {
-        console.log(chalk.yellow(`● ${file}: local changes kept, not pushed`));
-        return process.stdin.isTTY ? "kept" : "error";
-      }
-      approveFile(tracked.id, target.realPath);
+    if (
+      !isFileApproved(tracked.id, target.realPath) &&
+      !((await mayReadLink(cwd, file)) && (await mayReplaceBlueprint(target, { id: tracked.id, name, visibility }, { yes: options.yes })))
+    ) {
+      console.log(chalk.yellow(`● ${file}: local changes kept, not pushed`));
+      return process.stdin.isTTY ? "kept" : "error";
     }
     try {
       await api.updateBlueprint(tracked.id, { content: local, expected_checksum: tracked.checksum });
+      approveFile(tracked.id, target.realPath);
       await updateChecksum(cwd, file, local);
       await writeAssetCopies(cwd, file, local, { onlyExisting: true });
       console.log(chalk.cyan(`↑ ${file}: pushed local changes`));
@@ -259,7 +263,7 @@ async function syncOne(cwd: string, tracked: TrackedBlueprint, options: SyncOpti
   // merge is checked against the version the user actually merged.
   if (!dry) {
     await mkdir(dirname(remoteFile), { recursive: true });
-    await writeFile(remoteFile, withFinalNewline(rendered), "utf-8");
+    await replaceFile(remoteFile, withFinalNewline(rendered));
     await record(cwd, tracked, remote, wanted);
   }
   console.log(chalk.red(`✗ ${file}: changed both locally and in the cloud`));

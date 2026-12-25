@@ -256,10 +256,9 @@ describe("CLI config", () => {
       apiUrl: previousHostedUrl,
       tokens: { [previousHostedUrl]: { token: "lp_hosted" } },
     };
-    const override = `${previousHostedUrl}/`;
-    process.env.LYNXPROMPT_API_URL = override;
+    process.env.LYNXPROMPT_API_URL = `${previousHostedUrl}/`;
     const config = await loadConfig();
-    expect(config.getApiUrl()).toBe(override);
+    expect(config.getApiUrl()).toBe(previousHostedUrl);
     expect(config.getToken()).toBe("lp_hosted");
     expect(state.store).toEqual({
       apiUrl: "https://lynxprompt.com",
@@ -310,6 +309,9 @@ describe("CLI config", () => {
 
     process.env.LYNXPROMPT_API_URL = "https://lynxprompt.com";
     expect(config.getApiUrl()).toBe("https://lynxprompt.com");
+    // Requests put "/api/..." after it
+    process.env.LYNXPROMPT_API_URL = "http://localhost:3000//";
+    expect(config.getApiUrl()).toBe("http://localhost:3000");
     expect(state.store.apiUrl).toBe("https://prompts.example.org");
   });
 

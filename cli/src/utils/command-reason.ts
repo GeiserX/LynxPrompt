@@ -51,7 +51,7 @@ export function commandReason(path: string, content: string): string | null {
   const reason = frontmatterReason(content, fields);
   if (reason) return reason;
   // Claude Code and OpenCode run !`...`, Qwen Code !{...}; OpenCode also reads command/ and skill/
-  if (/(^|\/)(commands?|skills?)\//.test(p) && /!`|!\{|^[ \t]*```+!/m.test(content)) {
+  if (/(^|\/)(commands?|skills?)\//.test(p) && /!`|!\{|```!|~~~!/.test(content)) {
     return "it runs shell commands (!`...`)";
   }
   return null;

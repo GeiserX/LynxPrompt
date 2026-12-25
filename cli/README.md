@@ -200,7 +200,8 @@ you last pulled or pushed:
 `.lynxprompt/blueprints.yml` comes with the repository, so sync asks once per file before it
 pushes the file to your blueprint, and before a blueprint you do not own replaces the file. It
 does not ask about a link you made on this computer with `pull`, `push`, `link` or the wizard.
-Without a terminal, pass `--yes`. Updates to a file that can run
+Without a terminal, pass `--yes`. It does not cover a push to a public blueprint: use
+`lynxp push <file> --force` for that. Updates to a file that can run
 commands need a yes or `--allow-commands`, as in `lynxp pull`.
 
 Sync exits with code 1 when a file has a conflict or could not be synced.
@@ -233,6 +234,13 @@ lynxp push AGENTS.md --visibility PRIVATE
 For a blueprint that already exists, push changes only the details you give as options. With
 `--all`, they apply to every file, except `--name`, which names the hierarchy. If you cancel a
 question, nothing is sent.
+
+Push asks before it replaces a blueprint through a link that came with the project and that you
+have not used on this computer. Without a terminal, `--yes` answers for a private or team
+blueprint. A public one needs `--force`, which also skips the check for newer changes in the cloud.
+
+`lynxp push --all` skips links and names them. `lynxp push <file>` asks before it reads a link that
+leads outside the project or to a file that holds no instructions; without a terminal it refuses.
 
 ### Agent Skills, subagents and MCP servers
 
@@ -378,7 +386,7 @@ lynxp link --list
 | Variable | Description |
 |----------|-------------|
 | `LYNXPROMPT_TOKEN` | API token for CI/CD (skips browser auth) |
-| `LYNXPROMPT_API_URL` | Custom API URL (for development) |
+| `LYNXPROMPT_API_URL` | Custom API URL (for development or a self-hosted server) |
 
 ## CI/CD Integration
 

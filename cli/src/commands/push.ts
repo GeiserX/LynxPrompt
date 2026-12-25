@@ -5,7 +5,7 @@ import fs from "fs";
 import path from "path";
 import prompts from "prompts";
 import { api, ApiRequestError, type Blueprint } from "../api.js";
-import { isAuthenticated, getApiUrl } from "../config.js";
+import { isAuthenticated, isFileApproved, getApiUrl } from "../config.js";
 import {
   findBlueprintByFile,
   trackBlueprint,
@@ -16,10 +16,10 @@ import {
   type TrackedBlueprint,
 } from "../utils/blueprint-tracker.js";
 import { chooseRepositoryRoot, repositoryRootKeys } from "../utils/repo-identity.js";
-import { approveLink } from "../utils/write-consent.js";
+import { approveLink, mayReadLink, mayReplaceBlueprint } from "../utils/write-consent.js";
 import { safeText } from "../utils/terminal.js";
 import { withSensitiveDataAck, type SensitiveMatchInfo } from "../utils/sensitive-ack.js";
-import { blueprintContentOf, matchConfigFile, isAssetCopyOf, keepOneCopy, otherSkillFiles, writeAssetCopies } from "../utils/blueprint-files.js";
+import { blueprintContentOf, matchConfigFile, isAssetCopyOf, keepOneCopy, otherSkillFiles, resolveInRoot, writeAssetCopies } from "../utils/blueprint-files.js";
 import { inferCommandType, isAgentsMdPointer, ruleFileLocations } from "../../../packages/shared/src/platforms.js";
 
 interface PushOptions {
@@ -117,6 +117,22 @@ function mayPushSkill(cwd: string, file: string, options: PushOptions): boolean 
   return options.onlySkillMd === true;
 }
 
+/** Whether the blueprint the project's own list names for a file may be replaced (see mayReplaceBlueprint). */
+async function mayPushTracked(cwd: string, tracked: TrackedBlueprint, options: PushOptions): Promise<boolean> {
+  const target = resolveInRoot(cwd, tracked.file);
+  if (!target) return false;
+  if (options.force || isFileApproved(tracked.id, target.realPath)) return true;
+  const { blueprint } = await api.getBlueprint(tracked.id);
+  return mayReplaceBlueprint(target, { ...blueprint, id: tracked.id }, options);
+}
+
+/** A scan takes files of the project only: a link can name any file on the computer. */
+function skipLink(entry: fs.Dirent, relativePath: string): boolean {
+  if (!entry.isSymbolicLink()) return false;
+  console.log(chalk.yellow(`⚠ Skipped ${safeText(relativePath)}: it is a link. Push the file it names instead.`));
+  return true;
+}
+
 function pushCancelled(): void {
   console.log(chalk.yellow("Push cancelled."));
 }
@@ -138,6 +154,7 @@ function scanForAgentFiles(cwd: string, maxDepth: number = 5): DiscoveredFile[] 
           scan(fullPath, depth + 1);
         } else if (entry.name === "AGENTS.md") {
           const relativePath = toPosix(path.relative(cwd, fullPath));
+          if (skipLink(entry, relativePath)) continue;
           results.push({
             path: relativePath,
             absolutePath: fullPath,
@@ -182,6 +199,7 @@ function scanForAllConfigFiles(cwd: string, maxDepth: number = 5): DiscoveredFil
           const relativePath = toPosix(path.relative(cwd, fullPath));
           const configMatch = matchConfigFile(relativePath);
           if (configMatch) {
+            if (skipLink(entry, relativePath)) continue;
             // Skip files that are too large or empty
             try {
               const stat = fs.statSync(fullPath);
@@ -410,6 +428,11 @@ export async function pushCommand(
     process.exit(1);
   }
 
+  if (!(await mayReadLink(cwd, file))) {
+    console.log(chalk.yellow(`⚠ Not pushed: ${safeText(file)}`));
+    process.exit(1);
+  }
+
   // Of a settings file (.gemini/settings.json, .codex/config.toml...) only the MCP servers
   let part: string | null;
   try {
@@ -439,6 +462,16 @@ export async function pushCommand(
     const refusal = refusePush(cwd, linked, options);
     if (refusal) {
       console.log(chalk.yellow(`⚠ Not pushed: ${refusal}`));
+      process.exit(1);
+    }
+    let allowed = false;
+    try {
+      allowed = await mayPushTracked(cwd, linked, options);
+    } catch (error) {
+      handleError(error);
+    }
+    if (!allowed) {
+      console.log(chalk.yellow(`⚠ Not pushed: ${file}`));
       process.exit(1);
     }
     // Update existing blueprint
@@ -868,6 +901,13 @@ async function pushHierarchy(
           spinner.warn(`${file.path} → skipped: ${refusal}`);
           continue;
         }
+        spinner.stop(); // It can ask
+        if (!(await mayPushTracked(cwd, tracked, options))) {
+          spinner.warn(`${file.path} → skipped: ${tracked.id} was not replaced`);
+          process.exitCode = 1;
+          continue;
+        }
+        spinner.start();
         const updateData: Parameters<typeof api.updateBlueprint>[1] = { content, ...givenDetails(options) };
         if (tracked.checksum && !options.force) {
           updateData.expected_checksum = tracked.checksum;

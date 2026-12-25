@@ -13,7 +13,11 @@ From 3.0.0 the web app and the CLI share one version and one release: the `vX.Y.
 
 Remove `ENABLE_AI`, `AI_MODEL` and `ANTHROPIC_API_KEY` from your environment and `app.enableAi`, `ai.anthropicApiKey` and `ai.model` from your Helm values. Revoke the Anthropic key if nothing else uses it. Existing blueprints need no migration. Upgrade the CLI alongside the server because older clients still offer the `ai:` shortcut and receive a 404 when they use it.
 
-Scripts that run `lynxp pull` or `lynxp sync` without a terminal need `--allow-commands` for files that can run commands (MCP configs, tool settings, and skills, commands or subagents that run shell commands or set hooks, MCP servers or permissions such as `allowed-tools`), also with `--yes`. API clients that send a `repository_path` outside the rules now get a 400 instead of a blueprint without a path. `lynxp sync` also needs `--yes` there to push, or to take updates from a blueprint the account does not own, unless the link was made on that computer. `lynxp wizard -y` needs `--force` to replace a file, and exits with code 1 when it keeps one. `lynxp push` needs `--only-skill-md` for a skill that has other files. `lynxp login` needs the CLI's server URL to match the address the server signs users in at; if it does not, the CLI prints the `lynxp config set-url` command to run.
+Scripts that run `lynxp pull` or `lynxp sync` without a terminal need `--allow-commands` for files that can run commands (MCP configs, tool settings, and skills, commands or subagents that run shell commands or set hooks, MCP servers or permissions such as `allowed-tools`), also with `--yes`. API clients that send a `repository_path` outside the rules now get a 400 instead of a blueprint without a path. `lynxp sync` also needs `--yes` there to push, or to take updates from a blueprint the account does not own, unless the link was made on that computer. `lynxp wizard -y` needs `--force` to replace a file, and exits with code 1 when it keeps one. `lynxp push` needs `--only-skill-md` for a skill that has other files.
+
+`lynxp push` and `lynxp sync` treat a link in `.lynxprompt/blueprints.yml` as unconfirmed until you use it on that computer. A CI runner is a new computer each time: pass `--yes` for a private or team blueprint, and `lynxp push --force` for a public one. `--force` also skips the check for newer changes in the cloud. `lynxp push` without a terminal refuses a file that links outside the project, also with `--yes`.
+
+`lynxp login` needs the CLI's server URL to match the address the server signs users in at; if it does not, the CLI prints the `lynxp config set-url` command to run.
 
 ### Removed
 - The built-in AI editor in the blueprint editor and wizard, the CLI wizard’s `ai:` shortcut, `POST /api/ai/edit-blueprint`, the public `enableAI` flag and `@anthropic-ai/sdk`. LynxPrompt no longer sends blueprint content to Anthropic. The privacy policy and DPA reflect this change. You can still generate configuration files for Claude Code and all other supported platforms.
@@ -22,11 +26,13 @@ Scripts that run `lynxp pull` or `lynxp sync` without a terminal need `--allow-c
 - In `lynxp wizard`, “Write custom content” now accepts multiple lines for new files, just as it does for existing files. Type `EOF` on a line by itself to finish.
 - `lynxp pull` names each file that can run commands and asks before it writes it, and warns about hidden Unicode characters. It asks once per blueprint, before the first write, and the question covers the copies for other tools. `--allow-commands` answers yes.
 - Creating or editing a blueprint with a repository path the rules refuse answers 400 and names the rule, instead of saving it without a path. A path stored earlier does not block other edits.
-- `lynxp sync` asks once per file before it pushes the file, and before a blueprint you do not own replaces it, unless you made the link on this computer with `pull`, `push`, `link` or the wizard. `--yes` answers yes, and `--allow-commands` covers files that can run commands.
-
+- `lynxp sync` asks once per file before it pushes the file, and before a blueprint you do not own replaces it, unless you made the link on this computer with `pull`, `push`, `link` or the wizard. `--yes` answers yes, except for a push to a public blueprint, and `--allow-commands` covers files that can run commands. The answer is remembered once the write or the upload succeeded.
+- `lynxp push` and `lynxp push --all` ask the same question before they replace a blueprint through a link you did not make on this computer. For a public blueprint, `--yes` is not enough: answer in a terminal or pass `--force`.
+- `lynxp push --all` skips links and names them. `lynxp push <file>` names the real file and asks when a link leads outside the project or to a file that holds no instructions.
+- `lynxp login` no longer uses the `open` package. It starts the system's own opener, and on WSL it prints the address for you to open.
 - `lynxp wizard -y` keeps a file that already exists. The new `--force` replaces it.
 - `lynxp push` stops when a skill has files besides its `SKILL.md`, because a blueprint cannot hold them, and names them. The new `--only-skill-md` pushes the `SKILL.md` without them. `lynxp push --all` leaves such a skill out and exits with code 1. `lynxp sync` still pushes the `SKILL.md` of a tracked skill and names what it did not send.
-- The check for possible secrets also reads quoted names, as in JSON MCP configs, and `Bearer` values. A blueprint that passed before can now need `--allow-sensitive`.
+- The check for possible secrets also reads quoted names, as in JSON MCP configs, `Bearer`, `Basic` and `Token` values, and keys with a short prefix such as `v1.`. It no longer reports names such as `bypass`. A blueprint that passed before can now need `--allow-sensitive`.
 
 ### Fixed
 - `lynxp push` applies `--visibility`, `--name`, `--description` and `--tags` to a blueprint that already exists, and prints its visibility. With `--all`, the options also apply to every file, and `--name` still names only the hierarchy.
@@ -36,7 +42,10 @@ Scripts that run `lynxp pull` or `lynxp sync` without a terminal need `--allow-c
 - Repository paths follow one set of rules in the web app, the API and the CLI (`packages/shared/src/repository-path.ts`): relative, `/` separators, inside the repository, and never in a `.git` folder or `.github/workflows`. `lynxp pull` and `lynxp sync` also check where symlinks lead, for `<file>.remote` and `.lynxprompt/blueprints.yml` too.
 - `.lynxprompt/blueprints.yml` keeps the entries the CLI does not use, with their variables and checksums, when the CLI saves the file.
 - `lynxp pull --yes` no longer replaces a skill with its shorter copy when `.agents/skills` and `.claude/skills` link to the same folder.
-- `lynxp login` opens only a sign-in page on the server the CLI is set to, and starts the system's browser opener without a shell.
+- `lynxp login` opens only a sign-in page on the server the CLI is set to, and starts the system's browser opener without a shell. The whole login stays with that server, also when the saved server changes meanwhile.
+- The CLI replaces a file instead of writing into it, so another hard link of the file keeps its content and an interrupted write leaves the old file whole.
+- `lynxp wizard`, its drafts and `lynxp import` do not write through a link that leads outside the project.
+- `LYNXPROMPT_API_URL` can end in a slash.
 - The CLI keeps a login on the server that issued it when a request is redirected, and names the new address instead. https://lynxprompt.geiser.cloud and https://lynxprompt.com count as one server, so a CLI set to the first one stays signed in through the redirect.
 
 ## [3.4.0] - 2026-12-22

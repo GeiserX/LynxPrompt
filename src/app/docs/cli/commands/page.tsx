@@ -840,6 +840,11 @@ lynxp sync --allow-commands  # Update files that can run commands without asking
             <li>A file pulled with <code className="rounded bg-muted px-1">--vars</code> gets cloud updates filled with the same values, and is not pushed back.</li>
             <li>While <code className="rounded bg-muted px-1">&lt;file&gt;.remote</code> exists, sync and push leave that file alone.</li>
             <li>The first time a blueprint you do not own would replace a file, sync asks, unless you pulled it into that file yourself.</li>
+            <li>
+              The first time a file would replace a blueprint through a link you did not make on this computer, sync and
+              push ask. <code className="rounded bg-muted px-1">--yes</code> answers for private and team blueprints. For a
+              public one, use <code className="rounded bg-muted px-1">lynxp push &lt;file&gt; --force</code>.
+            </li>
             <li>Exits with code 1 when a file has a conflict or could not be synced.</li>
           </ul>
         </div>

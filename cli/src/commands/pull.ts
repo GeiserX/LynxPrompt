@@ -4,7 +4,7 @@ import prompts from "prompts";
 import { api, ApiRequestError, Blueprint } from "../api.js";
 import { safeText } from "../utils/terminal.js";
 import { approveFile, isAuthenticated } from "../config.js";
-import { writeFile, mkdir, readFile } from "fs/promises";
+import { mkdir, readFile } from "fs/promises";
 import { dirname, resolve } from "path";
 import { existsSync } from "fs";
 import {
@@ -17,6 +17,7 @@ import { blueprintContentOf, blueprintFilename, fileTextFor, mcpPart, resolveInR
 import { mayWriteCommands, warnHiddenUnicode } from "../utils/write-consent.js";
 import { parseVariablesString } from "../utils/generator.js";
 import { fillBlueprintVariables } from "../utils/variables.js";
+import { replaceFile } from "../utils/replace-file.js";
 
 interface PullOptions {
   output: string;
@@ -242,7 +243,7 @@ async function pullHierarchy(
       }
 
       // Write the file (a settings file keeps its other settings)
-      await writeFile(outputPath, text, "utf-8");
+      await replaceFile(outputPath, text);
       await writeCopies(copies, kept, "    ");
 
       // Track the blueprint with hierarchy info
@@ -493,7 +494,7 @@ async function pullBlueprint(
     }
 
     // Write the file (a settings file keeps its other settings)
-    await writeFile(outputPath, text, "utf-8");
+    await replaceFile(outputPath, text);
     await writeCopies(copies, kept, "   ");
 
     // Track the blueprint (default behavior unless --no-track)

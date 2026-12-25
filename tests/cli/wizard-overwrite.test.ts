@@ -75,6 +75,23 @@ describe("lynxp wizard --yes and files that exist", () => {
     expect(process.exitCode).toBeUndefined();
   });
 
+  it("does not write through a link out of the project, whether its file exists or not", async () => {
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "lp-wizard-outside-"));
+    try {
+      fs.symlinkSync(path.join(outside, "new"), file("AGENTS.md"));
+      await wizardCommand({ yes: true, force: true, name: "demo" });
+      fs.rmSync(file("AGENTS.md"));
+      fs.writeFileSync(path.join(outside, "old"), OWN);
+      fs.symlinkSync(path.join(outside, "old"), file("AGENTS.md"));
+      await wizardCommand({ yes: true, force: true, name: "demo" });
+      expect(fs.readdirSync(outside)).toEqual(["old"]);
+      expect(fs.readFileSync(path.join(outside, "old"), "utf-8")).toBe(OWN);
+      expect(process.exitCode).toBe(1);
+    } finally {
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
   it("can run twice when the result is the same", async () => {
     await wizardCommand({ yes: true, name: "demo" });
     const first = read("AGENTS.md");

@@ -4,7 +4,9 @@ import { createSpinner } from "../utils/spinner.js";
 import { readFile, access, readdir } from "fs/promises";
 import { join, relative, dirname, basename, resolve } from "path";
 
+import { resolveInRoot } from "../utils/blueprint-files.js";
 import { detectCommandFiles } from "../utils/detect.js";
+import { replaceFile } from "../utils/replace-file.js";
 
 // Import command configuration
 const CONFIG_FILE_PATTERNS = [
@@ -464,10 +466,11 @@ export async function importCommand(path: string = ".", options: ImportOptions):
  * Save hierarchy info for wizard to use
  */
 async function saveHierarchyInfo(rootPath: string, result: ImportResult): Promise<void> {
-  const { writeFile, mkdir } = await import("fs/promises");
+  const { mkdir } = await import("fs/promises");
   const configDir = join(rootPath, ".lynxprompt");
   
   try {
+    if (!resolveInRoot(rootPath, ".lynxprompt/hierarchy.json")) throw new Error(".lynxprompt/hierarchy.json links to a file outside the project");
     await mkdir(configDir, { recursive: true });
     
     const hierarchyInfo = {
@@ -486,11 +489,7 @@ async function saveHierarchyInfo(rootPath: string, result: ImportResult): Promis
       })),
     };
 
-    await writeFile(
-      join(configDir, "hierarchy.json"),
-      JSON.stringify(hierarchyInfo, null, 2),
-      "utf-8"
-    );
+    await replaceFile(join(configDir, "hierarchy.json"), JSON.stringify(hierarchyInfo, null, 2));
 
     console.log(chalk.green("\n  ✓ Hierarchy saved to .lynxprompt/hierarchy.json"));
     console.log(chalk.gray("    The wizard will use this to understand your monorepo structure"));

@@ -5,7 +5,7 @@
 import fs from "fs";
 import path from "path";
 import { existsSync } from "fs";
-import { mkdir, readFile, writeFile } from "fs/promises";
+import { mkdir, readFile } from "fs/promises";
 import {
   PLATFORMS,
   COMMANDS,
@@ -29,6 +29,7 @@ import {
 } from "../../../packages/shared/src/platforms.js";
 import { cleanRepositoryPath, isProtectedPath } from "../../../packages/shared/src/repository-path.js";
 import { PLATFORM_FILES } from "./generator.js";
+import { replaceFile } from "./replace-file.js";
 
 const FALLBACK_FILE = "ai-config.md";
 
@@ -415,7 +416,7 @@ export async function planAssetCopies(
 export async function writePlanned(files: PlannedFile[]): Promise<string[]> {
   for (const { target, text } of files) {
     await mkdir(path.dirname(target.path), { recursive: true });
-    await writeFile(target.path, text, "utf-8");
+    await replaceFile(target.path, text);
   }
   return files.map((f) => f.target.file);
 }

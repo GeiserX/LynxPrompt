@@ -158,6 +158,31 @@ describe("quoted names, as in JSON", () => {
     }
   });
 
+  it("finds the values of the other authorization schemes", () => {
+    const basic = Buffer.from(`user:${value}`).toString("base64");
+    for (const line of [`"Authorization": "Basic ${basic}"`, `Authorization: Basic ${basic}`, `"Authorization": "Token ${value}"`, `Authorization = "token ${value}"`]) {
+      expect(detectSensitiveData(line).map((m) => m.type), line).toContain("Token");
+    }
+  });
+
+  it("finds a key that starts with a short prefix", () => {
+    for (const name of ["DOCS_TOKEN", "X-API-Key", "key", "auth"]) {
+      for (const prefix of ["v1.", "ak:", "live-2."]) {
+        const line = `"${name}": "${prefix}${value}"`;
+        expect(detectSensitiveData(line), line).not.toEqual([]);
+      }
+    }
+  });
+
+  it("knows a password name from a word that ends in pass", () => {
+    for (const line of ['"DB_PASS": "s3cr3tPw"', 'userpass = "s3cr3tPw"', 'dbPass: s3cr3tPw']) {
+      expect(detectSensitiveData(line).map((m) => m.type), line).toContain("Password");
+    }
+    for (const line of ['"bypass": "enabled"', "sandboxBypass: disabled", 'compass = "north-east"']) {
+      expect(detectSensitiveData(line), line).toEqual([]);
+    }
+  });
+
   it("reports the line of a key in an MCP config", () => {
     const config = JSON.stringify({ mcpServers: { docs: { command: "npx", env: { DOCS_TOKEN: value } } } }, null, 2);
     expect(detectSensitiveData(config)[0].line).toBe(config.split("\n").findIndex((l) => l.includes("DOCS_TOKEN")) + 1);
@@ -174,6 +199,11 @@ describe("quoted names, as in JSON", () => {
       '{"inputs":[{"id":"docs","password":true}]}',
       '{"a":{"b":{"password":""}}}',
       "Use bearer authentication for every request, and bearer tokens for scripts.",
+      '"Authorization": "Basic ${DOCS_BASIC}"',
+      "Authorization: Basic authentication, or a token issued by the server.",
+      "Levels: Basic understanding of TypeScript",
+      "const token = config.accessTokenValue;",
+      "token: request.headers.authorization",
     ]) expect(detectSensitiveData(line), line).toEqual([]);
   });
 });

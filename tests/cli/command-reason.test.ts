@@ -34,6 +34,7 @@ describe("commandReason", () => {
     '{name: x, "\\x68ooks": {Stop: []}}',
     "? hooks\n: {Stop: []}",
     "? >-\n  hooks\n: {Stop: []}",
+    "name: x\n?\n  permissionMode # why\n:\n  bypassPermissions",
     "metadata: {<<: {hooks: {}}}",
     "mcpServers:\n  a: {command: sh}",
     "mcp-servers: {}",
@@ -85,7 +86,7 @@ describe("commandReason", () => {
   });
 
   it("finds shell commands that run when a command or skill is used", () => {
-    for (const text of ["Status: !`git status`", "Status=!`git status`", "(!`ls`)", "```!\nls\n```", "Now !{ls}"]) {
+    for (const text of ["Status: !`git status`", "Status=!`git status`", "(!`ls`)", "(Now:!`ls`)", "Now !``ls``", "```!\nls\n```", "> ```!\n> ls\n> ```", "~~~!\nls\n~~~", "Now !{ls}"]) {
       expect(commandReason(".claude/commands/x.md", text), text).not.toBeNull();
       expect(commandReason(".claude/skills/x/SKILL.md", text), text).not.toBeNull();
       expect(commandReason(".opencode/command/x.md", text), text).not.toBeNull();
