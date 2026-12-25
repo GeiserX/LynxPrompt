@@ -36,6 +36,12 @@ function address(env: Env): URL {
   return new URL(text);
 }
 
+function mailPort(text: string | undefined): number {
+  if (!text) return 587;
+  if (!/^\d+$/.test(text) || Number(text) < 1 || Number(text) > 65_535) throw new SettingError("SMTP_PORT has to be a port, from 1 to 65535");
+  return Number(text);
+}
+
 function instanceBytes(text: string | undefined): number {
   if (!text) return LIMITS.storedBytesPerInstance;
   if (!/^\d+$/.test(text) || !Number.isSafeInteger(Number(text))) throw new SettingError("INSTANCE_STORAGE_BYTES has to be a whole number of bytes");
@@ -52,7 +58,7 @@ export function readSettings(env: Env): Settings {
       ? { clientId: need(`${name}_CLIENT_ID`, `ENABLE_${name}_OAUTH needs it`), clientSecret: need(`${name}_CLIENT_SECRET`, `ENABLE_${name}_OAUTH needs it`) }
       : undefined;
   const { origin, hostname } = address(env);
-  const port = Number(env.SMTP_PORT) || 587;
+  const port = mailPort(env.SMTP_PORT);
   return {
     origin,
     maxInstanceBytes: instanceBytes(env.INSTANCE_STORAGE_BYTES),

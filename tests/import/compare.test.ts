@@ -26,6 +26,8 @@ describe.runIf(base)("the import", () => {
     const note = (row: string, text: string) => seal(KEYS, "Version.note", row, text);
     const v1 = "ver000000000000000000101";
     const v2 = "ver000000000000000000102";
+    /** One byte that a careless reader shows as U+FFFD, which is what the 4.x note holds. */
+    const sealBytes = (row: string) => seal(KEYS, "Version.note", row, Buffer.from([0xff]));
     type Entries = [path: string, data: Buffer, executable?: boolean][];
     /** Repacks one file of a zip in the export folder. The other entries keep their order and their bytes. */
     const repack = (run: ImportSettings, name: string, work: (entries: Entries) => Entries) => {
@@ -38,7 +40,8 @@ describe.runIf(base)("the import", () => {
     const prepared = async () => settings(
       await changed(sources,
         `INSERT INTO "Account" (id, "userId", type, provider, "providerAccountId") VALUES ('acc1', '${usr1}', 'oauth', 'github', '1');
-         UPDATE "UserTemplateVersion" SET variables = jsonb_build_object('N', version) WHERE "templateId" = 'tpl0000000000000000000001'`
+         UPDATE "UserTemplateVersion" SET variables = jsonb_build_object('N', version) WHERE "templateId" = 'tpl0000000000000000000001';
+         UPDATE "UserTemplateVersion" SET changelog = U&'\\FFFD', "createdBy" = U&'\\FFFD' WHERE id = '${v2}'`
       ),
       await target(), { uploads: [{ root: "images", folder: uploadFolder() }] }
     );
@@ -53,7 +56,7 @@ describe.runIf(base)("the import", () => {
     it.each<[string, string[], string | ((run: ImportSettings) => void) | [string, unknown[]]]>([
       ["two owners are swapped", ["Collection hie0000000000000000000002", "Collection hie0000000000000000000003"], `UPDATE "Collection" SET "userId" = CASE id WHEN 'hie0000000000000000000002' THEN '${usr2}' ELSE '${usr1}' END WHERE id IN ('hie0000000000000000000002', 'hie0000000000000000000003')`],
       ["two items are in each other's collection", ["Item tpl0000000000000000000001", "Item tpl0000000000000000000007"], `UPDATE "Item" a SET "collectionId" = b."collectionId" FROM "Item" b WHERE (a.id, b.id) IN (('tpl0000000000000000000001', 'tpl0000000000000000000007'), ('tpl0000000000000000000007', 'tpl0000000000000000000001'))`],
-      ["two notes are swapped", [`Version ${v1}`, `Version ${v2}`], [`UPDATE "Version" SET note = CASE id WHEN '${v1}' THEN $1::bytea END WHERE id IN ('${v1}', '${v2}')`, [note(v1, "Second")]]],
+      ["two notes are swapped", [`Version ${v1}`, `Version ${v2}`], [`UPDATE "Version" SET note = CASE id WHEN '${v1}' THEN $1::bytea END WHERE id IN ('${v1}', '${v2}')`, [note(v1, "\ufffd")]]],
       ["the sealed bytes of two notes are swapped", [`Version ${v1}`], `UPDATE "Version" SET note = (SELECT note FROM "Version" WHERE id = '${v2}') WHERE id = '${v1}'`],
       ["a file has other bytes", [`Version ${v1}`], [`UPDATE "Version" SET archive = $1 WHERE id = '${v1}'`, [seal(KEYS, "Version.archive", v1, writeZip([{ path: "AGENTS.md", data: Buffer.from("a"), executable: false }]))]]],
       ["a file has another mode", [`Version ${v1}`], [`UPDATE "Version" SET archive = $1 WHERE id = '${v1}'`, [seal(KEYS, "Version.archive", v1, writeZip([{ path: "AGENTS.md", data: Buffer.from("A"), executable: true }]))]]],
@@ -78,6 +81,14 @@ describe.runIf(base)("the import", () => {
       ["an export has a file too many", ["operator.zip"], (run) => repack(run, "operator.zip", (all) => [...all, ["More.jsonl", Buffer.alloc(0)]])],
       ["an export has a file too few", ["operator.zip"], (run) => repack(run, "operator.zip", (all) => all.filter(([p]) => p !== "Team.jsonl"))],
       ["an export has a line twice", [`owners/${usr1}.zip`], (run) => changing(run, `owners/${usr1}.zip`, "User.jsonl", (data) => Buffer.concat([data, data]))],
+      ["an entry of the uploads list says more", ["operator.zip"], (run) => changing(run, "operator.zip", "uploads.jsonl", (data) => Buffer.from(data.toString().replace("{", '{"id":"wrong",')))],
+      ["a name stands twice in a line", [`owners/${usr1}.zip`], (run) => changing(run, `owners/${usr1}.zip`, "User.jsonl", (data) => Buffer.from(data.toString().replace("{", '{"id":"wrong",')))],
+      ["a note is no UTF-8", [`Version ${v2}`], [`UPDATE "Version" SET note = $1 WHERE id = '${v2}'`, [sealBytes(v2)]]],
+      ["an export is no UTF-8", [`owners/${usr1}.zip`], (run) => changing(run, `owners/${usr1}.zip`, "UserTemplateVersion.jsonl", (data) => {
+        const at = data.indexOf("\ufffd");
+        expect(at).toBeGreaterThan(0);
+        return Buffer.concat([data.subarray(0, at), Buffer.from([0xff]), data.subarray(at + 3)]);
+      })],
       ["an export is no zip", ["operator.zip"], (run) => writeFileSync(join(run.exportFolder, "operator.zip"), "x")],
       ["there is an export too many", ["owners/more.zip"], (run) => writeFileSync(join(run.exportFolder, "owners", "more.zip"), "")],
       ["the list of ids is missing", ["ids.json"], (run) => rmSync(join(run.exportFolder, "ids.json"))],
@@ -106,6 +117,22 @@ describe.runIf(base)("the import", () => {
       expect(error).toMatchObject({ code: "comparison_failed" });
       expect(error.ids.sort()).toEqual(wrong.sort());
       await using(run.target, (db) => expect(checkInstance(db, KEYS)).rejects.toMatchObject({ code: "import_unfinished" }));
+    });
+
+    it("and counts the same shared places as the plan", async () => {
+      const item = (n: number) => `tpl${String(n).padStart(22, "0")}`;
+      const place = ".agents/skills/tidy-notes/SKILL.md";
+      const run = settings(await changed(sources,
+        // A skill and a plain file on its SKILL.md, and two collections whose id and path are one text when they are only joined
+        `UPDATE "UserTemplate" SET visibility = 'PRIVATE', "isPublic" = false;
+         UPDATE "UserTemplate" SET type = 'CUSTOM', "repositoryPath" = '${place}' WHERE id = '${item(3)}';
+         UPDATE "UserTemplate" SET type = 'AGENT_SKILL', "repositoryPath" = NULL, content = E'---\\nname: tidy-notes\\ndescription: Tidies notes.\\n---\\n' WHERE id = '${item(4)}';
+         INSERT INTO "Hierarchy" (id, "userId", name, "repositoryRoot", "updatedAt") VALUES ('a', '${usr1}', 'One', 'example/one', now()), ('a b', '${usr1}', 'Two', 'example/two', now());
+         UPDATE "UserTemplate" SET "hierarchyId" = 'a', "repositoryPath" = 'b c/AGENTS.md' WHERE id = '${item(1)}';
+         UPDATE "UserTemplate" SET "hierarchyId" = 'a b', "repositoryPath" = 'c/AGENTS.md' WHERE id = '${item(2)}'`
+      ), await target());
+      await runImport(run, KEYS);
+      expect(JSON.parse(readFileSync(join(run.exportFolder, "ids.json"), "utf8")).place_shared).toEqual([item(3), item(4), item(7), item(10)]);
     });
 
     it("and opens nothing with another data key", async () => {

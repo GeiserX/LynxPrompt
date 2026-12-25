@@ -68,13 +68,14 @@ export async function whoAsks(db: Db, request: { headers: Headers }): Promise<Wh
   return session;
 }
 
-/** Behind the lock of the account: whether the session or token was ended meanwhile. */
+/** Behind every lock that a change waits for: whether the session or token was ended or ran out meanwhile. */
 export async function stillLive(db: Db, who: Who): Promise<void> {
   if (who.kind === "nobody") return;
+  const now = new Date();
   const live =
     who.kind === "session"
-      ? await db.session.count({ where: { id: who.id } })
-      : await db.apiToken.count({ where: { id: who.id, revokedAt: null } });
+      ? await db.session.count({ where: { id: who.id, expires: { gt: now } } })
+      : await db.apiToken.count({ where: { id: who.id, revokedAt: null, expiresAt: { gt: now } } });
   if (!live) throw new ApiError("invalid_credential");
 }
 

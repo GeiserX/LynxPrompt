@@ -1,13 +1,23 @@
 import { ORIGIN } from "./world";
 
+const plain = (html: string) => html.replace(/&(amp|quot|lt|gt|#x27);/g, (_, name) => ({ amp: "&", quot: '"', lt: "<", gt: ">", "#x27": "'" })[name as string]!);
+
+/** Where the only form of a page goes, and what it sends. */
+export function formOf(html: string): { action: string; fields: Record<string, string> } {
+  const [form] = /<form.*<\/form>/s.exec(html) ?? [""];
+  const of = (tag: string, name: string) => plain(new RegExp(` ${name}="([^"]*)"`).exec(tag)?.[1] ?? "");
+  const fields = Object.fromEntries((form.match(/<input[^>]*>/g) ?? []).map((tag) => [of(tag, "name"), of(tag, "value")]));
+  return { action: `${ORIGIN}${of(form, "action")}`, fields };
+}
+
 /** One browser: it keeps cookies and follows only the steps of Auth.js itself. */
 export class Browser {
   jar = new Map<string, string>();
   constructor(private readonly server: string, readonly address = "192.0.2.10") {}
-  async go(url: string, form?: Record<string, string>): Promise<{ status: number; to: string; body: any }> {
+  async go(url: string, form?: Record<string, string>, origin = ORIGIN): Promise<{ status: number; to: string; body: any }> {
     const response = await fetch(url.replace(ORIGIN, this.server), {
       method: form ? "POST" : "GET", redirect: "manual", body: form && new URLSearchParams(form),
-      headers: { cookie: [...this.jar].map(([k, v]) => `${k}=${v}`).join("; "), "x-forwarded-for": this.address },
+      headers: { cookie: [...this.jar].map(([k, v]) => `${k}=${v}`).join("; "), "x-forwarded-for": this.address, ...(form ? { origin } : {}) },
     });
     for (const line of response.headers.getSetCookie()) {
       const [pair, ...more] = line.split("; ");

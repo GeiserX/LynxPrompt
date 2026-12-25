@@ -57,6 +57,7 @@ describe.runIf(base)("who may do what", () => {
     }
   }
 
+  const moverOf = (as: As, s: Scene) => [outsider, admin].find((p) => p.session === as) ?? s.owner;
   const has = (field: string) => (a: Answer) => (a.status === 200 && field in a.body ? "allow" : "not_found");
   const status = (a: Answer) => (a.status < 300 ? "allow" : a.error!);
 
@@ -85,11 +86,16 @@ describe.runIf(base)("who may do what", () => {
       status(await call(as, "POST", `/items/${s.thing.id}/versions`, { meta: { baseVersion: 2, baseCollectionId: s.place, publicReviewed: true, deleted: ["a.md"] } })),
     "item.update": async (as, s) => status(await call(as, "PATCH", `/items/${s.thing.id}`, { json: { baseUpdatedAt: s.thing.updatedAt, name: "Other" } })),
     "item.review": async (as, s) => status(await call(as, "GET", `/items/${s.thing.id}/review`)),
-    "item.move_out": async (as, s) =>
-      status(await call(as, "POST", "/items/move", { json: { items: [{ itemId: s.thing.id, baseVersion: 2, baseCollectionId: s.place }], toCollectionId: s.other } })),
+    // Whoever has collections moves the item to one of them, or one of their items into this one. So only the rule of the action can refuse
+    "item.move_out": async (as, s) => {
+      const mover = moverOf(as, s);
+      const to = await collection(rt, mover.id);
+      return status(await call(as, "POST", "/items/move", { json: { items: [{ itemId: s.thing.id, baseVersion: 2, baseCollectionId: s.place }], toCollectionId: to } }));
+    },
     "item.move_in": async (as, s) => {
-      const from = await collection(rt, s.owner.id);
-      const one = await item(s.owner.session, from);
+      const mover = moverOf(as, s);
+      const from = await collection(rt, mover.id);
+      const one = await item(mover.session, from);
       return status(await call(as, "POST", "/items/move", { json: { items: [{ itemId: one.id, baseVersion: 1, baseCollectionId: from }], toCollectionId: s.place, publicReviewed: true } }));
     },
     "item.delete": async (as, s) => status(await call(as, "DELETE", `/items/${s.thing.id}`, { query: { baseVersion: "2", baseCollectionId: s.place } })),

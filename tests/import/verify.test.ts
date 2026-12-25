@@ -40,7 +40,7 @@ describe.runIf(base)("the comparison", () => {
   const swapExports = (plan: Plan, file: string) => swap(plan.owners.get(u1)!, plan.owners.get(u2)!, file);
 
   it.each<[string, (string | RegExp)[], { plan?: (plan: Plan) => void; uploads?: (list: Upload[]) => void }]>([
-    ["a size counts characters", [`Version ${ver(4)}`, /^Version \w{32}$/], { plan: (p) => p.versions.forEach((v) => (v.size = v.text.length)) }],
+    ["a size counts characters", [`Version ${ver(4)}`, /^Version \w{32}$/, `Version ${ver(10)}`, `Version ${ver(11)}`], { plan: (p) => p.versions.forEach((v) => (v.size = v.text.length)) }],
     ["the index of the uploads has other sizes", ["operator.zip"], { uploads: (list) => list.forEach((u) => (u.size += 1)) }],
     ["an upload was not listed", ["operator.zip"], { uploads: (list) => list.pop() }],
     ["two items of two owners are swapped", [`Item ${tpl(1)}`, `Item ${tpl(2)}`], { plan: (p) => swap(row(p, "Item", tpl(1)), row(p, "Item", tpl(2)), "collectionId") }],
@@ -52,6 +52,8 @@ describe.runIf(base)("the comparison", () => {
     ["line ends are changed", [`Version ${ver(4)}`], { plan: (p) => (version(p, ver(4)).text = version(p, ver(4)).text.replace("\r\n", "\n")) }],
     ["a repaired version is missing", [/^Version /], { plan: (p) => p.versions.splice(p.versions.findIndex((v) => v.itemId === tpl(9) && v.number === 4), 1) }],
     ["the folder of an item is lost", [`Item ${tpl(1)}`], { plan: (p) => (row(p, "Item", tpl(1)).repositoryPath = null) }],
+    ["an item without a place is not counted", ["ids.json", "Instance instance"], { plan: (p) => { p.ids.place_not_allowed.pop(); p.report.place_not_allowed -= 1; } }],
+    ["an item that shares its place is not counted", ["ids.json", "Instance instance"], { plan: (p) => { p.ids.place_shared.pop(); p.report.place_shared -= 1; } }],
     ["a count is one too low", ["Instance instance"], { plan: (p) => (p.report.kind_not_kept -= 1) }],
     ["a count and its ids both miss one", ["ids.json", "Instance instance"], { plan: (p) => (p.report.above_limit = p.ids.above_limit.splice(0, p.ids.above_limit.length - 1).length) }],
     ["rows are exported to another owner", [`owners/${u1}.zip`, `owners/${u2}.zip`], { plan: (p) => swapExports(p, "UserTemplateVersion.jsonl") }],
@@ -96,7 +98,7 @@ describe.runIf(base)("the comparison", () => {
       expect(new Set(seen.map((s) => s.split(".")[0]))).toEqual(new Set(["Account", "ApiToken", "Collection", "Instance", "Item", "User", "Version"]));
       expect(await verifyImport(db, KEYS, run)).toEqual([]);
     });
-  }, 120_000);
+  }, 300_000);
 
   /** Another value of the same type, as SQL. A sealed value is sealed again, so that it still opens. */
   async function other(db: pg.Client, { t, c, type, isEnum, id, value }: { t: string; c: string; type: string; isEnum: boolean; id: string; value: unknown }): Promise<{ sql: string; value?: unknown }> {

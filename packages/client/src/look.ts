@@ -6,6 +6,7 @@ import { diffLines, type Hunk } from "./lines";
 import { skillName, type Outcome } from "./old";
 import { samePlace, Workspace } from "./places";
 import { Problem, ruled } from "./problem";
+import type { Env } from "./settings";
 import { line, listed, type Line } from "./text";
 import { compare, localState, placeOf, readTracking, seen, serverState, type FileState, type Local, type Server } from "./tracking";
 import { describe, oldText, titleOf, Work, type Where } from "./work";
@@ -121,7 +122,7 @@ function compareFiles(kind: Kind, before: FileContent[], after: FileContent[]): 
 export type Checked = { target: string; kind: Kind; problems: Line[]; notes: Line[] };
 
 /** Every item that lies at a place of install-paths.json, or at the named ones: the rules, the limits and the links. */
-export function check(options: Where & { what?: string[] }, env = process.env, platform = process.platform): Checked[] {
+export function check(options: Where & { what?: string[] }, env: Env = process.env, platform: NodeJS.Platform = process.platform): Checked[] {
   const ws = Workspace.open(options.cwd, options.user ?? false, env, platform);
   const tracking = ws.root.read(ws.tracking);
   const entries = tracking ? readTracking(Buffer.from(tracking.data).toString("utf8"), null, ws.tracking).items : [];
@@ -184,39 +185,48 @@ function checkOne(ws: Workspace, target: string, kind: Kind, entry: { files: Par
 }
 
 const KINDS: Kind[] = ["skill", "agent", "mcp", "instructions"];
-/** The places in a project or a home folder where something lies. Folders that no pattern names are walked only for the `**` patterns. */
+/**
+ * The places in a project or a home folder where something lies. A folder of an agent is walked as far as a pattern leads, below
+ * any folder when the pattern says so. Other folders with a dot hold copies, caches and tools: who wants one checked names it.
+ */
 function find(ws: Workspace): [string, Kind][] {
   return [...ws.root.bases].flatMap(([prefix, base]) => findBelow(ws, prefix, base));
 }
 function findBelow(ws: Workspace, prefix: string, base: string): [string, Kind][] {
-  const all = [...AGENTS.values()].flatMap((a) => KINDS.flatMap((kind) => a.patterns(ws.place, kind).map((p) => p.pattern)));
-  const patterns = all.filter((p) => p.startsWith(prefix));
-  const starts = new Set(patterns.map((p) => p.slice(prefix.length).split("/")[0]));
-  const skillFolders = [...new Set(patterns.filter((p) => p.endsWith("/<name>/**")).map((p) => p.slice(prefix.length, -"/<name>/**".length)))];
+  const patterns = [...new Set([...AGENTS.values()].flatMap((a) => KINDS.flatMap((kind) => a.patterns(ws.place, kind).map((p) => p.pattern))))]
+    .filter((p) => p.startsWith(prefix)).map((p) => p.slice(prefix.length));
+  const anywhere = patterns.filter((p) => p.startsWith("**/")).map((p) => p.slice(3));
+  const atRoot = [...patterns.filter((p) => !p.startsWith("**/")), ...anywhere];
   const out: [string, Kind][] = [];
   let folders = 0;
-  const walk = (folder: string, open: boolean) => {
+  // `tool` is the path from the first folder that a pattern names
+  const walk = (folder: string, tool: string, known: string[]) => {
     if (++folders > 20_000) throw new Problem("limit_exceeded", line`${ws.folder} has too many folders to look through. Name the places to check.`);
     let entries: fs.Dirent[] = [];
     try {
       entries = fs.readdirSync(join(base, folder), { withFileTypes: true });
     } catch { /* A folder that this person cannot read holds nothing for an agent of theirs */ }
+    const holdsSkills = known.includes(`${tool}<name>/**`);
     for (const e of entries.sort((a, b) => (a.name < b.name ? -1 : 1))) {
-      const path = folder ? `${folder}/${e.name}` : e.name;
-      if (skillFolders.includes(folder)) {
+      const path = folder + e.name;
+      if (holdsSkills) {
         if ((e.isDirectory() || e.isSymbolicLink()) && fs.existsSync(join(base, path, "SKILL.md"))) out.push([prefix + path, "skill"]);
       } else if (e.isDirectory()) {
         if (e.name === "node_modules" || isJunk(e.name)) continue;
-        const known = folder === "" ? starts.has(e.name) : !open;
-        const below = patterns.some((p) => p.slice(prefix.length).split("/<name>")[0].split("*")[0].startsWith(`${path}/`) || `${path}/`.startsWith(p.slice(prefix.length).split("*")[0]));
-        if (known ? below || skillFolders.some((s) => s.startsWith(`${path}`)) : ws.place === "project" && open && !e.name.startsWith(".")) walk(path, !known);
+        const inside = `${tool}${e.name}/`;
+        const leads = known.some((p) => {
+          const fixed = p.split(/<name>|\*/)[0];
+          return fixed.startsWith(inside) || (fixed.includes("/") && inside.startsWith(fixed));
+        });
+        if (leads) walk(`${path}/`, inside, known);
+        else if (!tool && ws.place === "project" && !e.name.startsWith(".")) walk(`${path}/`, "", anywhere);
       } else {
         const kind = (["agent", "mcp", "instructions"] as const).find((k) => ws.what(k, prefix + path) !== null);
         if (kind) out.push([prefix + path, kind]);
       }
     }
   };
-  walk("", true);
+  walk("", "", atRoot);
   return out;
 }
 

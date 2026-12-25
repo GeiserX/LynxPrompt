@@ -2,7 +2,7 @@
 import { readdirSync } from "node:fs";
 import { NextRequest } from "next/server";
 import { unstable_doesMiddlewareMatch as doesProxyMatch } from "next/experimental/testing/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import v1 from "../../spec/v1.json";
 import { config, proxy } from "@/proxy";
 
@@ -23,6 +23,8 @@ function addresses(): string[] {
 }
 
 describe("the addresses of version 5", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
   it("serves these pages and routes of the tree, and no other one", () => {
     expect(addresses().filter((path) => !guarded(path) || passes(path))).toEqual([
       "/.well-known/security.txt",
@@ -33,6 +35,7 @@ describe("the addresses of version 5", () => {
       "/api/v2/me",
       "/blueprints/abc",
       "/robots.txt",
+      "/signin/confirm",
     ]);
   });
 
@@ -49,6 +52,18 @@ describe("the addresses of version 5", () => {
     const api = ask("/api/teams", "POST");
     expect([api.status, await api.json()]).toEqual([404, { error: "not_found", message: "Not found." }]);
     expect(ask("/dashboard").headers.get("x-middleware-rewrite")).toBe(`${ORIGIN}/_nothing/here`);
+  });
+
+  it.each(["/api/auth/_log", "/_next/image"])("does not serve %s", (path) => {
+    expect(guarded(path)).toBe(true);
+    expect(passes(path)).toBe(false);
+  });
+
+  it("lets the page of a mail link talk to this server only", () => {
+    for (const [name, value] of [["NODE_ENV", "production"], ["UMAMI_SCRIPT_URL", "https://numbers.example.com/script.js"], ["ENABLE_TURNSTILE", "true"]]) vi.stubEnv(name, value);
+    const policy = (path: string) => ask(path).headers.get("Content-Security-Policy")!;
+    expect(policy("/blueprints/abc")).toMatch(/connect-src 'self' https:\/\/numbers\.example\.com /);
+    expect(policy("/signin/confirm?token=t&email=a")).not.toContain("https:");
   });
 
   it("leaves /api/v2 to its own handler, which reads a body while it arrives", () => {

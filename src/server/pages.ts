@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
 import { sha256 } from "./access";
 import { invalid } from "./api/errors";
@@ -11,7 +12,8 @@ export type Page<T> = { data: T[]; nextCursor: string | null };
 const badCursor = () => invalid({ field: "cursor", reason: "value" });
 const FITS: Record<Key["type"], (value: unknown) => boolean> = {
   text: (v) => typeof v === "string" && !v.includes("\0"),
-  timestamptz: (v) => typeof v === "string" && /^\d{4}-\d\d-\d\dT[\d:]{8}\.\d{3}Z$/.test(v) && !Number.isNaN(Date.parse(v)),
+  // A day that the calendar has. The database knows no year 0
+  timestamptz: (v) => typeof v === "string" && z.iso.datetime({ precision: 3 }).safeParse(v).success && !v.startsWith("0000"),
   boolean: (v) => typeof v === "boolean",
   int: (v) => Number.isInteger(v) && Math.abs(v as number) < 2 ** 31,
 };

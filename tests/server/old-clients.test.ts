@@ -69,6 +69,16 @@ describe.runIf(base)("what stays of 4.x", () => {
       expect(await asks(as, path.replace("/blueprints/", ""))).toBe(redirect && `/c/${owner.personal}/${redirect}`);
     });
 
+    it("looks for the place of an item only, and not without end", async () => {
+      await rt.db.version.updateMany({ where: { itemId: "tpl0000000000000000000001" }, data: { manifest: new Uint8Array(1) } });
+      const page = `/c/${owner.personal}/tpl0000000000000000000001`;
+      expect(await asks(owner.session, "tpl0000000000000000000001")).toBe(page);
+      for (let i = 1; i < LIMITS.requestsPerMinute; i++) await asks({}, "nothing");
+      expect(await asks(owner.session, "tpl0000000000000000000001")).toBeNull();
+      forgetRates();
+      expect(await asks(owner.session, "tpl0000000000000000000001")).toBe(page);
+    });
+
     it("counts a cookie that is not live as nobody", async () => {
       expect(await asks({ cookie: "gone" }, "tpl0000000000000000000001")).toBeNull();
       await rt.db.user.update({ where: { id: owner.id }, data: { canPublish: true } });

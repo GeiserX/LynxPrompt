@@ -3,17 +3,23 @@ import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import NextAuth from "next-auth";
+import { NextRequest } from "next/server";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import contract from "../../spec/database.json";
 import { LIMITS } from "../../packages/core/src";
 import { sha256 } from "@/server/access";
 import { forgetRates } from "@/server/rate";
 import type { Runtime } from "@/server/runtime";
-import { signInOptions, stepRefused } from "@/server/sign-in";
-import { Browser } from "./browser";
+import { signInOptions, takeStep } from "@/server/sign-in";
+import ConfirmPage from "@/app/signin/confirm/page";
+import { Browser, formOf } from "./browser";
 import { base, dropDatabases } from "./databases";
 import { mailbox } from "./mailbox";
-import { call, endWorld, ORIGIN, person, world } from "./world";
+import { call, endWorld, ORIGIN, person, signIn, world } from "./world";
+
+// The page needs the real one
+vi.unmock("next/navigation");
 
 describe.runIf(base)("the sign-in", () => {
   let rt: Runtime;
@@ -56,18 +62,17 @@ describe.runIf(base)("the sign-in", () => {
     app = createServer(async (req, res) => {
       const chunks: Buffer[] = [];
       for await (const chunk of req) chunks.push(chunk);
-      const body = Buffer.concat(chunks);
-      const url = new URL(req.url!, ORIGIN);
       const headers = new Headers(Object.entries(req.headers).map(([k, v]) => [k, String(v)] as [string, string]));
-      const refused = await stepRefused(rt, new Request(url, { method: req.method, headers, body: req.method === "POST" ? body : undefined }));
-      if (refused) return void res.writeHead(refused.status, Object.fromEntries(refused.headers)).end(await refused.text());
-      const options = signInOptions(rt);
+      const step = await takeStep(rt, new NextRequest(new URL(req.url!, ORIGIN), { method: req.method, headers, body: req.method === "POST" ? Buffer.concat(chunks) : undefined }));
+      if (step instanceof Response) return void res.writeHead(step.status, Object.fromEntries(step.headers)).end(await step.text());
+      const [taken, options] = step;
+      const url = new URL(taken.url);
       for (const p of options.providers as any[]) {
         if (p.id === "github") Object.assign(p.options, { token: `${own}/hub-token`, userinfo: { ...p.options.userinfo, url: `${own}/user` } });
         if (p.id === "google") p.options.wellKnown = `${own}/.well-known`;
       }
       const cookies = Object.fromEntries((req.headers.cookie ?? "").split("; ").filter(Boolean).map((c) => [c.slice(0, c.indexOf("=")), decodeURIComponent(c.slice(c.indexOf("=") + 1))]));
-      Object.assign(req, { cookies, query: { ...Object.fromEntries(url.searchParams), nextauth: url.pathname.replace("/api/auth/", "").split("/") }, body: Object.fromEntries(new URLSearchParams(body.toString())) });
+      Object.assign(req, { cookies, query: { ...Object.fromEntries(url.searchParams), nextauth: url.pathname.replace("/api/auth/", "").split("/") }, body: Object.fromEntries(new URLSearchParams(await taken.text())) });
       const send = (value: unknown) => res.end(typeof value === "string" ? value : JSON.stringify(value));
       Object.assign(res, { status: (code: number) => Object.assign(res, { statusCode: code }), json: send, send });
       await NextAuth(req as any, res as any, options);
@@ -99,6 +104,13 @@ describe.runIf(base)("the sign-in", () => {
     expect(asked.to).toBe(`${ORIGIN}/signin?sent=1`);
     return { browser, link: box.link(email.trim().toLowerCase()) };
   }
+  /** The page that a mail link opens. */
+  const page = async (link: string) => renderToStaticMarkup(await ConfirmPage({ searchParams: Promise.resolve(Object.fromEntries(new URL(link).searchParams)) }));
+  /** Opens a mail link, and presses the button. */
+  async function follow(browser: Browser, link: string) {
+    const { action, fields } = formOf(await page(link));
+    return browser.go(action, fields);
+  }
   async function byProvider(name: "github" | "google", browser = new Browser(at)) {
     const { to } = await browser.start(name);
     const state = new URL(to).searchParams.get("state")!;
@@ -110,7 +122,7 @@ describe.runIf(base)("the sign-in", () => {
   it("makes one account with one personal collection when the first two sign-ins of an address run together", async () => {
     const email = someone();
     const links = [await byMail(email), await byMail(email)];
-    await Promise.all(links.map(({ browser, link }) => browser.go(link!)));
+    await Promise.all(links.map(({ browser, link }) => follow(browser, link!)));
     expect(await rt.db.user.count({ where: { email } })).toBe(1);
     expect((await accountOf(email))!.collections.filter((c) => c.isPersonal)).toHaveLength(1);
     expect(await rt.db.user.count({ where: { collections: { none: { isPersonal: true } } } })).toBe(0);
@@ -120,7 +132,7 @@ describe.runIf(base)("the sign-in", () => {
     const email = someone();
     const { browser, link } = await byMail(` ${email.toUpperCase()} `);
     expect(await accountOf(email)).toBeNull();
-    expect((await browser.go(link!)).to).toBe(`${ORIGIN}/library`);
+    expect((await follow(browser, link!)).to).toBe(`${ORIGIN}/library`);
     const me = await call(browser.session, "GET", "/me");
     expect(me.body.account).toMatchObject({ email, role: "user", canPublish: false });
     const user = (await accountOf(email))!;
@@ -130,14 +142,14 @@ describe.runIf(base)("the sign-in", () => {
     expect(user.termsAcceptedAt).toBeNull();
     // The second time it is the same account
     const again = await byMail(email);
-    await again.browser.go(again.link!);
+    await follow(again.browser, again.link!);
     expect((await call(again.browser.session, "GET", "/me")).body.account.id).toBe(user.id);
   });
 
   it("a link works once, for its time, and for its address", async () => {
     const email = someone();
     const { link } = await byMail(email);
-    const tries = await Promise.all([1, 2, 3, 4].map(() => new Browser(at).go(link!)));
+    const tries = await Promise.all([1, 2, 3, 4].map(() => follow(new Browser(at), link!)));
     expect(tries.filter((t) => t.to === `${ORIGIN}/library`)).toHaveLength(1);
     expect(tries.filter((t) => t.to.endsWith("/signin?error=Verification"))).toHaveLength(3);
 
@@ -146,9 +158,39 @@ describe.runIf(base)("the sign-in", () => {
     expect(Math.round((row.expires.getTime() - Date.now()) / 60_000)).toBe(LIMITS.mailLinkMinutes);
     const other = new URL(second.link!);
     other.searchParams.set("email", someone());
-    expect((await second.browser.go(other.toString())).to).toContain("error=Verification");
+    expect((await follow(second.browser, other.toString())).to).toContain("error=Verification");
     await rt.db.verificationToken.updateMany({ where: { identifier: email }, data: { expires: new Date(1) } });
-    expect((await second.browser.go(second.link!)).to).toContain("error=Verification");
+    expect((await follow(second.browser, second.link!)).to).toContain("error=Verification");
+  });
+
+  it("opening a mail link signs nobody in and leaves it as good as new", async () => {
+    const { link } = await byMail(someone());
+    expect(link).toContain(`${ORIGIN}/signin/confirm?`);
+    expect(await page(link!)).toContain("Sign in</button>");
+    const { action, fields } = formOf(await page(link!));
+    expect(fields).toEqual(Object.fromEntries(new URL(link!).searchParams));
+    const query = new URLSearchParams(fields);
+    const browser = new Browser(at);
+    const other = await person(rt);
+    browser.jar.set("next-auth.session-token", other.session.cookie!);
+    const tries = [
+      browser.go(`${action}?${query}`),
+      ...["https://example.com", `${ORIGIN}.example.com`, "null", ""].map((origin) => browser.go(action, fields, origin)),
+      // The address of a form is not where its fields go
+      browser.go(`${action}?${query}`, { json: "true" }),
+    ];
+    for (const { to } of await Promise.all(tries)) expect(to).toBe(`${ORIGIN}/signin?error=Verification`);
+    expect(browser.session).toEqual(other.session);
+    expect((await call(other.session, "GET", "/me")).body.account.id).toBe(other.id);
+    expect((await follow(browser, link!)).to).toBe(`${ORIGIN}/library`);
+    expect((await call(browser.session, "GET", "/me")).body.account.id).not.toBe(other.id);
+  });
+
+  it("the page of a mail link shows the address as text, and needs a whole link", async () => {
+    const html = await page(`${ORIGIN}/signin/confirm?token=t&email=${encodeURIComponent('"><script>x</script>@example.com')}`);
+    expect(html).not.toContain("<script>");
+    expect(formOf(html).fields).toEqual({ token: "t", email: '"><script>x</script>@example.com' });
+    for (const query of ["", "?token=t", "?email=a@example.com"]) await expect(page(`${ORIGIN}/signin/confirm${query}`)).rejects.toThrow("NEXT_REDIRECT");
   });
 
   it("keeps the session and the link only as hashes", async () => {
@@ -158,7 +200,7 @@ describe.runIf(base)("the sign-in", () => {
     const [{ tokenHash }] = await rt.db.verificationToken.findMany({ where: { identifier: email } });
     expect(tokenHash).toMatch(/^[0-9a-f]{64}$/);
     expect(tokenHash).not.toBe(token);
-    await browser.go(link!);
+    await follow(browser, link!);
     const { cookie } = browser.session;
     expect(cookie).toMatch(/^[0-9a-f]{64}$/);
     expect((await accountOf(email))!.sessions.map((s) => s.tokenHash)).toEqual([sha256(cookie!)]);
@@ -170,7 +212,7 @@ describe.runIf(base)("the sign-in", () => {
 
   it("signs out in the database too", async () => {
     const { browser, link } = await byMail(someone());
-    await browser.go(link!);
+    await follow(browser, link!);
     const old = browser.session;
     expect((await browser.go(`${ORIGIN}/api/auth/session`)).body.user).not.toHaveProperty("role");
     const { body } = await browser.go(`${ORIGIN}/api/auth/csrf`);
@@ -197,8 +239,8 @@ describe.runIf(base)("the sign-in", () => {
     expect((await byMail(email)).link).toBeUndefined();
     expect(box.mails.at(-1)!.text).toContain("There is no account for it");
     const { browser, link } = await byMail(known.email);
-    expect((await browser.go(link!)).to).toBe(`${ORIGIN}/library`);
-    expect((await early.browser.go(early.link!)).to).toBe(`${ORIGIN}/signin?error=SignupClosed`);
+    expect((await follow(browser, link!)).to).toBe(`${ORIGIN}/library`);
+    expect((await follow(early.browser, early.link!)).to).toBe(`${ORIGIN}/signin?error=SignupClosed`);
     expect((await byProvider("github")).to).toBe(`${ORIGIN}/signin?error=SignupClosed`);
     rt.signupClosedByOperator = true;
     await rt.db.instance.updateMany({ data: { signupOpen: true } });
@@ -261,7 +303,7 @@ describe.runIf(base)("the sign-in", () => {
     const { link } = await byMail(someone(), browser);
     const away = new URL(link!);
     away.searchParams.set("callbackUrl", "https://example.com/");
-    const { to } = await browser.go(away.toString());
+    const { to } = await follow(browser, away.toString());
     expect(new URL(to).origin).toBe(ORIGIN);
     const other = new Browser(at);
     await other.start("github");
@@ -269,17 +311,55 @@ describe.runIf(base)("the sign-in", () => {
     expect(other.session.cookie).toBeUndefined();
   });
 
+  it("a provider signs in its own account, whatever session the browser still has", async () => {
+    const [first, second] = [await person(rt), await person(rt)];
+    for (const session of ["live", "over"] as const) {
+      for (const linked of [false, true]) {
+        const browser = new Browser(at);
+        const old = await signIn(rt, first.id);
+        if (session === "over") await rt.db.session.updateMany({ where: { tokenHash: sha256(old.cookie!) }, data: { expires: new Date(Date.now() - 1000), createdAt: new Date(0) } });
+        browser.jar.set("next-auth.session-token", old.cookie!);
+        goog.email = second.email;
+        const { to } = await byProvider("google", browser);
+        const where = `${session}, ${linked ? "linked" : "new"}`;
+        expect(to, where).toBe(`${ORIGIN}/library`);
+        expect(browser.session.cookie, where).not.toBe(old.cookie);
+        expect((await call(browser.session, "GET", "/me")).body.account.id, where).toBe(second.id);
+      }
+      await rt.db.account.deleteMany({ where: { userId: second.id } });
+    }
+    expect((await accountOf(first.email))!.accounts).toEqual([]);
+    // The own account gets a new session too, with the date of this sign-in
+    const browser = new Browser(at);
+    goog = { ...goog, sub: `${goog.sub}1`, email: first.email };
+    await byProvider("google", browser);
+    const { cookie } = browser.session;
+    await rt.db.user.update({ where: { id: first.id }, data: { lastLoginAt: null } });
+    await byProvider("google", browser);
+    expect(browser.session.cookie).not.toBe(cookie);
+    expect((await accountOf(first.email))!.lastLoginAt).not.toBeNull();
+  });
+
+  it("knows no session that is over", async () => {
+    const who = await person(rt);
+    await rt.db.session.updateMany({ where: { userId: who.id }, data: { expires: new Date(Date.now() - 1000), createdAt: new Date(0) } });
+    expect(await signInOptions(rt).adapter!.getSessionAndUser!(who.session.cookie!)).toBeNull();
+  });
+
   it("keeps what a sign-in agrees to, on a server that has terms", async () => {
     const who = await person(rt);
     Object.assign(rt.signIn, { termsVersion: "2", privacyVersion: "7" });
     try {
+      const ahead = new Date(Date.now() + 60_000);
+      await rt.db.user.update({ where: { id: who.id }, data: { updatedAt: ahead } });
       const first = await byMail(who.email);
-      await first.browser.go(first.link!);
+      await follow(first.browser, first.link!);
       const user = (await accountOf(who.email))!;
+      expect(user.updatedAt.getTime()).toBe(ahead.getTime() + 1);
       expect(user).toMatchObject({ termsVersion: "2", privacyVersion: "7" });
       rt.signIn.termsVersion = "3";
       const second = await byMail(who.email);
-      await second.browser.go(second.link!);
+      await follow(second.browser, second.link!);
       const now = (await accountOf(who.email))!;
       expect(now.termsVersion).toBe("3");
       expect(now.termsAcceptedAt!.getTime()).toBeGreaterThan(user.termsAcceptedAt!.getTime());
@@ -336,7 +416,7 @@ describe.runIf(base)("the sign-in", () => {
     rt.signIn.mail = mail;
     await browser.go(`${ORIGIN}/api/auth/callback/github?error=${email}&error_description=${email}`);
     vi.spyOn(rt.db.user, "findUnique").mockRejectedValueOnce(new Error(`row of ${email}`));
-    const failed = await browser.go(link!);
+    const failed = await follow(browser, link!);
     expect(failed.to).not.toContain(encodeURIComponent(email));
     const lines = log.mock.calls.flat().join("\n");
     expect(lines).toContain("sign-in SIGNIN_EMAIL_ERROR");

@@ -1,7 +1,7 @@
 import { getClientIP } from "@/lib/client-ip";
 import { whoAsks, type Who } from "./access";
 import { ApiError } from "./api/errors";
-import { getItem } from "./items";
+import { findItem } from "./items";
 import { logError } from "./log";
 import { takeOne } from "./rate";
 import { runtime, type Runtime } from "./runtime";
@@ -13,7 +13,7 @@ const answer = (body: object, status = 200, headers = {}) => Response.json(body,
 
 /** `lynxp logout` of 4.x. Only a token in the header counts: no page calls this, so a cookie proves nothing here. */
 export async function revokeFromOldClient(request: Request): Promise<Response> {
-  const wait = takeOne("requestsPerMinute", `address ${getClientIP(request)}`);
+  const wait = takeOne("requestsPerMinute", { address: getClientIP(request) });
   if (wait !== null) return answer({ error: "Too many requests" }, 429, { "Retry-After": String(wait) });
   try {
     const rt = await runtime();
@@ -28,14 +28,15 @@ export async function revokeFromOldClient(request: Request): Promise<Response> {
   }
 }
 
-/** The page of an item that has an old address, or null for the common 404. A cookie that is not live counts as nobody. */
+/** The page of an item that has an old address, or null for the common 404, also after too many requests. A cookie that is not live counts as nobody. */
 export async function findOldPage(rt: Runtime, request: { headers: Headers }, oldId: string): Promise<string | null> {
+  if (takeOne("requestsPerMinute", { address: getClientIP(request) }) !== null) return null;
   const id = oldId.replace(/^(bp_|usr_)/, "");
   const refused = (...codes: string[]) => (error: unknown) => {
     if (error instanceof ApiError && codes.includes(error.code)) return null;
     throw error;
   };
   const who = (await whoAsks(rt.db, request).catch(refused("invalid_credential"))) ?? ({ kind: "nobody" } as const);
-  const item = await getItem(rt, who, id).catch(refused("not_found"));
+  const item = await findItem(rt, who, id).catch(refused("not_found"));
   return item && `/c/${item.collectionId}/${item.id}`;
 }

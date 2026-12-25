@@ -458,6 +458,20 @@ describe("the command line", () => {
     expect(got.json.places[0].problems).toEqual([expect.stringContaining("is larger than 5000000 bytes")]);
   });
 
+  it("checks what agents read below the root of a project", async () => {
+    const { m, folder } = machine("http://localhost:9");
+    const skill = "---\nname: good\ndescription: d\n---\n";
+    put(folder, {
+      "packages/api/.claude/skills/good/SKILL.md": skill, "packages/api/.claude/rules/web/style.md": "x", "packages/api/.windsurfrules": "x", ".github/AGENTS.md": "x", "packages/api/AGENTS.md": "x",
+      // No agent reads these, or the folder belongs to no agent
+      "packages/api/.gemini/skills/good/SKILL.md": skill, "packages/node_modules/a/.claude/skills/good/SKILL.md": skill, ".cache/copy/AGENTS.md": "x", ".claude/worktrees/one/AGENTS.md": "x",
+    });
+    const got = await m.run(folder, ["check", "--json"]);
+    expect(got).toMatchObject({ status: 0, json: { clean: true } });
+    expect(got.json.places.map((p: { target: string }) => p.target).sort()).toEqual([".github/AGENTS.md", "packages/api/.claude/rules/web/style.md", "packages/api/.claude/skills/good", "packages/api/.windsurfrules", "packages/api/AGENTS.md"]);
+    expect(await m.run(folder, ["check", ".cache/copy/AGENTS.md", "--json"])).toMatchObject({ status: 0, json: { places: [{ target: ".cache/copy/AGENTS.md" }] } });
+  });
+
   it("checks files without the network", async () => {
     const { m, folder } = machine("http://localhost:9");
     put(folder, { "AGENTS.md": "x", "node_modules/a/AGENTS.md": "x", ".agents/skills/good/SKILL.md": "---\nname: good\ndescription: d\n---\n", ".agents/skills/good/run.sh": "x" });

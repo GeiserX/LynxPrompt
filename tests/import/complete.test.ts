@@ -54,11 +54,11 @@ describe.runIf(base)("a complete 4.x installation", () => {
   it("counts what happened", () => {
     expect(report).toEqual({
       rows: Object.fromEntries(Object.entries(before.rows).map(([t, rows]) => [t, rows.length])),
-      kind_not_kept: 2, public_path_changed: 1, version_added: 5, pointer_differs: 2, root_as_name: 1, handoff_unresolved: 1, handoff_token_missing: 1,
+      kind_not_kept: 2, place_not_allowed: 2, place_shared: 4, public_path_changed: 1, version_added: 5, pointer_differs: 2, root_as_name: 1, handoff_unresolved: 1, handoff_token_missing: 1,
       sign_in_lost: 1, unreachable_before: 1, address_shared: 2, above_limit: 4, passkey_accounts: 2,
     });
     expect(JSON.parse(readFileSync(join(run.exportFolder, "ids.json"), "utf8"))).toEqual({
-      kind_not_kept: [tpl(5), tpl(7)], public_path_changed: [tpl(9)], root_as_name: [hie(2)], handoff_unresolved: [tok(5)], handoff_token_missing: ["cli3"],
+      kind_not_kept: [tpl(5), tpl(7)], place_not_allowed: [tpl(9), tpl(11)], place_shared: [tpl(1), tpl(12), tpl(13), tpl(14)], public_path_changed: [tpl(9)], root_as_name: [hie(2)], handoff_unresolved: [tok(5)], handoff_token_missing: ["cli3"],
       version_added: [tpl(5), tpl(6), tpl(8), tpl(9), tpl(10)], pointer_differs: [tpl(7), tpl(9)], sign_in_lost: [u4], unreachable_before: [u5], address_shared: [u3, u4],
       above_limit: [hie(3), u4, ver(5), newId("version", `${tpl(10)}:1`)].sort(), passkey_accounts: [u1, u2],
     });
@@ -120,6 +120,10 @@ describe.runIf(base)("a complete 4.x installation", () => {
       [tpl(8), newId("public", u1), "instructions", `${tpl(8)}.mdc`, null, 5],
       [tpl(9), hie(1), "instructions", "Plan-Birch.md", "work", 4],
       [tpl(10), newId("personal", u3), "instructions", `${tpl(10)}.txt`, null, 1],
+      [tpl(11), hie(1), "instructions", "deploy.md", "work/.claude/commands", 1],
+      [tpl(12), hie(1), "skill", "SKILL.md", null, 1],
+      [tpl(13), hie(1), "skill", "SKILL.md", null, 1],
+      [tpl(14), hie(1), "instructions", "AGENTS.md", "Packages/API", 1],
     ]);
     const users = by(before.rows.User);
     const own = (what: "personal" | "public", user: string) => ({

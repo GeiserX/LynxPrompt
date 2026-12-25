@@ -180,6 +180,11 @@ export const FULL: Rows = {
     { id: tpl(8), userId: u1, type: "CURSOR_RULES", content: "", currentVersion: 5, visibility: "PUBLIC", isPublic: true, teamId: null, hierarchyId: hie(1), repositoryPath: null, parentId: null },
     { id: tpl(9), userId: u1, type: "AGENTS_MD", content: "New text\n", currentVersion: 2, visibility: "PUBLIC", isPublic: true, teamId: null, hierarchyId: hie(1), repositoryPath: "work/Plan-Birch.md", updatedAt: "2026-01-01T09:00:00.007Z", parentId: null },
     { id: tpl(10), userId: u3, type: "CUSTOM", content: LARGE, currentVersion: 1, visibility: "PRIVATE", isPublic: false, teamId: null, hierarchyId: hie(1), repositoryPath: "", parentId: null },
+    // A place that no client may write, two skills with one name, and the place of the first item in other capitals
+    { id: tpl(11), userId: u1, type: "CLAUDE_COMMAND", content: "Deploy.", currentVersion: 1, visibility: "PRIVATE", isPublic: false, teamId: null, hierarchyId: hie(1), repositoryPath: "work/.claude/commands/deploy.md", parentId: null },
+    { id: tpl(12), userId: u1, type: "AGENT_SKILL", content: SKILL, currentVersion: 1, visibility: "PRIVATE", isPublic: false, teamId: null, hierarchyId: hie(1), repositoryPath: ".claude/skills/tidy-notes/SKILL.md", parentId: null },
+    { id: tpl(13), userId: u1, type: "AGENT_SKILL", content: SKILL, currentVersion: 1, visibility: "PRIVATE", isPublic: false, teamId: null, hierarchyId: hie(1), repositoryPath: "work/.agents/skills/tidy-notes/SKILL.md", parentId: null },
+    { id: tpl(14), userId: u1, type: "AGENTS_MD", content: "Same\n", currentVersion: 1, visibility: "PRIVATE", isPublic: false, teamId: null, hierarchyId: hie(1), repositoryPath: "Packages/API/AGENTS.md", parentId: null },
   ],
   UserTemplateVersion: [
     { id: ver(1), templateId: tpl(1), version: 1, content: "Same\n", variables: '{"NAME": "one"}', changelog: "Note of one", createdAt: same },
@@ -190,6 +195,10 @@ export const FULL: Rows = {
     { id: ver(6), templateId: tpl(7), version: 2, content: "Use tabs.", createdBy: "gone", createdAt: same },
     { id: ver(7), templateId: tpl(9), version: 1, content: "Old text\n", createdAt: "2026-01-03T10:00:00.008Z" },
     { id: ver(8), templateId: tpl(9), version: 3, content: "Later text\n", createdAt: "2026-01-02T10:00:00.000Z" },
+    { id: ver(9), templateId: tpl(11), version: 1, content: "Deploy.", createdAt: same },
+    { id: ver(10), templateId: tpl(12), version: 1, content: SKILL, createdAt: same },
+    { id: ver(11), templateId: tpl(13), version: 1, content: SKILL, createdAt: same },
+    { id: ver(12), templateId: tpl(14), version: 1, content: "Same\n", createdAt: same },
   ],
   Project: [{ id: "prj1", userId: u1 }],
   GeneratedFile: [{ projectId: "prj1", type: "CLAUDE_MD" }],

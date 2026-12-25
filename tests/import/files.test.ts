@@ -30,5 +30,6 @@ it("has every export file and every new folder on the disk before the database s
   const folder = join(root, "a", "b");
   writeExports(folder, plan, []);
   const files = ["owners/u1.zip", "operator.zip", "ids.json"].map((f) => join(folder, f));
-  expect([...synced.paths].sort()).toEqual([...files, join(folder, "owners"), folder, dirname(folder), root].sort());
+  // In this order: a folder that is synced before its last file does not hold the name of that file for sure
+  expect([...synced.paths]).toEqual([...files, join(folder, "owners"), folder, dirname(folder), root]);
 });

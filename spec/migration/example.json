@@ -190,6 +190,21 @@
         "repositoryPath": "work/Plan-Birch.md",
         "currentVersion": 1,
         "updatedAt": "2026-01-02T10:00:00.000Z"
+      },
+      {
+        "id": "tpl0000000000000000000010",
+        "userId": "usr0000000000000000000001",
+        "name": "Example 10",
+        "description": null,
+        "type": "CUSTOM",
+        "content": "A",
+        "visibility": "PRIVATE",
+        "isPublic": false,
+        "teamId": null,
+        "hierarchyId": null,
+        "repositoryPath": "agents.md",
+        "currentVersion": 1,
+        "updatedAt": "2026-01-02T10:00:00.000Z"
       }
     ],
     "UserTemplateVersion": [
@@ -268,6 +283,14 @@
       {
         "id": "ver000000000000000000901",
         "templateId": "tpl0000000000000000000009",
+        "version": 1,
+        "content": "A",
+        "changelog": null,
+        "createdAt": "2026-01-01T10:00:00.000Z"
+      },
+      {
+        "id": "ver000000000000000001001",
+        "templateId": "tpl0000000000000000000010",
         "version": 1,
         "content": "A",
         "changelog": null,
@@ -501,6 +524,14 @@
         "file": "Plan-Birch.md",
         "repositoryPath": "work",
         "currentVersion": 1
+      },
+      {
+        "id": "tpl0000000000000000000010",
+        "collectionId": "17f3aa02f6613a279fc2fcdfbbff4873",
+        "kind": "instructions",
+        "file": "agents.md",
+        "repositoryPath": "",
+        "currentVersion": 1
       }
     ],
     "Version": [
@@ -599,6 +630,14 @@
         "text": "A",
         "note": null,
         "createdAt": "2026-01-01T10:00:00.000Z"
+      },
+      {
+        "id": "ver000000000000000001001",
+        "itemId": "tpl0000000000000000000010",
+        "number": 1,
+        "text": "A",
+        "note": null,
+        "createdAt": "2026-01-01T10:00:00.000Z"
       }
     ],
     "ApiToken": [
@@ -613,6 +652,8 @@
     ],
     "report": {
       "kind_not_kept": 2,
+      "place_not_allowed": 3,
+      "place_shared": 2,
       "public_path_changed": 2,
       "version_added": 2,
       "pointer_differs": 1,

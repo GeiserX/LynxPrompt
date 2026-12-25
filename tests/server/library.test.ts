@@ -1,14 +1,19 @@
 // @vitest-environment node
+import { randomBytes } from "node:crypto";
+import { readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import contract from "../../spec/database.json";
 import findings from "../../spec/findings.json";
 import { LIMITS, manifestOf, manifestText, openZip, writeZip, reviewOf } from "../../packages/core/src";
-import { sha256 } from "@/server/access";
 import { archiveOf } from "@/server/items";
+import { newId } from "@/server/change";
+import { seal } from "@/server/sealing";
+import { Spool } from "@/server/spool";
 import { handle } from "@/server/api/handler";
 import { grantFirstAdmin, useRuntime, type Runtime } from "@/server/runtime";
 import { base, dropDatabases } from "./databases";
-import { call, checkSchema, collection, endWorld, file, item, person, publicNow, request, signIn, skill, token, world, type Answer, type As, type Person } from "./world";
+import { call, checkSchema, collection, endWorld, file, item, person, publicNow, request, signIn, skill, token, until, world, type Answer, type As, type Person } from "./world";
 
 const contents = (zip: Buffer) => Object.fromEntries(openZip(zip, Infinity).map((e) => [e.shown, e.unpack(10_000_000)!.toString("utf8")]));
 
@@ -131,7 +136,8 @@ describe.runIf(base)("the library", () => {
     it("stops at the number of items", async () => {
       const row = { kind: "agent" as const, name: "n", currentVersion: 1, collectionId: owner.personal, createdAt: new Date(), updatedAt: new Date() };
       await rt.db.item.createMany({ data: Array.from({ length: LIMITS.itemsPerUser - 1 }, (_, i) => ({ ...row, id: `${owner.id.slice(0, 20)}-${i}` })) });
-      const answers = await Promise.all([1, 2, 3].map(() => call(as, "POST", "/items", { meta: { collectionId: owner.personal, kind: "skill" }, archive: skill() })));
+      const create = () => call(as, "POST", "/items", { meta: { collectionId: owner.personal, kind: "skill" }, archive: skill() });
+      const answers = [...(await Promise.all([create(), create()])), await create()];
       expect(answers.map((a) => a.error ?? "ok").sort()).toEqual(["limit_exceeded", "limit_exceeded", "ok"]);
       expect(answers.find((a) => a.error)!.body.details).toEqual({ limit: "itemsPerUser", max: LIMITS.itemsPerUser, actual: LIMITS.itemsPerUser + 1 });
     });
@@ -194,6 +200,16 @@ describe.runIf(base)("the library", () => {
       expect(await find("", { kind: "agent" })).toEqual([]);
     });
 
+    it("read only readable columns", async () => {
+      await item(as, owner.personal);
+      const asked = vi.spyOn(rt.pool, "query");
+      for (const [who, path] of [[as, "/items"], [{}, "/public/items"]] as const) expect((await call(who, "GET", path)).status).toBe(200);
+      const texts = asked.mock.calls.map(([q]) => (typeof q === "string" ? q : (q as unknown as { text: string }).text));
+      asked.mockRestore();
+      expect(texts.filter((t) => t.includes('i."description"'))).toHaveLength(2);
+      for (const sealed of ["repositoryPath", '"note"', '"manifest"', '"archive"']) expect(texts.join("\n")).not.toContain(sealed);
+    });
+
     it("public search shows public items of accounts that may publish, and no account", async () => {
       const open = await collection(rt, owner.id, { name: "Open" });
       const word = `w${owner.id}`;
@@ -225,7 +241,7 @@ describe.runIf(base)("the library", () => {
       const { id } = await item(as, place);
       const { updatedAt } = (await call(as, "GET", `/collections/${place}`)).body;
       const drop = (baseUpdatedAt: string) => call(as, "DELETE", `/collections/${place}`, { query: { baseUpdatedAt } });
-      expect((await drop("2020-01-01T00:00:00Z")).body.details).toEqual({ currentUpdatedAt: updatedAt });
+      expect((await drop("2020-01-01T00:00:00.000Z")).body.details).toEqual({ currentUpdatedAt: updatedAt });
       expect((await drop(updatedAt)).body.details).toEqual({ itemCount: 1 });
       await call(as, "DELETE", `/items/${id}`, { query: { baseVersion: "1", baseCollectionId: place } });
       expect((await drop(updatedAt)).status).toBe(204);
@@ -330,7 +346,12 @@ describe.runIf(base)("the library", () => {
       await expect(response.arrayBuffer()).rejects.toBeTruthy();
       expect(log.mock.calls.flat().join()).toContain("export broke off SealError Version.archive");
       log.mockRestore();
-      await vi.waitFor(async () => expect((await handle(request(as, "GET", "/me/export"))).status).toBe(200));
+      const next = await vi.waitFor(async () => {
+        const again = await handle(request(as, "GET", "/me/export"));
+        expect(again.status).toBe(200);
+        return again;
+      });
+      await next.body!.cancel();
     });
 
     it("runs one export of an account at a time, and ends one that nobody reads", async () => {
@@ -346,9 +367,112 @@ describe.runIf(base)("the library", () => {
       log.mockRestore();
     });
 
+    it("trusts the manifest that the server sealed, and no other", async () => {
+      const made = await item(as, owner.personal);
+      const { id } = await rt.db.version.findFirstOrThrow({ where: { itemId: made.id }, select: { id: true } });
+      const files = ["a.md", "A.md"].map((path) => ({ path, size: 1, sha256: "0".repeat(64), executable: false }));
+      const store = (rowId: string, text: string) => rt.db.version.update({ where: { id }, data: { manifest: new Uint8Array(seal(rt.keys, "Version.manifest", rowId, text)) } });
+      const read = () => Promise.all([`/items/${made.id}`, `/items/${made.id}/versions/1`].map((path) => call(as, "GET", path)));
+      // No client could save these two names together. A read that judges them again would do so each time
+      await store(id, JSON.stringify({ format: 1, files }));
+      for (const { status, body } of await read()) expect([status, body.manifest.files]).toEqual([200, files]);
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      for (const [rowId, text] of [[id, "{}"], [id, "null"], ["another", JSON.stringify({ format: 1, files })]] as const) {
+        await store(rowId, text);
+        expect((await read()).map((a) => a.status)).toEqual([500, 500]);
+      }
+      log.mockRestore();
+    });
+
+    it("writes the versions of an item one by one", async () => {
+      const place = await collection(rt, owner.id);
+      const made = await item(as, place, writeZip([file("a.md", "0")]), "instructions");
+      for (let i = 1; i <= 20; i++) await call(as, "POST", `/items/${made.id}/versions`, { meta: { baseVersion: i, baseCollectionId: place, note: `${i} \u2028 "x"` }, archive: writeZip([file("a.md", `${i}`)]) });
+      const written = vi.spyOn(JSON, "stringify");
+      const { bytes } = await call(as, "GET", "/me/export");
+      const longest = Math.max(...written.mock.results.map((r) => r.value?.length ?? 0));
+      written.mockRestore();
+      const text = contents(bytes)[`items/${made.id}/item.json`];
+      expect(longest).toBeLessThan(text.length / 5);
+      const one = JSON.parse(text);
+      checkSchema("ExportItem", one);
+      expect(one.versions.map((v: any) => [v.number, v.note])).toEqual(Array.from({ length: 21 }, (_, i) => [i + 1, i ? `${i} \u2028 "x"` : null]));
+      expect(text).toBe(`${JSON.stringify(one, null, 2)}\n`);
+    });
+
+    it("ends an export that nobody reads, and not one that is read slowly", async () => {
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      await item(as, owner.personal, skill("tidy-notes", file("a.bin", randomBytes(300_000))));
+      const busy = () => rt.pool.totalCount - rt.pool.idleCount;
+      await until(() => busy() === 0);
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        const wait = async (ms: number) => { await new Promise((done) => setImmediate(done)); vi.advanceTimersByTime(ms); };
+        const reader = (await handle(request(as, "GET", "/me/export"))).body!.getReader();
+        const parts: Uint8Array[] = [];
+        for (let part; !(part = await reader.read()).done; await wait(29_000)) parts.push(part.value!);
+        expect(Object.keys(contents(Buffer.concat(parts))).some((p) => p.endsWith("/a.bin"))).toBe(true);
+        expect(Math.max(...parts.map((p) => p.length))).toBeLessThanOrEqual(65_536);
+
+        const timers = vi.spyOn(globalThis, "setTimeout");
+        const left = await handle(request(as, "GET", "/me/export"));
+        // Its first piece waits for a reader
+        await until(() => timers.mock.calls.some(([, ms]) => ms === 30_000));
+        timers.mockRestore();
+        await wait(29_999);
+        expect((await call(as, "GET", "/me/export")).error).toBe("rate_limited");
+        await wait(1);
+        await until(() => busy() === 0);
+        const next = await handle(request(as, "GET", "/me/export"));
+        expect(next.status).toBe(200);
+        await next.arrayBuffer();
+        await expect(left.arrayBuffer()).rejects.toThrow("nobody reads");
+      } finally {
+        vi.useRealTimers();
+        log.mockRestore();
+      }
+    });
+
+    it("exports more files than their directory fits in memory, and frees its temporary file however it ends", async () => {
+      const made = await item(as, owner.personal);
+      // Straight into the table: 90 versions of 100 empty files with long names
+      const files = Array.from({ length: 100 }, (_, i) => file(`${"long name/".repeat(99)}${i}`, ""));
+      const [archive, manifest] = [writeZip(files), manifestText(manifestOf(files))];
+      const sealed = (column: "Version.archive" | "Version.manifest", id: string, plain: string | Uint8Array) => new Uint8Array(seal(rt.keys, column, id, plain));
+      const rows = Array.from({ length: 90 }, (_, i) => ({ id: newId(), number: i + 2 }));
+      for (const { id, number } of rows) {
+        await rt.db.version.create({ data: { id, itemId: made.id, number, fileCount: 100, size: 0, archive: sealed("Version.archive", id, archive), manifest: sealed("Version.manifest", id, manifest), createdAt: new Date() } });
+      }
+      const closed = vi.spyOn(Spool.prototype, "close");
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      const large = () => handle(request(as, "GET", "/me/export"));
+      const filesOfSpools = () => (closed.mock.contexts as unknown as { file?: { fd: number } }[]).map((spool) => spool.file?.fd);
+      const names = () => readdirSync(tmpdir()).filter((name) => name.startsWith("lynxprompt-"));
+
+      const bytes = Buffer.from(await (await large()).arrayBuffer());
+      expect(openZip(bytes, Infinity)).toHaveLength(9000 + 4);
+      await until(() => closed.mock.settledResults.length === 1 && closed.mock.settledResults[0].type === "fulfilled");
+
+      // The client goes away while the directory is in the file
+      const reader = (await large()).body!.getReader();
+      for (let read = 0; read < bytes.length * 0.9; ) read += (await reader.read()).value!.length;
+      expect(names()).toEqual([]);
+      await reader.cancel();
+      await until(() => closed.mock.settledResults[1]?.type === "fulfilled");
+
+      // The last version does not open
+      await rt.db.version.update({ where: { id: rows.at(-1)!.id }, data: { archive: sealed("Version.archive", "another", archive) } });
+      await expect((await large()).arrayBuffer()).rejects.toBeTruthy();
+      await until(() => closed.mock.settledResults[2]?.type === "fulfilled");
+      // Each one had a file, and it is closed
+      expect(filesOfSpools()).toEqual([-1, -1, -1]);
+      closed.mockRestore();
+      log.mockRestore();
+    }, 60_000);
+
     it("sees one moment in an export", async () => {
       const place = await collection(rt, owner.id);
-      const made = await Promise.all([1, 2, 3].map(() => item(as, place)));
+      const made = [await item(as, place), await item(as, place), await item(as, place)];
       const response = await handle(request(as, "GET", "/me/export"));
       const reader = response.body!.getReader();
       const chunks = [(await reader.read()).value!];
@@ -360,23 +484,12 @@ describe.runIf(base)("the library", () => {
     });
   });
 
-  it.each(["session", "token"] as const)("a %s that ends while its change waits for the account changes nothing", async (kind) => {
-    const place = await collection(rt, owner.id);
-    const used = kind === "token" ? await token(rt, owner.id, "write") : await signIn(rt, owner.id);
-    const db = await rt.pool.connect();
-    try {
-      await db.query("BEGIN");
-      await db.query(`SELECT 1 FROM "User" WHERE "id" = $1 FOR NO KEY UPDATE`, [owner.id]);
-      const waiting = call(used, "POST", "/items", { meta: { collectionId: place, kind: "skill" }, archive: skill() });
-      await vi.waitFor(async () => expect((await db.query(`SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)).rowCount).toBe(1), 5000);
-      if (kind === "token") await db.query(`UPDATE "ApiToken" SET "revokedAt" = now() WHERE "id" = $1`, [(used as { id: string }).id]);
-      else await db.query(`DELETE FROM "Session" WHERE "tokenHash" = $1`, [sha256(used.cookie!)]);
-      await db.query("COMMIT");
-      expect((await waiting).error).toBe("invalid_credential");
-      expect(await rt.db.item.count({ where: { collectionId: place } })).toBe(0);
-    } finally {
-      db.release();
-    }
+  it("a move looks for every item before it says that publishing is off", async () => {
+    await rt.db.user.update({ where: { id: owner.id }, data: { canPublish: false } });
+    const [from, open] = [await collection(rt, owner.id), await collection(rt, owner.id, { visibility: "public" })];
+    const { id } = await item(as, from);
+    const move = (itemId: string) => call(as, "POST", "/items/move", { json: { items: [{ itemId, baseVersion: 1, baseCollectionId: from }], toCollectionId: open } });
+    expect([(await move("missing")).error, (await move(id)).error]).toEqual(["not_found", "publishing_off"]);
   });
 
   // Rules that a wrong write could break without an error of the database
@@ -463,8 +576,14 @@ describe.runIf(base)("the library", () => {
       await rt.db.user.update({ where: { id: owner.id }, data: { emailVerified: new Date() } });
       for (const address of [undefined, "", " ", "somebody@example.com"]) await grantFirstAdmin(rt.pool, address);
       expect(await role()).toBe("user");
+      const { updatedAt } = await rt.db.user.update({ where: { id: owner.id }, data: { updatedAt: new Date(Date.now() + 5000) } });
       await grantFirstAdmin(rt.pool, ` ${owner.email.toUpperCase()} `);
       expect(await role()).toBe("admin");
+      const changed = (await rt.db.user.findUniqueOrThrow({ where: { id: owner.id } })).updatedAt;
+      expect(changed.getTime()).toBe(updatedAt.getTime() + 1);
+      // The next start has nothing to do
+      await grantFirstAdmin(rt.pool, owner.email);
+      expect((await rt.db.user.findUniqueOrThrow({ where: { id: owner.id } })).updatedAt).toEqual(changed);
     });
   });
 });

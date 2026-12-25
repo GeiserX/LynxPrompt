@@ -1,16 +1,20 @@
 // @vitest-environment node
-import { describe, expect, it } from "vitest";
+import { randomBytes } from "node:crypto";
+import { Readable } from "node:stream";
+import { describe, expect, it, vi } from "vitest";
 import {
   byBytes, checkKind, decodeUtf8, editFiles, frontmatter, isJunk, kindRule, LIMITS, manifestOf, manifestText, mayInstall, openZip, pathRule, readManifest, readZip, Refused, setProblems, writeZip, ZipWriter,
   type FileContent, type Manifest, type PathProblem,
 } from "../../packages/core/src";
 import { buildZip } from "../../spec/archive-build.mjs";
+import { setProblems as plainProblems } from "../spec/reference";
 import archive from "../../spec/archive.json";
 import installPaths from "../../spec/install-paths.json";
 import kinds from "../../spec/kinds.json";
 import limits from "../../spec/limits.json";
 import manifests from "../../spec/manifest.json";
 import paths from "../../spec/paths.json";
+import * as reference from "../spec/reference";
 
 const spec = { archive, installPaths, kinds, limits, manifests, paths } as Record<string, any>;
 const file = (path: string, data: string | Uint8Array = "", executable = false): FileContent => ({ path, data: Buffer.from(data as string), executable });
@@ -39,6 +43,32 @@ describe("paths.json", () => {
 
   it("judges sets", () => {
     for (const c of spec.paths.sets) expect(byPath(setProblems(c.paths)), c.paths.join()).toEqual(byPath(c.refused));
+  });
+
+  it("judges a set like the plain comparison of all its folders", () => {
+    let seed = 1;
+    const below = (n: number) => Math.floor(((seed = (seed * 48_271) % 2_147_483_647) / 2_147_483_647) * n);
+    const one = <T>(of: T[]) => of[below(of.length)];
+    // Names that become one name, by case or by normal form, and names next to them
+    const names = ["a", "A", "b", "ss", "ß", "ẞ", "σ", "ς", "Σ", "aΣ", "é", "e\u0301", "\u0301", "\u0338", "i\u0307", "İ", "\u0345", ""];
+    const seen: Record<string, number> = {};
+    for (let i = 0; i < 20_000; i++) {
+      const paths = Array.from({ length: 2 + below(4) }, () => Array.from({ length: 1 + below(3) }, () => one(names) + one(["", "", "x", "Σ"])).join("/"));
+      const got = setProblems(paths);
+      expect(byPath(got), JSON.stringify(paths)).toEqual(byPath(plainProblems(paths)));
+      for (const { rule } of got) seen[rule] = (seen[rule] ?? 0) + 1;
+    }
+    for (const rule of ["path_duplicate", "path_file_and_folder", "path_collision"]) expect(seen[rule], rule).toBeGreaterThan(200);
+  });
+
+  it("judges a set in work that grows with the length of its paths only", () => {
+    // As deep as a path can be. A comparison of whole folders normalizes the start of each path hundreds of times
+    const paths = Array.from({ length: 100 }, (_, i) => `d${i}/${"a/".repeat(500)}b`);
+    const normalized = vi.spyOn(String.prototype, "normalize");
+    expect(setProblems(paths)).toEqual([]);
+    const characters = normalized.mock.contexts.reduce((sum: number, text) => sum + String(text).length, 0);
+    normalized.mockRestore();
+    expect(characters).toBeLessThan(10 * paths.join("").length);
   });
 
   it.each(spec.paths.edits.cases as any[])("edit $base - $deleted + $zip", (c) => {
@@ -108,13 +138,17 @@ describe("archive.json", () => {
     expect(manifestText(manifestOf(got))).toBe(manifestText(manifestOf(files)));
   });
 
-  it("finds the end record that closes the file, whatever the comment holds", () => {
-    const entries = [{ name: "a.md", text: "a" }];
-    const end = "PK\u0005\u0006";
-    for (const comment of [end, `${end} and more text than an end record has`, `${end}${"\0".repeat(18)}x`]) {
-      expect(readZip(buildZip({ entries, comment }), "create").map((f) => f.path), JSON.stringify(comment)).toEqual(["a.md"]);
+  it("reads no zip whose comment holds another zip", () => {
+    const [one, two] = [["a.md"], ["a.md", "b.md"]].map((names) => buildZip({ entries: names.map((name) => ({ name, text: "a" })) }));
+    const commented = (zip: Buffer, comment: Buffer) => {
+      const copy = Buffer.concat([zip, comment]);
+      copy.writeUInt16LE(comment.length, zip.length - 2);
+      return result(() => readZip(copy, "create").map((f) => f.path));
+    };
+    for (const [outer, inner] of [[one, two], [two, one]]) {
+      for (const tail of ["", "!"]) expect(commented(outer, Buffer.concat([inner, Buffer.from(tail)]))).toEqual({ error: "archive_refused", details: { rule: "not_a_zip" } });
     }
-    expect(result(() => readZip(buildZip({ entries, comment: end, suffixHex: "00" }), "create"))).toMatchObject({ details: { rule: "not_a_zip" } });
+    expect(commented(two, Buffer.from("PK, made by hand".repeat(4000)))).toEqual({ value: ["a.md", "b.md"] });
   });
 
   it("refuses an end record that says something else than its ZIP64 record", () => {
@@ -140,6 +174,32 @@ describe("archive.json", () => {
     expect(result(() => readZip(zip(true), "edit"))).toMatchObject({ details: { rule: "broken", path: "docs/" } });
   });
 
+  it("keeps little more of an entry than its record", () => {
+    const zip = new ZipWriter();
+    for (let i = 0; i < 10_100; i++) zip.file(file(`f${i}`, "x"));
+    const pieces = zip.endPieces();
+    const kept = [...new Set(pieces.map((p) => p.buffer))].reduce((sum, b) => sum + b.byteLength, 0);
+    expect(Buffer.concat(pieces).length).toBeGreaterThan(500_000);
+    // Each record in its own small buffer would keep 80 MB
+    expect(kept).toBeLessThan(5_000_000);
+  });
+
+  it("writes a file that comes in pieces, next to whole ones", async () => {
+    const zip = new ZipWriter();
+    const pieces = [Buffer.from("a".repeat(100_000)), Buffer.alloc(0), randomBytes(200_000), Buffer.from("end")];
+    const parts = [zip.file(file("first", "1"))];
+    for (const [path, list] of [["dir/\u00e9.bin", pieces], ["empty", []]] as const) {
+      for await (const part of zip.stream(path, Readable.from(list))) parts.push(part);
+    }
+    parts.push(zip.file(file("last.sh", "2", true)), zip.end());
+    const files = Object.fromEntries(openZip(Buffer.concat(parts)).map((e) => [e.shown, e.unpack(1_000_000)!]));
+    expect(Object.keys(files)).toEqual(["first", "dir/\u00e9.bin", "empty", "last.sh"]);
+    expect(files["dir/\u00e9.bin"].equals(Buffer.concat(pieces))).toBe(true);
+    expect([files.empty.length, String(files.first), String(files["last.sh"])]).toEqual([0, "1", "2"]);
+    const failing = zip.stream("x", (async function* () { yield Buffer.from("a"); throw new Error("from the source"); })());
+    await expect((async () => { for await (const _ of failing); })()).rejects.toThrow("from the source");
+  });
+
   it("uses ZIP64 for more entries than a classic zip can count", () => {
     const zip = new ZipWriter();
     const parts = Array.from({ length: 65_536 }, (_, i) => zip.file(file(`f${i}`, "x")));
@@ -158,14 +218,16 @@ describe("kinds.json", () => {
   });
 
   it("reads frontmatter in a time that grows with its length only", () => {
-    // As many keys as fit. Comparing each with every other one takes many times as long as reading them
-    const keys = Array.from({ length: 6_500 }, (_, i) => `k${i}: 1\n`).join("");
-    const time = (body: string) => { const from = performance.now(); expect(frontmatter(`---\n${body}---\n`)).not.toBeNull(); return performance.now() - from; };
-    time(keys);
-    expect(Math.min(...[1, 2, 3].map(() => time(keys)))).toBeLessThan(8 * Math.min(...[1, 2, 3].map(() => time(keys.slice(0, keys.indexOf("k1625:"))))));
+    // As many keys as fit, 20 times: about 1 second of processor time. Comparing each key with every other one takes far more than 10.
+    // Processor time, because a busy machine only makes the clock on the wall run on.
+    const text = `---\n${Array.from({ length: 13_000 }, (_, i) => `${(12_960 + i).toString(36)}:\n`).join("")}---\n`;
+    const from = process.cpuUsage();
+    const used = () => { const { user, system } = process.cpuUsage(from); return (user + system) / 1e6; };
+    for (let i = 0; i < 20 && used() < 10; i++) expect(frontmatter(text)).not.toBeNull();
+    expect(used()).toBeLessThan(10);
     expect(frontmatter(`---\n${"[".repeat(60_000)}\n---\n`)).toBeNull();
     expect(frontmatter(`---\n${Array.from({ length: 600_000 }, (_, i) => `k${i}: 1\n`).join("")}---\n`)).toBeNull();
-  });
+  }, 60_000);
 
   it("ends the frontmatter at the first line that is exactly ---", () => {
     const skill = (text: string | Uint8Array) => kindRule("skill", [file("SKILL.md", text)]);
@@ -199,6 +261,26 @@ it("measures a project path whole, also behind a sign for the home folder", () =
   const long = `${"a".repeat(200)}/`.repeat(5) + `${"b".repeat(9)}/AGENTS.md`;
   expect(mayInstall("project", "instructions", long)).toBe(true);
   for (const home of ["~/", "%APPDATA%/"]) expect(mayInstall("project", "instructions", home + long), home).toBe(false);
+});
+
+it("agrees with the reference on every place that folders and files of the tools can make", () => {
+  const parts = ["a", ".a", ".agents", ".claude", ".cursor", "Agents", "commands", "Node_Modules", "rules", "skills", "tidy"];
+  const folders = ["", ...parts.flatMap((x) => [x, ...parts.flatMap((y) => [`${x}/${y}`, ...parts.map((z) => `${x}/${y}/${z}`)])])];
+  const kinds = [["instructions", ["AGENTS.md", "a.md", "a.mdc"]], ["agent", ["a.md"]], ["skill", ["SKILL.md", "node_modules/a"]]] as const;
+  let allowed = 0;
+  for (const folder of folders) {
+    for (const [kind, files] of kinds) {
+      for (const file of files) {
+        const path = folder ? `${folder}/${file}` : file;
+        const got = mayInstall("project", kind, path, "tidy");
+        if (got !== reference.mayInstall("project", kind, path, "tidy")) expect.fail(`${kind} ${path}: ${got}`);
+        if (got) allowed++;
+      }
+    }
+  }
+  expect(allowed).toBeGreaterThan(300);
+  // A skill may hold a skill, and its own packages
+  expect(mayInstall("project", "skill", ".claude/skills/tidy/.claude/skills/tidy/SKILL.md", "tidy")).toBe(true);
 });
 
 it("allows and refuses the examples of install-paths.json", () => {

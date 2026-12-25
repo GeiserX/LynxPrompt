@@ -18,17 +18,24 @@ export const AGENTS = new Map<string, Agent>(Object.entries(spec.agents).map(([k
   patterns: (place, kind) => (groups as Group[]).filter((g) => g.kind === kind).flatMap((g) => patternsOf(g, place).map((pattern) => ({ what: g.what, pattern }))),
 }]));
 
+// Any folders and one fixed name: agents read such a file as plain instructions wherever it stands
+const OWN_FILE = /^\*\*\/[^/*<]+$/;
+const NOT_BELOW = new Set(spec.ownFile.notBelow);
+
 const literal = (text: string) => text.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
 
 /** The patterns of install-paths.json as one expression. `<name>` never matches without a skill name. */
 export function matches(pattern: string, path: string, skill?: string): boolean {
   if (pattern.includes("<name>") && skill === undefined) return false;
-  if (pattern.includes("**/") && path.split("/").slice(0, -1).some((s) => pathKey(s) === "node_modules")) return false;
+  const anyFolders = OWN_FILE.test(pattern) ? "((?:[^/]+/)*)" : "((?:(?!\\.)[^/]+/)*)";
   const source = pattern
     .split(/(<name>|\*\*\/|\/\*\*$|\*)/)
-    .map((part) => ({ "<name>": literal(skill ?? ""), "**/": "(?:(?!\\.)[^/]+/)*", "/**": "/.+", "*": "[^/]+" })[part] ?? literal(part))
+    .map((part) => ({ "<name>": literal(skill ?? ""), "**/": anyFolders, "/**": "/.+", "*": "[^/]+" })[part] ?? literal(part))
     .join("");
-  return new RegExp(`^${source}$`).test(path);
+  const folders = new RegExp(`^${source}$`).exec(path)?.slice(1).flatMap((found) => found.split("/").slice(0, -1).map(pathKey));
+  if (!folders || folders.includes("node_modules")) return false;
+  const hidden = folders.findIndex((f) => f.startsWith("."));
+  return hidden < 0 || !folders.slice(hidden).some((f) => NOT_BELOW.has(f));
 }
 
 /** Programs run what lies in the later ones, so a path in two groups counts as the later one. */

@@ -116,11 +116,11 @@ export class Workspace {
     const patterns = agent.patterns(this.place, item.kind);
     if (item.kind === "skill") {
       const own = patterns.find((p) => p.pattern.endsWith("/<name>/**"));
-      if (own) return own.pattern.replace("<name>/**", skill ?? "");
+      if (own) return own.pattern.replace(/^\*\*\//, "").replace("<name>/**", skill ?? "");
     }
     // The place that it has in its repository, when the agent reads that one. Then the plain names, then the folders
     const known = item.repositoryPath ? this.prefix(posix.join(item.repositoryPath, file)) : null;
-    const direct = patterns.map(({ what, pattern }) => ({ what, path: pattern.replace("**/", "").replace(/\*(\.[a-z.]+)?$/, (_, end: string | undefined) => (!end || file.endsWith(end) ? file : "")) }));
+    const direct = patterns.map(({ what, pattern }) => ({ what, path: pattern.replaceAll("**/", "").replace(/\*(\.[a-z.]+)?$/, (_, end: string | undefined) => (!end || file.endsWith(end) ? file : "")) }));
     const options = [...direct].sort((a, b) => Number(a.what !== "instructions") - Number(b.what !== "instructions")).map((d) => d.path);
     const fits = [known, ...options].find((path): path is string => path !== null && path.split("/").at(-1) === file && patterns.some(({ pattern }) => matches(pattern, path)) && mayInstall(this.place, item.kind, path));
     if (fits) return fits;
