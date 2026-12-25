@@ -114,10 +114,11 @@ export function makePlan(source: Source, dataKey: Buffer, settings: PlanSettings
 
     const home = hierarchyOwner.get(t.hierarchyId) === t.userId ? t.hierarchyId : id("personal", t.userId);
     const collectionId = isPublic ? id("public", t.userId) : home;
-    if (kind === "skill") places.push({ id: t.id, place: `${collectionId} .agents/skills/${(frontmatter(t.content) as { name: string }).name}` });
+    const taken = (place: string) => places.push({ id: t.id, place: JSON.stringify([collectionId, pathKey(place)]) });
+    if (kind === "skill") taken(`.agents/skills/${(frontmatter(t.content) as { name: string }).name}/SKILL.md`);
     else if (folder !== null) {
       const place = folder ? `${folder}/${file}` : file;
-      places.push({ id: t.id, place: `${collectionId} ${pathKey(place)}` });
+      taken(place);
       count("place_not_allowed", !mayInstall("project", kind, place), t.id);
     }
     items.push({

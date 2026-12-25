@@ -594,7 +594,7 @@
     "about": "Counts in `Instance.importReport`, besides the rows of every table. A list of ids per count stays with the operator and never enters the database.",
     "kind_not_kept": "The item did not fit its kind.",
     "place_not_allowed": "The item has a known place, and `install-paths.json` allows no client to write there. It is for download only.",
-    "place_shared": "Another item of the same collection has the same place, by the key of `paths.json`. A client that is to install both writes neither. The place of a skill is the folder with its name.",
+    "place_shared": "Another item of the same collection has the same place, by the key of `paths.json`. A client that is to install both writes neither. The place of a skill is the `SKILL.md` in the folder with its name.",
     "public_path_changed": "The item was public and its file name was not.",
     "version_added": "The current text was in no version row.",
     "pointer_differs": "The old pointer is not the number that is current now.",

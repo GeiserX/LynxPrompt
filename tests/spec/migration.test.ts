@@ -248,7 +248,7 @@ describe("the examples follow the rules", () => {
       const collectionId = isPublic ? id("public", t.userId) : (home?.id ?? id("personal", t.userId));
       const place = knownPlace(file, t.content);
       count("place_not_allowed", file.kind !== "skill" && place !== null && !mayInstall("project", file.kind, place));
-      if (place !== null) places.push(`${collectionId} ${pathKey(place)}`);
+      if (place !== null) places.push(JSON.stringify([collectionId, pathKey(place)]));
       got.Item.push({ id: t.id, collectionId, kind: file.kind, file: file.file, repositoryPath: file.folder, currentVersion: repaired.current });
       for (const [vid, number, text] of repaired.versions) {
         const old = rows.find((v: any) => v.id === vid);

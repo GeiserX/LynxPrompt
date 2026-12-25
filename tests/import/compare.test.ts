@@ -119,6 +119,22 @@ describe.runIf(base)("the import", () => {
       await using(run.target, (db) => expect(checkInstance(db, KEYS)).rejects.toMatchObject({ code: "import_unfinished" }));
     });
 
+    it("and counts the same shared places as the plan", async () => {
+      const item = (n: number) => `tpl${String(n).padStart(22, "0")}`;
+      const place = ".agents/skills/tidy-notes/SKILL.md";
+      const run = settings(await changed(sources,
+        // A skill and a plain file on its SKILL.md, and two collections whose id and path are one text when they are only joined
+        `UPDATE "UserTemplate" SET visibility = 'PRIVATE', "isPublic" = false;
+         UPDATE "UserTemplate" SET type = 'CUSTOM', "repositoryPath" = '${place}' WHERE id = '${item(3)}';
+         UPDATE "UserTemplate" SET type = 'AGENT_SKILL', "repositoryPath" = NULL, content = E'---\\nname: tidy-notes\\ndescription: Tidies notes.\\n---\\n' WHERE id = '${item(4)}';
+         INSERT INTO "Hierarchy" (id, "userId", name, "repositoryRoot", "updatedAt") VALUES ('a', '${usr1}', 'One', 'example/one', now()), ('a b', '${usr1}', 'Two', 'example/two', now());
+         UPDATE "UserTemplate" SET "hierarchyId" = 'a', "repositoryPath" = 'b c/AGENTS.md' WHERE id = '${item(1)}';
+         UPDATE "UserTemplate" SET "hierarchyId" = 'a b', "repositoryPath" = 'c/AGENTS.md' WHERE id = '${item(2)}'`
+      ), await target());
+      await runImport(run, KEYS);
+      expect(JSON.parse(readFileSync(join(run.exportFolder, "ids.json"), "utf8")).place_shared).toEqual([item(3), item(4), item(7), item(10)]);
+    });
+
     it("and opens nothing with another data key", async () => {
       const run = settings(sources, await target());
       await runImport(run, KEYS);
