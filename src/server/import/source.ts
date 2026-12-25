@@ -1,7 +1,7 @@
 import pg from "pg";
 import tablesSpec from "../../../spec/migration/tables.json";
 import rules from "../../../spec/migration/rules.json";
-import { readSchema, sameNames, targetProblem, type Column } from "../schema";
+import { readSchema, sameNames, seeAllOrFail, targetProblem, type Column } from "../schema";
 import { ImportStop, TYPES } from "./rules";
 import { STORES, type ImportSettings, type Store } from "./settings";
 
@@ -29,7 +29,7 @@ const NEEDED_OF_DROPPED: Partial<Record<OldTable, string>> = {
 const targets = (field: Field) => [field.to].flat();
 export const goesTo = (table: OldTable, place: string) => Object.keys(TABLES[table].fields).filter((f) => targets(TABLES[table].fields[f]).includes(place));
 
-/** A connection that honours the `schema` of a Prisma address. */
+/** A connection that honours the `schema` of a Prisma address, and never leaves out a row in silence. */
 export async function connect(address: string): Promise<pg.Client> {
   const url = new URL(address);
   const schema = url.searchParams.get("schema") ?? "public";
@@ -39,6 +39,7 @@ export async function connect(address: string): Promise<pg.Client> {
   client.on("error", () => {});
   await client.connect();
   await client.query(`SET search_path TO ${pg.escapeIdentifier(schema)}`);
+  await seeAllOrFail(client);
   return client;
 }
 
@@ -104,7 +105,7 @@ async function readStore(db: pg.Client, store: Store, columns: Column[], into: S
 /** The new database: the schema of version 5 from its migrations, and no row. */
 async function checkTarget(db: pg.Client): Promise<void> {
   const problem = await targetProblem(db);
-  if (problem === "unknown_schema") throw new ImportStop(problem, "The new database does not have the schema of version 5. Run db:migrate on an empty one.");
+  if (problem === "unknown_schema") throw new ImportStop(problem, "The new database does not have the schema of version 5, or this role may not read all of it. Run db:migrate on an empty one, and use its owner.");
   if (problem) throw new ImportStop("target_not_empty", "The new database has rows.");
 }
 

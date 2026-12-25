@@ -4,6 +4,8 @@
 
 Every command needs `DATABASE_URL` and `DATA_ENCRYPTION_KEY` (`openssl rand -hex 32`). Connect to PostgreSQL directly: the lock does not work through a pooler that shares connections between transactions.
 
+Use the owner of each database, or a role that may read every row. A command stops when a row policy or a missing right would hide something from it.
+
 | Command | What it does |
 |---|---|
 | `fresh` | Makes an empty database ready for a new installation. Sign-up starts open, or closed with `ALLOW_SIGNUP=false` |

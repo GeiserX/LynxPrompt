@@ -47,6 +47,9 @@ function isoDate(text: string): string {
   return `${day}T${time}.${part.padEnd(3, "0")}Z`;
 }
 
+/** Bytes that are no UTF-8 throw. The usual reading puts U+FFFD there, which can also stand in the text itself. */
+const utf8 = (data: Uint8Array) => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(data);
+
 async function readTable(db: pg.Client, table: string, wanted: (column: string) => boolean = () => true): Promise<Row[]> {
   const { rows: columns } = await db.query(
     `SELECT attname AS name, format_type(atttypid, NULL) AS type FROM pg_attribute WHERE attrelid = $1::regclass AND attnum > 0 AND NOT attisdropped`,
@@ -239,7 +242,7 @@ function opened(table: string, row: Row, want: Row | undefined, keys: Keys): Row
     const column = name.split(".")[1];
     if (row[column] === null) continue;
     const plain = open(keys, name as SealedColumn, row.id, row[column]);
-    out[column] = column === "archive" ? want?.archive !== undefined && holds(plain, want.path, want.archive) : plain.toString("utf8");
+    out[column] = column === "archive" ? want?.archive !== undefined && holds(plain, want.path, want.archive) : utf8(plain);
   }
   return out;
 }
@@ -284,7 +287,7 @@ async function compareDatabase(db: pg.Client, wanted: Wanted, counts: Record<str
 
 // ---- the exports
 
-const byId = (rows: Row[]) => [...rows].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+const sorted = (rows: Row[], key: (row: Row) => string) => [...rows].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
 
 function compareExports({ exportFolder, uploads }: ImportSettings, old: Old, ids: Wanted["ids"]): string[] {
   const templates = new Map(old.UserTemplate.map((t) => [t.id, t.userId]));
@@ -303,7 +306,7 @@ function compareExports({ exportFolder, uploads }: ImportSettings, old: Old, ids
   const inventory = uploads.flatMap(({ root, folder }) =>
     readdirSync(folder, { recursive: true, encoding: "utf8" }).map((path) => ({ root, path, from: join(folder, path) })).filter(({ from }) => statSync(from).isFile())
   );
-  const index = inventory.map(({ root, path, from }) => ({ id: `${root}/${path}`, root, path, size: statSync(from).size }));
+  const index = inventory.map(({ root, path, from }) => ({ root, path, size: statSync(from).size }));
 
   const checks = new Map<string, () => boolean>();
   const zip = (name: string, tables: Map<string, Row[]>, files: Map<string, string> = new Map()) =>
@@ -313,10 +316,11 @@ function compareExports({ exportFolder, uploads }: ImportSettings, old: Old, ids
       const bytes = (path: string, max: number) => entries.get(path)?.unpack(max) ?? null;
       return (
         [...tables].every(([path, rows]) => {
-          const lines = bytes(path, 2 ** 31)?.toString("utf8").split("\n") ?? [];
+          const lines = utf8(bytes(path, 2 ** 31)!).split("\n");
           const got = lines.slice(0, -1).map((line) => JSON.parse(line) as Row);
-          if (path === "uploads.jsonl") got.forEach((row) => (row.id = `${row.root}/${row.path}`));
-          return lines.at(-1) === "" && isDeepStrictEqual(byId(got), byId(rows));
+          const key = path === "uploads.jsonl" ? (row: Row) => `${row.root}/${row.path}` : (row: Row) => row.id;
+          // A name that stands twice in a line is gone after parsing, so the line has to come back the same
+          return lines.at(-1) === "" && got.every((row, i) => JSON.stringify(row) === lines[i]) && isDeepStrictEqual(sorted(got, key), sorted(rows, key));
         }) &&
         [...files].every(([path, from]) => {
           const data = readFileSync(from);
@@ -327,9 +331,9 @@ function compareExports({ exportFolder, uploads }: ImportSettings, old: Old, ids
   for (const u of old.User) zip(`owners/${encodeURIComponent(u.id)}.zip`, rowsFor("owner export", (table, row) => ownerOf(table, row) === u.id));
   zip("operator.zip", rowsFor("operator export", () => true).set("uploads.jsonl", index), new Map(inventory.map((u) => [`uploads/${u.root}/${u.path}`, u.from])));
   checks.set("ids.json", () => {
-    const got = JSON.parse(readFileSync(join(exportFolder, "ids.json"), "utf8")) as Wanted["ids"];
-    const sorted = (all: Wanted["ids"]) => Object.fromEntries(Object.entries(all).map(([k, list]) => [k, [...list].sort()]));
-    return isDeepStrictEqual(sorted(got), sorted(ids));
+    const got = JSON.parse(utf8(readFileSync(join(exportFolder, "ids.json")))) as Wanted["ids"];
+    const inOrder = (all: Wanted["ids"]) => Object.fromEntries(Object.entries(all).map(([k, list]) => [k, [...list].sort()]));
+    return isDeepStrictEqual(inOrder(got), inOrder(ids));
   });
 
   const passes = (check: () => boolean) => {

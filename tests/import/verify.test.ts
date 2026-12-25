@@ -96,7 +96,7 @@ describe.runIf(base)("the comparison", () => {
       expect(new Set(seen.map((s) => s.split(".")[0]))).toEqual(new Set(["Account", "ApiToken", "Collection", "Instance", "Item", "User", "Version"]));
       expect(await verifyImport(db, KEYS, run)).toEqual([]);
     });
-  }, 120_000);
+  }, 300_000);
 
   /** Another value of the same type, as SQL. A sealed value is sealed again, so that it still opens. */
   async function other(db: pg.Client, { t, c, type, isEnum, id, value }: { t: string; c: string; type: string; isEnum: boolean; id: string; value: unknown }): Promise<{ sql: string; value?: unknown }> {

@@ -1,6 +1,6 @@
 import type { ClientBase } from "pg";
 import sealing from "../../spec/sealing.json";
-import { targetProblem } from "./schema";
+import { mayNot, seeAllOrFail, targetProblem } from "./schema";
 import { open, seal, sealedPrefix, SEALED_COLUMNS, type Keys, type SealedColumn } from "./sealing";
 
 type Queryable = Pick<ClientBase, "query">;
@@ -42,8 +42,9 @@ async function openReady(db: Queryable, keys: Keys): Promise<{ keyCheck: Buffer 
   return { keyCheck };
 }
 
-/** One fresh start, import or rewrap at a time. The lock ends with the connection. */
+/** One fresh start, import or rewrap at a time. The lock ends with the connection, and whoever holds it sees every row or fails. */
 export async function lockTarget(db: Queryable): Promise<boolean> {
+  await seeAllOrFail(db);
   return (await db.query("SELECT pg_try_advisory_lock(hashtext('lynxprompt'), 5) AS locked")).rows[0].locked;
 }
 
@@ -53,7 +54,7 @@ const busy = () => new InstanceError("busy", "Another start, import or rewrap is
 export async function freshStart(db: Queryable, keys: Keys, signupOpen: boolean): Promise<void> {
   if (!(await lockTarget(db))) throw busy();
   const problem = await targetProblem(db);
-  if (problem === "unknown_schema") throw new InstanceError(problem, "This database does not have the schema of version 5. Run db:migrate on an empty one.");
+  if (problem === "unknown_schema") throw new InstanceError(problem, "This database does not have the schema of version 5, or this role may not read all of it. Run db:migrate on an empty one, and use its owner.");
   if (problem) throw new InstanceError(problem, "This database has rows. A fresh start needs an empty one.");
   await db.query(
     `INSERT INTO "Instance" ("id", "keyCheck", "signupOpen", "startedAs", "readyAt") VALUES ($1, $2, $3, 'fresh', now())`,
@@ -67,6 +68,9 @@ export async function rewrap(db: Queryable, keys: Keys): Promise<Record<SealedCo
   if (!(await lockTarget(db))) throw busy();
   try {
     return await sealAgain(db, keys);
+  } catch (error) {
+    if (mayNot(error)) throw new InstanceError("unknown_schema", "This role may not read and change every row. Use the owner of the database.");
+    throw error;
   } finally {
     await db.query("SELECT pg_advisory_unlock(hashtext('lynxprompt'), 5)").catch(() => {});
   }
