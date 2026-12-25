@@ -98,6 +98,18 @@
       "from": "contract",
       "note": "API v2. The browsers of an account, its tokens and each read link count apart. Requests without a live credential count per network address."
     },
+    "uploadsAtOnce": {
+      "value": 10,
+      "unit": "uploads",
+      "from": "contract",
+      "note": "Of all accounts together. An upload counts from its first byte until its answer."
+    },
+    "uploadsAtOncePerUser": {
+      "value": 2,
+      "unit": "uploads",
+      "from": "contract",
+      "note": "A credential that cannot save gets no more than one of them, and only while no other upload of the account runs."
+    },
     "signInsPerMinute": {
       "value": 20,
       "unit": "requests",
