@@ -14,10 +14,10 @@ export function formOf(html: string): { action: string; fields: Record<string, s
 export class Browser {
   jar = new Map<string, string>();
   constructor(private readonly server: string, readonly address = "192.0.2.10") {}
-  async go(url: string, form?: Record<string, string>, origin = ORIGIN): Promise<{ status: number; to: string; body: any }> {
+  async go(url: string, form?: Record<string, string>, origin = ORIGIN, more: Record<string, string> = {}): Promise<{ status: number; to: string; body: any }> {
     const response = await fetch(url.replace(ORIGIN, this.server), {
       method: form ? "POST" : "GET", redirect: "manual", body: form && new URLSearchParams(form),
-      headers: { cookie: [...this.jar].map(([k, v]) => `${k}=${v}`).join("; "), "x-forwarded-for": this.address, ...(form ? { origin } : {}) },
+      headers: { cookie: [...this.jar].map(([k, v]) => `${k}=${v}`).join("; "), "x-forwarded-for": this.address, ...(form ? { origin } : {}), ...more },
     });
     for (const line of response.headers.getSetCookie()) {
       const [pair, ...more] = line.split("; ");

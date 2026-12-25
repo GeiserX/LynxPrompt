@@ -156,6 +156,7 @@ describe("openapi.yaml", () => {
     const anonymous = op.security.some((s: any) => Object.keys(s).length === 0);
     if (op.method !== "get" && session) expect(has("origin_refused")).toBe(true);
     if (!anonymous) expect(has("sign_in_required")).toBe(true);
+    expect((op.parameters ?? []).some((p: any) => p.$ref === "#/components/parameters/ForAccount")).toBe(session);
     const changesItem = ["item.save", "item.restore", "item.delete", "history.delete", "item.move_out"].some((a) => op["x-access"].includes(a));
     expect(JSON.stringify([op.parameters, op.requestBody]).includes("baseVersion")).toBe(changesItem);
     expect(has("version_conflict")).toBe(changesItem);

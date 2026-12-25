@@ -133,13 +133,20 @@
     ]
   },
   "review": {
-    "about": "What stands in the way of a change that shows files to everyone. `request` says what the page sent: `right`, `old` or `missing`.",
+    "about": "What stands in the way of a change that shows files to everyone. `request` says which review the page confirmed: `right`, `old` (of another version), `old texts` (before a new name) or `missing`. A move goes into a public collection.",
     "cases": [
       { "change": "publish", "mayPublish": true, "base": "right", "request": "right", "answer": "ok" },
       { "change": "publish", "mayPublish": true, "base": "right", "request": "old", "answer": "review_outdated" },
       { "change": "publish", "mayPublish": true, "base": "old", "request": "old", "answer": "changed_since_read" },
       { "change": "publish", "mayPublish": true, "base": "right", "request": "missing", "answer": "invalid_request" },
       { "change": "publish", "mayPublish": false, "base": "old", "request": "old", "answer": "publishing_off" },
+      { "change": "publish", "mayPublish": true, "base": "right", "request": "old texts", "answer": "review_outdated" },
+      { "change": "move", "mayPublish": true, "base": "right", "request": "right", "answer": "ok" },
+      { "change": "move", "mayPublish": true, "base": "right", "request": "old", "answer": "review_outdated" },
+      { "change": "move", "mayPublish": true, "base": "right", "request": "old texts", "answer": "review_outdated" },
+      { "change": "move", "mayPublish": true, "base": "right", "request": "missing", "answer": "review_required" },
+      { "change": "move", "mayPublish": true, "base": "old", "request": "old", "answer": "version_conflict" },
+      { "change": "move", "mayPublish": false, "base": "old", "request": "old", "answer": "publishing_off" },
       { "change": "save", "mayPublish": true, "base": "right", "request": "missing", "answer": "review_required" },
       { "change": "save", "mayPublish": true, "base": "old", "request": "missing", "answer": "version_conflict" },
       { "change": "save", "mayPublish": true, "base": "right", "request": "right", "answer": "ok" },

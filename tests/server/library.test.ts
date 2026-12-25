@@ -134,6 +134,27 @@ describe.runIf(base)("the library", () => {
       expect(Date.parse(cleared.body.updatedAt)).toBeGreaterThan(Date.parse(one.body.updatedAt));
     });
 
+    it("does not take texts for everyone that were written for a private collection", async () => {
+      const person1 = await person(rt, { canPublish: true });
+      const as = person1.session;
+      const [place, open] = [await collection(rt, person1.id), await collection(rt, person1.id, { visibility: "public" })];
+      const [first, second, third] = [await item(as, place), await item(as, place), await item(as, person1.personal)];
+      const seen = (...items: { id: string; updatedAt: string }[]) => items.map((i) => ({ itemId: i.id, version: 1, updatedAt: i.updatedAt }));
+      const { updatedAt } = (await call(as, "GET", `/collections/${place}`)).body;
+      const order = async () => (await call(as, "GET", "/items")).body.data.map((i: { id: string; updatedAt: string }) => [i.id, i.updatedAt]);
+      const before = await order();
+      expect((await call(as, "POST", `/collections/${place}/publish`, { json: { baseUpdatedAt: updatedAt, reviewed: seen(first, second) } })).status).toBe(200);
+      // Nothing about the items is newer, so no list and no client takes them for changed
+      expect(await order()).toEqual(before);
+      const edit = (i: { id: string; updatedAt: string }, more = {}) => call(as, "PATCH", `/items/${i.id}`, { json: { baseUpdatedAt: i.updatedAt, name: "Of a client", ...more } });
+      expect((await edit(first, { baseVisibility: "private" })).error).toBe("changed_since_read");
+      expect((await call(as, "POST", "/items/move", { json: { toCollectionId: open, items: [{ itemId: third.id, baseVersion: 1, baseCollectionId: person1.personal }], reviewed: seen(third) } })).status).toBe(200);
+      for (const more of [{}, { baseVisibility: "private" }, { baseVisibility: "public" }]) expect((await edit(third, more)).error).toBe("changed_since_read");
+      expect((await edit(first, { baseVisibility: "public" })).body.name).toBe("Of a client");
+      // The command line changes a description right after its push into the same collection, and names only the time
+      expect((await edit(second)).body.name).toBe("Of a client");
+    });
+
     it("stops at the number of items", async () => {
       const row = { kind: "agent" as const, name: "n", currentVersion: 1, collectionId: owner.personal, createdAt: new Date(), updatedAt: new Date() };
       await rt.db.item.createMany({ data: Array.from({ length: LIMITS.itemsPerUser - 1 }, (_, i) => ({ ...row, id: `${owner.id.slice(0, 20)}-${i}` })) });
@@ -146,14 +167,14 @@ describe.runIf(base)("the library", () => {
     it("shows a review of what everyone would see", async () => {
       const made = await item(as, owner.personal, skill("tidy-notes", file("run.sh", "#!/bin/sh\necho ok\n", true)));
       const { body } = await call(as, "GET", `/items/${made.id}/review`);
-      expect(body).toMatchObject({ itemId: made.id, version: 1, files: [{ path: "SKILL.md" }, { path: "run.sh", executable: true }] });
+      expect(body).toMatchObject({ itemId: made.id, version: 1, updatedAt: made.updatedAt, name: "tidy-notes", description: null, files: [{ path: "SKILL.md" }, { path: "run.sh", executable: true }] });
       expect(body.findings.map((f: any) => f.fact)).toEqual(expect.arrayContaining(["executable", "script"]));
       const open = await collection(rt, owner.id, { visibility: "public" });
-      const move = (publicReviewed?: boolean) => call(as, "POST", "/items/move", { json: { items: [{ itemId: made.id, baseVersion: 1, baseCollectionId: owner.personal }], toCollectionId: open, publicReviewed } });
+      const move = (reviewed?: object[]) => call(as, "POST", "/items/move", { json: { items: [{ itemId: made.id, baseVersion: 1, baseCollectionId: owner.personal }], toCollectionId: open, reviewed } });
       expect((await move()).body.details.reviews).toEqual([body]);
-      expect((await move(true)).status).toBe(200);
-      const create = (publicReviewed?: boolean) => call(as, "POST", "/items", { meta: { collectionId: open, kind: "skill", publicReviewed }, archive: skill() });
-      expect((await create()).body.details.reviews).toMatchObject([{ itemId: null, version: null, files: [{ path: "SKILL.md" }], findings: [] }]);
+      expect((await move([{ itemId: body.itemId, version: body.version, updatedAt: body.updatedAt }])).status).toBe(200);
+      const create = (publicReviewed?: boolean) => call(as, "POST", "/items", { meta: { collectionId: open, kind: "skill", name: "N", description: "D", publicReviewed }, archive: skill() });
+      expect((await create()).body.details.reviews).toMatchObject([{ itemId: null, version: null, updatedAt: null, name: "N", description: "D", files: [{ path: "SKILL.md" }], findings: [] }]);
       expect((await create(true)).status).toBe(201);
     });
   });
@@ -254,8 +275,8 @@ describe.runIf(base)("the library", () => {
       const [a, b] = [await item(as, place), await item(as, place)];
       const { updatedAt } = (await call(as, "GET", `/collections/${place}`)).body;
       const publish = (reviewed: object[], base_ = updatedAt) => call(as, "POST", `/collections/${place}/publish`, { json: { baseUpdatedAt: base_, reviewed } });
-      const right = [a, b].map((i) => ({ itemId: i.id, version: 1 }));
-      const wrong = [[], [right[0]], [right[0], right[0]], [...right, { itemId: "x", version: 1 }], [right[0], { ...right[1], version: 2 }]];
+      const right = [a, b].map((i) => ({ itemId: i.id, version: 1, updatedAt: i.updatedAt }));
+      const wrong = [[], [right[0]], [right[0], right[0]], [...right, { ...right[0], itemId: "x" }], [right[0], { ...right[1], version: 2 }], [right[0], { ...right[1], updatedAt }]];
       for (const reviewed of wrong) {
         const { body } = await publish(reviewed);
         expect(body.details.items.sort((x: any, y: any) => (x.itemId < y.itemId ? -1 : 1))).toEqual([...right].sort((x, y) => (x.itemId < y.itemId ? -1 : 1)));
@@ -448,7 +469,7 @@ describe.runIf(base)("the library", () => {
       const log = vi.spyOn(console, "error").mockImplementation(() => {});
       const large = () => handle(request(as, "GET", "/me/export"));
       const filesOfSpools = () => (closed.mock.contexts as unknown as { file?: { fd: number } }[]).map((spool) => spool.file?.fd);
-      const names = () => readdirSync(tmpdir()).filter((name) => name.startsWith("lynxprompt-"));
+      const names = () => readdirSync(tmpdir()).filter((name) => /^lynxprompt-[0-9a-f]{8}-/.test(name));
 
       const bytes = Buffer.from(await (await large()).arrayBuffer());
       expect(openZip(bytes, Infinity)).toHaveLength(9000 + 4);

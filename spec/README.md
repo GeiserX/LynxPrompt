@@ -31,4 +31,4 @@ Server, importer and clients are built against this folder. When code and contra
 
 `tests/spec/reference.ts` holds small versions of the rules, only to prove that the examples are right. It is not product code, and no product code may import it.
 
-When the 4.x schemas leave `prisma/`, move them to a folder for the importer and change `OLD_SCHEMAS` in `tests/spec/migration.test.ts`. Do the same with `publicRepositoryPath` of `src/lib/repository-path.ts`, which the import rules need. The check stays.
+When the 4.x schemas leave `prisma/`, move them to a folder for the importer and change `OLD_SCHEMAS` in `tests/spec/migration.test.ts`. `publicRepositoryPath` of 4.x, which the import rules need, is in `tests/4x/` already. The check stays.

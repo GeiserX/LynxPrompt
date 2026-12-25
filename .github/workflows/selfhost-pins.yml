@@ -80,7 +80,7 @@ jobs:
         if: steps.bump.outputs.changed == 'true'
         run: |
           gh workflow run ci.yml --ref "$BRANCH"
-          gh workflow run cli-tests.yml --ref "$BRANCH" -f environment=dev
+          gh workflow run cli-tests.yml --ref "$BRANCH"
           gh workflow run docs.yml --ref "$BRANCH"
 
       - name: Open the pull request

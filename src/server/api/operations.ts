@@ -25,6 +25,8 @@ export type Operation = {
   anonymous?: true;
   /** Has no session to protect, so a request may come without `Origin`. */
   fromTerminal?: true;
+  /** A page links to it, so the account that is meant can stand in the address, and a session has to name it. */
+  download?: true;
   params: z.ZodType;
   query: z.ZodType;
   body?: z.ZodType;
@@ -36,7 +38,7 @@ export type Operation = {
 const none = z.strictObject({});
 function operation<P extends z.ZodType = typeof none, Q extends z.ZodType = typeof none, B extends z.ZodType = z.ZodUndefined>(
   id: string, at: `${Operation["method"]} /${string}`,
-  shape: { anonymous?: true; fromTerminal?: true; params?: P; query?: Q; body?: B; upload?: Operation["upload"] },
+  shape: { anonymous?: true; fromTerminal?: true; download?: true; params?: P; query?: Q; body?: B; upload?: Operation["upload"] },
   run: (ask: Ask<z.output<P>, z.output<Q>, z.output<B>>) => Promise<Response>
 ): Operation {
   const [method, path] = at.split(" ") as [Operation["method"], string];
@@ -57,6 +59,8 @@ const zip = (body: BodyInit, name: string, more: Record<string, string> = {}) =>
   });
 
 const collectionId = z.strictObject({ collectionId: is.id });
+/** `checkAccount` has compared it by then. */
+const forAccount = { forAccount: z.string().optional() };
 const itemId = z.strictObject({ itemId: is.id });
 const oneVersion = z.strictObject({ itemId: is.id, number: is.versionInPath });
 const loginId = z.strictObject({ loginId: is.id });
@@ -84,6 +88,8 @@ const eachOnce = ({ items }: { items?: unknown }, ctx: z.RefinementCtx) => {
 };
 const listOf = <T extends z.ZodType>(item: T, limit: "itemsPerUser" | "filesPerVersion") =>
   z.array(item).refine((v) => v.length <= LIMITS[limit], { params: { limit }, abort: true });
+/** Every item with the state that a person has seen. */
+const reviewed = listOf(z.strictObject({ itemId: is.id, version: is.version, updatedAt: is.time.transform((time) => time.toISOString()) }), "itemsPerUser");
 
 export const OPERATIONS: Operation[] = [
   // ---- account
@@ -91,7 +97,7 @@ export const OPERATIONS: Operation[] = [
   operation("updateMe", "PATCH /me", { body: z.strictObject({ name: is.name }) }, ({ rt, who, body }) => ok(accounts.updateMe(rt, who, body.name))),
   operation("deleteMe", "POST /me/delete", { body: z.strictObject({ confirm: z.string() }) }, ({ rt, who, body }) =>
     done(accounts.deleteMe(rt, who, body.confirm), clearedCookie())),
-  operation("exportMe", "GET /me/export", { query: z.strictObject({ versions: z.enum(["all", "current"]).default("all") }) }, async ({ rt, who, query }) =>
+  operation("exportMe", "GET /me/export", { download: true, query: z.strictObject({ versions: z.enum(["all", "current"]).default("all"), ...forAccount }) }, async ({ rt, who, query }) =>
     zip(exportMe(rt, who, query.versions), "lynxprompt-export")),
   operation("signOutEverywhere", "DELETE /me/sessions", {}, ({ rt, who }) => done(accounts.signOutEverywhere(rt, who), clearedCookie())),
 
@@ -150,7 +156,7 @@ export const OPERATIONS: Operation[] = [
     done(collections.deleteCollection(rt, who, params.collectionId, query.baseUpdatedAt))),
   operation(
     "publishCollection", "POST /collections/{collectionId}/publish",
-    { params: collectionId, body: z.strictObject({ baseUpdatedAt: is.time, reviewed: listOf(z.strictObject({ itemId: is.id, version: is.version }), "itemsPerUser") }) },
+    { params: collectionId, body: z.strictObject({ baseUpdatedAt: is.time, reviewed }) },
     ({ rt, who, params, body }) => ok(collections.publishCollection(rt, who, params.collectionId, body.baseUpdatedAt, body.reviewed))
   ),
   operation("unpublishCollection", "POST /collections/{collectionId}/unpublish", { params: collectionId, body: z.strictObject({ baseUpdatedAt: is.time }) }, ({ rt, who, params, body }) =>
@@ -178,7 +184,7 @@ export const OPERATIONS: Operation[] = [
       body: z
         .strictObject({
           items: listOf(z.strictObject({ itemId: is.id, ...based }), "itemsPerUser").refine((v) => v.length > 0),
-          toCollectionId: is.id, publicReviewed: z.boolean().default(false),
+          toCollectionId: is.id, reviewed: reviewed.optional(),
         })
         .superRefine(eachOnce, is.always),
     },
@@ -187,12 +193,12 @@ export const OPERATIONS: Operation[] = [
   operation("getItem", "GET /items/{itemId}", { anonymous: true, params: itemId }, ({ rt, who, params }) => ok(items.getItem(rt, who, params.itemId))),
   operation(
     "updateItem", "PATCH /items/{itemId}",
-    { params: itemId, body: z.strictObject({ baseUpdatedAt: is.time, name: is.name.optional(), description: is.description.optional(), repositoryPath: is.repositoryPath.optional() }) },
+    { params: itemId, body: z.strictObject({ baseUpdatedAt: is.time, baseVisibility: z.enum(["private", "public"]).optional(), name: is.name.optional(), description: is.description.optional(), repositoryPath: is.repositoryPath.optional() }) },
     ({ rt, who, params, body }) => ok(items.updateItem(rt, who, params.itemId, body))
   ),
   operation("deleteItem", "DELETE /items/{itemId}", { params: itemId, query: z.strictObject({ baseVersion: is.fromText.number(is.version), baseCollectionId: is.id }) }, ({ rt, who, params, query }) =>
     done(items.deleteItem(rt, who, params.itemId, query))),
-  operation("downloadItem", "GET /items/{itemId}/archive", { anonymous: true, params: itemId }, async ({ rt, who, params }) => {
+  operation("downloadItem", "GET /items/{itemId}/archive", { anonymous: true, download: true, params: itemId, query: z.strictObject(forAccount) }, async ({ rt, who, params }) => {
     const { zip: bytes, version } = await items.downloadItem(rt, who, params.itemId);
     return zip(new Uint8Array(bytes), `${params.itemId}-${version}`, { "X-Item-Version": String(version) });
   }),

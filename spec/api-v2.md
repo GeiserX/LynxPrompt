@@ -19,6 +19,9 @@ Every answer has `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` an
 - A token is 32 random bytes. The server keeps the SHA-256 of the whole string. Tokens of 4.x keep working, because their stored hash is copied.
 - A read link is the address `/share#lpr_…`. Browsers do not send the part after `#`. The page reads it and sends it in the header. It must not store it or put it in another address.
 - Every write with a session needs an `Origin` header that equals the configured origin exactly. A missing one is refused with 403 `origin_refused`. Requests with a token do not need it. `POST /cli/logins` and its `/token` accept a request without the header, and refuse another origin.
+- A request may name in `X-For-Account` the id of the account that it is meant for. When the credential belongs to another account, the answer is 409 `other_account`. Without a credential it is 401 `invalid_credential`, also where the public may ask: that account is not signed in any more. A page that was opened without an account says `nobody`, and then every credential gets `other_account`.
+- A plain link sends no header, so `GET /me/export` and `GET /items/{itemId}/archive` also take the same in the query, as `forAccount`. Header and query are both compared.
+- A session has to name its account in every write and for these two downloads. Without it the answer is 422 `invalid_request`. The website names it in every request of a session. A browser has one session for all its tabs, so an open page can outlive the account that it was made for. Without the check, a text of one person would go into the library of the next one, and a download would hold the library of the next one. A client with a token does not need it.
 - At start, the server gives the admin role to the account whose verified address is `SUPERADMIN_EMAIL`, if there is one. No sign-in and no request does that, and nobody loses the role by it. The operator also has an offline command that gives the role by user id.
 
 ## Who may do what
@@ -31,7 +34,7 @@ Every answer has `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` an
 - `repositoryPath`, `repositoryRoot`, `email` and storage in use are left out of an answer when the actor may not see them. They are not null then.
 - No token and no read link reaches an old version.
 
-Checks run in this order: credential, `Origin`, shape of the request, access, `publishing_off`, all the rest.
+Checks run in this order: credential, `X-For-Account` and `forAccount`, `Origin`, shape of the request, access, `publishing_off`, all the rest.
 
 ## Errors
 
@@ -72,7 +75,8 @@ These changes name what they are based on. The other ones have no base.
 | Save, restore, move, delete an item, delete a version | `baseVersion` | 409 `version_conflict` |
 | Save, restore, move, delete an item, in addition | `baseCollectionId`: the collection the item was in | 409 `changed_since_read` |
 | Name, description, repository path or root, publish, unpublish, delete a collection | `baseUpdatedAt` | 409 `changed_since_read` |
-| Publish, in addition | `reviewed`: every item with its version | 409 `review_outdated` |
+| Name, description, repository path of an item, in addition | `baseVisibility`: `private` or `public`, as the collection was then. A client that shows a form names it. Without it, the visibility is not compared | 409 `changed_since_read` when the collection is public now and the base says `private` |
+| Publish, or move into a public collection, in addition | `reviewed`: every item with its version and its `updatedAt` | 409 `review_outdated` |
 
 ```json
 { "error": "version_conflict", "message": "This item has a newer version.", "details": { "itemId": "0f8fad5bd9cb469fa16570867728950e", "baseVersion": 6, "currentVersion": 7 } }
@@ -80,7 +84,7 @@ These changes name what they are based on. The other ones have no base.
 
 The server does the whole change in one transaction. It locks the row of the owner, checks access again, compares the bases, checks the limits, writes, and moves `updatedAt`. The version is compared before the collection. When any step fails, nothing is changed. [changes.json](changes.json) has cases for the order of two changes.
 
-The collection is a base because it decides who can read the item. After a `changed_since_read` a client reads the item again and shows the new collection before it sends anything.
+The collection is a base because it decides who can read the item. Its visibility is one for the texts of an item: publishing does not touch the items, so their `updatedAt` stays, and a text that was written for a private collection would become public without a look. After a `changed_since_read` a client reads the item again and shows the new collection before it sends anything.
 
 **A save is an edit of the base version.** The new version is the base version, minus the files in `deleted`, plus the files in the zip. A file that is in neither stays as it is. So a file that is missing from the zip is never a deletion.
 
@@ -101,13 +105,13 @@ Every change that adds files to a collection marked public needs a review by a p
 
 | Change | How the review is confirmed |
 |---|---|
-| Publish a collection | `reviewed` with every item and version. The page reads `GET /items/{itemId}/review` for each |
+| Publish a collection | `reviewed` with every item: its version and `updatedAt`, as the person saw them. The page reads `GET /items/{itemId}/review` for each |
 | Create, save or restore in a public collection | `publicReviewed: true` |
-| Move items into a public collection | `publicReviewed: true` |
+| Move items into a public collection | `reviewed` with every moved item, in the same form |
 
-- Without `publicReviewed` the answer is 409 `review_required` and nothing is saved. `details.reviews` holds the file list and the findings, so the page can show them. The page then sends the same request with `publicReviewed: true`.
-- `reviewed` is a required field, so a missing one gives `invalid_request`. When it is not exactly the current items and versions, the answer is 409 `review_outdated`.
-- A review covers the whole version that the change would make, also the files that a save keeps. Its file list has no digests.
+- Without the confirmation the answer is 409 `review_required` and nothing is saved. `details.reviews` holds name, description, file list and findings of each item, so the page can show them. The page then sends the same request with the confirmation.
+- To publish, `reviewed` is a required field, so a missing one gives `invalid_request`. When it is not exactly the current state of these items, the answer is 409 `review_outdated`. A new version moves the version number, and a new name or description moves `updatedAt`, so nothing becomes public that the person has not seen.
+- A review covers everything that strangers would see of the item: its name, its description and the whole version that the change would make, also the files that a save keeps. Its file list has no digests.
 - Findings are facts, and [findings.json](findings.json) defines each one. A finding names file and line and does not repeat the text. No answer says that something is safe.
 
 Write tokens cannot change anything in a collection marked public. When the owner may not publish, everything in the table answers 403 `publishing_off`. The owner can still unpublish, move items out and delete.

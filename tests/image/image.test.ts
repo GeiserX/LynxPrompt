@@ -9,7 +9,7 @@ import { LIMITS, openZip, writeZip } from "../../packages/core/src";
 import { Browser, formOf } from "../server/browser";
 import { database, dropDatabases, logins } from "../server/databases";
 import { mailbox } from "../server/mailbox";
-import { checked, file, ORIGIN, request, skill, type Answer, type As, type Ask } from "../server/world";
+import { belongs, checked, file, ORIGIN, request, skill, type Answer, type As, type Ask } from "../server/world";
 
 // The image as it ships, over real connections. CI builds it and sets IMAGE.
 
@@ -114,7 +114,9 @@ describe.runIf(process.env.IMAGE)("the image", () => {
     expect((await new Browser(SERVER).go(action, fields, "https://example.com")).to).toBe(`${ORIGIN}/signin?error=Verification`);
     expect((await browser.go(action, fields)).to).toBe(`${ORIGIN}/library`);
     me = browser.session;
-    expect((await ask(me, "GET", "/me")).body.account).toMatchObject({ email: EMAIL });
+    const { account } = (await ask(me, "GET", "/me")).body;
+    expect(account).toMatchObject({ email: EMAIL });
+    belongs(me, account.id);
     // The link works once
     expect((await new Browser(SERVER).go(action, fields)).to).toContain("/signin?error=Verification");
   });
@@ -152,9 +154,9 @@ describe.runIf(process.env.IMAGE)("the image", () => {
 
   it("refuses a body over the limit while it still arrives", async () => {
     let sent = 0;
-    const { cookie, origin } = Object.fromEntries(request(me, "POST", "/items").headers);
+    const { "content-type": _, ...headers } = Object.fromEntries(request(me, "POST", "/items").headers);
     const status = await new Promise<number>((done, failed) => {
-      const upload = open(`${SERVER}/api/v2/items`, { method: "POST", headers: { cookie, origin, "content-type": "multipart/form-data; boundary=x" } }, (answer) => {
+      const upload = open(`${SERVER}/api/v2/items`, { method: "POST", headers: { ...headers, "content-type": "multipart/form-data; boundary=x" } }, (answer) => {
         done(answer.statusCode!);
         upload.destroy();
       });

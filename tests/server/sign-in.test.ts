@@ -16,7 +16,7 @@ import ConfirmPage from "@/app/signin/confirm/page";
 import { Browser, formOf } from "./browser";
 import { base, dropDatabases } from "./databases";
 import { mailbox } from "./mailbox";
-import { call, endWorld, ORIGIN, person, signIn, world } from "./world";
+import { call, endWorld, ORIGIN, person, signIn, token, world } from "./world";
 
 // The page needs the real one
 vi.unmock("next/navigation");
@@ -219,7 +219,20 @@ describe.runIf(base)("the sign-in", () => {
     const old = browser.session;
     expect((await browser.go(`${ORIGIN}/api/auth/session`)).body.user).not.toHaveProperty("role");
     const { body } = await browser.go(`${ORIGIN}/api/auth/csrf`);
-    await browser.go(`${ORIGIN}/api/auth/signout`, { csrfToken: body.csrfToken, json: "true" });
+    const out = (account?: string, more = {}) => browser.go(`${ORIGIN}/api/auth/signout`, { csrfToken: body.csrfToken, json: "true" }, ORIGIN, { ...(account ? { "x-for-account": account } : {}), ...more });
+    expect((await out()).body.error).toBe("invalid_request");
+    // The page of somebody who used this browser before
+    expect((await out("another")).body.error).toBe("other_account");
+    const { account } = (await call(old, "GET", "/me")).body;
+    // It is the session of the cookie that ends, so no other credential speaks for it
+    const other = await person(rt);
+    const { bearer } = await token(rt, other.id, "write");
+    for (const authorization of [`Bearer ${bearer}`, "Bearer lp_wrong", "Basic wrong"]) {
+      expect((await out(other.id, { authorization })).body.error, authorization).toBe("other_account");
+      expect((await out(undefined, { authorization })).body.error, authorization).toBe("invalid_request");
+    }
+    expect((await call(old, "GET", "/me")).error).toBeUndefined();
+    await out(account.id);
     expect(browser.session.cookie).toBeUndefined();
     expect((await call(old, "GET", "/me")).error).toBe("invalid_credential");
   });
@@ -307,7 +320,18 @@ describe.runIf(base)("the sign-in", () => {
     const away = new URL(link!);
     away.searchParams.set("callbackUrl", "https://example.com/");
     const { to } = await follow(browser, away.toString());
-    expect(new URL(to).origin).toBe(ORIGIN);
+    expect(to).toBe(`${ORIGIN}/`);
+    // An address that is none signs in all the same, and leads to the start page
+    for (const odd of ["not-a-valid-url", "http://[invalid", "//example.com/a", `${ORIGIN}//example.com`]) {
+      const again = await byMail(someone());
+      const bent = new URL(again.link!);
+      bent.searchParams.set("callbackUrl", odd);
+      const done = await follow(again.browser, bent.toString());
+      expect([done.status, done.to], odd).toEqual([302, `${ORIGIN}/`]);
+      expect(again.browser.session.cookie, odd).toBeTruthy();
+      const { status } = await new Browser(at).start("github", { callbackUrl: odd });
+      expect(status, odd).toBeLessThan(500);
+    }
     const other = new Browser(at);
     await other.start("github");
     expect((await other.go(`${ORIGIN}/api/auth/callback/github?code=c&state=made-up`)).to).toMatch(/^http:\/\/localhost:3000\/signin\?.*error=OAuthCallback$/);

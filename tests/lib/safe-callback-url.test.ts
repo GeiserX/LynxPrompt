@@ -15,21 +15,30 @@ describe("safeCallbackUrl", () => {
     "https://evil.com",
     "javascript:alert(1)",
     "evil.com",
-    "",
-  ])("rejects %j", (raw) => {
-    expect(safeCallbackUrl(raw)).toBe("/dashboard");
+    "not-a-valid-url",
+    "http://[invalid",
+    "http://site.example.evil.com/",
+    "http://site.example@evil.com/",
+    "http://site.example//evil.com",
+    "/%",
+    "//[",
+  ])("leads to the start page for %j", (raw) => {
+    expect(safeCallbackUrl(raw, "http://site.example")).toBe(raw === "/%" ? "/%" : "/");
   });
 
   it("falls back when missing", () => {
-    expect(safeCallbackUrl(null)).toBe("/dashboard");
-    expect(safeCallbackUrl(undefined, "/home")).toBe("/home");
+    expect(safeCallbackUrl(null)).toBe("/library");
+    expect(safeCallbackUrl("")).toBe("/library");
   });
 
   it.each([
-    ["/dashboard", "/dashboard"],
-    ["/settings?tab=security#passkeys", "/settings?tab=security#passkeys"],
-    ["/auth/signin?cli_session=abc123", "/auth/signin?cli_session=abc123"],
+    ["/library", "/library"],
+    ["/c/abc/def?view=history#v3", "/c/abc/def?view=history#v3"],
+    ["/signin?cli=abc123", "/signin?cli=abc123"],
   ])("keeps the same-origin path %j", (raw, expected) => {
     expect(safeCallbackUrl(raw)).toBe(expected);
+    // The server gets the whole address
+    expect(safeCallbackUrl(`http://site.example${raw}`, "http://site.example")).toBe(expected);
+    expect(safeCallbackUrl(`http://site.example${raw}`)).toBe("/");
   });
 });

@@ -115,11 +115,11 @@ describe.runIf(base)("changes.json", () => {
     it("a save and a publish do not pass each other", async () => {
       for (let round = 0; round < 5; round++) {
         const place = await collection(rt, owner.id);
-        const { id } = await item(owner.session, place);
+        const { id, updatedAt: seen } = await item(owner.session, place);
         const { updatedAt } = await rt.db.collection.findUniqueOrThrow({ where: { id: place } });
         const [saved, published] = await Promise.all([
           save(id, place, `${round}`),
-          call(owner.session, "POST", `/collections/${place}/publish`, { json: { baseUpdatedAt: updatedAt.toISOString(), reviewed: [{ itemId: id, version: 1 }] } }),
+          call(owner.session, "POST", `/collections/${place}/publish`, { json: { baseUpdatedAt: updatedAt.toISOString(), reviewed: [{ itemId: id, version: 1, updatedAt: seen }] } }),
         ]);
         // Whoever comes second sees what the first one did
         expect([["ok", "review_outdated"], ["review_required", "ok"]]).toContainEqual([saved, said(published)]);
@@ -154,8 +154,11 @@ describe.runIf(base)("changes.json", () => {
 
   it.each(spec.review.cases.map((c) => [`${c.change}, may publish ${c.mayPublish}, base ${c.base}, review ${c.request}: ${c.answer}`, c] as const))("review: %s", async (_name, c) => {
     const place = await collection(rt, owner.id);
-    const { id } = await item(owner.session, place);
+    const { id, updatedAt: made } = await item(owner.session, place);
     if (c.change === "save") await publicNow(rt, place);
+    const target = await collection(rt, owner.id, { visibility: "public" });
+    const old = c.request === "old texts" && (await call(owner.session, "PATCH", `/items/${id}`, { json: { baseUpdatedAt: made, name: "Another name" } })).body;
+    const reviewed = c.request === "missing" ? {} : { reviewed: [{ itemId: id, version: c.request === "old" ? 2 : 1, updatedAt: made }] };
     if (!c.mayPublish) await rt.db.user.update({ where: { id: owner.id }, data: { canPublish: false } });
     const { updatedAt } = await rt.db.collection.findUniqueOrThrow({ where: { id: place } });
     const answer =
@@ -163,14 +166,22 @@ describe.runIf(base)("changes.json", () => {
         ? await call(owner.session, "POST", `/collections/${place}/publish`, {
             json: {
               baseUpdatedAt: c.base === "right" ? updatedAt.toISOString() : "2020-01-01T00:00:00.000Z",
-              ...(c.request === "missing" ? {} : { reviewed: [{ itemId: id, version: c.request === "right" ? 1 : 2 }] }),
+              ...reviewed,
             },
+          })
+        : c.change === "move"
+        ? await call(owner.session, "POST", "/items/move", {
+            json: { items: [{ itemId: id, baseVersion: c.base === "right" ? 1 : 3, baseCollectionId: place }], toCollectionId: target, ...reviewed },
           })
         : await call(owner.session, "POST", `/items/${id}/versions`, {
             meta: { baseVersion: c.base === "right" ? 1 : 3, baseCollectionId: place, ...(c.request === "missing" ? {} : { publicReviewed: true }) }, archive: writeZip([file("n.md", "n")]),
           });
     expect(said(answer)).toBe(c.answer);
-    if (c.answer === "review_required") expect(answer.body.details.reviews).toMatchObject([{ itemId: id, version: null, files: [{ path: "SKILL.md" }, { path: "n.md" }] }]);
+    if (c.answer === "review_required" && c.change === "save") {
+      expect(answer.body.details.reviews).toMatchObject([{ itemId: id, version: null, updatedAt: made, name: "tidy-notes", files: [{ path: "SKILL.md" }, { path: "n.md" }] }]);
+    }
+    if (c.answer === "review_outdated") expect(answer.body.details.items).toEqual([{ itemId: id, version: 1, updatedAt: old ? old.updatedAt : made }]);
+    if (c.change === "move") expect((await rt.db.item.findUniqueOrThrow({ where: { id } })).collectionId).toBe(c.answer === "ok" ? target : place);
     if (c.answer !== "ok") expect(await rt.db.version.count({ where: { itemId: id } })).toBe(1);
   });
 

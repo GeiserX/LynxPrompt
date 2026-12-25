@@ -8,7 +8,8 @@ import { getSettings, listUsers } from "@/server/admin";
 import { getCliLogin } from "@/server/cli-logins";
 import { getCollection, listCollections } from "@/server/collections";
 import { exportMe } from "@/server/export";
-import { downloadItem, downloadVersion, getItem, getVersion, listItems, listVersions, restoreVersion, reviewItem, saveVersion } from "@/server/items";
+import { downloadItem, downloadVersion, findItem, getItem, getVersion, listItems, listVersions, restoreVersion, reviewItem, saveVersion } from "@/server/items";
+import { withoutPlace } from "@/server/placement";
 import { listTokens } from "@/server/tokens";
 import type { Runtime } from "@/server/runtime";
 import { base, dropDatabases, urlOf, withClient } from "./databases";
@@ -273,6 +274,9 @@ describe.runIf(base)("a request that waits", () => {
       listItems: (who, { place }) => listItems(rt, who, { collection: place, sort: "name" }, page),
       getItem: (who, { id }) => getItem(rt, who, id),
       downloadItem: (who, { id }) => downloadItem(rt, who, id),
+      // Two reads of the pages
+      findItem: (who, { id }) => findItem(rt, who, id),
+      withoutPlace: (who, { place }) => withoutPlace(rt, who, place),
     };
     const OWN: Record<string, Read> = {
       ...READS,

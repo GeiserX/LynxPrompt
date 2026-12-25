@@ -9,9 +9,11 @@ import type { Provider } from "next-auth/providers/index";
 import { Prisma, type User } from "@/generated/prisma/client";
 import { SESSION_MAX_AGE_SECONDS } from "@/lib/auth-cookies";
 import { getClientIP } from "@/lib/client-ip";
+import { safeCallbackUrl } from "@/lib/safe-callback-url";
 import { LIMITS } from "../../packages/core/src";
-import { sha256 } from "./access";
+import { checkAccount, sha256, whoAsks } from "./access";
 import { signupIsOpen } from "./admin";
+import { ApiError, errorResponse } from "./api/errors";
 import { readBody } from "./api/input";
 import { later, laterInSql, newId } from "./change";
 import { logError } from "./log";
@@ -201,9 +203,11 @@ export function signInOptions(rt: Runtime, comesBack = false): NextAuthOptions {
     secret: rt.signIn.secret,
     adapter: adapter(rt, comesBack),
     providers: providers(rt),
-    pages: { signIn: "/signin", error: "/signin", verifyRequest: "/signin?sent=1" },
+    pages: { signIn: "/signin", signOut: "/settings", error: "/signin", verifyRequest: "/signin?sent=1" },
     session: { strategy: "database", maxAge: SESSION_MAX_AGE_SECONDS, generateSessionToken: () => randomBytes(32).toString("hex") },
     callbacks: {
+      // The rule of Auth.js itself fails on an address that is none
+      redirect: ({ url }) => rt.origin + safeCallbackUrl(url, rt.origin),
       async signIn(step) {
         try {
           const why = await refusal(rt, step as Step);
@@ -246,6 +250,18 @@ export async function takeStep(rt: Runtime, request: NextRequest): Promise<Respo
       const confirmed = await fromConfirmPage(rt, request);
       if (!confirmed) return back("Verification", 403);
       request = confirmed;
+    }
+  }
+  // The page of one account signs no other one out. A session that has ended already may end once more
+  if (action === "signout") {
+    // Auth.js ends the session of the cookie and knows no other credential
+    const headers = new Headers(request.headers);
+    headers.delete("authorization");
+    try {
+      checkAccount(request, await whoAsks(rt.db, { headers }), { must: request.method !== "GET" });
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error;
+      if (error.code !== "invalid_credential") return errorResponse(error);
     }
   }
   return [request, signInOptions(rt, comesBack)];

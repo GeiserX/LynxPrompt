@@ -40,6 +40,6 @@ export async function findOldPage(rt: Runtime, request: { headers: Headers }, ol
     throw error;
   };
   const who = (await whoAsks(rt.db, request).catch(refused("invalid_credential"))) ?? ({ kind: "nobody" } as const);
-  const item = await findItem(rt, who, id).catch(refused("not_found"));
+  const item = await findItem(rt, who, id).catch(refused("not_found", "invalid_credential"));
   return item && `/c/${item.collectionId}/${item.id}`;
 }

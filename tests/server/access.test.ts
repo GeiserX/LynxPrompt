@@ -67,7 +67,7 @@ describe.runIf(base)("who may do what", () => {
     "collection.read_root": async (as, s) => has("repositoryRoot")(await call(as, "GET", `/collections/${s.place}`)),
     "collection.update": async (as, s) => status(await call(as, "PATCH", `/collections/${s.place}`, { json: { baseUpdatedAt: await dateOf(s.place), description: "d" } })),
     "collection.publish": async (as, s) =>
-      status(await call(as, "POST", `/collections/${s.place}/publish`, { json: { baseUpdatedAt: await dateOf(s.place), reviewed: [{ itemId: s.thing.id, version: 2 }] } })),
+      status(await call(as, "POST", `/collections/${s.place}/publish`, { json: { baseUpdatedAt: await dateOf(s.place), reviewed: [stateOf(s.thing)] } })),
     "collection.unpublish": async (as, s) => status(await call(as, "POST", `/collections/${s.place}/unpublish`, { json: { baseUpdatedAt: await dateOf(s.place) } })),
     "collection.delete": async (as, s) => {
       await rt.db.item.deleteMany({ where: { collectionId: s.place } });
@@ -96,7 +96,7 @@ describe.runIf(base)("who may do what", () => {
       const mover = moverOf(as, s);
       const from = await collection(rt, mover.id);
       const one = await item(mover.session, from);
-      return status(await call(as, "POST", "/items/move", { json: { items: [{ itemId: one.id, baseVersion: 1, baseCollectionId: from }], toCollectionId: s.place, publicReviewed: true } }));
+      return status(await call(as, "POST", "/items/move", { json: { items: [{ itemId: one.id, baseVersion: 1, baseCollectionId: from }], toCollectionId: s.place, reviewed: [stateOf(one)] } }));
     },
     "item.delete": async (as, s) => status(await call(as, "DELETE", `/items/${s.thing.id}`, { query: { baseVersion: "2", baseCollectionId: s.place } })),
     "item.restore": async (as, s) => status(await call(as, "POST", `/items/${s.thing.id}/versions/1/restore`, { json: { baseVersion: 2, baseCollectionId: s.place, publicReviewed: true } })),
@@ -105,6 +105,7 @@ describe.runIf(base)("who may do what", () => {
     "history.download": async (as, s) => status(await call(as, "GET", `/items/${s.thing.id}/versions/1/archive`)),
     "history.delete": async (as, s) => status(await call(as, "DELETE", `/items/${s.thing.id}/versions/1`, { query: { baseVersion: "2" } })),
   };
+  const stateOf = (item: any) => ({ itemId: item.id, version: item.version, updatedAt: item.updatedAt });
   const dateOf = async (id: string) => (await rt.db.collection.findUniqueOrThrow({ where: { id } })).updatedAt.toISOString();
 
   const placed = Object.entries(spec.actions).filter(([, a]) => "private" in a) as unknown as [string, Record<"private" | "public", Record<Actor, string>>][];

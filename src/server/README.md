@@ -8,6 +8,7 @@ The server reads these at its start. It ends with a message when one is wrong or
 |---|---|---|
 | `DATABASE_URL` | yes | The one database, with the login of the server. This login reads and writes rows and owns nothing, and the server does not start with another one. Its password has printable ASCII characters only: `openssl rand -hex 32` makes one. With `?schema=name` the server uses that schema of it |
 | `DATABASE_OWNER_URL` | for the commands | The same database and the same schema, with the login of its owner. Never give it to the server |
+| `DB_PASSWORD` | no | For the commands only: the password of the server's login, when `DATABASE_URL` has none. The server then takes the same password from `PGPASSWORD` |
 | `DB_SSL`, `DB_SSL_REJECT_UNAUTHORIZED` | no | `DB_SSL=true` uses TLS to the database, and the address may then have no `sslmode` or another parameter that begins with `ssl`. With `DB_SSL_REJECT_UNAUTHORIZED=false` any certificate is taken |
 | `DATA_ENCRYPTION_KEY` | yes | Seals the contents. Keep a copy apart from the backups of the database |
 | `DATA_ENCRYPTION_KEY_PREVIOUS` | no | The old key, only while the key changes |
@@ -16,11 +17,16 @@ The server reads these at its start. It ends with a message when one is wrong or
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | for mail links | Without `SMTP_HOST` there is no sign-in by mail. `SMTP_PORT` is a whole number from 1 to 65535, and 587 without it |
 | `ENABLE_EMAIL_AUTH` | no | `false` turns the sign-in by mail off |
 | `ENABLE_GITHUB_OAUTH`, `ENABLE_GOOGLE_OAUTH` | no | `true` needs `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`, or `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` |
-| `ENABLE_TURNSTILE` | no | `true` needs `TURNSTILE_SECRET_KEY`, and checks every request for a mail link |
+| `ENABLE_TURNSTILE` | no | `true` needs `NEXT_PUBLIC_TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`, and checks every request for a mail link |
 | `ALLOW_SIGNUP` | no | `false` closes sign-up, and no admin can open it. Otherwise an admin decides |
 | `SUPERADMIN_EMAIL` | no | The account with this verified address becomes admin at the next start |
 | `INSTANCE_STORAGE_BYTES` | no | How much all accounts may store together. The usual number is in [limits.json](../../spec/limits.json) |
-| `TERMS_VERSION`, `PRIVACY_VERSION` | no | What a new sign-in agrees to, noted with the account |
+| `TERMS_FILE`, `PRIVACY_FILE` | no | Markdown files with your texts. Only with them the server has the pages `/terms` and `/privacy` |
+| `TERMS_VERSION`, `PRIVACY_VERSION` | no | What a new sign-in agrees to, noted with the account. Each one needs its file |
+| `APP_NAME` | no | The name on the pages. Without it: LynxPrompt |
+| `CONTACT_EMAIL` | no | The address that the pages show, such as to people who ask to publish |
+| `UMAMI_SCRIPT_URL`, `NEXT_PUBLIC_UMAMI_WEBSITE_ID` | no | Counts visits with your own Umami, on the pages that are the same for everyone and only for people without an account |
+| `UMAMI_WEBSITE_IDS_BY_HOST` | no | A JSON object from host names to ids, for a server with several names |
 | `TMPDIR` | no | The folder for temporary files, `/tmp` without it. The image sets `/data/tmp`, so a container with a read-only file system needs a writable `/data/tmp`, or a `TMPDIR` of its own. An export writes there what does not fit in memory: nothing for most accounts, and up to about 3 GB for the largest one that the limits allow. Use a disk, not a file system in memory. The files are sealed, have no name, and are gone when the export or the server ends |
 | `TRUSTED_PROXY` | behind a proxy | The number of proxies in front, or `cloudflare`. Rate limits count by the address that the outermost one wrote. Without it they count by the connection, so behind a proxy all people would share one count, and the start writes a warning. `0` says that there is no proxy, without the warning |
 
@@ -38,7 +44,7 @@ A link in a mail opens a page, and only the button on that page signs in. Many p
 |---|---|---|
 | `token` | yes | `token` of the page, unchanged |
 | `email` | yes | `email` of the page, unchanged |
-| `callbackUrl` | no | `callbackUrl` of the page, unchanged. An address on another server is not followed |
+| `callbackUrl` | no | `callbackUrl` of the page, unchanged. An address on another server, or one that is none, leads to the start page |
 
 The answer is always a 302. When the link is good, it sets the session cookie and leads to `callbackUrl`. Otherwise it leads to `/signin?error=<code>`:
 
@@ -58,7 +64,7 @@ What a new version of the page has to keep:
 
 ## Export
 
-`GET /api/v2/me/export` holds one connection to the database until it ends. So the server runs three at once, and one for an account. It ends an export when the client reads nothing for 30 seconds, and after 15 minutes at most. The log says why.
+A browser session names its account for `GET /api/v2/me/export`, in the header `X-For-Account` or as `forAccount` in the address. `GET /api/v2/me/export` holds one connection to the database until it ends. So the server runs three at once, and one for an account. It ends an export when the client reads nothing for 30 seconds, and after 15 minutes at most. The log says why.
 
 ## Commands
 
