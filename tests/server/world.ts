@@ -43,6 +43,7 @@ export const env = (url: string, more: Record<string, string> = {}): Record<stri
 /** A server on its own new database. */
 export async function world(label: string, more: Record<string, string> = {}): Promise<Runtime> {
   process.env.NEXTAUTH_URL = ORIGIN;
+  process.env.TRUSTED_PROXY = "1";
   const settings = env(await migrated(label), more);
   await withClient(settings.DATABASE_URL, (db) => freshStart(db, readKeys(settings), true));
   const rt = await makeRuntime(settings);

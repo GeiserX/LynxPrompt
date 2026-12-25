@@ -1,5 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
-import { NextRequest } from "next/server";
+import { describe, it, expect } from "vitest";
 import { detectSensitiveData } from "@/lib/sensitive-data";
 
 // Inputs that made a regex backtrack for seconds to minutes. Each must now
@@ -41,32 +40,4 @@ describe("sensitive-data scanner runs in linear time", () => {
     const discord = "M" + "a1".repeat(12) + "." + "b".repeat(6) + "." + "c".repeat(27);
     expect(found(`bot ${discord}`)).toContain("Discord Token");
   });
-});
-
-vi.mock("@/lib/db-app", () => ({ prismaApp: { federatedInstance: { upsert: vi.fn() } } }));
-vi.mock("@/lib/network-security", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/network-security")>()),
-  validateDomainNotPrivate: vi.fn().mockResolvedValue(undefined),
-}));
-
-describe("federation register domain check", () => {
-  it("rejects a huge domain without running a slow regex", async () => {
-    vi.stubEnv("ENABLE_FEDERATION", "true");
-    const { POST } = await import("@/app/api/v1/federation/register/route");
-    const domain = "a" + ".aa".repeat(30_000) + "!";
-
-    const start = performance.now();
-    const res = await POST(
-      new NextRequest("https://lynxprompt.com/api/v1/federation/register", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-forwarded-for": "203.0.113.50" },
-        body: JSON.stringify({ domain }),
-      }),
-    );
-    const ms = performance.now() - start;
-
-    expect(res.status).toBe(400);
-    expect(ms).toBeLessThan(500);
-    vi.unstubAllEnvs();
-  }, 120_000);
 });

@@ -5,7 +5,7 @@ import { readSettings, SettingsError } from "./import/settings";
 import { connect } from "./import/source";
 import { KeyError, readKeys, SealError } from "./sealing";
 
-// npm run instance -- fresh | import | rewrap
+// npm run instance -- fresh | import | rewrap | admin <user id>
 //
 // The commands of the operator. They print counts and ids, never what is in a
 // row, an address of a person or a key.
@@ -20,7 +20,7 @@ async function withTarget<T>(work: (db: Awaited<ReturnType<typeof connect>>) => 
   }
 }
 
-const COMMANDS: Record<string, () => Promise<unknown>> = {
+const COMMANDS: Record<string, (id?: string) => Promise<unknown>> = {
   // Sign-up starts open, unless the operator closed it
   fresh: async () => {
     const keys = readKeys();
@@ -35,6 +35,13 @@ const COMMANDS: Record<string, () => Promise<unknown>> = {
     const keys = readKeys();
     return { ready: true, sealedAgain: await withTarget((db) => rewrap(db, keys)) };
   },
+  // Works while the server runs: every request reads the role again
+  admin: async (id) => {
+    if (!id) throw new SettingsError("Give the id of the account: admin <user id>");
+    const { rowCount } = await withTarget((db) => db.query(`UPDATE "User" SET "role" = 'admin' WHERE "id" = $1`, [id]));
+    if (!rowCount) throw new SettingsError("There is no account with this id");
+    return { admin: id };
+  },
 };
 
 /** Only our own errors have a message that is safe to show. One of the database can quote a row. */
@@ -47,9 +54,9 @@ function explain(error: unknown): string {
 }
 
 async function main(): Promise<void> {
-  const [name] = process.argv.slice(2);
+  const [name, id] = process.argv.slice(2);
   if (!Object.hasOwn(COMMANDS, name ?? "")) throw new SettingsError(`Name one command: ${Object.keys(COMMANDS).join(", ")}`);
-  process.stdout.write(`${JSON.stringify(await COMMANDS[name](), null, 2)}\n`);
+  process.stdout.write(`${JSON.stringify(await COMMANDS[name](id), null, 2)}\n`);
 }
 
 main().catch((error) => {

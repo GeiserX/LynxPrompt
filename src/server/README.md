@@ -2,13 +2,14 @@
 
 `npm run instance -- <command>` runs one command and prints counts and ids as JSON. It never prints content, an address of a person or a key. A command that stops exits with 1, and the reason goes to standard error.
 
-Every command needs `DATABASE_URL` and `DATA_ENCRYPTION_KEY` (`openssl rand -hex 32`). Connect to PostgreSQL directly: the lock does not work through a pooler that shares connections between transactions.
+Every command needs `DATABASE_URL`, and all but `admin` need `DATA_ENCRYPTION_KEY` (`openssl rand -hex 32`). Connect to PostgreSQL directly: the lock does not work through a pooler that shares connections between transactions.
 
 | Command | What it does |
 |---|---|
 | `fresh` | Makes an empty database ready for a new installation. Sign-up starts open, or closed with `ALLOW_SIGNUP=false` |
 | `import` | Moves a 4.x installation into an empty database, as [spec/migration.md](../../spec/migration.md) says |
 | `rewrap` | Seals every value with a new key. The steps are in [spec/sealing.md](../../spec/sealing.md) |
+| `admin <user id>` | Makes this account an admin. The server may run meanwhile. `GET /api/v2/me` gives the id of the own account |
 
 `DATABASE_URL=... npm run db:migrate` makes the tables first.
 

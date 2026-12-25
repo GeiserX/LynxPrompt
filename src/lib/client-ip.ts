@@ -1,38 +1,38 @@
-/**
- * The client address used for rate limits and dedupe keys.
- *
- * Every address header arrives exactly as the client wrote it unless a proxy we
- * trust overwrites or appends to it, so we read only the part a trusted proxy
- * wrote. `TRUSTED_PROXY` says which part that is:
- *
- * - unset or a number n (default 1): the n-th X-Forwarded-For entry counted
- *   from the right. Each reverse proxy appends the address it received the
- *   request from, so with n proxies in front of the app that entry is the real
- *   client and everything to its left is client-supplied. When no proxy set the
- *   header, Next.js fills it with the socket address.
- * - `cloudflare`: the CF-Connecting-IP header, which Cloudflare always
- *   overwrites. Only safe when the app cannot be reached except through
- *   Cloudflare; falls back to the rightmost X-Forwarded-For entry when absent.
- *
- * Leftmost X-Forwarded-For, X-Real-IP and an unconditional CF-Connecting-IP are
- * never read: any client can set them and get a fresh rate-limit bucket.
- */
+import { subscribe } from "node:diagnostics_channel";
+import type { IncomingMessage } from "node:http";
+
+// The address that the rate limits count by. A client can write any address
+// header, so only what a proxy of the operator wrote is read, and only when
+// `TRUSTED_PROXY` says that there is one:
+//
+// - empty or 0: no proxy. The address of the connection.
+// - n: n proxies in front, and each one appends the address it was called from
+//   to X-Forwarded-For. The n-th entry from the right.
+// - cloudflare: the CF-Connecting-IP header, which Cloudflare always overwrites.
+//
+// A request without the entry that has to be there did not come through the
+// proxies, so it counts by its connection.
+
+// Next.js gives a route no socket. The start hook writes the address of the
+// connection over this header on every request, before Next.js sees it.
+const CONNECTION = "x-lynxprompt-connection";
+const hook = globalThis as { lynxpromptConnection?: true };
+
+export function noteConnections(): void {
+  if (hook.lynxpromptConnection) return;
+  hook.lynxpromptConnection = true;
+  subscribe("http.server.request.start", (message) => {
+    const { request } = message as { request: IncomingMessage };
+    request.headers[CONNECTION] = request.socket.remoteAddress ?? "unknown";
+  });
+}
+
 export function getClientIP(request: { headers: Headers }): string {
+  // Without the hook a client could have written the header itself
+  const connection = (hook.lynxpromptConnection && request.headers.get(CONNECTION)) || "unknown";
   const setting = (process.env.TRUSTED_PROXY ?? "").trim().toLowerCase();
-
-  if (setting === "cloudflare") {
-    const cfIP = request.headers.get("cf-connecting-ip")?.trim();
-    if (cfIP) return cfIP;
-  }
-
-  const hops = /^\d+$/.test(setting) && Number(setting) >= 1 ? Number(setting) : 1;
-  const entries = (request.headers.get("x-forwarded-for") ?? "")
-    .split(",")
-    .map((entry) => entry.trim())
-    .filter(Boolean);
-  if (entries.length === 0) return "unknown";
-
-  // Fewer entries than trusted hops means every entry came from a trusted
-  // proxy, so the leftmost one is the client.
-  return entries[Math.max(0, entries.length - hops)];
+  if (setting === "cloudflare") return request.headers.get("cf-connecting-ip")?.trim() || connection;
+  const proxies = /^\d+$/.test(setting) ? Number(setting) : 0;
+  const entries = (request.headers.get("x-forwarded-for") ?? "").split(",").map((entry) => entry.trim());
+  return (proxies > 0 && entries.at(-proxies)) || connection;
 }
