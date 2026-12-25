@@ -16,7 +16,7 @@ export type PullOptions = Where & {
   /** Items, collections, names, addresses, or places that are linked. None is everything that is linked. */
   what?: string[];
   to?: string[]; agent?: string; values?: Values;
-  /** `"ask"` puts every file that is replaced into the question. `true` is a yes that was given before, and the files are only told. */
+  /** `"ask"` puts every file that is replaced into the question, also one with values that were filled in. `true` is a yes that was given before, and the files are only told. */
   replace?: boolean | "ask"; keep?: boolean; allowCommands?: boolean; yes?: boolean;
 };
 export type Pulled = {
@@ -439,6 +439,12 @@ class Pull {
           agree.replace = true;
           if (!options.replace && !job.mayReplace) throw new Problem("conflict", line`${item.name}: ${fileList(replaces)} would be replaced, and the link does not cover what is in there. Nothing was changed. To replace, run ${this.command(item, agree)}.`);
           ask(line`  This replaces files that are here already: ${listed(replaces)}.`, options.replace === true);
+        }
+        // The link covers a file with values, so it is not among the ones above
+        const valued = job.reset && options.replace === "ask" ? plans.flatMap((p) => p.writes).filter((w) => w.before !== null && !replaces.includes(w.path)).map((w) => w.path) : [];
+        if (valued.length) {
+          agree.replace = true;
+          question.need(line`  This takes out the values that were filled in here. The files of the server replace ${listed(valued)}.`);
         }
         if (gone.length) {
           agree.yes = true;

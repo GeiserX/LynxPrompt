@@ -276,6 +276,30 @@ describe.skipIf(!base)("the commands of the shared client", () => {
       expect(get(folder, `${place}/bin`)).toBe("newer");
     });
 
+    it("asks before it takes out values that were filled in, when the caller wants that", async () => {
+      const { id } = await make([file("SKILL.md", head("tidy", "[[NAME]]\n")), file("notes", "n")]);
+      const reset = (replace: "ask" | true) => pull(context(), { ...here(), what: [id], replace });
+      const fill = () => pull(context(), { ...here(), what: [id], values: { NAME: "LocalValue" }, replace: true });
+      await fill();
+      const before = tree(folder);
+      [asked, answers] = [[], []];
+      const refused = await refusal(reset("ask"));
+      expect([refused.code, refused.line]).toEqual(["needs_answer", expect.stringContaining("--replace")]);
+      answers = [false];
+      expect((await refusal(reset("ask"))).code).toBe("declined");
+      // Only the file with a value is written, so only that one is named
+      expect(asked.at(-1)).toContain(`This takes out the values that were filled in here. The files of the server replace ${place}/SKILL.md.`);
+      expect(tree(folder)).toEqual(before);
+      answers = [true];
+      await reset("ask");
+      expect([get(folder, `${place}/SKILL.md`), asked.length, tracked()[0].filled]).toEqual([head("tidy", "[[NAME]]\n"), 3, undefined]);
+      // A yes that was given before asks nothing
+      await fill();
+      asked = [];
+      await reset(true);
+      expect([get(folder, `${place}/SKILL.md`), asked]).toEqual([head("tidy", "[[NAME]]\n"), []]);
+    });
+
     it("writes nothing of a collection when two items need one place", async () => {
       const two = await collection(rt, me.id, { name: "Two" });
       const [a, b] = [await make([file("AGENTS.md", "a")], "instructions", me, two, { repositoryPath: "" }), await make([file("AGENTS.md", "b")], "instructions", me, two, { repositoryPath: "" })];
