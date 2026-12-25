@@ -112,7 +112,10 @@ export function proxy(request: NextRequest) {
   // The nonce goes to the render on the request headers: Next.js takes it from
   // the CSP header for its own scripts, and the root layout reads x-nonce.
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
-  const csp = buildCSP(nonce, CONFIRM_PAGE.test(pathname));
+  const ownOnly = CONFIRM_PAGE.test(pathname);
+  const csp = buildCSP(nonce, ownOnly);
+  // A nonce lets a script of any server run. A second policy has to allow it too, and this one knows no nonce
+  const sent = ownOnly ? `${csp}, script-src 'self' 'unsafe-inline' 'unsafe-eval'` : csp;
 
   // Clients of 4.x, before any credential is read
   if (GONE.some((path) => path.test(pathname))) {
@@ -126,9 +129,11 @@ export function proxy(request: NextRequest) {
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-nonce", nonce);
   requestHeaders.set("Content-Security-Policy", csp);
+  // The root layout leaves out the scripts of other servers then
+  requestHeaders.set("x-own-only", ownOnly ? "1" : "0");
   const init = { request: { headers: requestHeaders } };
   // No route has this address, so Next.js shows the common 404 page
-  return addSecurityHeaders(served ? NextResponse.next(init) : NextResponse.rewrite(new URL("/_nothing/here", request.url), init), csp);
+  return addSecurityHeaders(served ? NextResponse.next(init) : NextResponse.rewrite(new URL("/_nothing/here", request.url), init), sent);
 }
 
 // Next.js holds the whole body of a request that passes here in memory, so

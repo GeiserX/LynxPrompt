@@ -27,7 +27,6 @@ describe("the addresses of version 5", () => {
 
   it("serves these pages and routes of the tree, and no other one", () => {
     expect(addresses().filter((path) => !guarded(path) || passes(path))).toEqual([
-      "/.well-known/security.txt",
       "/api/auth/session",
       "/api/cli-auth/revoke",
       "/api/health",
@@ -44,7 +43,7 @@ describe("the addresses of version 5", () => {
     expect(ask(path).status === 404 || ask(path).headers.has("x-middleware-rewrite")).toBe(true);
   });
 
-  it.each(["/api/auth/signin/email", "/api/auth/callback/github", "/api/auth/csrf", "/logo.png", "/logos/agents/codex.svg", "/favicon.ico"])("serves %s", (path) => {
+  it.each(["/api/auth/signin/email", "/api/auth/callback/github", "/api/auth/csrf", "/logo.png", "/logos/agents/codex.svg", "/favicon.ico", "/.well-known/security.txt"])("serves %s", (path) => {
     expect(passes(path)).toBe(true);
   });
 
@@ -64,6 +63,10 @@ describe("the addresses of version 5", () => {
     const policy = (path: string) => ask(path).headers.get("Content-Security-Policy")!;
     expect(policy("/blueprints/abc")).toMatch(/connect-src 'self' https:\/\/numbers\.example\.com /);
     expect(policy("/signin/confirm?token=t&email=a")).not.toContain("https:");
+    // The second policy knows no nonce, so no script from elsewhere passes both
+    const scripts = (path: string) => policy(path).split(", ").map((one) => /script-src [^;]*/.exec(one)![0]);
+    expect(scripts("/signin/confirm")).toEqual([expect.stringMatching(/^script-src 'self' 'nonce-[^']+'$/), "script-src 'self' 'unsafe-inline' 'unsafe-eval'"]);
+    expect(scripts("/blueprints/abc")).toHaveLength(1);
   });
 
   it("leaves /api/v2 to its own handler, which reads a body while it arrives", () => {

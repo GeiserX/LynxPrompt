@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { request as open } from "node:http";
 import { resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -15,6 +16,7 @@ import { checked, file, ORIGIN, request, skill, type Answer, type As, type Ask }
 
 const SERVER = "http://127.0.0.1:3000";
 const EMAIL = "someone@example.com";
+const NUMBERS = "https://numbers.example.com";
 
 type Run = { name: string; child: ChildProcess; log: () => string; ended: Promise<number | null> };
 /** Starts the image on the network of this machine. The values go in by name, so none is on the command line. */
@@ -52,6 +54,7 @@ describe.runIf(process.env.IMAGE)("the image", () => {
     env = {
       DATABASE_URL: await migrated("image"), DATA_ENCRYPTION_KEY: key, NEXTAUTH_SECRET: secret, NEXTAUTH_URL: ORIGIN,
       SMTP_HOST: "127.0.0.1", SMTP_PORT: `${box.port}`, SMTP_FROM: "noreply@example.com",
+      UMAMI_SCRIPT_URL: `${NUMBERS}/script.js`, NEXT_PUBLIC_UMAMI_WEBSITE_ID: "site",
     };
     const fresh = spawnSync(resolve("node_modules/.bin/tsx"), ["src/server/command.ts", "fresh"], { encoding: "utf8", env: { ...process.env, ...env } });
     expect(fresh).toMatchObject({ status: 0, stderr: "" });
@@ -84,6 +87,9 @@ describe.runIf(process.env.IMAGE)("the image", () => {
     // Opening it shows a page. Its button signs in.
     const page = await browser.go(link);
     expect([page.status, browser.session.cookie]).toEqual([200, undefined]);
+    // Its address holds the token, so it has no analytics. Another page has them
+    expect(page.body).not.toContain(NUMBERS);
+    expect(await (await fetch(`${SERVER}/no-such-page`)).text()).toContain(NUMBERS);
     const { action, fields } = formOf(page.body);
     expect((await new Browser(SERVER).go(`${action}?${new URLSearchParams(fields)}`)).to).toBe(`${ORIGIN}/signin?error=Verification`);
     expect((await new Browser(SERVER).go(action, fields, "https://example.com")).to).toBe(`${ORIGIN}/signin?error=Verification`);
@@ -181,6 +187,12 @@ describe.runIf(process.env.IMAGE)("the image", () => {
     expect(headers.get("content-security-policy")).toMatch(/script-src 'self' 'nonce-/);
     expect(headers.get("x-frame-options")).toBe("DENY");
     expect(headers.get("strict-transport-security")).toContain("max-age=");
+  });
+
+  it("serves security.txt", async () => {
+    const answer = await fetch(`${SERVER}/.well-known/security.txt`);
+    expect([answer.status, answer.headers.get("content-type")]).toEqual([200, expect.stringMatching(/^text\/plain/)]);
+    expect(await answer.text()).toBe(readFileSync("public/.well-known/security.txt", "utf8"));
   });
 
   it("wrote no address, token, key or content to its log", () => {
