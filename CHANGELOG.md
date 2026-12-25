@@ -13,6 +13,9 @@ From 3.0.0 the web app and the CLI share one version and one release: the `vX.Y.
 
 Remove `ENABLE_AI`, `AI_MODEL` and `ANTHROPIC_API_KEY` from your environment and `app.enableAi`, `ai.anthropicApiKey` and `ai.model` from your Helm values. Revoke the Anthropic key if nothing else uses it. Existing blueprints need no migration. Upgrade the CLI alongside the server because older clients still offer the `ai:` shortcut and receive a 404 when they use it.
 
+### Added
+- **Groundwork for version 5, not used by the running app yet:** one database instead of four, with file contents, paths and notes encrypted before they are stored. `npm run instance -- import` moves a 4.x installation into it in one offline run, and compares every record before the new database opens. `src/server/README.md` has the steps. The four databases of 4.x and their migrations do not change.
+
 ### Removed
 - The built-in AI editor in the blueprint editor and wizard, the CLI wizard’s `ai:` shortcut, `POST /api/ai/edit-blueprint`, the public `enableAI` flag and `@anthropic-ai/sdk`. LynxPrompt no longer sends blueprint content to Anthropic. The privacy policy and DPA reflect this change. You can still generate configuration files for Claude Code and all other supported platforms.
 

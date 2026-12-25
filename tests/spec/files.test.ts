@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import YAML from "yaml";
 import { buildZip } from "../../spec/archive-build.mjs";
 import {
-  applyEdit, canonicalManifest, checkMerged, changeOf, clashes, consent, planUpdate, readText, serverCheck, shown, GROUPS, isJunk, keyId, kindRule, mayInstall, matchesPattern, open, pathRule, readJson, readZip, Refused, setProblems, sha256, validManifest, byBytes, moveEntry, oldChecksum,
+  applyEdit, canonicalManifest, checkMerged, changeOf, clashes, consent, planUpdate, readText, serverCheck, shown, GROUPS, isJunk, keyId, kindRule, mayInstall, matchesPattern, open, pathRule, readJson, readZip, Refused, setProblems, sha256, validManifest, byBytes, moveEntry, oldChecksum, proposedPlace,
   type InstallGroup, type Manifest, type PathProblem,
 } from "./reference";
 
@@ -102,6 +102,7 @@ describe("kinds.json", () => {
   it("judges every example as it says", () => {
     const judge = (c: any) => kindRule(c.kind, new Map(Object.entries(c.files as Record<string, string>).map(([p, t]) => [p, Buffer.from(t)])));
     expect(spec.examples.map((c: any) => [c.files, judge(c)])).toEqual(spec.examples.map((c: any) => [c.files, c.rule]));
+    for (const c of spec.generated.examples) expect(judge({ kind: "skill", files: { "SKILL.md": c.before + c.repeat.repeat(c.times) + c.after } }), c.times).toBe(c.rule);
   });
 
   it("explains every rule and shows each one", () => {
@@ -178,6 +179,10 @@ describe("install-paths.json", () => {
     }
   });
 
+  it("proposes a place that is allowed, or none", () => {
+    for (const c of spec.defaults.unknownInstructions.examples) expect(proposedPlace(c.file), c.file).toBe(c.proposes);
+  });
+
   it("names a kind, a use and a public source for every group", () => {
     const kinds = Object.keys(readJson("kinds.json").kinds);
     for (const g of groups) {
@@ -193,7 +198,7 @@ describe("install-paths.json", () => {
 
   it("never opens a place that runs or configures something else", () => {
     const never = [
-      ".git/config", ".git/hooks/pre-commit", ".github/workflows/a.yml", ".github/workflows/a.md", ".github/actions/a/action.yml", ".husky/pre-commit", ".vscode/tasks.json", ".vscode/settings.json", ".idea/workspace.xml", ".devcontainer/devcontainer.json",
+      ".git/config", ".git/hooks/pre-commit", ".git/hooks/AGENTS.md", ".github/workflows/AGENTS.md", ".GitHub/WorkFlows/CLAUDE.md", ".claude/hooks/CLAUDE.md", "a/.claude/settings.json", "a/.cursor/hooks.json", "a/.cursor/mcp.json", "a/.mcp.json", "a/.git/config", "a/.github/workflows/a.md", ".github/workflows/a.yml", ".github/workflows/a.md", ".github/actions/a/action.yml", ".husky/pre-commit", ".vscode/tasks.json", ".vscode/settings.json", ".idea/workspace.xml", ".devcontainer/devcontainer.json",
       ".claude/settings.json", ".claude/settings.local.json", ".claude/hooks/a.sh", ".cursor/hooks.json", ".gemini/settings.json", ".codex/config.toml", ".codex/hooks.json", ".envrc", ".env", ".npmrc", "package.json", "Makefile", "Dockerfile", "README.md", "scripts/run.sh", ".gitlab-ci.yml", ".pre-commit-config.yaml",
     ];
     for (const path of never) {
@@ -208,11 +213,27 @@ describe("install-paths.json", () => {
     for (const c of spec.plans) expect(clashes(c.items), JSON.stringify(c.items)).toEqual(c.clash);
   });
 
+  it("keeps the names of files that stand for themselves out of folders that a tool reads whole", () => {
+    const names = [...new Set(groups.flatMap((g) => g.project).filter((p) => /^\*\*\/[^/*]+$/.test(p)))].map((p) => p.slice(3));
+    expect(names.length).toBeGreaterThan(5);
+    // Folders of a tool in which the list lets any file name stand, and that hold no plain instructions
+    const whole = groups.filter((g) => g.what !== "instructions").flatMap((g) => g.project).filter((p) => /\/(\*|\*\*\/\*|<name>\/\*\*)(\.md)?$/.test(p)).map((p) => p.replace("**/", "").replace(/\/(\*|<name>).*$/, ""));
+    expect(whole.length).toBeGreaterThan(20);
+    for (const name of names) {
+      expect(mayInstall("project", "instructions", `.notes/a/${name}`), name).toBe(true);
+      for (const folder of [...whole, ...spec.ownFile.notBelow.map((f: string) => `.tool/${f}`)]) {
+        // Below another folder no pattern of the tool itself takes it
+        expect(mayInstall("project", "instructions", `.copy/${folder}/${name}`), `${folder}/${name}`).toBe(false);
+        expect(mayInstall("project", "instructions", `.copy/${folder}/a/${name}`), `${folder}/a/${name}`).toBe(false);
+      }
+    }
+  });
+
   it("covers the default places", () => {
-    const all = groups.flatMap((g) => g.project);
-    expect(all).toContain(spec.defaults.skill.always);
+    const place = (pattern: unknown) => `${pattern}`.replace("<name>/**", "tidy/SKILL.md");
+    expect(mayInstall("project", "skill", place(spec.defaults.skill.always), "tidy")).toBe(true);
     for (const [agent, pattern] of Object.entries(spec.defaults.skill.whenPresent)) {
-      expect(groups.find((g) => g.id === agent && g.what === "skill")!.project).toContain(pattern);
+      expect(groups.some((g) => g.id === agent && g.what === "skill" && g.project.some((p) => matchesPattern(p, place(pattern), "tidy"))), agent).toBe(true);
     }
     expect(matchesPattern(".agents/skills/<name>/**", ".agents/skills/x/a/b", "x")).toBe(true);
   });

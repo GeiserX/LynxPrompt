@@ -1,0 +1,82 @@
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { resolve } from "node:path";
+import pg from "pg";
+
+/** The server of the migration tests. CI provides it, elsewhere the tests that need it are skipped. */
+export const base = process.env.MIGRATE_TEST_DATABASE_URL;
+const PRISMA = resolve(process.cwd(), "node_modules/.bin/prisma");
+const made = new Set<string>();
+
+const run = randomBytes(4).toString("hex");
+const nameOf = (label: string) => `lp5_${run}_${label}`;
+export function urlOf(label: string): string {
+  const url = new URL(base!);
+  url.pathname = `/${nameOf(label)}`;
+  return url.toString();
+}
+
+/** The address with a schema, next to what it already says, such as `sslmode`. */
+export function withSchema(address: string, schema?: string): string {
+  const url = new URL(address);
+  if (schema) url.searchParams.set("schema", schema);
+  return url.toString();
+}
+
+export async function connect(url: string): Promise<pg.Client> {
+  const client = new pg.Client({ connectionString: url });
+  await client.connect();
+  return client;
+}
+
+export async function withClient<T>(url: string, work: (client: pg.Client) => Promise<T>): Promise<T> {
+  const client = await connect(url);
+  try {
+    return await work(client);
+  } finally {
+    await client.end();
+  }
+}
+
+/** A new database, empty or a copy of another one. Returns its address. */
+export async function database(label: string, copyOf?: string): Promise<string> {
+  made.add(label);
+  await withClient(base!, async (c) => {
+    await c.query(`DROP DATABASE IF EXISTS "${nameOf(label)}" WITH (FORCE)`);
+    for (let tries = 0; ; tries++) {
+      try {
+        await c.query(`CREATE DATABASE "${nameOf(label)}"${copyOf ? ` TEMPLATE "${nameOf(copyOf)}"` : ""}`);
+        return;
+      } catch (error) {
+        // A connection to the original that was just closed takes a moment to go
+        if ((error as { code?: string }).code !== "55006" || tries === 50) throw error;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+    }
+  });
+  return urlOf(label);
+}
+
+export async function dropDatabases(): Promise<void> {
+  if (made.size) await withClient(base!, async (c) => { for (const l of made) await c.query(`DROP DATABASE IF EXISTS "${nameOf(l)}" WITH (FORCE)`); });
+}
+
+/** Runs the Prisma command line, as an operator does. */
+export function prisma(args: string[], env: Record<string, string>): Promise<{ status: number | null; output: string }> {
+  return new Promise((done) => {
+    const child = spawn(PRISMA, args, { env: { ...process.env, ...env } });
+    let output = "";
+    child.stdout.on("data", (d) => (output += d));
+    child.stderr.on("data", (d) => (output += d));
+    child.on("close", (status) => done({ status, output }));
+  });
+}
+
+/** A database that the migrations made: of version 5, or of one store of 4.x. */
+export async function migrated(label: string, store?: string, schema?: string): Promise<string> {
+  const url = withSchema(await database(label), schema);
+  const [config, variable] = store ? [`-${store}`, `DATABASE_URL_${store.toUpperCase()}`] : ["", "DATABASE_URL"];
+  const { status, output } = await prisma(["migrate", "deploy", `--config=prisma/prisma.config${config}.ts`], { [variable]: url });
+  if (status !== 0) throw new Error(output);
+  return url;
+}

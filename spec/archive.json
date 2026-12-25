@@ -2,7 +2,7 @@
   "about": "How a zip is read, and cases that server and clients run. `archive-build.mjs` makes every zip from its recipe in memory. Never commit a zip that is made to unpack large.",
   "order": [
     "The end record: `not_a_zip`. Then `limit_exceeded` with `rawZipEntries`, on the count that it names. Then the directory: `not_a_zip` when it does not hold exactly that many entries.",
-    "Structure: `broken`. The entries are checked in the order of their places in the file.",
+    "Structure: `broken`. First the extra fields in the directory, in directory order: a list that does not fill its length, or two ZIP64 fields. They can hold the place of an entry. Then the entries, in the order of their places in the file.",
     "Per entry in directory order: `encrypted`, `link`, `special_file`, `unsupported_method`.",
     "`duplicate_entry`.",
     "`path_refused` for single names (a folder entry is checked without its last slash).",
@@ -14,7 +14,7 @@
   "rules": [
     {
       "id": "not_a_zip",
-      "refuses": "No end record that closes the file (bytes after it count as none), a directory that cannot be read or holds another number of entries than the end record says, or a zip in several parts: any disk number other than 0, or two different counts."
+      "refuses": "The last end record mark (`PK\u0005\u0006`) of the file is not an end record whose comment ends exactly with the file. So bytes after the comment are refused, and also a comment that holds the mark: other readers would open another zip there. Also, a directory that cannot be read or holds another number of entries than the end record says, or a zip in several parts: any disk number other than 0, or two different counts. With ZIP64, an end record of another size than 44 bytes behind its size field, or a value in the ordinary end record that is not all ones and not the one of the ZIP64 record."
     },
     {
       "id": "broken",
@@ -24,7 +24,8 @@
         "Two headers of one entry that disagree on name, method, flags, checksum or a size. With flag bit 3 the header in front may hold 0 or all ones for the last three.",
         "Flag bit 3 without a data descriptor behind the data that matches the directory.",
         "A Unicode path field (`0x7075`) with another name, at any place in the extra fields of either header.",
-        "A folder entry with content, whatever size its header claims.",
+        "Extra fields that do not fill their length exactly, or more than one ZIP64 field (`0x0001`) in one header.",
+        "A folder entry with content, whatever size its header claims, or with a checksum other than 0.",
         "A wrong checksum, data that does not unpack, or packed bytes that are left over after it did."
       ]
     },
@@ -45,7 +46,7 @@
     "The header size is never used to stop, to skip or to allocate. The reader counts the bytes that come out.",
     "ZIP64 records are fine as long as the values fit the limits.",
     "A data descriptor has 12 bytes, or 20 with ZIP64 sizes, and 4 more with its signature. macOS, and every tool that writes into a pipe, makes such zips.",
-    "The directory may list the entries in another order than the file holds them. A comment is ignored.",
+    "The directory may list the entries in another order than the file holds them. A comment is ignored, as long as it does not hold the mark of an end record.",
     "A name is UTF-8 with or without the UTF-8 flag. Bytes that are not UTF-8 give `path_not_utf8`.",
     "A folder entry only counts towards `rawZipEntries`. A version has files, so an empty folder is not kept. A client says so before it uploads one.",
     "A file is executable when the owner execute bit (octal 100) of its Unix mode is set. Other mode bits, dates, comments and extra fields are not kept.",
@@ -653,6 +654,18 @@
       "expect": { "files": [{ "path": "SKILL.md", "executable": false }, { "path": "a.md", "executable": false }] }
     },
     {
+      "name": "the ZIP64 locator names another disk",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" }
+        ],
+        "zip64": true,
+        "locatorDisk": 1
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "not_a_zip" } }
+    },
+    {
       "name": "the directory has another order",
       "use": "create",
       "recipe": {
@@ -837,6 +850,127 @@
         "entryCountClaim": 1
       },
       "expect": { "error": "archive_refused", "details": { "rule": "not_a_zip" } }
+    },
+    {
+      "name": "a comment that holds the mark of an end record",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a.md", "text": "0123456789" }
+        ],
+        "comment": "PK\u0005\u0006 and more text than an end record has"
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "not_a_zip" } }
+    },
+    {
+      "name": "a comment that ends with the mark of an end record",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a.md", "text": "0123456789" }
+        ],
+        "comment": "PK\u0005\u0006"
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "not_a_zip" } }
+    },
+    {
+      "name": "a comment that holds a whole end record and one byte more",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a.md", "text": "0123456789" }
+        ],
+        "comment": "PK\u0005\u0006\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000!"
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "not_a_zip" } }
+    },
+    {
+      "name": "the end record names another disk than its ZIP64 record",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a.md", "text": "0123456789" }
+        ],
+        "zip64": true,
+        "disk": 1
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "not_a_zip" } }
+    },
+    {
+      "name": "ZIP64 end record of another size",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a.md", "text": "0123456789" }
+        ],
+        "zip64": true,
+        "end64Size": 0
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "not_a_zip" } }
+    },
+    {
+      "name": "two ZIP64 fields in one header",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a.md", "text": "0123456789", "zip64Twice": true }
+        ],
+        "zip64": true
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "broken", "path": "a.md" } }
+    },
+    {
+      "name": "two ZIP64 fields in the first header",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n", "zip64Twice": true },
+          { "name": "a.md", "text": "0123456789" }
+        ],
+        "zip64": true
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "broken", "path": "SKILL.md" } }
+    },
+    {
+      "name": "bytes after the extra fields of a ZIP64 entry between two others",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a.md", "text": "0123456789", "extraTailHex": "000000" },
+          { "name": "b.md", "text": "0123456789" }
+        ],
+        "zip64": true
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "broken", "path": "a.md" } }
+    },
+    {
+      "name": "bytes after the extra fields",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a.md", "text": "0123456789", "extraTailHex": "000000" }
+        ]
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "broken", "path": "a.md" } }
+    },
+    {
+      "name": "folder entry with a checksum",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "docs/", "mode": "40755", "wrongCrc": true }
+        ]
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "broken", "path": "docs/" } }
     },
     {
       "name": "DOS folder bit without a slash",

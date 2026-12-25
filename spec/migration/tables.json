@@ -119,7 +119,7 @@
     ],
     "place": "Outside the web root and the new database, readable by the operator only. The operator hands an owner export to its owner on request.",
     "end": "Deleted `oldDataDays` days after the cutover.",
-    "uploads": "Uploaded images (avatars, logos, blog pictures) are files and not rows. All of them, used or not, go into the operator export, with a list `uploads.jsonl`: `root` (which upload folder), `path` below it, and `size` in bytes. A file that cannot be read stops the job."
+    "uploads": "Uploaded images (avatars, logos, blog pictures) are files and not rows. All of them, used or not, go into the operator export, with a list `uploads.jsonl`: `root` (which upload folder), `path` below it, and `size` in bytes. The file itself is the entry `uploads/<root>/<path>` of the operator export. A file that cannot be read stops the job."
   },
   "enums": {
     "about": "Where the rule for every enum value is. A value that is missing here stops the job. `copied as text` means that the export keeps the old value.",
