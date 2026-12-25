@@ -11,8 +11,8 @@
 
 ![A skill with its install command, its file tree and a preview of SKILL.md](images/screenshots/item.png)
 
-- **Editor**: add, rename and delete files, mark one as executable, and preview Markdown. A draft stays in your browser until you save. When somebody saved a newer version in the meantime, you choose for each file which side to keep.
-- **Collection**: private at first. A **read link** lets somebody without an account read and install one collection, until it ends or you revoke it. **Publish** opens the collection to everyone, after you have looked at its files. An admin has to allow publishing for your account.
+- **Editor**: add, rename and delete files, mark one as executable, and preview Markdown. A draft stays in your browser until you save. Each tab has its own draft, and every draft goes when you sign out. When somebody saved a newer version in the meantime, you choose for each file that both of you changed which side to keep, and the page names the files that it joined without a question.
+- **Collection**: private at first. A **read link** lets somebody without an account read and install one collection, until it ends or you revoke it. **Publish** opens the collection to everyone, after you have looked at its files. Read links go on working when you make the collection private again. An admin has to allow publishing for your account.
 - **Settings** (`/settings`): tokens for programs, the export of everything you have, and the deletion of the account.
 - **Admin** (`/admin`): who may publish, and whether new people can make an account. An admin sees no name and no content of an item.
 

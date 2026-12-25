@@ -5,11 +5,12 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { fireEvent } from "@testing-library/dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Changes } from "@/components/changes";
-import { Markdown, webAddress } from "@/components/markdown";
+import { Markdown, realPlace, webAddress } from "@/components/markdown";
+import { tokensOf } from "@/lib/markdown-tokens";
 import { Reviewed } from "@/components/reviewed";
 import { Name } from "@/components/text";
 import { api, Refusal, textOf } from "@/lib/api";
-import { login, pull, pullWithLink } from "@/lib/commands";
+import { everywhere, hasPlace, login, pull, pullShared } from "@/lib/commands";
 import { changesBetween, newFacts } from "@/lib/compare";
 import { readEntries, readPicked } from "@/lib/drop";
 import { analytics } from "@/lib/env";
@@ -54,6 +55,50 @@ describe("the preview of Markdown", () => {
   });
 });
 
+describe("a Markdown file that is made to be slow", () => {
+  const texts: [string, string][] = [
+    ["marks", "*a_"], ["openers", "**a"], ["brackets", "["], ["links", "[a]("], ["angles", "<"], ["code", "`a``"], ["quotes", "> "], ["lists", "- "], ["rows", "a|b\n-|-\n"],
+    ["items without an end", "  \n*  \n|-"], ["comments in quotes", "  \n><!--\n<a"], ["numbers", "1.\t ]\n"], ["images", "![a]("], ["names", "[a]: b\n"],
+  ];
+  it.each(texts)("%s: is shown without delay, formatted or as its source", (_, unit) => {
+    for (const size of [3_000, 50_000, 500_000]) {
+      const text = unit.repeat(size / unit.length);
+      const start = performance.now();
+      tokensOf(text);
+      // About 0.1 s at most on a quiet computer. Without the bound some of them take minutes
+      expect(performance.now() - start, `${size}`).toBeLessThan(1_000);
+    }
+  });
+  it("shows the whole source instead", () => {
+    const text = `# Title\n${"*a_".repeat(5_000)}`;
+    expect(tokensOf(text)).toBeNull();
+    const { container } = render(<Markdown>{text}</Markdown>);
+    expect(container.textContent).toContain("here is its source");
+    expect(container.querySelector("pre")!.textContent).toContain(text);
+  });
+  it("makes no endless row of marks for hidden characters", () => {
+    const { container } = render(<Markdown>{"\u200b".repeat(40_000)}</Markdown>);
+    expect(container.querySelectorAll("*").length).toBeLessThan(6_000);
+  });
+  it("still formats a long ordinary file", () => {
+    const text = Array.from({ length: 300 }, (_, i) => `## Step ${i}\n\nRun \`make\` and **read** the [log](https://example.com/${i}).\n\n- one\n- two\n`).join("\n");
+    expect(tokensOf(text)).not.toBeNull();
+  });
+});
+
+describe("where a link leads", () => {
+  it.each([
+    ["the docs", "https://example.com/a", null], ["example.com", "https://example.com/a", null], ["https://example.com/a.md", "https://example.com/a.md", null], ["example.com", "https://www.example.com/", null],
+    ["bank.example", "https://example.com/a", "example.com"], ["https://bank.example/login", "https://example.com/", "example.com"], ["bank\u3002example", "https://example.com/", "example.com"],
+    ["example.com@bank.example", "https://example.com/", "example.com"], ["mail us", "mailto:a@example.com", null], ["a@example.com", "mailto:a@example.com", null], ["a@bank.example", "mailto:a@example.com", "a@example.com"],
+  ])("%j to %s", (words, to, real) => expect(realPlace(words, to)).toBe(real));
+  it("is said beside words that name another place", () => {
+    const { container } = render(<Markdown>{"[**bank**.example](https://example.com/a) [docs](https://example.com)"}</Markdown>);
+    expect(container.textContent).toContain("bank.example (leads to example.com) docs");
+    expect(container.textContent!.match(/leads to/g)).toHaveLength(1);
+  });
+});
+
 describe("names", () => {
   it("keep their direction, and are no markup", () => {
     const { container } = render(<Name>{"<b>دليل</b>\u202e"}</Name>);
@@ -70,6 +115,18 @@ describe("what is new in a version", () => {
     const { container } = render(<Changes kind="skill" before={before} after={after} />);
     expect([...container.querySelectorAll(".add, .del")].map((line) => line.textContent)).toEqual(["-two\n", "+2\n"]);
     expect(container.textContent).toContain("Files marked as executable");
+  });
+  it("counts the changed lines that it leaves out", () => {
+    const text = (mark: string) => Array.from({ length: 4_100 }, (_, i) => `${i}${i % 10 === 4 ? mark : ""}\n`).join("");
+    const { container } = render(<Changes kind="skill" before={[file("a.md", text(""))]} after={[file("a.md", text("x"))]} />);
+    const seen = container.querySelectorAll(".add, .del").length;
+    expect(seen).toBeLessThan(820);
+    expect(container.textContent).toContain(`${820 - seen} more changed lines not shown here.`);
+  });
+  it("names a change that no line shows", () => {
+    const said = (before: string, after: string) => render(<Changes kind="skill" before={[file("a.md", before)]} after={[file("a.md", after)]} />).container.textContent;
+    expect(said("a\r\n", "a\n")).toMatch(/line end/i);
+    expect(said("a\n", "a")).toMatch(/last line/i);
   });
   it("does not call a finding new because its line moved, and counts equal ones", () => {
     const line = "!`ls`\n";
@@ -100,6 +157,14 @@ describe("a dropped folder", () => {
     expect(files.map((f) => [f.path, f.executable])).toEqual([["skill/1", false], ["skill/2", false], ["skill/3", false], ["skill/sub/run", true]]);
     expect(skipped).toEqual(["skill/.git", "skill/node_modules"]);
   });
+  it("is refused when its folders never end, before they are read", async () => {
+    let made = 0;
+    const endless = (): object => ({ name: "a", isFile: false, createReader: () => { let first = true; made++; return { readEntries: (done: (e: object[]) => void) => { done(first ? [endless()] : []); first = false; } }; } });
+    await expect(readEntries([endless()] as unknown as FileSystemEntry[])).rejects.toMatchObject({ code: "limit_exceeded", details: { limit: "depth" } });
+    expect(made).toBeLessThan(100);
+    const wide = entry("top", Array.from({ length: 10_001 }, () => entry("empty", [])));
+    await expect(readEntries([wide] as unknown as FileSystemEntry[])).rejects.toMatchObject({ code: "limit_exceeded", details: { limit: "folders" } });
+  });
   it("is refused when it is far too large", async () => {
     await expect(readPicked([{ name: "a", size: 60_000_000 }] as unknown as File[])).rejects.toMatchObject({ code: "limit_exceeded" });
   });
@@ -115,11 +180,24 @@ describe("a command as a skill", () => {
 });
 
 describe("commands", () => {
-  it("name another server than the hosted one, and always the one that a read link belongs to", () => {
-    const [hosted, own] = ["https://lynxprompt.com", "https://example.com"];
-    expect([login(hosted), login(own)]).toEqual(["npx lynxprompt login", "npx lynxprompt login --server https://example.com"]);
-    expect([pull(hosted, "abc", true), pull(own, "abc")]).toEqual(["npx lynxprompt pull abc -g", "LYNXPROMPT_API_URL=https://example.com npx lynxprompt pull abc"]);
-    expect(pullWithLink(hosted, "abc", "lpr_1")).toBe("LYNXPROMPT_API_URL=https://lynxprompt.com LYNXPROMPT_TOKEN=lpr_1 npx lynxprompt pull abc");
+  const origin = "https://example.com";
+  it("name the server by the address, and need no variables of a shell", () => {
+    expect([login(origin), pull(origin, "abc"), pull(origin, "abc", "def", " -g")]).toEqual([
+      "npx lynxprompt login --server https://example.com", "npx lynxprompt pull https://example.com/c/abc", "npx lynxprompt pull https://example.com/c/abc/def -g",
+    ]);
+    expect([pullShared(origin, "lpr_1"), pullShared(origin, "lpr_1", "def")]).toEqual(['npx lynxprompt pull "https://example.com/share#lpr_1"', 'npx lynxprompt pull "https://example.com/share#lpr_1" def']);
+    expect(login("http://[::1]:3000")).toBe('npx lynxprompt login --server "http://[::1]:3000"');
+  });
+  it.each([
+    [{ kind: "skill", file: "SKILL.md" }, true, " -g"],
+    [{ kind: "instructions", file: "AGENTS.md" }, true, null],
+    [{ kind: "instructions", file: "notes.md" }, false, null],
+    [{ kind: "instructions", file: "go.md", repositoryPath: ".claude/commands" }, true, null],
+    [{ kind: "agent", file: "a.md" }, true, " -g --for claude-code"],
+    [{ kind: "agent", file: "a.md", repositoryPath: "docs" }, false, null],
+    [{ kind: "mcp", file: "servers.json" }, true, null],
+  ] as const)("knows the place of %j", (item, has, all) => {
+    expect([hasPlace(item), everywhere(item)]).toEqual([has, all]);
   });
 });
 
@@ -145,6 +223,7 @@ describe("the settings of the pages", () => {
     expect(readSettings(good).site).toEqual({ name: "LynxPrompt" });
     expect(readSettings({ ...good, TERMS_FILE: terms, TERMS_VERSION: "1", APP_NAME: "Tools" }).site).toMatchObject({ terms: "# Terms\n", name: "Tools" });
     expect(() => readSettings({ ...good, PRIVACY_VERSION: "1" })).toThrow("PRIVACY_FILE");
+    expect(() => readSettings({ ...good, NEXTAUTH_URL: "https://a$(x).example" })).toThrow("NEXTAUTH_URL");
     expect(() => readSettings({ ...good, TERMS_FILE: "/no/such/file" })).toThrow("TERMS_FILE");
     expect(() => readSettings({ ...good, ENABLE_TURNSTILE: "true", TURNSTILE_SECRET_KEY: "s" })).toThrow("NEXT_PUBLIC_TURNSTILE_SITE_KEY");
   });
@@ -162,7 +241,7 @@ describe("requests to the API", () => {
     vi.stubGlobal("fetch", async () => { throw new TypeError("network"); });
     await expect(api("GET", "/me")).rejects.toMatchObject({ code: "offline" });
     vi.stubGlobal("fetch", async () => new Response("<html>", { status: 502 }));
-    await expect(api("GET", "/me")).rejects.toThrow("nothing was saved");
+    await expect(api("GET", "/me")).rejects.toMatchObject({ code: "offline" });
     vi.spyOn(console, "error").mockImplementation(() => {});
     expect(textOf(new Error("secret detail"))).not.toContain("secret");
   });
@@ -180,5 +259,21 @@ describe("a change that can make files public", () => {
     fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.click(screen.getByRole("button", { name: "Move" }));
     await waitFor(() => expect(sent).toEqual([false, true]));
+  });
+  it("asks again for another target, and again for the first one", async () => {
+    const sent: [string, boolean][] = [];
+    const reviews = [{ itemId: "1", version: 1, files: [{ path: "a.md", size: 1, executable: false }], findings: [] }];
+    const show = (to: string) => <Reviewed about={to} act={async (ok) => { sent.push([to, ok]); if (!ok) throw new Refusal("review_required", { reviews }); }} action="Move" close={() => {}}>text</Reviewed>;
+    const { rerender } = render(show("a"));
+    const move = () => fireEvent.click(screen.getByRole("button", { name: "Move" }));
+    move();
+    fireEvent.click(await screen.findByRole("checkbox"));
+    for (const to of ["b", "a"]) {
+      rerender(show(to));
+      expect(screen.queryByRole("checkbox")).toBeNull();
+      move();
+      expect(((await screen.findByRole("checkbox")) as HTMLInputElement).checked).toBe(false);
+    }
+    expect(sent).toEqual([["a", false], ["b", false], ["a", false]]);
   });
 });

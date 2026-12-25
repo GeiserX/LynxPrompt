@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test as base, type BrowserContext, type Page } from "@playwright/test";
-import { writeZip, type FileContent } from "../../packages/core/src";
+import { openZip, writeZip, type FileContent } from "../../packages/core/src";
 
 export { expect } from "@playwright/test";
 
@@ -26,7 +26,7 @@ export async function openMail(page: Page, email: string): Promise<void> {
   await page.goto(await mailLink(email));
 }
 
-type Collection = { id: string; name: string };
+type Collection = { id: string; name: string; updatedAt: string };
 type Item = { id: string; collectionId: string; version: number };
 export type Person = {
   email: string; page: Page; context: BrowserContext;
@@ -36,6 +36,10 @@ export type Person = {
   save: (item: Item, files: FileContent[], more?: object) => Promise<Item>;
   /** Makes the account an admin, like an operator does. */
   promote: () => Promise<void>;
+  /** An empty collection that everyone can read. */
+  publicCollection: (name: string) => Promise<Collection>;
+  /** The files of the current version as the server has them, each as its bytes in latin1. */
+  files: (item: { id: string }) => Promise<Record<string, string>>;
 };
 
 type Fixtures = { visitor: (options?: Parameters<import("@playwright/test").Browser["newContext"]>[0]) => Promise<Page>; person: (name?: string) => Promise<Person> };
@@ -52,7 +56,9 @@ export const test = base.extend<Fixtures>({
       context.on("console", (message) => {
         // Several journeys want to see a page or the API answer 4xx. A missing picture, script or font is an error.
         const wanted = /status of 4\d\d/.test(message.text()) && !/\.\w+$|\/_next\//.test(new URL(message.location().url, ORIGIN).pathname);
-        if (["error", "warning"].includes(message.type()) && !wanted) errors.push(`${message.page()?.url()}: ${message.text()} ${message.location().url}`);
+        // Only a journey that breaks a connection on purpose sees this one
+        const broken = /net::ERR_FAILED/.test(message.text());
+        if (["error", "warning"].includes(message.type()) && !wanted && !broken) errors.push(`${message.page()?.url()}: ${message.text()} ${message.location().url}`);
       });
       context.on("weberror", (error) => errors.push(`${error.page()?.url()}: ${error.error().message}`));
       return context.newPage();
@@ -77,15 +83,28 @@ export const test = base.extend<Fixtures>({
         return answer.json();
       };
       const upload = (meta: object, files: FileContent[]) => ({ multipart: { meta: JSON.stringify(meta), archive: { name: "files.zip", mimeType: "application/zip", buffer: Buffer.from(writeZip(files)) } } });
+      const promote = async () => {
+        const { account } = await (await page.request.get("/api/v2/me")).json();
+        const done = spawnSync(resolve("node_modules/.bin/tsx"), ["src/server/command.ts", "admin", account.id], { encoding: "utf8", env: { ...process.env, DATABASE_URL: process.env.SITE_DATABASE_URL } });
+        expect(done.status, done.stderr).toBe(0);
+      };
+      const collection = (label: string) => send("/collections", { data: { name: label } });
       return {
-        email, page, context: page.context(),
-        collection: (label) => send("/collections", { data: { name: label } }),
+        email, page, context: page.context(), collection, promote,
         item: (collectionId, files, kind = "skill", more = {}) => send("/items", upload({ collectionId, kind, ...more }, files)),
         save: async (item, files, more = {}) => (await send(`/items/${item.id}/versions`, upload({ baseVersion: item.version, baseCollectionId: item.collectionId, ...more }, files))).item,
-        promote: async () => {
+        publicCollection: async (label) => {
+          await promote();
           const { account } = await (await page.request.get("/api/v2/me")).json();
-          const done = spawnSync(resolve("node_modules/.bin/tsx"), ["src/server/command.ts", "admin", account.id], { encoding: "utf8", env: { ...process.env, DATABASE_URL: process.env.SITE_DATABASE_URL } });
-          expect(done.status, done.stderr).toBe(0);
+          const allowed = await page.request.patch(`/api/v2/admin/users/${account.id}`, { headers: { origin: ORIGIN }, data: { canPublish: true } });
+          expect(allowed.ok(), await allowed.text()).toBe(true);
+          const made = await collection(label);
+          await send(`/collections/${made.id}/publish`, { data: { baseUpdatedAt: made.updatedAt, reviewed: [] } });
+          return made;
+        },
+        files: async ({ id }) => {
+          const zip = await (await page.request.get(`/api/v2/items/${id}/archive`)).body();
+          return Object.fromEntries(openZip(zip, Infinity).map((e) => [e.shown, Buffer.from(e.unpack(5_000_000)!).toString("latin1")]));
         },
       };
     });
@@ -106,3 +125,16 @@ export async function write(page: Page, text: string): Promise<void> {
   await page.keyboard.press("ControlOrMeta+End");
   await page.keyboard.type(text);
 }
+
+/** Every key of the drafts in this browser. */
+export const draftKeys = (page: Page): Promise<string[]> => page.evaluate(async () => {
+  if (!(await indexedDB.databases()).some((d) => d.name === "lynxprompt-drafts")) return [];
+  return new Promise<string[]>((done, failed) => {
+    const request = indexedDB.open("lynxprompt-drafts");
+    request.onerror = () => failed(request.error);
+    request.onsuccess = () => {
+      const keys = request.result.transaction("drafts").objectStore("drafts").getAllKeys();
+      keys.onsuccess = () => { request.result.close(); done(keys.result.map(String)); };
+    };
+  });
+});

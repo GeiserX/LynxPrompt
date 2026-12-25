@@ -4,10 +4,10 @@ import { openZip as openOnServer, readZip, writeZip } from "../../packages/core/
 import { buildZip } from "../../spec/archive-build.mjs";
 import archive from "../../spec/archive.json";
 import { diff } from "@/lib/diff";
-import { editOf, join, problemsOf, sortFiles } from "@/lib/files";
+import { asSkill, editOf, join, problemsOf, sortFiles } from "@/lib/files";
 import { pieces, visible } from "@/lib/hidden";
 import { KINDS, starter } from "@/lib/kinds";
-import { makeZip, MOST_BYTES, openZip } from "@/lib/zip";
+import { makeZip, MOST_BYTES, MOST_DEPTH, openZip, room } from "@/lib/zip";
 import { file } from "../server/world";
 
 const SKILL = "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nText\n";
@@ -43,6 +43,23 @@ describe("the zip reader of the browser", () => {
     await expect(openZip(bomb)).rejects.toMatchObject({ code: "archive_refused", details: { rule: "size_mismatch", path: "a" } });
     const large = buildZip({ entries: [{ name: "a", text: "x", claimSize: MOST_BYTES + 1 }] });
     await expect(openZip(large)).rejects.toMatchObject({ code: "limit_exceeded" });
+  });
+
+  it("refuses a file whose bytes are not the ones that went in", async () => {
+    const zip = new Uint8Array(await makeZip([file("a.md", "hello")]).arrayBuffer());
+    zip[zip.indexOf(0x68, 30)] ^= 1;
+    await expect(openZip(zip)).rejects.toMatchObject({ code: "archive_refused", details: { rule: "broken" } });
+  });
+
+  it("draws on one budget with the other files of the drop, and stops at deep folders", async () => {
+    const zip = async (...files: ReturnType<typeof file>[]) => new Uint8Array(await makeZip(files).arrayBuffer());
+    const left = { ...room(), entries: 3 };
+    await openZip(await zip(file("a", ""), file("b", "")), left);
+    await expect(openZip(await zip(file("a", ""), file("b", "")), left)).rejects.toMatchObject({ code: "limit_exceeded", details: { limit: "entries" } });
+    const small = { ...room(), bytes: 10 };
+    await openZip(await zip(file("a", "123456")), small);
+    await expect(openZip(await zip(file("a", "123456")), small)).rejects.toMatchObject({ code: "limit_exceeded", details: { limit: "bytes" } });
+    await expect(openZip(await zip(file(`${"a/".repeat(MOST_DEPTH + 1)}b`, "")))).rejects.toMatchObject({ code: "limit_exceeded", details: { limit: "depth" } });
   });
 
   it("writes zips that the server takes, with every byte and switch", async () => {
@@ -91,6 +108,14 @@ describe("what a drop holds", () => {
     expect(sortFiles([file(`folder/${path}`, text)]).items[0].kind).toBe(kind);
   });
 
+  it("sorts as many skills as a drop can hold without delay", () => {
+    const files = Array.from({ length: 5_000 }, (_, i) => file(`s${i}/SKILL.md`, ""));
+    const start = performance.now();
+    expect(sortFiles(files).items).toHaveLength(5_000);
+    // 0.03 s on a quiet computer, and 1 s when each skill looks at every file
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+
   it("joins the Unicode forms of macOS", () => {
     expect(sortFiles([file("s/SKILL.md", SKILL), file("s/e\u0301.md", "")]).items[0].files[1].path).toBe("\u00e9.md");
   });
@@ -98,6 +123,17 @@ describe("what a drop holds", () => {
 
 describe("problems before an upload", () => {
   it.each(KINDS)("finds none in the starter for %s", (kind) => expect(problemsOf(kind, starter(kind))).toEqual([]));
+  it("says how much is too much, to the byte", () => {
+    const most = 5_000_000;
+    const skill = (bytes: number) => [file("SKILL.md", SKILL), file("a.bin", new Uint8Array(bytes - SKILL.length))];
+    expect(problemsOf("skill", skill(most))).toEqual([]);
+    expect(problemsOf("skill", skill(most + 1)).map((p) => p.text)).toEqual(["The files have 5,000,001 bytes together. One item takes 5,000,000 bytes, so 1 byte must go."]);
+  });
+  it("takes 100 files and not one more", () => {
+    const skill = (n: number) => [file("SKILL.md", SKILL), ...Array.from({ length: n - 1 }, (_, i) => file(`${i}.md`, ""))];
+    expect(problemsOf("skill", skill(100))).toEqual([]);
+    expect(problemsOf("skill", skill(101)).map((p) => p.text)).toEqual(["These are 101 files. One item takes 100."]);
+  });
   it("names the file and what to do", () => {
     const problems = problemsOf("skill", [file("skill.md", SKILL), file("a?.md", ""), file("A.md", ""), file("a.md", "")]);
     expect(problems.map((p) => p.path)).toEqual(["a?.md", "A.md", "a.md", undefined]);
@@ -116,15 +152,36 @@ describe("edits", () => {
   it("joins two edits, and asks only where both changed one file", () => {
     const mine = [file("a", "mine"), file("b", "1"), file("c", "mine"), file("new", "same")];
     const theirs = [file("a", "1"), file("b", "theirs"), file("c", "theirs"), file("new", "same")];
-    const { files, clashes } = join(base, mine, theirs);
+    const { files, clashes, onlyMine, onlyTheirs } = join("skill", base, mine, theirs);
     expect(files.map((f) => [f.path, Buffer.from(f.data).toString()])).toEqual([["a", "mine"], ["b", "theirs"], ["new", "same"]]);
     expect(paths(clashes)).toEqual(["c"]);
+    expect([onlyMine, onlyTheirs]).toEqual([["a"], ["b"]]);
   });
 
   it("asks when one side deleted what the other one changed, and keeps other deletions", () => {
-    const { files, clashes } = join(base, [file("b", "1"), file("c", "1")], [file("a", "theirs"), file("b", "1")]);
+    const { files, clashes } = join("skill", base, [file("b", "1"), file("c", "1")], [file("a", "theirs"), file("b", "1")]);
     expect(clashes).toMatchObject([{ path: "a", mine: undefined, theirs: { path: "a" } }]);
     expect(paths(files)).toEqual(["b"]);
+  });
+
+  it("asks about every difference when nobody has the base any more", () => {
+    const { files, clashes, onlyMine, onlyTheirs } = join("skill", null, [file("a", "1"), file("b", "mine")], [file("a", "1"), file("b", "theirs"), file("c", "new")]);
+    expect([paths(files), paths(clashes), onlyMine, onlyTheirs]).toEqual([["a"], ["b", "c"], [], []]);
+  });
+
+  it("takes the file of a kind with one file as one choice, its name included", () => {
+    const [old, mine, theirs] = [[file("a.md", "1")], [file("b.md", "1")], [file("a.md", "2")]];
+    expect(join("instructions", old, mine, theirs)).toEqual({ files: [], clashes: [{ path: "a.md", mine: mine[0], theirs: theirs[0] }], onlyMine: [], onlyTheirs: [] });
+    expect(join("instructions", old, mine, old).files).toEqual(mine);
+    expect(join("instructions", old, old, theirs).files).toEqual(theirs);
+  });
+});
+
+describe("a command as a skill", () => {
+  it("has one kind of line end, whatever the command had", () => {
+    const text = Buffer.from(asSkill("go.md", "one\r\ntwo\rthree\n")[0].data).toString();
+    expect(text).not.toContain("\r");
+    expect(text).toMatch(/one\ntwo\nthree\n$/);
   });
 });
 
@@ -134,6 +191,14 @@ describe("the comparison of lines", () => {
     const lines = Array.from({ length: 30 }, (_, i) => `${i}`);
     const next = lines.map((l) => (l === "5" ? "five" : l === "25" ? "more" : l));
     expect(shown(lines.join("\n"), next.join("\n"))).toEqual([" 2\n 3\n 4\n-5\n+five\n 6\n 7\n 8", " 22\n 23\n 24\n-25\n+more\n 26\n 27\n 28"]);
+  });
+
+  it("shows no line for a change that only the line ends have, and tells it", () => {
+    expect(diff("a\r\nb\r\n", "a\nb\n")).toMatchObject({ hunks: [], ends: 2, open: null });
+    expect(diff("a\n", "a")).toMatchObject({ hunks: [], ends: 0, open: "new" });
+    expect(diff("a", "a\n")).toMatchObject({ hunks: [], open: "old" });
+    expect(diff("a\n", "a\n")).toMatchObject({ hunks: [], ends: 0, open: null });
+    expect(shown("a\r\n", "a\rb\r\n")).toEqual(["-a\n+a\rb"]);
   });
 
   it("rebuilds both texts from its lines, whatever they are", () => {
@@ -167,6 +232,7 @@ describe("hidden characters", () => {
   it("cuts them out as pieces with their code", () => {
     expect(pieces("a\u202eb\u200b")).toEqual([{ text: "a" }, { hidden: "U+202E" }, { text: "b" }, { hidden: "U+200B" }]);
     expect(visible("x\u{e0041}")).toBe("x[U+E0041]");
+    expect(visible("a\u3164b\u{e0100}\ufe00 c\rd\r\n")).toBe("a[U+3164]b[U+E0100][U+FE00] c[U+D]d\r\n".replace("U+D]", "U+000D]"));
     expect(pieces("שלום 👩‍💻\n\t")).toEqual([{ text: "שלום 👩‍💻\n\t" }]);
   });
 });

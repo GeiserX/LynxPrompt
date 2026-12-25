@@ -1,0 +1,364 @@
+import type { Page, Route } from "@playwright/test";
+import { draftKeys, expect, file, openMail, ORIGIN, skill, test, write } from "./journey";
+
+// The site never loses, changes or publishes something that the person did not see.
+
+const KEPT = "A draft is kept in this browser.";
+/** Holds the first request that fits until `go`. */
+async function hold(page: Page, address: string | RegExp, method = "POST") {
+  let go!: () => void;
+  const released = new Promise<void>((done) => (go = done));
+  let came!: () => void;
+  const arrived = new Promise<void>((done) => (came = done));
+  await page.route(address, async (route: Route) => {
+    if (route.request().method() !== method) return route.fallback();
+    came();
+    await released;
+    await route.continue();
+  });
+  return { go, arrived };
+}
+/** The server does what it was asked, and its answer gets lost. */
+const loseAnswer = (page: Page, address: string | RegExp) => page.route(address, async (route) => {
+  if (route.request().method() !== "POST") return route.fallback();
+  await route.fetch();
+  await route.abort();
+}, { times: 1 });
+
+test("everyone reads only the files that the person has looked at", async ({ person }) => {
+  const { page, item, publicCollection, files } = await person();
+  const place = await publicCollection("Open");
+  const made = await item(place.id, skill("open-one"), "skill", { publicReviewed: true });
+  await page.goto(`/c/${place.id}/${made.id}/edit`);
+  await write(page, "Seen.");
+  await page.getByRole("button", { name: "Save as version 2" }).click();
+  await page.getByLabel("I looked at the files, and everyone may read them").check();
+  // Nothing can change any more between the look and the save
+  if (await page.getByTestId("upload").count()) await page.getByTestId("upload").setInputFiles({ name: "late.sh", mimeType: "text/plain", buffer: Buffer.from("#!/bin/sh\n") });
+  await expect(page.locator(".cm-content")).toHaveCount(0);
+  await expect(page.locator(".diff .add")).toContainText("Seen.");
+  await page.getByRole("button", { name: "Save version 2 for everyone" }).click();
+  await expect(page.getByText("Saved as version 2")).toBeVisible();
+  expect(Object.keys(await files(made))).toEqual(["SKILL.md"]);
+});
+
+test("a change after the look asks again, and an example shows its findings", async ({ person }) => {
+  const { page, publicCollection } = await person();
+  const place = await publicCollection("Open");
+  await page.goto(`/new?collection=${place.id}`);
+  await page.getByRole("button", { name: "Start with an instructions file" }).click();
+  const consent = page.getByLabel("I looked at the files, and everyone may read them");
+  const save = page.getByRole("button", { name: "Save", exact: true });
+  await consent.check();
+  await expect(save).toBeEnabled();
+  await page.getByLabel("Text of AGENTS.md").fill(`key: ${"AKIA" + "A".repeat(16)}\n`);
+  await expect(consent).not.toBeChecked();
+  await expect(save).toBeDisabled();
+  await expect(page.getByText("Text that looks like a password or key")).toBeVisible();
+});
+
+test("nothing that is typed during a slow save gets lost", async ({ person }) => {
+  const { page, item, collection, files } = await person();
+  const made = await item((await collection("Things")).id, skill("slow"));
+  await page.goto(`/c/${made.collectionId}/${made.id}/edit`);
+  await write(page, "first");
+  const post = await hold(page, /\/versions$/);
+  await page.keyboard.press("ControlOrMeta+s");
+  await post.arrived;
+  await page.keyboard.type("SECOND");
+  const onScreen = (await page.locator(".cm-content").innerText()).includes("SECOND");
+  await expect(page.getByText("Nothing can be changed until it is done.")).toBeVisible();
+  await expect(page.getByLabel("What did you change?")).not.toBeEditable();
+  post.go();
+  await expect(page.getByText("Saved as version 2")).toBeVisible();
+  const saved = (await files(made))["SKILL.md"];
+  expect([saved.includes("first"), saved.includes("SECOND")]).toEqual([true, onScreen]);
+});
+
+test("two tabs keep two drafts, and a later one offers what is there", async ({ person }) => {
+  const { page: a, context, item, collection } = await person();
+  const made = await item((await collection("Things")).id, skill("twice"));
+  const address = `/c/${made.collectionId}/${made.id}/edit`;
+  const b = await context.newPage();
+  await a.goto(address);
+  await b.goto(address);
+  await write(a, "AAA");
+  await expect(a.getByText(KEPT)).toBeVisible();
+  await write(b, "BBB");
+  await expect(b.getByText(KEPT)).toBeVisible();
+  await a.reload();
+  await expect(a.locator(".cm-content")).toContainText("AAA");
+  await expect(a.locator(".cm-content")).not.toContainText("BBB");
+  await b.reload();
+  await expect(b.locator(".cm-content")).toContainText("BBB");
+  // Another tab has none of its own, so it asks
+  const c = await context.newPage();
+  await c.goto(address);
+  await expect(c.locator(".cm-content")).toContainText("First text.");
+  await expect(c.locator(".cm-content")).not.toContainText(/AAA|BBB/);
+  await expect(c.getByRole("button", { name: /^Open this draft/ })).toHaveCount(2);
+  await c.getByRole("button", { name: /^Throw it away/ }).first().click();
+  await c.getByRole("dialog").getByRole("button", { name: "Throw it away" }).click();
+  await expect(c.getByRole("button", { name: /^Open this draft/ })).toHaveCount(1);
+  await c.getByRole("button", { name: /^Open this draft/ }).click();
+  await expect(c.locator(".cm-content")).toContainText(/AAA|BBB/);
+  // A save takes only its own draft with it
+  expect(await draftKeys(c)).toHaveLength(1);
+});
+
+test("a tab that was doubled does not write over the draft of the first one", async ({ person }) => {
+  const { page: a, context, item, collection } = await person();
+  const made = await item((await collection("Things")).id, skill("doubled"));
+  const address = `/c/${made.collectionId}/${made.id}/edit`;
+  await a.goto(address);
+  await write(a, "AAA");
+  await expect(a.getByText(KEPT)).toBeVisible();
+  // A doubled tab starts with the session storage of the first one
+  const kept = await a.evaluate(() => ({ ...sessionStorage }));
+  const b = await context.newPage();
+  await b.goto("/library");
+  await b.evaluate((all) => Object.entries(all).forEach(([k, v]) => sessionStorage.setItem(k, v)), kept);
+  await b.goto(address);
+  await write(b, "BBB");
+  await expect(b.getByText(KEPT)).toBeVisible();
+  await write(a, "CCC");
+  await expect.poll(() => draftKeys(a)).toHaveLength(2);
+  await expect(a.getByText(KEPT)).toBeVisible();
+  await a.reload();
+  await expect(a.locator(".cm-content")).toContainText("AAACCC");
+  await b.reload();
+  await expect(b.locator(".cm-content")).toContainText("AAABBB");
+});
+
+test("throwing the changes away drops the draft and saves nothing", async ({ person }) => {
+  const { page, item, collection } = await person();
+  const made = await item((await collection("Things")).id, skill("discarded"));
+  const posts: string[] = [];
+  page.on("request", (r) => { if (r.method() === "POST" && r.url().includes("/versions")) posts.push(r.url()); });
+  await page.goto(`/c/${made.collectionId}/${made.id}/edit`);
+  await write(page, "Never mind");
+  await expect(page.getByText(KEPT)).toBeVisible();
+  await page.getByRole("button", { name: "Discard" }).click();
+  await page.getByRole("button", { name: "Throw them away" }).click();
+  await expect(page).toHaveURL(`/c/${made.collectionId}/${made.id}`);
+  expect(await draftKeys(page)).toEqual([]);
+  await page.goto(`/c/${made.collectionId}/${made.id}/edit`);
+  await expect(page.getByText("No changes yet.")).toBeVisible();
+  await expect(page.locator(".cm-content")).not.toContainText("Never mind");
+  expect(posts).toEqual([]);
+});
+
+test("a draft whose base is gone asks about every difference, and a lost connection is no missing base", async ({ person }) => {
+  const { page, item, collection, save } = await person();
+  const made = await item((await collection("Things")).id, skill("no-base", file("d.md", "d\n"), file("e.md", "e\n")));
+  const address = `/c/${made.collectionId}/${made.id}/edit`;
+  await page.goto(address);
+  await page.getByRole("button", { name: "d.md" }).click();
+  await page.getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByText(KEPT)).toBeVisible();
+  await save(made, [file("new.md", "new\n")], { deleted: ["e.md"] });
+  // First the connection breaks
+  await page.route(/\/versions\/1\/archive$/, (route) => route.abort(), { times: 1 });
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  const gone = await page.request.delete(`/api/v2/items/${made.id}/versions/1?baseVersion=2`, { headers: { origin: ORIGIN } });
+  expect(gone.ok()).toBe(true);
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("group", { name: "d.md" })).toBeVisible();
+  await expect(page.getByRole("group", { name: "e.md" })).toBeVisible();
+  await expect(page.getByRole("group", { name: "new.md" })).toBeVisible();
+});
+
+test("a file that somebody renamed meanwhile is one choice", async ({ person }) => {
+  const { page, item, collection, save, files } = await person();
+  const made = await item((await collection("Things")).id, [file("AGENTS.md", "Old\n")], "instructions", { name: "AGENTS.md" });
+  await page.goto(`/c/${made.collectionId}/${made.id}/edit`);
+  await write(page, "Mine");
+  await save(made, [file("CLAUDE.md", "Old\n")], { deleted: ["AGENTS.md"] });
+  await page.getByRole("button", { name: "Save as version 2" }).click();
+  await page.getByLabel(/Keep mine/).check();
+  await page.getByRole("button", { name: "Use these files" }).click();
+  await page.getByRole("button", { name: "Save as version 3" }).click();
+  await expect(page.getByText("Saved as version 3")).toBeVisible();
+  expect(await files(made)).toEqual({ "AGENTS.md": "Old\nMine" });
+});
+
+test("undo stays in its file", async ({ person }) => {
+  const { page, item, collection } = await person();
+  const made = await item((await collection("Things")).id, skill("undo", file("a.txt", "same"), file("b.txt", "sameX")));
+  await page.goto(`/c/${made.collectionId}/${made.id}/edit`);
+  await page.getByRole("button", { name: "a.txt" }).click();
+  await write(page, "X");
+  await page.getByRole("button", { name: "b.txt" }).click();
+  await page.locator(".cm-content").click();
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(page.locator(".cm-content")).toHaveText("sameX");
+});
+
+test("a save whose answer gets lost is not repeated without a look", async ({ person }) => {
+  const { page, item, collection } = await person();
+  const place = await collection("Things");
+  await page.goto(`/new?collection=${place.id}`);
+  await page.getByRole("button", { name: "Start with a skill" }).click();
+  await loseAnswer(page, /\/api\/v2\/items$/);
+  const save = page.getByRole("button", { name: "Save", exact: true });
+  await save.click();
+  await expect(page.getByText("It is not clear whether this was saved.")).toBeVisible();
+  await expect(save).toBeDisabled();
+  await expect(page.getByRole("link", { name: /Look into the collection/ })).toHaveAttribute("href", `/c/${place.id}`);
+  await page.getByRole("button", { name: /It is there/ }).click();
+  const { data } = await (await page.request.get(`/api/v2/items?collection=${place.id}`)).json();
+  expect(data).toHaveLength(1);
+
+  // In the editor the same thing is a version that holds the same files
+  const made = await item(place.id, skill("lost-answer"));
+  await page.goto(`/c/${place.id}/${made.id}/edit`);
+  await write(page, "Once");
+  await loseAnswer(page, /\/versions$/);
+  await page.getByRole("button", { name: "Save as version 2" }).click();
+  await expect(page.getByText(/not clear whether/)).toBeVisible();
+  await page.getByRole("button", { name: "Save as version 2" }).click();
+  await expect(page.getByText("Version 2 has the same files as yours")).toBeVisible();
+});
+
+test("a file keeps the line ends that nobody touched", async ({ person }) => {
+  const { page, item, collection, files } = await person();
+  const made = await item((await collection("Things")).id, skill("ends", file("mixed.txt", "a\r\nb\nc\r\n"), file("windows.txt", "a\r\nb\r\n")));
+  await page.goto(`/c/${made.collectionId}/${made.id}/edit`);
+  await page.getByRole("button", { name: "mixed.txt" }).click();
+  await write(page, "d");
+  await page.getByRole("button", { name: "windows.txt" }).click();
+  await write(page, "c");
+  await page.keyboard.press("Enter");
+  // The clipboard of another system brings its own line ends
+  await page.locator(".cm-content").evaluate((box) => {
+    const data = new DataTransfer();
+    data.setData("text/plain", "d\ne\r\nf");
+    box.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+  });
+  await page.getByRole("button", { name: "Save as version 2" }).click();
+  await expect(page.getByText("Saved as version 2")).toBeVisible();
+  const saved = await files(made);
+  expect([saved["mixed.txt"], saved["windows.txt"]]).toEqual(["a\r\nb\nc\r\nd", "a\r\nb\r\nc\r\nd\r\ne\r\nf"]);
+});
+
+test("an upload in the editor takes the files as they are, and says what it did", async ({ person }) => {
+  const { page, item, collection } = await person();
+  const made = await item((await collection("Things")).id, skill("uploads", file("run.sh", "echo old\n", true)));
+  await page.goto(`/c/${made.collectionId}/${made.id}/edit`);
+  const upload = (name: string, text = "x") => ({ name, mimeType: "application/octet-stream", buffer: Buffer.from(text) });
+  await page.getByTestId("upload").setInputFiles([upload("nested.zip", "not even a zip"), upload("run.sh", "echo new\n"), upload(".DS_Store")]);
+  await expect(page.getByRole("button", { name: /nested\.zip/ })).toBeVisible();
+  await expect(page.getByText(/Left out.*\.DS_Store/)).toBeVisible();
+  await expect(page.getByText(/Replaced run\.sh/)).toBeVisible();
+  await page.getByRole("button", { name: /run\.sh/ }).first().click();
+  await expect(page.getByLabel("Executable")).toBeChecked();
+});
+
+test("a collection that becomes public meanwhile asks for the look", async ({ person }) => {
+  const { page, collection, publicCollection } = await person();
+  await publicCollection("Allowed now");
+  const place = await collection("Soon open");
+  await page.goto(`/new?collection=${place.id}`);
+  await page.getByRole("button", { name: "Start with an instructions file" }).click();
+  await page.getByLabel("Text of AGENTS.md").fill("Mine\n");
+  const opened = await page.request.post(`/api/v2/collections/${place.id}/publish`, { headers: { origin: ORIGIN }, data: { baseUpdatedAt: place.updatedAt, reviewed: [] } });
+  expect(opened.ok()).toBe(true);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  const consent = page.getByLabel("I looked at the files, and everyone may read them");
+  await expect(consent).toBeVisible();
+  await expect(consent).not.toBeChecked();
+  await expect(page.getByLabel("Text of AGENTS.md")).toHaveValue("Mine\n");
+  await consent.check();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+});
+
+test("a running save keeps its target and asks before the page goes", async ({ person }) => {
+  const { page, collection } = await person();
+  const place = await collection("Things");
+  await page.goto(`/new?collection=${place.id}`);
+  await page.getByRole("button", { name: "Start with a skill" }).click();
+  const post = await hold(page, /\/api\/v2\/items$/);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await post.arrived;
+  await expect(page.getByLabel("Save in")).toBeDisabled();
+  let asked = "";
+  page.once("dialog", (dialog) => { asked = dialog.type(); void dialog.dismiss(); });
+  await page.evaluate(() => { location.href = "/library"; }).catch(() => {});
+  await expect.poll(() => asked).toBe("beforeunload");
+  post.go();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+});
+
+test("drafts stay until the sign-out has worked, and then everything goes", async ({ person }) => {
+  const { page, item, collection } = await person();
+  const made = await item((await collection("Things")).id, skill("signed-out"));
+  await page.goto(`/c/${made.collectionId}/${made.id}/edit`);
+  await write(page, "Unsaved");
+  await expect(page.getByText(KEPT)).toBeVisible();
+  await page.route("**/api/auth/signout", (route) => route.abort(), { times: 1 });
+  const out = async () => {
+    if (!(await page.locator("details.menu").evaluate((menu: HTMLDetailsElement) => menu.open))) await page.getByText("Account", { exact: true }).click();
+    await page.getByRole("button", { name: "Sign out", exact: true }).click();
+    const sure = page.getByRole("button", { name: "Sign out and lose them" });
+    await expect(sure).toBeVisible();
+    await sure.click();
+  };
+  await out();
+  await expect(page.getByRole("alert")).toBeVisible();
+  expect(await draftKeys(page)).toHaveLength(1);
+  await page.reload();
+  await expect(page.locator(".cm-content")).toContainText("Unsaved");
+  // A draft that waits to be written does not come back after the sign-out
+  const post = await hold(page, "**/api/auth/signout");
+  await out();
+  await post.arrived;
+  await page.waitForTimeout(1_000);
+  post.go();
+  await expect(page).toHaveURL("/");
+  expect(await draftKeys(page)).toEqual([]);
+});
+
+test("the note is a part of the draft", async ({ person }) => {
+  const { page, item, collection } = await person();
+  const made = await item((await collection("Things")).id, skill("noted"));
+  await page.goto(`/c/${made.collectionId}/${made.id}/edit`);
+  await write(page, "More");
+  await page.getByLabel("What did you change?").fill("Why I did it");
+  await page.waitForTimeout(1_000);
+  await expect(page.getByText(KEPT)).toBeVisible();
+  await page.reload();
+  await expect(page.getByLabel("What did you change?")).toHaveValue("Why I did it");
+});
+
+test("nobody finds the files of another account in a shared browser", async ({ person, visitor }) => {
+  const alice = await person("alice");
+  const made = await alice.item((await alice.collection("Private")).id, skill("alices"));
+  await alice.page.goto(`/c/${made.collectionId}/${made.id}/edit`);
+  await write(alice.page, "ALICE_PRIVATE");
+  await expect(alice.page.getByText(KEPT)).toBeVisible();
+  // Her session ends on the server, and Bob signs in with this browser
+  await alice.context.clearCookies();
+  const bob = await person("bob");
+  await alice.context.addCookies(await bob.context.cookies());
+  await alice.page.goto("/library");
+  await expect.poll(() => draftKeys(alice.page)).toEqual([]);
+
+  // Files that waited for a sign-in are there once, for the address that it leads to
+  const page = await visitor();
+  await page.goto("/new");
+  await page.getByTestId("files").setInputFiles({ name: "AGENTS.md", mimeType: "text/markdown", buffer: Buffer.from("DROPPED\r\n") });
+  await page.getByRole("button", { name: "Sign in and save" }).click();
+  await page.getByLabel("Email").fill("dropper@example.com");
+  await page.getByRole("button", { name: "Send me a sign-in link" }).click();
+  await expect(page).toHaveURL("/signin?sent=1");
+  await openMail(page, "dropper@example.com");
+  await expect(page.getByRole("heading", { name: "One item to save" })).toBeVisible();
+  await expect(page).toHaveURL("/new");
+  expect(await draftKeys(page)).toEqual([]);
+  const again = await page.context().newPage();
+  await again.goto("/new?draft=1");
+  await expect(again.getByRole("heading", { name: "Add to your library" })).toBeVisible();
+  await expect(again.getByRole("heading", { name: "One item to save" })).toHaveCount(0);
+});

@@ -54,7 +54,26 @@ describe("how a page learns of a refusal", () => {
   it("tells a lost connection from a broken server", async () => {
     expect(await refusal(() => { throw new TypeError("no network"); })).toMatchObject({ code: "offline" });
     // A proxy in front answers with a page
-    expect(await refusal(() => new Response("<h1>Bad gateway</h1>", { status: 502 }))).toMatchObject({ code: "internal" });
+    expect(await refusal(() => new Response("<h1>Bad gateway</h1>", { status: 502 }))).toMatchObject({ code: "offline" });
+  });
+  it("does not know whether a write was done when its answer is lost, and says where to look", async () => {
+    const lost: (() => Response)[] = [
+      () => { throw new TypeError("no network"); }, () => new Response("<h1>Bad gateway</h1>", { status: 502 }), () => new Response("{", { status: 201 }),
+    ];
+    for (const answer of lost) {
+      answers(answer);
+      await expect(api("POST", "/items", { json: {}, unclear: "Look at your library first." })).rejects.toMatchObject({ code: "unclear", message: "Look at your library first." });
+      await expect(api("DELETE", "/items/a")).rejects.toThrow("not clear whether this was done");
+    }
+  });
+  it("tells a guest that the link has ended, and nobody else", async () => {
+    answers(() => Response.json({ error: "invalid_credential" }, { status: 401 }));
+    await expect(api("GET", "/items", { bearer: "lpr_1" })).rejects.toMatchObject({ code: "link_gone" });
+    await expect(api("GET", "/items")).rejects.toMatchObject({ code: "invalid_credential" });
+  });
+  it("reports a zip that broke off", async () => {
+    answers(() => new Response(new ReadableStream({ start: (c) => { c.enqueue(new Uint8Array(3)); c.error(new Error("cut")); } })));
+    await expect(filesOf("i1")).rejects.toMatchObject({ code: "offline" });
   });
   it("has a text for all that can go wrong, and shows no raw error", () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});

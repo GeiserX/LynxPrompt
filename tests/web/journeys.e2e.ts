@@ -33,7 +33,7 @@ test("a folder of skills from the first page to the install command, with the si
   await expect(page.getByRole("heading", { name: "2 items to save" })).toBeVisible();
   await page.getByRole("button", { name: "Save 2 items" }).click();
   await expect(page.getByText("2 items saved")).toBeVisible();
-  await expect(page.locator(".command code")).toHaveText(/npx lynxprompt pull [0-9a-f]{32}$/);
+  await expect(page.locator(".command code")).toHaveText(new RegExp(`npx lynxprompt pull ${ORIGIN}/c/[0-9a-f]{32}$`));
   await page.getByRole("link", { name: "one", exact: true }).click();
   await page.getByRole("link", { name: "run.sh" }).click();
   await expect(page.locator(".lines")).toContainText("echo one");
@@ -90,8 +90,8 @@ test("two files edited, a draft that survives, a new version, the comparison and
   await page.getByRole("link", { name: "What changed" }).click();
   await expect(page.locator(".diff .add")).toHaveText([/Second text\./, /Newest first/]);
   await page.getByRole("link", { name: "History" }).click();
-  await page.getByRole("button", { name: "Restore" }).click();
   await page.getByRole("button", { name: "Restore version 1" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Restore version 1" }).click();
   await expect(page.getByText("Version 1 is back, as version 3")).toBeVisible();
   await expect(page.locator(".markdown")).not.toContainText("Second text.");
   // The draft went with the save
@@ -142,6 +142,9 @@ test("a newer version is never overwritten", async ({ person }) => {
   const second = await save(made, [file("b.md", "theirs b\n")]);
   await page.getByRole("button", { name: "Save as version 2" }).click();
   await expect(page.getByText("Version 2 was saved in the meantime")).toBeVisible();
+  // It names what came together without a question
+  await expect(page.getByText("Taken from version 2, because only it changed them: b.md")).toBeVisible();
+  await expect(page.getByText("Kept from you, because only you changed them: a.md")).toBeVisible();
   // And now the same file
   await save(second, [file("a.md", "theirs a\n")]);
   await page.getByRole("button", { name: "Save as version 3" }).click();
