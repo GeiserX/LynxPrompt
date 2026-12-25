@@ -8,7 +8,7 @@ Every command needs `DATABASE_URL` and `DATA_ENCRYPTION_KEY` (`openssl rand -hex
 |---|---|
 | `fresh` | Makes an empty database ready for a new installation. Sign-up starts open, or closed with `ALLOW_SIGNUP=false` |
 | `import` | Moves a 4.x installation into an empty database, as [spec/migration.md](../../spec/migration.md) says |
-| `rewrap` | Seals every value with a new key. The steps are in [spec/sealing.md](../../spec/sealing.md) |
+| `rewrap` | Seals every value with a new key. It holds the same lock as the other two, and refuses a database whose import did not finish. The steps are in [spec/sealing.md](../../spec/sealing.md) |
 
 `DATABASE_URL=... npm run db:migrate` makes the tables first.
 
@@ -33,13 +33,14 @@ export IMPORT_CUTOVER_AT=2026-01-31T12:00:00Z
 export IMPORT_OLD_SIGN_IN=mail,github,google    # what 4.x offered: mail, github, google, sso, or: none
 export IMPORT_NEW_SIGN_IN=mail,github           # what version 5 will offer: mail, github, google, or: none
 export IMPORT_OLD_SIGN_UP=closed                # ENABLE_USER_REGISTRATION of 4.x: open or closed
-export IMPORT_EXPORT_FOLDER=/private/export-1   # must not exist yet
+export IMPORT_EXPORT_FOLDER=/private/export-1   # must not exist yet, and lies outside the upload folders
 npm run instance -- import
 ```
 
-- **It stops before it writes** when something is not as expected. The reasons are under `stops` in [rules.json](../../spec/migration/rules.json). Only `comparison_failed` comes later: the server refuses that database, so throw it and the export folder away.
+- **It stops before it writes** when something is not as expected. The reasons are under `stops` in [rules.json](../../spec/migration/rules.json). Only `comparison_failed` comes later: the server refuses that database, so throw it and the export folder away. For the comparison the job reads the copy and the uploads a second time, so leave both in place until it ends.
+- **`date_out_of_range`** names dates that are infinite, before the year 1 or after the year 9999. Correct them in the copy, and note what you changed.
 - **`sign_in_lost`** lists the accounts that could sign in before and could not any more. Look at them, then set `IMPORT_ACCEPT_LOST` to exactly that number.
 - **`above_limit`** counts by the numbers in [limits.json](../../spec/limits.json), also when the new server gets another `INSTANCE_STORAGE_BYTES`. Nothing is cut.
 - **Run it again** with a new empty database and a new export folder. With the same copy, key, time and sign-in settings the result is the same.
 - **The export folder** holds `owners/<user id>.zip`, `operator.zip` and `ids.json`, the ids behind every count. An owner export can hold secrets that the person saved in a text. Say so when you hand it on. Delete the folder 14 days after the cutover.
-- **Memory:** the job holds the whole installation in memory, and reads back an export of up to 2 GB.
+- **Memory:** the job holds the whole installation in memory, twice while it compares, and reads back an export of up to 2 GB.
