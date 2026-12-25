@@ -1,4 +1,5 @@
-import { manifestOf, reviewOf, type FileContent, type Finding, type Kind } from "../../core/src";
+import { sep } from "node:path";
+import { manifestOf, pathKey, reviewOf, type FileContent, type Finding, type Kind } from "../../core/src";
 import { Api, type Item, type Summary } from "./api";
 import { beforeOf, type Before, type Removal, type Write } from "./files";
 import { openSession, type Context, type Session } from "./login";
@@ -117,10 +118,80 @@ export class Work {
     return old;
   }
 
-  /** Whether version 4 filled values into the file at this place. */
-  filledBefore(target: string): boolean {
+  // ---- values that were filled in
+  //
+  // A place that may hold one is marked on this machine before the first such
+  // file is written, see `write`. Until `clearFilled` nothing from there is sent.
+
+  /**
+   * The item whose values may lie in one of the places: by the link, by a mark
+   * of this machine, or by version 4 at a place that the link does not have.
+   */
+  filledBy(targets: string[], entry: Entry | null): string | null {
+    if (entry?.filled) return entry.id;
+    const places = targets.map((t) => this.ws.absolute(t));
+    const mark = this.marks().find((m) => places.some((p) => samePlace(m.at, p) || isWithin(m.at, p) || isWithin(p, m.at)));
+    if (mark) return entry?.id ?? mark.id;
+    const unlinked = targets.filter((t) => !entry?.targets.includes(t));
     const file = this.ws.place === "project" ? this.ws.root.read(OLD_TRACKING) : null;
-    return file !== null && readOldTracking(Buffer.from(file.data).toString("utf8")).some((e) => e.variables && (samePlace(e.file, target) || samePlace(e.file, `${target}/SKILL.md`)));
+    const old = file && readOldTracking(Buffer.from(file.data).toString("utf8")).find((e) => e.variables && unlinked.some((t) => samePlace(e.file, t) || samePlace(e.file, `${t}/SKILL.md`)));
+    return old ? newIdOf(old.id) : null;
+  }
+  /** Stops before anything from the places is sent, or becomes the base of what is sent. */
+  notFilled(targets: string[], entry: Entry | null): void {
+    const id = this.filledBy(targets, entry);
+    if (id === null) return;
+    throw new Problem("filled", line`${listed(targets)} may hold values that were filled in on this machine, so nothing from there is sent. ${this.plainText(id, targets[0])} To send such a file on purpose, copy it to another place and push it from there.`);
+  }
+  /** How a person goes on without the values. */
+  plainText(id: string, target: string): Line {
+    return line`To go on without the values, run lynxp pull ${id}${this.entries.some((e) => e.id === id) ? "" : ` --to ${target}`} --replace: it writes the files of the server over every copy.`;
+  }
+  private marks(): { id: string; at: string }[] {
+    const { settings } = this.context;
+    if (!settings.usable) return [];
+    return Object.values(settings.approvals().places).flatMap((items) => Object.entries(items).flatMap(([id, places]) => Object.keys(places).filter((at) => places[at].filled).map((at) => ({ id, at }))));
+  }
+  /** The marked places of an item in this folder. */
+  marked(id: string): string[] {
+    return this.marks().filter((m) => m.id === id).map((m) => this.ws.target(m.at)).filter((t) => t !== null);
+  }
+  /**
+   * After the files of the server were written over every place: reads them
+   * back, and only then forgets that values were there. A place with any other
+   * file stays marked, because nobody knows what is in it.
+   */
+  async clearFilled(entry: Entry, files: FileContent[], places: string[]): Promise<void> {
+    const { root } = this.ws;
+    const wanted = new Map(files.map((f) => [f.path, beforeOf(f)!.sha256]));
+    const other = (target: string): string[] => {
+      const isFolder = entry.kind === "skill" && root.isFolder(target);
+      const names = isFolder ? root.list(target).files : root.exists(target) ? [files[0].path] : [];
+      const here = new Map(this.readAt(isFolder ? "skill" : "instructions", target, names).map((f) => [f.path, beforeOf(f)!.sha256]));
+      return names.filter((path) => here.get(path) !== wanted.get(path)).map((path) => placeOf(isFolder ? "skill" : "instructions", target, path));
+    };
+    const left = new Map<string, string[]>();
+    const { filled: _, ...plain } = entry;
+    const { stopped } = await root.alone(() => {
+      for (const target of places) left.set(target, other(target));
+      if (entry.filled && entry.targets.every((t) => !left.get(t)?.length)) {
+        const before = this.entries;
+        this.entries = before.map((e) => (e.id === entry.id ? plain : e));
+        try {
+          root.write([], [], this.tracking());
+        } catch (error) {
+          this.entries = before;
+          throw error;
+        }
+        this.read = this.asRead();
+      }
+      const clean = places.filter((t) => !left.get(t)!.length).map((t) => this.ws.absolute(t));
+      this.context.settings.changeApprovals(({ places: all }) => {
+        for (const items of Object.values(all)) for (const marks of Object.values(items)) for (const at of clean) delete marks[at]?.filled;
+      });
+    });
+    for (const [target, paths] of left) if (paths.length) this.tell(line`${target} may still hold values that were filled in, so nothing from there is sent. These files are not the ones of the server: ${listed(paths)}. Move them away, and run lynxp pull ${entry.id} --replace again.`);
+    if (stopped) throw interrupted([]);
   }
 
   /** Stops before places are linked that one tracking file cannot hold. `more` are the ones that a command is about to add, by what the person calls them. */
@@ -141,16 +212,20 @@ export class Work {
     const { settings } = this.context;
     return settings.usable ? (settings.approvals().places[this.session.origin]?.[id]?.[this.ws.absolute(target)] ?? {}) : {};
   }
+  private remember(ids: Answers): void {
+    this.context.settings.changeApprovals(({ places }) => {
+      const items = (places[this.session.origin] ??= {});
+      for (const { id, targets, approval } of ids) for (const target of targets) {
+        const at = this.ws.absolute(target);
+        items[id] = { ...items[id], [at]: { ...items[id]?.[at], ...approval } };
+      }
+    });
+  }
   /** Recorded after the work is done. The next command asks again when it cannot be kept. */
-  approve(ids: { id: string; targets: string[]; approval: Approval }[]): void {
+  approve(ids: Answers): void {
+    if (!ids.some((i) => i.targets.length)) return;
     try {
-      this.context.settings.changeApprovals(({ places }) => {
-        const items = (places[this.session.origin] ??= {});
-        for (const { id, targets, approval } of ids) for (const target of targets) {
-          const at = this.ws.absolute(target);
-          items[id] = { ...items[id], [at]: { ...items[id]?.[at], ...approval } };
-        }
-      });
+      this.remember(ids);
     } catch (error) {
       if (!(error instanceof Problem)) throw error;
       this.tell(line`${error.line} The files are in place, but your answers are not remembered.`);
@@ -159,20 +234,52 @@ export class Work {
 
   // ---- writing
 
-  /** Writes files, and the tracking file last. */
-  async write(writes: Write[], removals: Removal[] = []): Promise<void> {
-    this.noClash();
-    const text = trackingText(this.session.origin, this.entries);
-    if (!writes.length && !removals.length && (text === this.read?.text || (!this.entries.length && !this.read))) return;
-    const last = { path: this.ws.tracking, data: Buffer.from(text), executable: this.read?.before.executable ?? false, before: this.read?.before ?? null };
-    // Also when it stays the same: it tells whether another command changed the links meanwhile
-    const { stopped } = await this.ws.root.update(writes, removals, last);
-    this.read = { text, before: beforeOf(last)! };
-    if (stopped) throw new Problem("stopped", line`Stopped. The update that was running is complete: ${listed([...writes, ...removals].map((w) => w.path))}.`);
+  private tracking(): Write {
+    const data = Buffer.from(trackingText(this.session.origin, this.entries));
+    return { path: this.ws.tracking, data, executable: this.read?.before.executable ?? false, before: this.read?.before ?? null };
+  }
+  private asRead() {
+    const last = this.tracking();
+    return { text: Buffer.from(last.data).toString("utf8"), before: beforeOf(last)! };
+  }
+  /**
+   * Writes files, and the tracking file with the changed `entries` last. When
+   * that fails, the entries are as before, so no later write of this command
+   * records something that is not there. `done` runs when all is in place, also
+   * when the person stopped the command meanwhile. `marks` are the places that
+   * may hold values from now on. They are kept first, or nothing is written.
+   */
+  async write(entries: Entry[] = [], writes: Write[] = [], removals: Removal[] = [], done = () => {}, marks: Omit<Answers[number], "approval">[] = []): Promise<void> {
+    const before = this.entries;
+    this.entries = [...before.map((e) => entries.find((n) => n.id === e.id) ?? e), ...entries.filter((n) => !before.some((e) => e.id === n.id))];
+    let stopped = false;
+    try {
+      this.noClash();
+      const last = this.tracking();
+      const isSame = Buffer.from(last.data).toString("utf8") === this.read?.text || (!this.entries.length && !this.read);
+      // Also when it stays the same: it tells whether another command changed the links meanwhile
+      if (writes.length || removals.length || marks.length || !isSame) {
+        ({ stopped } = await this.ws.root.alone(() => {
+          // Under the lock, so `clearFilled` of another command cannot take them away in between
+          if (marks.length) this.remember(marks.map((m) => ({ ...m, approval: { filled: true } })));
+          this.ws.root.write(writes, removals, last);
+        }));
+        this.read = this.asRead();
+      }
+    } catch (error) {
+      this.entries = before;
+      throw error;
+    }
+    done();
+    if (stopped) throw interrupted([...writes, ...removals].map((w) => w.path));
   }
 
   close(): void { this.api.connection.close(); }
 }
+
+type Answers = { id: string; targets: string[]; approval: Approval }[];
+const isWithin = (path: string, folder: string) => pathKey(path).startsWith(pathKey(folder.replace(/[\\/]?$/, sep)));
+const interrupted = (paths: string[]) => new Problem("stopped", line`Stopped. What was running is complete${paths.length ? `: ${paths.join(", ")}` : ""}.`);
 
 export const orNull = (error: unknown): null => {
   if (isProblem(error, "not_found")) return null;
@@ -238,5 +345,6 @@ export function describe(kind: Kind, files: FileContent[]): { lines: Line[]; fin
 }
 
 export const titleOf = (item: Pick<Item, "name" | "kind">, version?: number): Line => line`${item.name} (${item.kind}${version === undefined ? "" : `, version ${version}`})`;
+/** For a message. A question names every file, with `listed`. */
 export const fileList = (files: string[]): Line => (files.length > 12 ? line`${listed(files.slice(0, 12))} and ${count(files.length - 12, "more", "more")}` : listed(files));
 export const entriesOf = (files: FileContent[]) => manifestOf(files).files;

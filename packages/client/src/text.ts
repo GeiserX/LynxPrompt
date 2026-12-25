@@ -8,8 +8,8 @@ export type Line = string & { readonly visible: true };
 
 const UNSEEN = new RegExp(`\\p{Cc}|${HIDDEN.source}`, "gu");
 
-/** What gives access: the secret of a token, or of a share link. Also one that was cut or typed in capitals. */
-const SECRET = /(?<![a-z])(lpr?_)[0-9a-f]{16,}[0-9a-z]*/gi;
+/** What gives access: the secret of a token, or of a share link. Also one that was cut or typed in capitals, and whatever stands before it. */
+const SECRET = /(lpr?_)[0-9a-f]{16,}[0-9a-z]*/gi;
 export const holdsAccess = (text: string): boolean => text.search(SECRET) >= 0;
 const redacted = (text: string): string => text.replace(SECRET, "$1…");
 
@@ -28,7 +28,7 @@ export const line = (parts: TemplateStringsArray, ...values: (string | number)[]
  * value, but for the secrets of tokens and links. `whole` keeps those too.
  */
 export const json = (value: unknown, ci: boolean, whole = false): string => {
-  const all = JSON.stringify(value, null, 2);
+  const all = JSON.stringify(value, (_, v) => (typeof v === "string" && !whole ? redacted(v) : v), 2);
   const text = (whole ? all : redacted(all)).replace(/(?!\n)./gsu, (c) =>
     c.match(UNSEEN) ? [...c].flatMap((x) => Array.from({ length: x.length }, (_, i) => `\\u${x.charCodeAt(i).toString(16).padStart(4, "0")}`)).join("") : c);
   return ci ? text.replaceAll("::", ":\\u003a").replace(/##([a-z]*)\[/gi, "##$1\\u005b") : text;

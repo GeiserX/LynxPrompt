@@ -65,8 +65,8 @@ A new item is private and goes to your Personal collection, unless you name anot
 - When someone saved another version meanwhile, nothing is sent. `lynxp pull` brings the two together.
 - `lynxp` names every file that goes up for the first time.
 - Files that you deleted, and text that looks like a password or key, need a yes. So do file names that mostly stand for one, such as `.env` or `id_ed25519`. `--yes` gives it.
-- When an item lies at several places, the other copies follow. That needs a yes too when it replaces or deletes files there. A file that you changed in another copy is never deleted.
-- When the server has no room for an upload, `lynxp` waits as long as the server says, 90 seconds at most. A command that gives up has saved nothing for that item.
+- When an item lies at several places, the other copies follow, and `lynxp` names every file that it writes there. It needs a yes too when it replaces or deletes files of yours there, or changes who can execute one. A file that you changed in another copy is never deleted.
+- When the server has no room for an upload, `lynxp` waits as long as the server says, 90 seconds at most. When an answer gets lost on the way, `lynxp` looks whether the item was saved. If it cannot find out, it says so. Run the same command again: it looks first and saves nothing twice.
 - A collection that is public takes no push. Save there on the web page, where you see what everyone will be able to read.
 
 ### pull
@@ -87,10 +87,10 @@ lynxp pull tidy --to .claude/skills/tidy --to .agents/skills/tidy
 - When the server has an older version than your link, `lynxp` stops too. Go on with `--keep` or `--replace`.
 - When a skill got another name on the server, `lynxp` asks before it moves the link to the new folder. The old folder stays as it is. To choose the place yourself, use `--to`.
 - Files of someone else can run on your machine. `lynxp` lists them and asks before it writes the first one, and again for every new version. Without a login, every item counts as one of someone else. In a script, name the exact version: `lynxp pull <id>@<version> --allow-commands`.
-- `[[NAME]]` in a text is filled in with `--vars NAME=value`. The values stay on this machine, and such a copy cannot be pushed.
+- `[[NAME]]` in a text is filled in with `--vars NAME=value`. The values stay on this machine, and nothing from the places of that item is pushed. To go on without the values, run `lynxp pull <item> --replace` without `--vars`. It writes the files of the server over every copy. To send such a file on purpose, copy it to another place.
 - `pull` writes everything or nothing. If the disk stops it in the middle, it names the files that are done, and each of them is whole.
 - `--yes` deletes files that the new version no longer has, and moves the link of a skill that got another name. It answers nothing else.
-- Two commands never write in one folder at the same time. The second one waits a moment and then stops with the code `busy`.
+- Two commands never write in one folder at the same time. The second one waits a moment and then stops with the code `busy`. It names the lock file. Delete that file when no other command runs, for example after a restart of another computer that uses the same folder.
 
 ### status, diff and check
 
@@ -145,7 +145,7 @@ Secrets of tokens and read links never appear in the output. They show as `lp_â€
 
 ## What it keeps on your machine
 
-The login and your answers lie in `~/.config/lynxprompt`, or in `%APPDATA%\lynxprompt` on Windows, and only you can read them. An answer counts for one server, one item and one folder, and apart for receiving and for sending. So a link that comes with a repository does nothing until you said yes to it on your machine.
+The login and your answers lie in `~/.config/lynxprompt`, or in `%APPDATA%\lynxprompt` on Windows, and only you can read them. An answer counts for one server, one item and one folder, and apart for receiving and for sending. The places with filled-in values are kept there too, without the values. So a link that comes with a repository does nothing until you said yes to it on your machine.
 
 `lynxp` writes only below the project, or below the folders of your agents with `-g`, and only at [places that an agent reads](https://github.com/GeiserX/LynxPrompt/blob/main/spec/install-paths.md). It writes through no symbolic link.
 

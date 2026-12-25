@@ -2,18 +2,34 @@
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import YAML from "yaml";
 import { writeZip, type FileContent } from "../../packages/core/src";
-import { diff, Problem, pull, push, Settings, status, type Context } from "../../packages/client/src";
+import { diff, Problem, pull, push, PushStopped, Settings, status, type Context } from "../../packages/client/src";
 import { oldChecksum } from "../../packages/client/src/old";
 import type { Runtime } from "@/server/runtime";
 import { base, dropDatabases } from "../server/databases";
-import { call, endWorld, file, person, token, world, type As, type Person } from "../server/world";
+import { call, collection, endWorld, file, item, person, publicNow, token, world, type As, type Person } from "../server/world";
 import { get, Machine, put, serve, tree, type Served } from "./serve";
 
 // What pull and push do to the files that lie here: nothing goes that the
 // person was not shown, and a command that stopped can be run again.
+
+// Runs before a file gets its name or goes, and can fail in its place
+const disk = vi.hoisted(() => ({ before: null as null | ((path: string) => void), after: null as null | ((path: string) => void) }));
+vi.mock("node:fs", async (original) => {
+  const real = await original<typeof import("node:fs")>();
+  const around = (path: string, work: () => void) => { disk.before?.(path); work(); disk.after?.(path); };
+  return { ...real, renameSync: (from: string, to: string) => around(to, () => real.renameSync(from, to)), unlinkSync: (path: string) => around(path, () => real.unlinkSync(path)) };
+});
+/** The disk is full once, at the file whose path ends so. */
+const failOnce = (end: string) => {
+  disk.before = (path) => {
+    if (!path.endsWith(join(end))) return;
+    disk.before = null;
+    throw Object.assign(new Error("full"), { code: "ENOSPC" });
+  };
+};
 
 const windows = process.platform === "win32";
 const head = (name: string, more = "") => `---\nname: ${name}\ndescription: Does a thing.\n---\nSteps.\n${more}`;
@@ -39,6 +55,8 @@ describe.skipIf(!base)("changes to files", () => {
   const refusal = (work: Promise<unknown>): Promise<Problem> => work.then(() => { throw new Error("It was not refused"); }, (error) => { if (error instanceof Problem) return error; throw error; });
   const file_ = () => get(folder, ".lynxprompt/items.json");
   const tracked = () => JSON.parse(file_()).items;
+  /** The places that this machine holds back, because a value may lie there. */
+  const marks = (on = m) => Object.values(new Settings(on.env).approvals().places).flatMap((items) => Object.values(items)).flatMap((places) => Object.keys(places).filter((at) => places[at].filled)).sort();
   const skill = (...more: FileContent[]) => [file("SKILL.md", head("tidy")), ...more];
   const make = async (files: FileContent[], kind = "skill", more = {}): Promise<string> => {
     const { status: code, body } = await call(me.session, "POST", "/items", { meta: { collectionId: me.personal, kind, ...more }, archive: writeZip(files) });
@@ -87,7 +105,7 @@ describe.skipIf(!base)("changes to files", () => {
     folder = m.project("p");
   });
   afterEach(() => {
-    server.before = server.after = null;
+    server.before = server.after = disk.before = disk.after = null;
     machines.splice(0).forEach((x) => x.remove());
   });
 
@@ -101,6 +119,48 @@ describe.skipIf(!base)("changes to files", () => {
       answers = [true];
       await push(context(), { ...here(), what: [A] });
       expect([get(folder, `${B}/notes`), (await current(id)).version]).toEqual(["from A", 2]);
+    });
+
+    it.skipIf(windows)("change who can execute only after a yes", async () => {
+      await both(file("bin", "echo\n", true));
+      fs.chmodSync(join(folder, A, "bin"), 0o644);
+      const refused = await refusal(push(context(), { ...here(), what: [A] }));
+      expect([refused.code, refused.line.includes(`${B}/bin`), fs.statSync(join(folder, B, "bin")).mode & 0o111]).toEqual(["needs_answer", true, 0o111]);
+      await push(context(), { ...here(), what: [A], yes: true });
+      expect([told.join("\n").includes(`${B}/bin`), fs.statSync(join(folder, B, "bin")).mode & 0o111]).toEqual([true, 0]);
+    });
+
+    it("are named when they get the new version", async () => {
+      await both();
+      put(folder, { [`${A}/SKILL.md`]: head("tidy", "Two\n") });
+      await push(context(), { ...here(), what: [A] });
+      expect(told.join("\n")).toContain(`${B}/SKILL.md`);
+      expect(get(folder, `${B}/SKILL.md`)).toBe(head("tidy", "Two\n"));
+    });
+
+    it("get no right to send from here", async () => {
+      const id = await both();
+      const { next, there } = clone();
+      await pull(context(next), { cwd: there, what: [id], to: [B] });
+      put(there, { [`${A}/SKILL.md`]: head("tidy", "Two\n") });
+      await push(context(next), { cwd: there, what: [A], item: id });
+      expect(get(there, `${B}/SKILL.md`)).toBe(head("tidy", "Two\n"));
+      put(there, { [`${B}/SKILL.md`]: head("tidy", "Three\n") });
+      const refused = await refusal(push(context(next), { cwd: there, what: [B] }));
+      expect([refused.code, refused.line.includes("--item"), (await current(id)).version]).toEqual(["needs_answer", true, 2]);
+    });
+
+    it("are still behind for the next push when one could not be written", async () => {
+      const id = await both(file("notes", "1"));
+      fs.rmSync(join(folder, A, "notes"));
+      put(folder, { "AGENTS.md": "a" });
+      failOnce(`${B}/notes`);
+      const { pushed, refused } = await push(context(), { ...here(), what: [A, "AGENTS.md"], yes: true });
+      expect([pushed.map((p) => p.targets[0]), refused[0].details]).toEqual([["AGENTS.md"], { done: [], saved: { id, name: "tidy", version: 2 }, target: A }]);
+      expect(tracked().map((e: { version: number }) => e.version)).toEqual([1, 1]);
+      expect((await push(context(), { ...here(), what: [A], yes: true })).pushed[0]).toMatchObject({ version: 2, sent: [] });
+      expect(fs.existsSync(join(folder, B, "notes"))).toBe(false);
+      expect((await status(context(), here())).clean).toBe(true);
     });
 
     it("say with --yes what they lost", async () => {
@@ -187,14 +247,130 @@ describe.skipIf(!base)("changes to files", () => {
       await pull(context(), { ...here(), what: [id], to: [A, B], values: { NAME: "LocalValue" } });
       await pull(context(), { ...here(), what: [id], to: [A], values: { UNUSED: "x" }, replace: true });
       expect(get(folder, `${B}/SKILL.md`)).toContain("LocalValue");
+      const refused = await refusal(push(context(), { ...here(), what: [B], yes: true }));
+      expect([refused.code, refused.line.includes(`lynxp pull ${id} --replace`), refused.line.includes("copy it to another place")]).toEqual(["filled", true, true]);
+      // A value that no file asks for takes nothing back
+      await pull(context(), { ...here(), what: [id], values: { UNUSED: "x" }, replace: true });
+      put(folder, { [`${B}/SKILL.md`]: head("tidy", "New\n") });
       expect((await refusal(push(context(), { ...here(), what: [B], yes: true }))).code).toBe("filled");
       expect((await current(id)).version).toBe(1);
-      // Every copy without them: then the item is like any other
-      await pull(context(), { ...here(), what: [id], values: { UNUSED: "x" }, replace: true });
-      expect(tracked()[0]).not.toHaveProperty("filled");
+      expect(marks()).toEqual([join(folder, A), join(folder, B)]);
+    });
+
+    it("go with --replace and without values, from every copy at once", async () => {
+      const template = head("tidy", "[[NAME|One]] [[NAME|Two]]\n");
+      const id = await make([file("SKILL.md", template), file("notes", "n")]);
+      for (const what of [[id], [A], [`${B}/SKILL.md`]]) {
+        await pull(context(), { ...here(), what: [id], to: [A, B], values: { NAME: "LocalValue" }, replace: true });
+        expect((await refusal(pull(context(), { ...here(), what: [id], to: [A] }))).line).toContain("--replace");
+        await pull(context(), { ...here(), what, replace: true });
+        expect([get(folder, `${A}/SKILL.md`), get(folder, `${B}/SKILL.md`), marks()]).toEqual([template, template, []]);
+        expect(tracked()[0]).not.toHaveProperty("filled");
+        expect((await status(context(), here())).clean).toBe(true);
+      }
       put(folder, { [`${B}/SKILL.md`]: head("tidy", "New\n") });
       await push(context(), { ...here(), what: [B] });
       expect((await current(id)).version).toBe(2);
+    });
+
+    it("stay here when the tracking file could not be written after them", async () => {
+      const id = await make([file("SKILL.md", head("tidy", "[[NAME]]\n"))]);
+      await pull(context(), { ...here(), what: [id], to: [A] });
+      failOnce("items.json");
+      expect((await refusal(pull(context(), { ...here(), what: [id], values: { NAME: "LocalValue" } }))).code).toBe("not_written");
+      expect([get(folder, `${A}/SKILL.md`).includes("LocalValue"), "filled" in tracked()[0]]).toEqual([true, false]);
+      expect((await refusal(push(context(), { ...here(), what: [A], yes: true }))).code).toBe("filled");
+      expect((await push(context(), { ...here(), yes: true })).refused[0].code).toBe("filled");
+      // Also when nothing links the place any more
+      fs.rmSync(join(folder, ".lynxprompt"), { recursive: true });
+      const refused = await refusal(push(context(), { ...here(), what: [A], yes: true }));
+      expect([refused.code, refused.line.includes(`lynxp pull ${id} --to ${A} --replace`)]).toEqual(["filled", true]);
+      expect(await rt.db.item.count()).toBe(1);
+      await pull(context(), { ...here(), what: [id], to: [A], replace: true });
+      expect([get(folder, `${A}/SKILL.md`), marks()]).toEqual([head("tidy", "[[NAME]]\n"), []]);
+    });
+
+    it("are written only after this machine has noted the place", async () => {
+      const id = await make([file("SKILL.md", head("tidy", "[[NAME]]\n"))]);
+      await pull(context(), { ...here(), what: [id], to: [A] });
+      const before = tree(folder);
+      failOnce("approvals.json");
+      expect((await refusal(pull(context(), { ...here(), what: [id], values: { NAME: "LocalValue" } }))).code).toBe("settings");
+      expect(tree(folder)).toEqual(before);
+      let noted: string[] = [];
+      let held = 0;
+      const locks = () => fs.readdirSync(join(folder, ".lynxprompt")).filter((name) => name.startsWith(".lock")).length;
+      disk.before = (path) => { if (path.endsWith("approvals.json")) held ||= locks(); if (path.endsWith("SKILL.md")) noted = marks(); };
+      await pull(context(), { ...here(), what: [id], values: { NAME: "LocalValue" } });
+      // While no other command can take the mark away again
+      expect([noted, held]).toEqual([[join(folder, A)], 1]);
+      expect(JSON.stringify(tree(m.home))).not.toContain("LocalValue");
+    });
+
+    it("stay here on another machine when a copy gets them during the question", async () => {
+      const id = await make([file("SKILL.md", head("tidy", "[[NAME]]\n"))]);
+      await pull(context(), { ...here(), what: [id], to: [A, B] });
+      await pull(context(), { ...here(), what: [id], to: [A], values: { NAME: "LocalValue" } });
+      const { next, there } = clone();
+      answers = [() => fs.copyFileSync(join(there, A, "SKILL.md"), join(there, B, "SKILL.md"))];
+      await pull(context(next), { cwd: there, what: [A], values: { UNUSED: "x" } }).catch(() => {});
+      await pull(context(next), { cwd: there, what: [id], to: [A], values: { UNUSED: "x" }, replace: true });
+      expect((await refusal(push(context(next), { cwd: there, what: [B], item: id, yes: true }))).code).toBe("filled");
+      expect((await current(id)).version).toBe(1);
+    });
+
+    it("stay here when the skill got another name, and when a file did", async () => {
+      const id = await make([file("SKILL.md", head("tidy")), file("notes", "[[NAME]]\n")]);
+      await pull(context(), { ...here(), what: [id], to: [A], values: { NAME: "LocalValue" } });
+      // A new name for the file: the server's files come back, and this one is nobody's
+      fs.renameSync(join(folder, A, "notes"), join(folder, A, "backup"));
+      await pull(context(), { ...here(), what: [id], replace: true });
+      expect(told.at(-1)).toContain(`${A}/backup`);
+      expect((await refusal(push(context(), { ...here(), what: [A], yes: true }))).code).toBe("filled");
+
+      const next = ".agents/skills/tidy2";
+      await save(id, 1, [file("SKILL.md", head("tidy2"))]);
+      await pull(context(), { ...here(), what: [id], to: [next], values: { NAME: "LocalValue" }, yes: true });
+      expect((await refusal(push(context(), { ...here(), what: [A], yes: true }))).code).toBe("filled");
+      // The new place is free again, and the old one stays held as long as the file is there
+      await pull(context(), { ...here(), what: [id], replace: true });
+      expect([tracked()[0].targets, "filled" in tracked()[0], marks()]).toEqual([[next], false, [join(folder, A)]]);
+      expect((await refusal(push(context(), { ...here(), what: [A], yes: true }))).code).toBe("filled");
+      expect(await rt.db.item.count()).toBe(1);
+      put(folder, { [`${next}/notes`]: "mine" });
+      await push(context(), { ...here(), what: [next], item: id });
+      expect((await current(id)).version).toBe(3);
+    });
+
+    it("stay at the old place of a skill on a machine that did not fill them in", async () => {
+      const id = await make([file("SKILL.md", head("tidy", "[[NAME]]\n"))]);
+      await pull(context(), { ...here(), what: [id], to: [A], values: { NAME: "LocalValue" } });
+      const { next, there } = clone();
+      const to = ".agents/skills/tidy2";
+      await save(id, 1, [file("SKILL.md", head("tidy2"))]);
+      await pull(context(next), { cwd: there, what: [id], to: [to], replace: true, yes: true });
+      expect([marks(next), "filled" in JSON.parse(get(there, ".lynxprompt/items.json")).items[0]]).toEqual([[join(there, A)], false]);
+      expect((await refusal(push(context(next), { cwd: there, what: [A], yes: true }))).code).toBe("filled");
+    });
+
+    it("go from a place that lost its link too, and from no place of another link", async () => {
+      const id = await make([file("SKILL.md", head("tidy", "[[NAME]]\n"))]);
+      await pull(context(), { ...here(), what: [id], to: [B] });
+      const before = file_();
+      await pull(context(), { ...here(), what: [id], to: [A], values: { NAME: "LocalValue" } });
+      // As after a checkout of the older tracking file
+      put(folder, { ".lynxprompt/items.json": before });
+      await pull(context(), { ...here(), what: [id], replace: true });
+      expect([get(folder, `${A}/SKILL.md`), marks(), tracked()[0].targets]).toEqual([head("tidy", "[[NAME]]\n"), [], [B]]);
+    });
+
+    it("are not linked as the second copy of something new", async () => {
+      const id = await make([file("SKILL.md", head("tidy", "[[NAME]]\n"))]);
+      await pull(context(), { ...here(), what: [id], to: [B], values: { NAME: "x" } });
+      fs.rmSync(join(folder, ".lynxprompt"), { recursive: true });
+      put(folder, { [`${A}/SKILL.md`]: get(folder, `${B}/SKILL.md`) });
+      expect((await push(context(), { ...here(), what: [A], yes: true })).pushed[0].targets).toEqual([A]);
+      expect(told.join("\n")).toContain(`${B} may hold values`);
     });
 
     it("stay here when the folder moved and is linked by hand", async () => {
@@ -268,6 +444,30 @@ describe.skipIf(!base)("changes to files", () => {
       expect((await push(context(), { ...here(), what: [A] })).pushed[0].version).toBe(2);
     });
 
+    it("names every file that goes, however many there are", async () => {
+      const gone = Array.from({ length: 30 }, (_, i) => `del${i + 10}`);
+      const id = await make(skill(...gone.map((path) => file(path, path))));
+      await pull(context(), { ...here(), what: [id], to: [A] });
+      await save(id, 1, [file("SKILL.md", head("tidy", "Two\n"))], gone);
+      answers = [true];
+      await pull(context(), here());
+      for (const path of gone) expect(asked[0]).toContain(`${A}/${path}`);
+    });
+
+    it("remembers no agreement to files of others when it wrote none", async () => {
+      const other = await person(rt, { canPublish: true });
+      const open = await collection(rt, other.id, { name: "Open" });
+      const files = [file("SKILL.md", head("tidy")), file("run.sh", "echo\n", true)];
+      const { id } = await item(other.session, open, writeZip(files));
+      await publicNow(rt, open);
+      put(folder, tree_(A, { "SKILL.md": head("tidy"), "run.sh": "echo\n" }));
+      if (!windows) fs.chmodSync(join(folder, A, "run.sh"), 0o755);
+      expect((await pull(context(), { ...here(), what: [id], to: [A] }))[0]).toMatchObject({ result: "installed", written: [] });
+      fs.rmSync(join(folder, A), { recursive: true });
+      const refused = await refusal(pull(context(), here()));
+      expect([refused.code, refused.line.includes("--allow-commands"), fs.existsSync(join(folder, A))]).toEqual(["needs_answer", true, false]);
+    });
+
     it("moves the link of a skill that got another name, and leaves the old files", async () => {
       const id = await make(skill());
       await pull(context(), { ...here(), what: [id], to: [A] });
@@ -299,6 +499,12 @@ describe.skipIf(!base)("changes to files", () => {
       expect((await refusal(pull(context(), { ...here(), yes: true, replace: true }))).line).toContain("notes/own");
       expect(get(folder, `${A}/notes/a`)).toBe("a");
       fs.rmSync(join(folder, A, "notes/own"));
+      // Nobody knows who made this one
+      const left = `${A}/notes/.lynxp-0123456789abcdef.tmp`;
+      put(folder, { [left]: "mine" });
+      const { line: text_ } = await refusal(pull(context(), { ...here(), yes: true, replace: true }));
+      expect([text_.includes(left), text_.includes("may be deleted"), get(folder, left)]).toEqual([true, true, "mine"]);
+      fs.rmSync(join(folder, left));
       // As after a stop in the middle
       fs.rmSync(join(folder, A, "notes/a"));
       await pull(context(), { ...here(), yes: true });
@@ -308,6 +514,8 @@ describe.skipIf(!base)("changes to files", () => {
   });
 
   describe("a name that differs only in capitals", () => {
+    /** Whether the disk tells capitals apart. */
+    const isExact = () => !fs.existsSync(join(folder, A.toUpperCase()));
     const names = (at = A) => fs.readdirSync(join(folder, at), { recursive: true }).map((p) => String(p).replaceAll("\\", "/")).sort();
     it("follows a rename on the server", async () => {
       const id = await make(skill(file("log.txt", "1"), file("Docs/a", "a"), file("Docs/b", "b")));
@@ -335,6 +543,46 @@ describe.skipIf(!base)("changes to files", () => {
       expect(await paths(id)).toEqual(["Log.txt", "SKILL.md"]);
       expect([names(A), names(B)]).toEqual([["Log.txt", "SKILL.md"], ["Log.txt", "SKILL.md"]]);
       expect((await status(context(), here())).clean).toBe(true);
+    });
+    it("of a folder follows too, when all its files are others", async () => {
+      const id = await make(skill(file("Docs/a", "a")));
+      await pull(context(), { ...here(), what: [id], to: [A] });
+      await save(id, 1, [file("docs/b", "b")], ["Docs/a"]);
+      await pull(context(), { ...here(), yes: true });
+      expect(names()).toEqual(["SKILL.md", "docs", "docs/b"]);
+      expect((await status(context(), here())).clean).toBe(true);
+      if (isExact()) return;
+      // Given another name here: --replace takes the one of the server
+      fs.renameSync(join(folder, A, "docs"), join(folder, A, "DOCS"));
+      await pull(context(), { ...here(), what: [A], replace: true });
+      expect(names()).toEqual(["SKILL.md", "docs", "docs/b"]);
+      expect((await status(context(), here())).clean).toBe(true);
+    });
+    it("comes back in the other copy with a push", async () => {
+      await both(file("log.txt", "1"));
+      if (isExact()) return;
+      fs.renameSync(join(folder, B, "log.txt"), join(folder, B, "Log.txt"));
+      put(folder, { [`${A}/log.txt`]: "2" });
+      await push(context(), { ...here(), what: [A], yes: true });
+      expect([names(B), get(folder, `${B}/log.txt`)]).toEqual([["SKILL.md", "log.txt"], "2"]);
+      expect((await status(context(), here())).clean).toBe(true);
+    });
+    it("is finished by the next pull when the first one stopped in the middle", async () => {
+      const id = await make(skill(file("log.txt", "old"), file("Docs/a", "old")));
+      await pull(context(), { ...here(), what: [id], to: [A] });
+      if (isExact()) return;
+      await save(id, 1, [file("Log.txt", "new"), file("docs/A", "new")], ["log.txt", "Docs/a"]);
+      for (const stop of [2, 3, 4, 5]) {
+        const next = m.project(`at${stop}`);
+        fs.cpSync(folder, next, { recursive: true });
+        let left = stop;
+        disk.before = (path) => { if (path.includes("tidy") && --left === 0) { disk.before = null; throw Object.assign(new Error("full"), { code: "ENOSPC" }); } };
+        const refused = await refusal(pull(context(), { cwd: next, yes: true, what: [id], to: [A] }));
+        expect([refused.code, refused.line.includes("Nothing was changed")], `stop ${stop}`).toEqual(["not_written", false]);
+        await pull(context(), { cwd: next, yes: true, what: [id], to: [A] });
+        expect(tree(join(next, A)), `stop ${stop}`).toEqual({ "Log.txt": "new", "SKILL.md": head("tidy"), "docs/A": "new" });
+        expect((await status(context(), { cwd: next })).clean).toBe(true);
+      }
     });
     it("of a single file on the server leaves the file here", async () => {
       const id = await make([file("notes.md", "1")], "instructions", { repositoryPath: ".claude/rules" });
@@ -390,6 +638,73 @@ describe.skipIf(!base)("changes to files", () => {
       put(folder, { "AGENTS.md": "a" });
       const refused = await refusal(push(context(), { ...here(), what: ["AGENTS.md"], note: `for ghp_${"a".repeat(36)}` }));
       expect([refused.code, refused.line.includes("ghp_"), await rt.db.item.count()]).toEqual(["needs_answer", false, 0]);
+    });
+
+    it("says how to link an item that is saved already", async () => {
+      put(folder, { "AGENTS.md": "a" });
+      failOnce("items.json");
+      const refused = await refusal(push(context(), { ...here(), what: ["AGENTS.md"], yes: true }));
+      const { id } = refused.details.saved as { id: string };
+      expect(refused.line).toContain(`lynxp push AGENTS.md --item ${id}`);
+      expect((await push(context(), { ...here(), what: ["AGENTS.md"], item: id })).pushed[0]).toMatchObject({ id, version: 1, sent: [] });
+      expect([await rt.db.item.count(), tracked()[0].id]).toEqual([1, id]);
+    });
+
+    it.skipIf(windows)("counts what was done when the person stopped it", async () => {
+      put(folder, { "AGENTS.md": "a", "CLAUDE.md": "b" });
+      for (const what of [["AGENTS.md", "CLAUDE.md"], ["GEMINI.md"]]) {
+        put(folder, { "GEMINI.md": "c" });
+        let left = what.length;
+        disk.after = (path) => { if (path.endsWith("items.json") && --left === 0) process.kill(process.pid, "SIGINT"); };
+        const stopped = await refusal(push(context(), { ...here(), what }));
+        disk.after = null;
+        expect(stopped).toBeInstanceOf(PushStopped);
+        expect(stopped).toMatchObject({ code: "stopped", pushed: what.map((target) => ({ targets: [target], result: "created" })) });
+        expect(stopped.line).not.toMatch(/: \./);
+      }
+      expect(tracked()).toHaveLength(3);
+      // Its approval counts as well
+      put(folder, { "CLAUDE.md": "b2" });
+      expect((await push(context(), { ...here(), what: ["CLAUDE.md"] })).pushed[0].version).toBe(2);
+    });
+
+    it("says for which place the server refused something", async () => {
+      put(folder, { "AGENTS.md": "a", "CLAUDE.md": "b", "GEMINI.md": "c" });
+      let posts = 0;
+      server.before = (request, response) => {
+        if (request.method !== "POST" || ++posts < 2) return false;
+        request.resume();
+        const [status_, error] = posts === 2 ? [413, "limit_exceeded"] : [422, "kind_refused"];
+        response.writeHead(status_, { "content-type": "application/json" }).end(JSON.stringify({ error, message: "No.", details: { rule: "x" } }));
+        return true;
+      };
+      const { pushed, refused } = await push(context(), { ...here(), what: ["AGENTS.md", "CLAUDE.md", "GEMINI.md"], yes: true });
+      expect(pushed).toHaveLength(1);
+      expect(refused.map((r) => [r.code, r.details, r.line.split(":")[0]])).toEqual([["limit_exceeded", { rule: "x", target: "CLAUDE.md" }, "CLAUDE.md"], ["kind_refused", { rule: "x", target: "GEMINI.md" }, "GEMINI.md"]]);
+    });
+
+    it("says that nobody knows when the answer to a save got lost", async () => {
+      const id = await make([file("AGENTS.md", "a")], "instructions", { repositoryPath: "" });
+      await pull(context(), { ...here(), what: [id] });
+      put(folder, { "AGENTS.md": "b" });
+      let posts = 0;
+      const busy: Served["before"] = (_, response) => { response.writeHead(429, { "retry-after": "91" }).end(); return true; };
+      // The save arrives, its answer does not, and then the server takes nothing more
+      server.after = (request) => request.method === "POST" && ++posts === 1;
+      let isDown = true;
+      server.before = (request, response) => (posts > 0 && (isDown || request.method === "POST") ? (request.resume(), busy(request, response)) : false);
+      const refused = await refusal(push(context(), { ...here(), what: ["AGENTS.md"] }));
+      expect([refused.code, refused.details.unknown, refused.line.includes("nobody knows"), refused.line.includes(id)]).toEqual(["network", true, true, true]);
+      expect([tracked()[0].version, (await current(id)).version]).toEqual([1, 2]);
+      // The same push finds it
+      isDown = false;
+      expect((await push(context(), { ...here(), what: ["AGENTS.md"] })).pushed[0]).toMatchObject({ version: 2, sent: [] });
+
+      // When the item can be read, it goes on as saved
+      put(folder, { "AGENTS.md": "c" });
+      posts = 0;
+      expect((await push(context(), { ...here(), what: ["AGENTS.md"] })).pushed[0]).toMatchObject({ version: 3, result: "saved", sent: ["AGENTS.md"] });
+      expect(tracked()[0].version).toBe(3);
     });
 
     it("tells what it saved when the network fails after that", async () => {

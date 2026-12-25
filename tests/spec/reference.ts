@@ -444,7 +444,7 @@ export function consent(c: { mine: boolean; kind: string; group: string; change:
 export const changeOf = (agreed: number | null, version: number) => (agreed === null ? "first" : agreed === version ? "none" : "newer");
 
 export function shown(value: string, ci: boolean): string {
-  const visible = [...value].map((c) => (/\p{Cc}/u.test(c) || HIDDEN.test(c) ? `\\u{${c.codePointAt(0)!.toString(16)}}` : c)).join("").replace(/(^|[^a-z])(lpr?_)[0-9a-f]{16}[0-9a-z]*/gi, "$1$2…");
+  const visible = [...value].map((c) => (/\p{Cc}/u.test(c) || HIDDEN.test(c) ? `\\u{${c.codePointAt(0)!.toString(16)}}` : c)).join("").replace(/(lpr?_)[0-9a-f]{16}[0-9a-z]*/gi, "$1…");
   return ci ? visible.replace(/:(?=:)/g, ": ").replace(/##(?=[a-z]*\[)/gi, "## ") : visible;
 }
 
@@ -572,7 +572,7 @@ export function findFacts(kind: string, files: ReadFile[]): Finding[] {
   const out: Finding[] = [];
   for (const { path, data, executable } of files) {
     const add = (fact: string, yes: boolean, line: number | null = null) => { if (yes) out.push({ path, line, fact }); };
-    const content = text(data);
+    const content = text(data)?.replace(/^\ufeff/, "") ?? null;
     add("executable", executable);
     add("binary", content === null);
     add("secret_file_name", FACTS.secretNames.some((n: string) => new RegExp(n).test(path.toLowerCase())) && !new RegExp(FACTS.noSecretNames).test(path.toLowerCase()));
@@ -593,7 +593,12 @@ export function findFacts(kind: string, files: ReadFile[]): Finding[] {
     add("hook", has(head, "hooks"));
     let servers: unknown[] = [];
     try {
-      if (kind === "mcp") servers = Object.values(JSON.parse(content).mcpServers);
+      if (kind === "mcp") {
+        const list = JSON.parse(content).mcpServers;
+        // YAML takes this JSON too, and its parser refuses a key that stands twice
+        YAML.parse(content);
+        servers = list?.constructor === Object ? Object.values(list) : [{ command: "unknown" }];
+      }
     } catch {
       servers = [{ command: "unknown" }];
     }

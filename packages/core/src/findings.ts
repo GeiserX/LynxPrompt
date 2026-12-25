@@ -37,12 +37,17 @@ export const holdsSecret = (text: string): boolean => linesOf(text).some((line) 
 
 const has = (value: unknown, key: string) => typeof value === "object" && value !== null && Object.hasOwn(value, key);
 
+const strings = (json: string) => json.match(/"(?:[^"\\]+|\\.)*"/g)?.length ?? 0;
+
+/** Also when another program may read more in the file than this one: no JSON, no list of servers, or a key that stands twice, of which `JSON.parse` keeps one. */
 function runsServer(kind: Kind, text: string): boolean {
   if (kind !== "mcp") return false;
   try {
-    return Object.values(JSON.parse(text).mcpServers as object).some((server) => has(server, "command"));
+    const value = JSON.parse(text);
+    const servers = value.mcpServers;
+    if (typeof servers !== "object" || servers === null || Array.isArray(servers) || strings(text) !== strings(JSON.stringify(value))) return true;
+    return Object.values(servers).some((server) => has(server, "command"));
   } catch {
-    // Another program may read more in it
     return true;
   }
 }
@@ -51,8 +56,9 @@ function runsServer(kind: Kind, text: string): boolean {
 function headOf(text: string): { value: unknown; unclear: boolean } {
   if (!HEAD.test(text)) return { value: null, unclear: false };
   const head = readFrontmatter(text);
-  const end = text.split("\n").findIndex((line, i) => i > 0 && line.trimEnd() === "---");
-  const lone = /\r(?!\n)/.test(text.split("\n").slice(0, end + 1).join("\n"));
+  const lines = text.split("\n").map((line) => line.replace(/\r$/, ""));
+  const end = lines.findIndex((line, i) => i > 0 && line.trimEnd() === "---");
+  const lone = lines.slice(0, end + 1).some((line) => line.includes("\r"));
   return { value: head?.value, unclear: !head || lone || has(head.value, "<<") };
 }
 
@@ -61,7 +67,8 @@ function findingsOf(kind: Kind, { path, data, executable }: FileContent): Findin
   const add = (fact: string, found: boolean, line: number | null = null) => {
     if (found) out.push({ path, line, fact });
   };
-  const text = asText(data);
+  // Editors on Windows put a byte order mark in front. It hides nothing there
+  const text = asText(data)?.replace(/^\ufeff/, "") ?? null;
   add("binary", text === null);
   add("executable", executable);
   const name = path.toLowerCase();

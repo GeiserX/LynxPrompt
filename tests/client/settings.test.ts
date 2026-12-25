@@ -109,6 +109,8 @@ describe("text of others", () => {
       const text = json(value, ci);
       expect(JSON.parse(text)).toEqual(value);
       expect(text).toMatch(/^[\n\x20-\x7eü]+$/);
+      // Also when the writing of a control character stands right before it
+      expect(JSON.parse(json({ a: `x\tlp_${"0".repeat(64)}`, b: `x\u0000lpr_${"0".repeat(64)}` }, ci))).toEqual({ a: "x\tlp_…", b: "x\u0000lpr_…" });
       expect(json({ a: [`x lpr_${"0".repeat(64)}`], [`lp_${"0".repeat(64)}`]: 1 }, ci).replace(/\s/g, "")).toBe('{"a":["xlpr_…"],"lp_…":1}');
       if (ci) expect(text).not.toMatch(/::|##[a-z]*\[/);
     }

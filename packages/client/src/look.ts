@@ -45,7 +45,7 @@ export async function status(context: Context, where: Where): Promise<Status> {
         if (named !== null && !entry.targets.some((t) => samePlace(t, named))) notes.push(line`The server names another place for it now: ${named}. Files are never moved by themselves.`);
       }
       if (entry.unconfirmed) notes.push(line`Linked by version 4. The first write asks once.`);
-      if (entry.filled) notes.push(line`Holds values that were filled in here, so it is never pushed.`);
+      if (work.filledBy(entry.targets, entry) !== null) notes.push(line`May hold values that were filled in here, so it is not pushed. ${work.plainText(entry.id, entry.targets[0])}`);
       items.push({
         id: entry.id, name: at?.name ?? null, kind: entry.kind, version: entry.version, currentVersion: at?.version ?? null, targets: entry.targets, local, server, notes,
         files: copies.flatMap((c) => c.states.filter((s) => s.state !== "unchanged").map((s) => ({ path: placeOf(entry.kind, c.target, s.path), state: s.state }))),
@@ -83,7 +83,7 @@ export async function diff(context: Context, options: Where & { what?: string[] 
       const named = hits(target, entry.id);
       if (what.length && !named.length) continue;
       named.forEach((w) => used.add(w));
-      if (entry.filled) work.tell(line`${target} holds values that were filled in here. They show as differences.`);
+      if (work.filledBy([target], entry) !== null) work.tell(line`${target} may hold values that were filled in here. They show as differences.`);
       try {
         await add(entry.id, entry.kind, target, entry.files.map((f) => f.path));
       } catch (error) {
@@ -160,7 +160,7 @@ function checkOne(ws: Workspace, target: string, kind: Kind, entry: { files: Par
   let isRead = false;
   attempt(() => {
     const listed = kind === "skill" && ws.root.isFolder(target) ? ws.root.list(target) : { files: [target.split("/").at(-1)!], junk: [] };
-    if (listed.junk.length) notes.push(line`Files of the system or git are never pushed: ${listed.junk.join(", ")}.`);
+    if (listed.junk.length) notes.push(line`Files of the system, of git or of a command that was stopped are never pushed: ${listed.junk.join(", ")}.`);
     files = listed.files.flatMap((path) => {
       const file = ws.root.read(placeOf(kind, target, path));
       return file ? [{ ...file, path }] : [];

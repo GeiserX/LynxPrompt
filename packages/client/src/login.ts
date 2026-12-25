@@ -38,11 +38,13 @@ async function confirmed({ ui, settings }: Context, address: string): Promise<st
  * The server and the token of one command. They are read here once: a command
  * that runs keeps them when the saved server changes meanwhile. `address` is a
  * server that the person typed for this command. The environment wins over it,
- * and it does not become the saved one.
+ * and it does not become the saved one. `link` is the credential of a share
+ * link to that server, and no login is used then.
  */
-export async function openSession(context: Context, address?: string): Promise<Session> {
+export async function openSession(context: Context, address?: string, link?: string): Promise<Session> {
   const { env } = context.settings;
   const make = (origin: string, token: string | null, from: From): Session => ({ origin, token, from, api: connect(context, origin, token) });
+  if (link !== undefined) return make(await confirmed(context, address!), link, "link");
   const named = env.LYNXPROMPT_API_URL?.trim();
   const token = env.LYNXPROMPT_TOKEN?.trim();
   if (token && !named) throw new Problem("settings", line`LYNXPROMPT_TOKEN is set without LYNXPROMPT_API_URL. Set both, so the token goes to the server it belongs to.`);
@@ -68,12 +70,10 @@ function saved(settings: Settings, origin: string): [string | null, From] {
 const tokensOf = (settings: Settings, origin: string) => new Set([settings.logins().logins[origin]?.token, settings.old().logins.get(origin)].filter(isToken));
 
 /** A share link names a server and holds its own credential. Both are for one command and are not saved. */
-export async function openLink(context: Context, address: string): Promise<Session | null> {
+export function linkOf(address: string): { origin: string; token: string } | null {
   const match = /^(https?:\/\/[^/?#\s]+)\/share\/?#(lpr_[0-9a-f]{64})$/i.exec(address);
   // The scheme has no case, and a secret has one
-  if (!match || match[2] !== match[2].toLowerCase()) return null;
-  const origin = await confirmed(context, match[1]);
-  return { origin, token: match[2], from: "link", api: connect(context, origin, match[2]) };
+  return match && match[2] === match[2].toLowerCase() ? { origin: originOf(match[1]).origin, token: match[2] } : null;
 }
 
 export type LoginOptions = { server?: string; readOnly?: boolean; collection?: string; days?: number; browser?: boolean };

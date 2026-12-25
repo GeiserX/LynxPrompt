@@ -1,5 +1,5 @@
 import { pathKey, type FileContent, type Kind } from "../../core/src";
-import { beforeOf, type Removal, type Root, type Write } from "./files";
+import { beforeOf, leftBehind, type Removal, type Root, type Write } from "./files";
 import { Problem } from "./problem";
 import { line, listed, type Line } from "./text";
 import { placeOf, planUpdate, type Seen, type Tracked } from "./tracking";
@@ -12,6 +12,8 @@ export type Plan = {
   writes: Write[]; removals: Removal[];
   /** Files with something in them that the link does not cover, and that a write replaces. */
   replaces: string[];
+  /** Files of the link that get another execute bit. */
+  bits: string[];
   /** Files as the link knows them that go. A name that only gets other capitals is none. */
   deletes: string[];
   /** Files that the person changed and that the new version does not have. They are never removed. */
@@ -23,19 +25,21 @@ export type Plan = {
 /**
  * `base` is what the link says about this target, and nothing for a new one.
  * `next` are the entries of `files`, with the digest of each as it is written.
+ * `exact`: names get the capitals of `next` too. Otherwise the ones that the person gave to a file of the link stay.
  */
-export function planAt(root: Root, kind: Kind, target: string, base: Tracked[], files: FileContent[], next: Tracked[]): Plan {
+export function planAt(root: Root, kind: Kind, target: string, base: Tracked[], files: FileContent[], next: Tracked[], exact = false): Plan {
   const placed = (list: Tracked[]) => list.map((f) => ({ ...f, path: placeOf(kind, target, f.path) }));
   const [before, after] = [placed(base), placed(next)];
   const [had, wanted] = [new Set(before.map((f) => f.path)), new Map(after.map((f, i) => [f.path, files[i]]))];
   const disk = new Map<string, Seen & { executable: boolean; also: string[] }>();
   const at = new Map<string, Seen & { executable: boolean }>();
   const obstacles = new Map<string, string[]>();
+  const spelled = (place: string) => root.spelled(place, kind === "skill" ? place.split("/").length - target.split("/").length : 1);
   for (const place of new Set([...had, ...wanted.keys()])) {
     const { file, inTheWay } = root.look(place);
     if (inTheWay.length) obstacles.set(place, inTheWay);
     if (!file) continue;
-    const name = root.spelled(place, kind === "skill" ? place.split("/").length - target.split("/").length : 1);
+    const name = spelled(place);
     if (!disk.has(name)) disk.set(name, { path: name, ...beforeOf(file)!, also: [] });
     disk.get(name)!.also.push(place);
     at.set(place, disk.get(name)!);
@@ -43,14 +47,16 @@ export function planAt(root: Root, kind: Kind, target: string, base: Tracked[], 
   const { write, remove, refuse } = planUpdate(before, [...disk.values()], after);
   const seen = (place: string) => {
     const file = at.get(place);
-    return { name: file?.path ?? place, before: file ? { sha256: file.sha256, executable: file.executable } : null };
+    // A new file can go into a folder that is there with other capitals
+    return { name: file?.path ?? spelled(place), before: file ? { sha256: file.sha256, executable: file.executable } : null };
   };
 
   const goes = refuse.filter((p) => !wanted.has(p));
-  const writes = [...write, ...refuse.filter((p) => wanted.has(p))].map((place): Write => {
+  const changed = [...write, ...refuse.filter((p) => wanted.has(p))];
+  if (exact) changed.push(...[...wanted.keys()].filter((p) => !changed.includes(p) && seen(p).name !== p));
+  const writes = changed.map((place): Write => {
     const { name, before: was } = seen(place);
-    // Other capitals that the person gave to a file of the same version stay
-    const path = had.has(place) ? name : place;
+    const path = had.has(place) && !exact ? name : place;
     const { data, executable } = wanted.get(place)!;
     return { path, data, executable, before: was, ...(name !== path && { from: name }) };
   });
@@ -59,6 +65,7 @@ export function planAt(root: Root, kind: Kind, target: string, base: Tracked[], 
   const leaves = new Set(removals.map((r) => pathKey(r.path)));
   return {
     writes, removals, replaces: refuse.filter((p) => wanted.has(p)).map((p) => seen(p).name),
+    bits: writes.filter((w, i) => !refuse.includes(changed[i]) && w.before && w.before.executable !== w.executable).map((w) => w.from ?? w.path),
     deletes: remove.filter((p) => !keys.has(pathKey(p))).map((p) => seen(p).name), stays: goes.map((p) => seen(p).name),
     inTheWay: [...new Set(writes.flatMap((w) => obstacles.get(w.path) ?? []))].filter((p) => !leaves.has(pathKey(p))),
   };
@@ -71,10 +78,10 @@ export class Changes {
   constructor(private readonly root: Root) {}
 
   /** Refuses what no answer can allow. The rest is for the question of the caller. */
-  add(kind: Kind, target: string, base: Tracked[], files: FileContent[], next: Tracked[], keepThem: Line): Plan {
-    const plan = planAt(this.root, kind, target, base, files, next);
+  add(kind: Kind, target: string, base: Tracked[], files: FileContent[], next: Tracked[], keepThem: Line, exact: boolean): Plan {
+    const plan = planAt(this.root, kind, target, base, files, next, exact);
     if (plan.stays.length) throw new Problem("conflict", stayText(plan.stays, keepThem));
-    if (plan.inTheWay.length) throw new Problem("conflict", line`${listed(plan.inTheWay)} ${plan.inTheWay.length === 1 ? "stands" : "stand"} where the new version has something else. Nothing was changed. Move ${plan.inTheWay.length === 1 ? "it" : "them"} away, and run the command again.`);
+    if (plan.inTheWay.length) throw new Problem("conflict", line`${listed(plan.inTheWay)} ${plan.inTheWay.length === 1 ? "stands" : "stand"} where the new version has something else. Nothing was changed. Move ${plan.inTheWay.length === 1 ? "it" : "them"} away, and run the command again.${leftBehind(plan.inTheWay)}`);
     this.writes.push(...plan.writes);
     this.removals.push(...plan.removals);
     return plan;
