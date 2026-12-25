@@ -1,24 +1,39 @@
-import { parse } from "yaml";
+import { isScalar, parseDocument, visit } from "yaml";
 import spec from "../../../spec/kinds.json";
 import { LIMITS } from "./limits";
-import { asPath, type FileContent } from "./paths";
+import { decodeUtf8, type FileContent } from "./paths";
 import { Refused } from "./refused";
 
 export type Kind = keyof typeof spec.kinds;
 
 /** The text of a file, or null when it is not UTF-8 or holds a NUL character. */
 export function asText(data: Uint8Array): string | null {
-  const text = asPath(data);
+  const text = decodeUtf8(data);
   return text === null || text.includes("\0") ? null : text;
 }
 
-/** What the YAML between the first two `---` lines holds. Null without such lines, or when it is not YAML. */
+/** What the YAML between the first two `---` lines holds. Null without such lines, or when it breaks `frontmatter` of kinds.json. */
 export function frontmatter(text: string): unknown {
-  const lines = text.split("\n").map((l) => l.replace(/\r$/, ""));
-  const end = lines.indexOf("---", 1);
-  if (lines[0] !== "---" || end < 0) return null;
+  const lines = text.split("\n");
+  const isEnd = (line: string) => line === "---" || line === "---\r";
+  const end = lines.findIndex((line, i) => i > 0 && isEnd(line));
+  if (!isEnd(lines[0]) || end < 0) return null;
+  const body = lines.slice(1, end).map((line) => `${line}\n`).join("");
+  if (new TextEncoder().encode(body).length > spec.frontmatterBytes) return null;
   try {
-    return parse(lines.slice(1, end).join("\n"), { version: "1.2", schema: "core", logLevel: "error" });
+    // `uniqueKeys` compares each key with every other one, and does not see through quotes and aliases
+    const doc = parseDocument(body, { version: "1.2", schema: "core", logLevel: "error", uniqueKeys: false, prettyErrors: false });
+    let good = doc.errors.length === 0;
+    visit(doc, {
+      Alias: () => { good = false; return visit.BREAK; },
+      Map: (_, { items }) => {
+        const keys = items.map(({ key }) => (isScalar(key) ? key.value : null));
+        if (keys.every((key) => typeof key === "string") && new Set(keys).size === keys.length) return;
+        good = false;
+        return visit.BREAK;
+      },
+    });
+    return good ? doc.toJS() : null;
   } catch {
     return null;
   }

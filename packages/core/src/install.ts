@@ -23,10 +23,12 @@ function matches(pattern: string, path: string, skill?: string): boolean {
 
 /** Whether a client may write this path for an item of this kind. `skill` is the name in the frontmatter. */
 export function mayInstall(place: Place, kind: Kind, path: string, skill?: string): boolean {
+  // `~/` and `%APPDATA%/` stand in front of every place of a person, and of none in a project
   const relative = path.replace(/^(~|%APPDATA%)\//, "");
+  if ((relative === path) !== (place === "project")) return false;
   if (pathRule(relative) !== null || isJunk(relative)) return false;
   if (skill !== undefined && !(new RegExp(kinds.skillName).test(skill) && skill.length <= kinds.skillNameCharacters)) return false;
-  if (place !== "project" && (relative === path || kind === "mcp" || path.startsWith("~/.claude/skills/synced/"))) return false;
+  if (place !== "project" && (kind === "mcp" || path.startsWith("~/.claude/skills/synced/"))) return false;
   const patterns = (g: Group) =>
     place === "project" ? g.project : place === "user" ? g.user : [...g.user, ...(g.userOnWindows ?? [])];
   return GROUPS.some((g) => g.kind === kind && patterns(g).some((p) => matches(p, path, skill)));
