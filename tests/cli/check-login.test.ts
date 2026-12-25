@@ -101,7 +101,7 @@ describe("redirects", () => {
   it("keeps the login between the two hosted addresses, which are one server", async () => {
     server.url = "https://lynxprompt.geiser.cloud";
     const fetchMock = vi.fn(async (url: string) =>
-      url.startsWith("https://lynxprompt.geiser.cloud")
+      new URL(url).origin === server.url
         ? new Response(null, { status: 308, headers: { location: "https://lynxprompt.com/api/v1/user" } })
         : respond(200, { user: { id: "u1", email: "me@example.org" } })
     );
