@@ -1,9 +1,10 @@
 // @vitest-environment node
 import * as fs from "node:fs";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Root, sha256, untilWritten, type Write } from "../../packages/client/src/files";
+import { planAt } from "../../packages/client/src/plan";
 import { endedPid, get, lockName, put, tree } from "./serve";
 
 // The one place that writes files. It runs on Linux, macOS and Windows.
@@ -176,6 +177,17 @@ describe("the file writer", () => {
     expect(tree(project)).toEqual({ "Docs/Log.txt": "new", "Docs/own.txt": "own" });
   });
 
+  it("keeps a file apart from one whose folder differs in capitals, where the disk does", () => {
+    put(project, { "s/Docs/a": "a" });
+    if (fs.existsSync(join(project, "s/docs"))) return;
+    put(project, { "s/docs/a": "own" });
+    const entry = (path: string, text: string) => ({ path, size: text.length, sha256: was(text).sha256, executable: false });
+    const plan = planAt(root, "skill", "s", [entry("Docs/a", "a")], [{ path: "docs", data: Buffer.from("n"), executable: false }], [entry("docs", "n")]);
+    expect([plan.inTheWay, plan.removals.map((r) => r.path)]).toEqual([["s/docs/a"], ["s/Docs/a"]]);
+    expect(code(() => root.write(plan.writes, plan.removals))).toBe("in_the_way");
+    expect(tree(project)).toEqual({ "s/Docs/a": "a", "s/docs/a": "own" });
+  });
+
   it("turns a file into a folder and back, and finishes after a stop in the middle", () => {
     const [notes, a, b] = [{ path: "s/notes", before: was("n") }, { path: "s/notes/a", before: was("a") }, { path: "s/notes/b/c", before: was("c") }];
     put(project, { "s/notes": "n" });
@@ -265,8 +277,12 @@ describe("the file writer", () => {
       expect([got, ms > 250]).toEqual(["none", true]);
     });
 
-    it.each([["a process that lives", () => lockName(process.pid)], ["another computer", () => lockName(1, "another machine")]])("takes no lock from %s, however old it is", async (_, name) => {
-      const held = name();
+    it.each([
+      ["a process that lives", async () => lockName(process.pid)], ["another computer", async () => lockName(1, "another machine")],
+      // The same host name, and nobody here can tell whether that process has ended
+      ...(process.platform === "linux" ? [["another container", async () => lockName(await endedPid(), hostname())] as const] : []),
+    ] as [string, () => Promise<string>][])("takes no lock from %s, however old it is", async (_, name) => {
+      const held = await name();
       lock(held);
       const made = new Date(Date.now() - 48 * 3_600_000);
       fs.utimesSync(join(project, locks, held), made, made);

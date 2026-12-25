@@ -234,7 +234,8 @@ export class Root {
   write(writes: Write[], removals: Removal[] = [], last?: () => Write, first?: Write): void {
     const made: string[] = [];
     const done = new Set<string>();
-    const goes = new Set(removals.map((r) => pathKey(r.path)));
+    // By the names on the disk: where capitals make a difference, `docs/a` stays when `Docs/a` goes
+    const goes = new Set(removals.map((r) => this.spelled(r.path)));
     const folderFor = (path: string) => {
       const { all, there } = this.folders(path);
       for (const folder of all.slice(there)) {
@@ -245,7 +246,7 @@ export class Root {
     };
     try {
       const free = ({ path }: Write) => {
-        const stays = this.look(path).inTheWay.filter((p) => !goes.has(pathKey(p)));
+        const stays = this.look(path).inTheWay.filter((p) => !goes.has(this.spelled(p)));
         if (stays.length) throw new Problem("in_the_way", line`${listed(stays)} ${stays.length === 1 ? "is" : "are"} in the way of ${path}.${leftBehind(stays)}`);
       };
       const stage = (write: Write) => {
