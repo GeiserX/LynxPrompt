@@ -15,6 +15,8 @@ These rules hold for every client: command line, editor extension, GitHub Action
 
 The client checks `loginId`, builds `<origin>/signin?cli=<loginId>` itself, and prints that address. It starts the browser with the system program directly, with the address as one argument: `open` on macOS, `xdg-open` on Linux, `rundll32 url.dll,FileProtocolHandler` on Windows. No shell, no PowerShell and no package that uses one takes part.
 
+When the person ends the wait, the client saves nothing and keeps the login that is here. It ends a token that still arrives on the server.
+
 ## Before anything is written
 
 1. The client checks the download against the limits, the path rules, the manifest and [kinds.json](kinds.json). An import keeps old versions that break the rules of their kind, but never as the current one, so an owner still gets every imported item.
@@ -80,5 +82,7 @@ Names, descriptions, notes, paths, machine names and messages from the server or
 | Code | Meaning |
 |---|---|
 | 0 | Clean: done, or nothing to do |
-| 1 | `check` and `status` found differences |
+| 1 | `check` and `status` found differences, or `check` found files that an agent or the server would not take |
 | 2 | The command failed, or stopped at a choice that nobody made |
+
+`check` tells a broken file from an edited one. `problems` of a place says what an agent or the server would not take. `changes` has the files that differ from the linked version, or is `null`. Both give exit code 1.

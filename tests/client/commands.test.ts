@@ -249,6 +249,33 @@ describe.skipIf(!base)("the commands of the shared client", () => {
       expect(get(folder, `${place}/own.md`)).toBe("own");
     });
 
+    it("puts every file that it replaces into the question, when the caller wants that", async () => {
+      const { id } = await make([file("SKILL.md", head("tidy")), file("bin", "theirs")]);
+      const own = { [`${place}/SKILL.md`]: "mine", [`${place}/bin`]: "mine too" };
+      put(folder, own);
+      const before = tree(folder);
+      const ask = () => pull(context(), { ...here(), what: [id], replace: "ask" });
+      const refused = await refusal(ask());
+      expect([refused.code, refused.line]).toEqual(["needs_answer", expect.stringContaining(`lynxp pull ${id} --to ${place} --replace`)]);
+      answers = [false];
+      expect((await refusal(ask())).code).toBe("declined");
+      expect(asked.at(-1)).toContain(`This replaces files that are here already: ${place}/SKILL.md, ${place}/bin.`);
+      expect(tree(folder)).toEqual(before);
+      answers = [true];
+      await ask();
+      expect([get(folder, `${place}/bin`), asked.length]).toEqual(["theirs", 3]);
+
+      // The same for a linked file that was edited here and on the server
+      put(folder, { [`${place}/bin`]: "edited" });
+      await save(me, id, 1, [file("bin", "newer")]);
+      answers = [false];
+      expect((await refusal(ask())).code).toBe("declined");
+      expect([asked.at(-1), get(folder, `${place}/bin`)]).toEqual([expect.stringContaining(`already: ${place}/bin.`), "edited"]);
+      answers = [true];
+      await ask();
+      expect(get(folder, `${place}/bin`)).toBe("newer");
+    });
+
     it("writes nothing of a collection when two items need one place", async () => {
       const two = await collection(rt, me.id, { name: "Two" });
       const [a, b] = [await make([file("AGENTS.md", "a")], "instructions", me, two, { repositoryPath: "" }), await make([file("AGENTS.md", "b")], "instructions", me, two, { repositoryPath: "" })];
@@ -533,6 +560,26 @@ describe.skipIf(!base)("the commands of the shared client", () => {
       for (const one of [access, second]) {
         expect((await call(one, "GET", "/me")).status).toBe(401);
         expect(get(m.home, path)).not.toContain(one.bearer);
+      }
+    });
+
+    it("stay when `logout` names another server than the one in use", async () => {
+      const access = await token(rt, me.id, "write");
+      const elsewhere = await serve(async () => new Response(null, { status: 204 }));
+      try {
+        const settings = new Settings(m.env);
+        settings.changeLogins((v) => { v.server = server.url; v.logins = { [server.url]: { token: access.bearer! }, [elsewhere.url]: { token: `lp_${"c".repeat(64)}` } }; });
+        const before = settings.logins();
+        for (const env of [server.url, undefined]) {
+          if (env === undefined) delete (m.env as Record<string, string | undefined>).LYNXPROMPT_API_URL;
+          server.seen.length = 0;
+          const refused = await refusal(logout(context(null), { server: elsewhere.url, local: true }));
+          expect([refused.code, server.seen, elsewhere.seen, new Settings(m.env).logins()]).toEqual(["other_server", [], [], before]);
+        }
+        expect(await logout(context(null), { server: `${server.url}/` })).toEqual({ server: server.url, revoked: true });
+        expect([elsewhere.seen, Object.keys(new Settings(m.env).logins().logins)]).toEqual([[], [elsewhere.url]]);
+      } finally {
+        await elsewhere.close();
       }
     });
 

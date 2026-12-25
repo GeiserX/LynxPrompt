@@ -140,6 +140,9 @@ export class Workspace {
   }
 }
 
+/** The project around a folder, or the folder itself. The targets in every result start here. */
+export const projectFolder = (cwd: string, env?: Env): string => Workspace.open(cwd, false, env).folder;
+
 /** The place that a client proposes when the server does not know one. */
 export function proposePlace(kind: Kind, file: string): string | null {
   const folders: Record<string, string[]> = { agent: [".claude/agents"], mcp: [], instructions: ["", ...spec.defaults.unknownInstructions.folders], skill: [] };

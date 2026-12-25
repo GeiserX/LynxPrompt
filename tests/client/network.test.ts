@@ -3,10 +3,13 @@ import * as fs from "node:fs";
 import { createServer, request as ask } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { manifestOf, writeZip, type FileContent } from "../../packages/core/src";
 import { Api } from "../../packages/client/src/api";
 import { Connection } from "../../packages/client/src/http";
+import { login, type LoginOptions } from "../../packages/client/src/login";
+import { Problem } from "../../packages/client/src/problem";
+import { Settings } from "../../packages/client/src/settings";
 import { Machine, put, serve, tree, type Served } from "./serve";
 
 // One server per command, and a network that does not do what it should. The
@@ -355,6 +358,73 @@ describe("a login", () => {
       expect(await m.run(m.home, ["login", "--no-browser", "--json"]), JSON.stringify(wrong)).toMatchObject({ status: 2, json: { error: { code: "answer_refused" } } });
     }
   });
+
+  describe("in a window of the caller", () => {
+    const world = async (answer: object = start) => {
+      const s = await signIn(answer);
+      const { m } = machine(s.url, {});
+      put(m.home, { ...saved(s.url), [settingsOf(m)]: JSON.stringify({ format: 1, server: s.url, confirmed: [], logins: { [s.url]: { token: TOKEN } } }) });
+      const told: string[] = [];
+      const signedIn = (options: LoginOptions) => login({ settings: new Settings(m.env), userAgent: "test", ui: { ask: async () => null, tell: (text) => { told.push(text); } } }, options)
+        .then((done) => done.role, (error) => { if (error instanceof Problem) return error.code; throw error; });
+      const logins = () => [new Settings(m.env).logins().logins, tree(m.home)[oldSettings]];
+      return { s, told, signedIn, logins, before: logins() };
+    };
+    const ended = (s: Served) => s.seen.filter((r) => r.method === "DELETE").map((r) => r.authorization);
+
+    it("shows the page and the code there and nowhere else", async () => {
+      const { s, told, signedIn } = await world();
+      const shown: string[][] = [];
+      expect(await signedIn({ show: (...all) => { shown.push(all); } })).toBe("write");
+      expect(shown).toEqual([[`${s.url}/signin?cli=abc123`, "ABCD-EFGH"]]);
+      expect(told).toEqual([]);
+    });
+
+    it("stops at once when that one is closed, and changes no login", async () => {
+      // The server asks to wait for a minute between two questions
+      const { s, signedIn, logins, before } = await world({ ...start, intervalSeconds: 60 });
+      const closed = new AbortController();
+      const from = Date.now();
+      expect(await signedIn({ show: () => { setTimeout(() => closed.abort(), 50); }, signal: closed.signal })).toBe("stopped");
+      expect(Date.now() - from).toBeLessThan(5_000);
+      expect(await signedIn({ signal: AbortSignal.abort() })).toBe("stopped");
+      expect([s.seen.map((r) => r.path), logins()]).toEqual([["/api/v2/cli/logins"], before]);
+    });
+
+    it("saves nothing when the approval arrives at the moment of the stop, and ends that token", async () => {
+      const { s, signedIn, logins, before } = await world();
+      const closed = new AbortController();
+      let letGo = () => {};
+      const held = new Promise<void>((done) => { letGo = done; });
+      s.before = async (request) => {
+        if (!request.url!.endsWith("/token") || request.method !== "POST") return false;
+        closed.abort();
+        await held;
+        return false;
+      };
+      // It does not wait for the answer
+      expect(await signedIn({ show: () => {}, signal: closed.signal })).toBe("stopped");
+      expect(ended(s)).toEqual([]);
+      letGo();
+      await expect.poll(() => ended(s)).toEqual([`Bearer ${OTHER}`]);
+      expect(logins()).toEqual(before);
+    });
+
+    it("saves nothing when the stop comes together with the answer", async () => {
+      const { s, signedIn, logins, before } = await world();
+      const closed = new AbortController();
+      const ask = Connection.prototype.ask;
+      const spy = vi.spyOn(Connection.prototype, "ask").mockImplementation(async function (this: Connection, path, options) {
+        const answer = await ask.call(this, path, options);
+        if (path.endsWith("/abc123/token")) closed.abort();
+        return answer;
+      });
+      open.push(() => spy.mockRestore());
+      expect(await signedIn({ show: () => {}, signal: closed.signal })).toBe("stopped");
+      await expect.poll(() => ended(s)).toEqual([`Bearer ${OTHER}`]);
+      expect(logins()).toEqual(before);
+    });
+  });
 });
 
 describe("downloads", () => {
@@ -558,6 +628,25 @@ describe("the command line", () => {
     const got = await m.run(folder, ["check", "--json"]);
     expect(got.status).toBe(1);
     expect(got.json.places[0].problems).toEqual([expect.stringContaining("is larger than 5000000 bytes")]);
+  });
+
+  it("tells an edited file from a broken one", async () => {
+    const s = await server(library([text("SKILL.md", "---\nname: tidy\ndescription: d\n---\n"), text("bin", "x")], { kind: "skill", name: "tidy" }));
+    const { m, folder } = machine(s.url);
+    const place = ".agents/skills/tidy";
+    expect(await m.run(folder, ["pull", ID])).toMatchObject({ status: 0 });
+    expect((await m.run(folder, ["check", "--json"])).json).toMatchObject({ clean: true, places: [{ target: place, problems: [], changes: null }] });
+
+    put(folder, { [`${place}/bin`]: "y", [`${place}/new.md`]: "z" });
+    const note = `Differs from the linked version: bin (changed), new.md (new). Push it, or take the files of the server with \`lynxp pull ${ID} --to ${place} --replace\`.`;
+    expect(await m.run(folder, ["check"])).toMatchObject({ status: 1, out: `! ${place} (skill)\n    ${note}\n1 place checked, 1 problem place.\n` });
+    const edited = await m.run(folder, ["check", "--json"]);
+    expect(edited).toMatchObject({ status: 1, json: { clean: false } });
+    expect(edited.json.places).toEqual([{ target: place, kind: "skill", problems: [], changes: { files: [{ path: "bin", state: "changed" }, { path: "new.md", state: "new" }], note }, notes: [] }]);
+
+    put(folder, { [`${place}/SKILL.md`]: "Steps.\n" });
+    const broken = await m.run(folder, ["check", "--json"]);
+    expect(broken).toMatchObject({ status: 1, json: { places: [{ problems: [expect.stringContaining("SKILL.md")], changes: { files: [{ path: "SKILL.md" }, { path: "bin" }, { path: "new.md" }] } }] } });
   });
 
   it("checks what agents read below the root of a project", async () => {
