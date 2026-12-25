@@ -34,7 +34,7 @@ A tracking file tells a client which files on this machine came from which item.
 - `collectionId` is sent as `baseCollectionId` with a push. When the item was moved, the server refuses the push. The client then reads the item, shows where it is now, and asks before it records the new collection.
 - `updatedAt` only tells the client to read the item again. A rename never makes a push conflict.
 - `targets` name where the item lies, from the project folder. With `-g` they start with `~/` or `%APPDATA%/`, as in [install-paths.json](install-paths.json). A client never moves files by itself. When the place that the server names has changed, or a skill has another `name`, the client says so and the person links the item again. A target that no longer fits the `name` of the skill leaves the link then, after a question. Its files stay where they are.
-- `filled` says that a target may hold values that were filled in. Only a pull that takes the values back removes it. See [client.md](client.md#values-that-were-filled-in).
+- `filled` lists the places that may hold values which were filled in, in the form of `targets`. A place can stay in the list when it is no target any more. Only a pull that takes the values back removes it. See [client.md](client.md#values-that-were-filled-in).
 - The file holds no token, no item name and no variable value.
 
 The file comes with a repository, so a client does not trust it:
@@ -87,5 +87,5 @@ A `blueprints.yml` that cannot be read stops the move, and neither file is chang
 
 - When the bytes on disk differ only in line ends or white space at the ends, the entry keeps the digest of the file as `local`. So the file does not look changed.
 - 4.x did not record the execute bit. It comes from the manifest of the server.
-- A link with filled-in variables has `filled: true`. The values are not copied, and push refuses such an item. A file with variables that has no link yet counts as filled in too.
+- A link with filled-in variables has its target in `filled`. The values are not copied, and push refuses such an item. A file with variables that has no link yet counts as filled in too.
 - The client never changes or deletes `blueprints.yml`. An entry without a link is named by `status` and nothing else happens to it.

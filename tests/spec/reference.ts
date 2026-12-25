@@ -742,7 +742,7 @@ export const oldChecksum = (content: string) => sha256(content.replace(/\r\n?/g,
 
 export type OldEntry = { id: string; file: string; checksum: string; localChecksum?: string; variables?: Record<string, string> };
 export type ServerItem = { id: string; kind: string; version: number; collectionId: string; updatedAt: string; file: string; text: string; moreFiles?: boolean };
-export type Link = { id: string; kind: string; version: number; collectionId: string; updatedAt: string; targets: string[]; files: (FileEntry & { local?: string })[]; unconfirmed?: boolean; filled?: boolean };
+export type Link = { id: string; kind: string; version: number; collectionId: string; updatedAt: string; targets: string[]; files: (FileEntry & { local?: string })[]; unconfirmed?: boolean; filled?: string[] };
 
 export function moveEntry(entry: OldEntry, disk: string | null, server: ServerItem | null, conflictFile = false, linked?: Link, linkedDisk?: string | null) {
   const skill = server?.kind === "skill" ? (frontmatter(server.text).name as string) : undefined;
@@ -775,7 +775,7 @@ export function moveEntry(entry: OldEntry, disk: string | null, server: ServerIt
       id: server!.id, kind: server!.kind, version: server!.version, collectionId: server!.collectionId, updatedAt: server!.updatedAt, targets: [target],
       files: [{ path: server!.file, size: bytes(server!.text), sha256: sha256(server!.text), executable: false, ...(keepLocal ? { local: sha256(disk!) } : {}) }],
       unconfirmed: true,
-      ...(entry.variables ? { filled: true } : {}),
+      ...(entry.variables ? { filled: [target] } : {}),
     },
   };
 }

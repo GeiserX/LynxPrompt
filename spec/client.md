@@ -41,9 +41,15 @@ Without a terminal the client refuses, unless the command names the exact versio
 
 A client can fill values into the variables of an item while it writes the files. They stay on this machine.
 
-- The client marks every target of the item before it writes the first file with a value. The mark lies next to the approvals: server origin, item id, target path, and never a value. When it cannot keep the mark, it writes nothing. The entry in the tracking file gets `filled`, which tells other machines.
-- While a target is marked or its entry is `filled`, a push refuses everything there: changed files, new ones and renamed ones. The mark also counts when no entry names the place any more, for the folder around it and for all that lies below it.
-- One thing takes the marks back: a pull of the item that replaces the files here and fills in nothing. It writes the files of the server to all targets. It does the same at each marked place in this folder that exists, may hold the item and has no other link. Then it reads all of them back, and removes `filled` and the marks of the places that hold only the files of the server. It names every other file there. Until that is moved away, the mark stays.
+The tracking file is the only record of that, and it never holds a value:
+
+- The client writes the tracking file before the first file with a value. `filled` of the entry then names every target of the item. A new link is written with its new version, so after a stop its files show as missing and the same pull finishes the work. An existing link keeps its old base until all files are there. When this first write fails, nothing is changed.
+- A push refuses everything in, above or below a place that any entry names in `filled`: changed files, new files and new items. A place counts also when it is no target any more.
+- One thing takes the values back: a pull of the item that replaces the files here and fills in nothing. It writes the files of the server to all targets. It does the same at each other place in `filled` of the entry that exists, may hold the item and overlaps no link. Then it reads the places back. The last write of the tracking file removes from `filled` the places that hold only the files of the server. The client names every other file there. Until that is moved away, the place stays in the list.
+- When a file there cannot be read, the client stops before it changes anything.
+- The list comes with the tracking file, so nobody trusts it. It can only hold back a push. A place in it needs the same approval as a target before anything is written there.
+
+A person who removes the tracking file, or copies such a file to a place that no entry names, can send it.
 
 ## Before anything is sent
 

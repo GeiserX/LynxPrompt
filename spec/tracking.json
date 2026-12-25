@@ -88,7 +88,7 @@
               "local": "06e81f0ba19b67092d515f381a0291280347abbcf40dfd311bf4a0d0df461766"
             }
           ],
-          "filled": true
+          "filled": [".claude/agents/reviewer.md"]
         }
       ]
     },
@@ -103,7 +103,7 @@
       "targets": "Folder for a skill, whole file path for the other kinds. More than one when copies are kept.",
       "files": "The manifest entries of that version",
       "files.local": "Optional. SHA-256 of the file as it was written here, when it is not the server's file: filled-in variables, or a link taken over from 4.x with other white space at the ends",
-      "filled": "Optional, true when a target may hold values that were filled in. Such an item is not pushed until they are taken back, as client.md says.",
+      "filled": "Optional. Places like the ones in `targets` that may hold values which were filled in. A place can stay here when it is no target any more. Nothing in, above or below one of them is pushed, as client.md says.",
       "unconfirmed": "Optional, true on a link from 4.x until the person has agreed to the first write"
     },
     "states": {
@@ -785,7 +785,7 @@
               }
             ],
             "unconfirmed": true,
-            "filled": true
+            "filled": ["AGENTS.md"]
           }
         }
       },
@@ -1102,7 +1102,7 @@
             }
           ],
           "unconfirmed": true,
-          "filled": true
+          "filled": ["AGENTS.md"]
         },
         "expect": { "outcome": "choose", "link": null },
         "linkedDisk": "Use tabs."
