@@ -41,18 +41,30 @@ describe("runtime-only public config", () => {
   });
 });
 
-// The design of version 5: the image holds the server, and the tables are made before it starts.
+// The design of version 5: the image holds the server and the commands of the operator. The server never runs them.
 describe("Dockerfile", () => {
   const dockerfile = read("Dockerfile");
 
-  it("puts no migration and no Prisma command line into the image", () => {
-    const image = dockerfile.slice(dockerfile.indexOf(" AS production"));
-    expect(image).not.toMatch(/prisma|node_modules|entrypoint/);
+  const image = dockerfile.slice(dockerfile.indexOf(" AS production")).replace(/^#.*\n/gm, "");
+
+  it("puts the commands into the image, and no Prisma command line or package", () => {
+    expect(image.match(/^COPY .*$/gm)!.filter((line) => /prisma|node_modules|entrypoint|instance/.test(line))).toEqual([
+      "COPY --from=builder /app/.next/instance.cjs ./",
+      "COPY --from=builder /app/prisma/migrations ./prisma/migrations",
+    ]);
+    expect(image).not.toMatch(/npm|npx|ENTRYPOINT/);
     expect(image).toMatch(/^CMD \["node", "server\.js"\]$/m);
   });
 
-  it("does not leave a no-op TURBOPACK switch", () => {
-    expect(dockerfile).not.toMatch(/TURBOPACK=/);
+  it("gives temporary files and exports a place that the user of the server may write", () => {
+    const made = image.search(/^RUN mkdir -p \/data\/tmp \/data\/export && chown -R nextjs:nodejs \/data$/m);
+    expect(made).toBeGreaterThan(-1);
+    expect(image.search(/^USER nextjs$/m)).toBeGreaterThan(made);
+    expect(image).toMatch(/^ENV TMPDIR=\/data\/tmp$/m);
+  });
+
+  it("builds with the types checked, and with no value of one installation", () => {
+    expect(dockerfile).not.toMatch(/TURBOPACK=|TSC_COMPILE_ON_ERROR|APP_URL/);
   });
 });
 

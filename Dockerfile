@@ -56,15 +56,14 @@ RUN npx prisma generate --config=prisma/prisma.config.ts && \
 # No NEXT_PUBLIC_* build args: Next would inline them into the server code too,
 # and every self-hosted container would get the values of this build. The
 # Turnstile site key and Umami ID are read from the container's env instead.
-# APP_URL only adds its host to next/image's remote patterns (next.config.ts).
-ARG APP_URL
 ARG APP_REVISION
-ENV APP_URL=${APP_URL}
 ENV APP_REVISION=${APP_REVISION}
 ENV NEXT_TELEMETRY_DISABLED=1
-ENV TSC_COMPILE_ON_ERROR=true
 RUN --mount=type=cache,target=/app/.next/cache \
     npm run build
+
+# The commands of the operator in one file, with everything they need
+RUN npm run build:instance
 
 # -----------------------------------------------------------------------------
 # Production stage - minimal runtime image
@@ -85,17 +84,22 @@ ENV APP_REVISION=${APP_REVISION}
 RUN addgroup --system --gid 1001 nodejs
 RUN adduser --system --uid 1001 nextjs
 
-# The server and nothing else. The tables are made before it starts, by the
-# commands in src/server/README.md, so no migration or build tool is in here.
 COPY --from=builder /app/public ./public
+
+# The commands of the operator: `node instance.cjs fresh`, and the others in
+# docs/configuration.md. They are one file and the SQL of the tables, so no build
+# tool and no Prisma command line is in here. The server never runs them.
+COPY --from=builder /app/.next/instance.cjs ./
+COPY --from=builder /app/prisma/migrations ./prisma/migrations
 
 # Set correct permissions for prerender cache
 RUN mkdir .next
 RUN chown nextjs:nodejs .next
 
-# Avatars, team logos and blog images are written under /data/uploads. Create it
-# for the app user, so a fresh named volume mounted there starts writable.
-RUN mkdir -p /data/uploads/blog && chown -R nextjs:nodejs /data
+# Large exports wait in /data/tmp, and an import writes to /data/export. Both
+# belong to the user of the server, so a new volume mounted there is writable.
+RUN mkdir -p /data/tmp /data/export && chown -R nextjs:nodejs /data
+ENV TMPDIR=/data/tmp
 
 # Copy standalone build
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./

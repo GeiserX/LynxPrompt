@@ -77,7 +77,7 @@ describe("release change detection", () => {
   });
 
   it("releases the app when the image build changes", () => {
-    for (const path of ["Dockerfile", ".dockerignore", "package.json", "package-lock.json", "next.config.ts", "entrypoint.sh"]) {
+    for (const path of ["Dockerfile", ".dockerignore", "package.json", "package-lock.json", "next.config.ts"]) {
       expect(releasesAfter(touching(path))).toEqual({ app: true, cli: false });
     }
   });

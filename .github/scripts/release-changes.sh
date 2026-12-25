@@ -7,13 +7,13 @@
 # `all`, the union of the two rules below.
 # App: only what ends up in the Docker image or changes how it is built: the
 # Dockerfile and .dockerignore, the root package.json and lockfile, the Next.js,
-# TypeScript and PostCSS config, entrypoint.sh, and src/, public/, prisma/ and
+# TypeScript and PostCSS config, and src/, public/, prisma/ and
 # packages/ (the app imports the shared wizard constants). Workflows, this script,
 # cli/, docs, tests and the Helm chart do not count; a change to docker-publish.yml
 # takes effect with the next app release.
 # CLI: cli/ and packages/shared/ (the CLI imports the shared wizard constants).
 [ $# -eq 2 ] || { echo "usage: $0 app|cli|all <base>" >&2; exit 2; }
-app='^(src/|public/|prisma/|packages/|Dockerfile$|\.dockerignore$|package\.json$|package-lock\.json$|next\.config\.ts$|tsconfig\.json$|postcss\.config\.mjs$|entrypoint\.sh$)'
+app='^(src/|public/|prisma/|packages/|Dockerfile$|\.dockerignore$|package\.json$|package-lock\.json$|next\.config\.ts$|tsconfig\.json$|postcss\.config\.mjs$)'
 cli='^(cli/|packages/shared/)'
 case "$1" in
   app) pattern=$app ;;
