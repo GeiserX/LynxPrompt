@@ -9,7 +9,7 @@ import { Connection } from "./http";
 import { isProblem, Problem } from "./problem";
 import { OFFICIAL, originOf } from "./server";
 import { isToken, Settings, type Env, type Login } from "./settings";
-import { line } from "./text";
+import { count, line } from "./text";
 import type { Ui } from "./ui";
 
 export type Context = { ui: Ui; settings: Settings; userAgent: string };
@@ -18,7 +18,7 @@ export type Session = { origin: string; token: string | null; from: From; api: A
 
 const connect = (context: Context, origin: string, token: string | null): Api => {
   const connection = new Connection(origin, token, context.userAgent, context.settings.env);
-  connection.onWait = (seconds) => context.ui.tell(line`${origin} asks to wait ${seconds} seconds.`);
+  connection.onWait = (seconds) => context.ui.tell(line`${origin} asks to wait ${count(seconds, "second")}.`);
   return new Api(connection);
 };
 

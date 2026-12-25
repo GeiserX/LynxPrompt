@@ -6,6 +6,7 @@ import YAML from "yaml";
 import { LIMITS, writeZip, type FileContent } from "../../packages/core/src";
 import { check, diff, logout, Problem, pull, push, Settings, status, type Context } from "../../packages/client/src";
 import { oldChecksum } from "../../packages/client/src/old";
+import { handle } from "@/server/api/handler";
 import type { Runtime } from "@/server/runtime";
 import { base, dropDatabases } from "../server/databases";
 import { call, collection, endWorld, file, person, token, world, type As, type Person } from "../server/world";
@@ -317,6 +318,49 @@ describe.skipIf(!base)("the commands of the shared client", () => {
       expect(lost).toBe(2);
       expect((await current(id)).version).toBe(2);
       expect((await status(context(), here())).clean).toBe(true);
+    });
+
+    it("sends one upload after the other, and waits while the server has no room for one", async () => {
+      const names = ["one", "two", "three"];
+      for (const name of names) await make([file("SKILL.md", head(name))]);
+      await pull(context(), { ...here(), what: names });
+      for (const name of names) put(folder, { [`.agents/skills/${name}/SKILL.md`]: head(name, "x") });
+      // Two uploads of the same account that do not end, straight at the server
+      const ends: (() => void)[] = [];
+      const others = [0, 1].map(() => handle(new Request(`${server.url}/api/v2/items`, {
+        method: "POST", headers: { authorization: `Bearer ${mine.bearer}`, "content-type": "multipart/form-data; boundary=x" }, duplex: "half",
+        body: new ReadableStream({ start: (stream) => void ends.push(() => stream.close()) }),
+      } as RequestInit)));
+      const isUpload = (request: { method?: string }) => request.method === "POST";
+      let [now, most, all] = [0, 0, 0];
+      server.before = async (request) => { if (isUpload(request)) { all++; most = Math.max(most, ++now); } return false; };
+      server.after = (request) => { if (isUpload(request)) now--; return false; };
+      const ui = context();
+      const tell = ui.ui.tell;
+      ui.ui.tell = (text) => { tell(text); if (text.includes("asks to wait")) ends.splice(0).forEach((end) => end()); };
+      const done = await push(ui, here());
+      expect((await Promise.all(others)).map((r) => r.status)).toEqual([422, 422]);
+      expect([done.pushed.map((p) => p.version), done.refused]).toEqual([[2, 2, 2], []]);
+      expect(told.filter((t) => t.includes("asks to wait 5 seconds"))).toHaveLength(1);
+      expect([most, all]).toEqual([1, 4]);
+    }, 30_000);
+
+    it("says that nothing was saved when the server never has room, and saves later", async () => {
+      const { id } = await make([file("SKILL.md", head("tidy"))]);
+      await pull(context(), { ...here(), what: [id] });
+      put(folder, { [`${place}/SKILL.md`]: head("tidy", "x") });
+      let all = 0;
+      server.before = (request, response) => {
+        if (request.method !== "POST") return false;
+        response.writeHead(429, { "retry-after": ++all === 1 ? "1" : "90", "content-type": "application/json" }).end('{"error":"rate_limited","message":"Wait.","details":{"retryAfterSeconds":1}}');
+        return true;
+      };
+      const problem = await refusal(push(context(), here()));
+      expect([problem.code, all]).toEqual(["rate_limited", 2]);
+      expect(problem.line).toContain("for 90 seconds more, after 1 second of waiting. This request did nothing there");
+      expect((await current(id)).version).toBe(1);
+      server.before = null;
+      expect((await push(context(), here())).pushed[0].version).toBe(2);
     });
 
     it("saves nothing for an item that is gone here, and saves the others", async () => {

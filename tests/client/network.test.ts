@@ -336,6 +336,55 @@ describe("downloads", () => {
     expect(await m.run(folder, ["pull", ID, "--json"])).toMatchObject({ status: 2, json: { error: { code: "download_refused" } } });
     expect(tree(folder)).toEqual({});
   });
+  it("uses no list of files that cannot lie on every disk", async () => {
+    const good = [text("SKILL.md", "---\nname: tidy\ndescription: d\n---\n"), text("a", "x")];
+    const about = { kind: "skill", name: "tidy" };
+    let listed = good;
+    const s = await server((request) => library(listed, about, writeZip(good))(request));
+    const { m, folder } = machine(s.url);
+    expect(await m.run(folder, ["pull", ID])).toMatchObject({ status: 0 });
+    const before = tree(folder);
+    const api = new Api(new Connection(s.url, TOKEN, "test"));
+    for (const more of [["a"], ["A"], ["a/b"], ["A/b"], ["stra\u00dfe", "STRASSE"], ["../a"], ["nul"]]) {
+      listed = [...good, ...more.map((path) => text(path, "y"))];
+      s.seen.length = 0;
+      for (const args of [["pull"], ["pull", ID, "--to", ".claude/skills/tidy"], ["diff"], ["diff", ID]]) {
+        expect(await m.run(folder, [...args, "--json"]), `${args} ${more}`).toMatchObject({ status: 2, json: { ok: false, error: { code: "answer_refused" } } });
+      }
+      await expect(api.item(ID), more.join()).rejects.toMatchObject({ code: "answer_refused" });
+      await expect(api.version(ID), more.join()).rejects.toMatchObject({ code: "answer_refused" });
+      expect(s.seen.filter((r) => r.path.endsWith("/archive"))).toEqual([]);
+      expect(tree(folder)).toEqual(before);
+    }
+  });
+  it("takes no files of git, also when list and archive agree", async () => {
+    for (const path of [".git/config", "a/.GIT/hooks/x"]) {
+      const s = await server(library([text("SKILL.md", "---\nname: tidy\ndescription: d\n---\n"), text(path, "y")], { kind: "skill", name: "tidy" }));
+      const { m, folder } = machine(s.url);
+      expect(await m.run(folder, ["pull", ID, "--json"]), path).toMatchObject({ status: 2, json: { error: { code: "junk_files" } } });
+      expect(tree(folder)).toEqual({});
+    }
+  });
+  it("uses no archive that broke off", async () => {
+    const s = await server(library([text("AGENTS.md", "x".repeat(5000))]));
+    const { m, folder } = machine(s.url);
+    const zip = writeZip([text("AGENTS.md", "x".repeat(5000))]);
+    for (const announced of [true, false]) {
+      s.before = (request, response) => {
+        if (!request.url!.endsWith("/archive")) return false;
+        response.writeHead(200, { "content-type": "application/zip", "x-item-version": "1", ...(announced && { "content-length": zip.length }) });
+        response.write(zip.subarray(0, zip.length - 30), () => response.destroy());
+        return true;
+      };
+      expect(await m.run(folder, ["pull", ID, "--json"])).toMatchObject({ status: 2, json: { error: { code: "network" } } });
+      expect(tree(folder)).toEqual({});
+    }
+    // One that ends as if it were whole
+    const short = await server(library([text("AGENTS.md", "x".repeat(5000))], {}, zip.subarray(0, zip.length - 30)));
+    const other = machine(short.url);
+    expect(await other.m.run(other.folder, ["pull", ID, "--json"])).toMatchObject({ status: 2, json: { error: { code: "archive_refused" } } });
+    expect(tree(other.folder)).toEqual({});
+  });
   it("writes only to places that agents read", async () => {
     for (const repositoryPath of [".git", ".github/workflows", "..", "/etc"]) {
       const s = await server(library([text("AGENTS.md", "x")], { repositoryPath }));
@@ -380,9 +429,33 @@ describe("a network that fails", () => {
     const { m, folder } = machine(s.url);
     const got = await m.run(folder, ["pull", ID]);
     expect(got, got.err).toMatchObject({ status: 0 });
-    expect(got.err).toContain("asks to wait 1 seconds");
+    expect(got.err).toContain("asks to wait 1 second.");
     s.before = (_, response) => { response.writeHead(429, { "retry-after": "3600" }).end(); return true; };
     expect(await m.run(folder, ["pull", "--json"])).toMatchObject({ status: 2, json: { error: { code: "rate_limited", details: { retryAfterSeconds: 3600 } } } });
+  });
+
+  it("names every problem that the server found, and what to do about a request that is too large", async () => {
+    const answers: [number, object, string[]][] = [
+      [422, { error: "invalid_request", message: "Something is wrong.", details: { fields: [{ field: "meta.name", reason: "limit", limit: "nameCharacters" }, { field: "archive", reason: "missing" }, { field: "meta.x\u001b[2J", reason: "unknown" }, { field: "baseUpdatedAt", reason: "value" }] } },
+        ["meta.name is over the limit nameCharacters", "archive is missing", "meta.x\\u{1b}[2J is not known there", "baseUpdatedAt has a value that does not count"]],
+      [422, { error: "invalid_request", message: "Something is wrong.", details: { fields: [{ field: "body", reason: "value" }] } }, ["did not arrive whole or in time, so try again"]],
+      [422, { error: "invalid_request", message: "Something is wrong.", details: { fields: [{ field: "body", reason: "unknown" }] } }, ["takes no body"]],
+      [422, { error: "path_refused", message: "Not allowed.", details: { paths: [{ path: "a:b", rule: "path_reserved_character" }, { path: "nul", rule: "path_reserved_name" }] } }, ["a:b holds a character that Windows reserves", "nul holds a name that Windows reserves"]],
+      [422, { error: "junk_files", message: "Junk.", details: { paths: [".DS_Store", "a/.git/x"] } }, [".DS_Store; a/.git/x"]],
+      [413, { error: "request_too_large", message: "Too large.", details: { limit: "requestBytes", max: 6_000_000 } }, ["Leave some out, or make two items of them"]],
+      [413, { error: "request_too_large", message: "Too large.", details: { limit: "jsonRequestBytes", max: 500_000 } }, ["Make the texts of the request shorter"]],
+      // An answer that does not have the shape of the contract
+      [422, { error: "invalid_request", message: "Odd.", details: { fields: [null, 3, { field: {} }, { path: [] }] } }, ["Odd."]],
+      [422, { error: "path_refused", message: "Odd.", details: { paths: "x" } }, ["Odd."]],
+    ];
+    for (const [status, body, expected] of answers) {
+      const s = await server(async () => Response.json(body, { status }));
+      const { m, folder } = machine(s.url);
+      const got = await m.run(folder, ["pull", ID, "--json"]);
+      expect(got).toMatchObject({ status: 2, json: { error: { code: (body as { error: string }).error } } });
+      for (const part of expected) expect(got.err).toContain(part);
+      expect(s.seen.length).toBe(1);
+    }
   });
 
   it("says that nobody answers, and that a server is not of version 5", async () => {

@@ -1,10 +1,10 @@
 import * as http from "node:http";
 import * as https from "node:https";
 import { LIMITS } from "../../core/src";
-import { Problem } from "./problem";
+import { detailsText, Problem } from "./problem";
 import { isLoopback } from "./server";
 import type { Env } from "./settings";
-import { holdsAccess, line, visible, type Line } from "./text";
+import { count, holdsAccess, line, visible, type Line } from "./text";
 
 // One command talks to one server. The origin and the token are fixed when
 // `Connection` is made, and nothing in an answer can change either.
@@ -49,7 +49,10 @@ export class Connection {
   /** Idle connections would hold the process open for some seconds. */
   close(): void { this.agents.forEach((agent) => agent.destroy()); }
 
-  /** An answer below 300, or a `Problem`. Waits when the server asks for a short one. */
+  /**
+   * An answer below 300, or a `Problem`. Waits when the server asks for a short one, `LONGEST_WAIT_S` in all. A request that got
+   * that answer did nothing, so sending it again saves nothing twice.
+   */
   async ask(path: string, ask: Ask = {}): Promise<Answer> {
     let body: Buffer | undefined;
     let type: string | undefined;
@@ -62,7 +65,7 @@ export class Connection {
       if (answer.status < 300) return answer;
       if (answer.status === 429) {
         const seconds = Math.max(1, Math.ceil(Number(answer.headers["retry-after"] ?? answer.body?.details?.retryAfterSeconds)) || 1);
-        if (waited + seconds > LONGEST_WAIT_S) throw new Problem("rate_limited", line`${this.origin} takes no more requests for ${seconds} seconds. Try again after that.`, { retryAfterSeconds: seconds });
+        if (waited + seconds > LONGEST_WAIT_S) throw new Problem("rate_limited", line`${this.origin} takes no more requests for ${count(seconds, "second")}${waited ? ` more, after ${count(waited, "second")} of waiting` : ""}. This request did nothing there. Try again after that.`, { retryAfterSeconds: seconds });
         waited += seconds;
         this.onWait(seconds);
         await new Promise((r) => setTimeout(r, seconds * 1000));
@@ -83,7 +86,9 @@ export class Connection {
     if (code === "invalid_credential") return new Problem(code, line`${this.origin} does not take the login: it has expired or was revoked. Run lynxp login --server ${this.origin}.`);
     if (code === "sign_in_required") return new Problem(code, line`This needs a login at ${this.origin}. Run lynxp login --server ${this.origin}.`);
     if (code === "internal") return new Problem(code, line`${this.origin} failed. Nothing was saved. Try again later.`);
-    return new Problem(code, line`${this.origin}: ${body.message.slice(0, 1000)}`, typeof body.details === "object" && body.details ? body.details : {});
+    const details = typeof body.details === "object" && body.details ? body.details : {};
+    const more = detailsText(code, details);
+    return new Problem(code, line`${this.origin}: ${body.message.slice(0, 1000)}${more ? line` ${more}` : ""}`, details);
   }
 
   private once(path: string, ask: Ask, body: Buffer | undefined, type: string | undefined): Promise<Answer> {

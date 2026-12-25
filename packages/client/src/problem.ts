@@ -49,3 +49,28 @@ export function ruled<T>(of: string, work: () => T): T {
     throw new Problem(error.code, refusedText(error, of), error.details);
   }
 }
+
+const REASONS: Record<string, string> = { missing: "is missing", unknown: "is not known there", type: "has the wrong type", value: "has a value that does not count" };
+const isText = (v: unknown): v is string => typeof v === "string" && v.length <= 1000;
+const MOST = 100;
+
+/** What an answer of a server names beside its message: every field and every path, or null when that is nothing. The shape is not trusted. */
+export function detailsText(code: string, details: Record<string, any>): Line | null {
+  if (code === "request_too_large") {
+    return details.limit === "requestBytes"
+      ? line`The files together are too large for one upload, also when they are packed. Nothing was saved. Leave some out, or make two items of them.`
+      : line`Nothing was saved. Make the texts of the request shorter.`;
+  }
+  const all = code === "invalid_request" ? details.fields : ["path_refused", "junk_files", "edit_refused"].includes(code) ? details.paths : null;
+  const lines = (Array.isArray(all) ? all : []).flatMap((one: any): Line[] => {
+    if (isText(one)) return [visible(one)];
+    if (isText(one?.path)) return [isText(one.rule) ? line`${one.path} ${ruleText(one.rule)}` : visible(one.path)];
+    if (!isText(one?.field) || !isText(one.reason)) return [];
+    if (one.field === "body" && one.reason === "value") return [line`the request did not arrive whole or in time, so try again`];
+    if (one.field === "body" && one.reason === "unknown") return [line`this request takes no body`];
+    return [one.reason === "limit" ? line`${one.field} is over the limit${isText(one.limit) ? ` ${one.limit}` : ""}` : line`${one.field} ${REASONS[one.reason] ?? one.reason}`];
+  });
+  if (!lines.length) return null;
+  const more = lines.length > MOST ? [line`and ${count(lines.length - MOST, "more problem")}`] : [];
+  return line`${[...lines.slice(0, MOST), ...more].join("; ")}.`;
+}
