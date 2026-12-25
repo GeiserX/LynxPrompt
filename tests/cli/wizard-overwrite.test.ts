@@ -14,6 +14,19 @@ vi.mock("../../cli/src/config.js", () => ({
   getUser: () => undefined,
 }));
 
+// Mock prompts as the root resolves it (CI) and as cli/ resolves it locally
+const prompt = vi.hoisted(() => vi.fn(async () => ({})));
+vi.mock("prompts", () => ({ default: prompt }));
+vi.mock("../../cli/node_modules/prompts/index.js", () => ({ default: prompt }));
+
+vi.mock("ora", () => ({
+  default: () => {
+    const s = { start: () => s, stop: () => s, succeed: () => s, fail: () => s, text: "" };
+    return s;
+  },
+}));
+
+// Non-literal path so the root tsc does not type-check cli/ (see cli-push-sensitive.test.ts)
 const WIZARD = "../../cli/src/commands/wizard";
 let wizardCommand: (options: Record<string, unknown>) => Promise<void>;
 beforeAll(async () => {

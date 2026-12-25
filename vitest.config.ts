@@ -31,8 +31,13 @@ export default defineConfig({
     },
   },
   resolve: {
-    alias: {
-      "@": path.resolve(__dirname, "./src"),
-    },
+    alias: [
+      { find: "@", replacement: path.resolve(__dirname, "./src") },
+      // lynxp wizard imports the built shared options, which the test job does not build
+      {
+        find: /^(?:\.\.\/)+packages\/shared\/dist\/wizard\/index\.js$/,
+        replacement: path.resolve(__dirname, "./packages/shared/src/wizard/index.ts"),
+      },
+    ],
   },
 });
