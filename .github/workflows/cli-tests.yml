@@ -130,9 +130,10 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: npm
 
+      # npm 11, as in ci.yml: the npm 10 of Node 22 does not take the lockfile of the server
       - name: Install the server's dependencies
         run: |
-          npm ci
+          npx --yes npm@11 ci
           npx prisma generate --config=prisma/prisma.config.ts
         env:
           DATABASE_URL: "postgresql://mock:mock@localhost:5432/mock"
