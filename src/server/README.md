@@ -37,8 +37,9 @@ export IMPORT_EXPORT_FOLDER=/private/export-1   # must not exist yet
 npm run instance -- import
 ```
 
-- **It stops before it writes** when something is not as expected. The reasons are under `stops` in [rules.json](../../spec/migration/rules.json).
+- **It stops before it writes** when something is not as expected. The reasons are under `stops` in [rules.json](../../spec/migration/rules.json). Only `comparison_failed` comes later: the server refuses that database, so throw it and the export folder away.
 - **`sign_in_lost`** lists the accounts that could sign in before and could not any more. Look at them, then set `IMPORT_ACCEPT_LOST` to exactly that number.
+- **`above_limit`** counts by the numbers in [limits.json](../../spec/limits.json), also when the new server gets another `INSTANCE_STORAGE_BYTES`. Nothing is cut.
 - **Run it again** with a new empty database and a new export folder. With the same copy, key, time and sign-in settings the result is the same.
 - **The export folder** holds `owners/<user id>.zip`, `operator.zip` and `ids.json`, the ids behind every count. An owner export can hold secrets that the person saved in a text. Say so when you hand it on. Delete the folder 14 days after the cutover.
 - **Memory:** the job holds the whole installation in memory, and reads back an export of up to 2 GB.

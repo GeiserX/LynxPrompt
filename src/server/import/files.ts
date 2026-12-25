@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, writeSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { openZip, ZipWriter } from "../../../packages/core/src";
 import { SettingsError, type ImportSettings } from "./settings";
 import { ImportStop } from "./rules";
@@ -70,8 +70,11 @@ function writeNew(path: string, parts: Iterable<Uint8Array>): void {
   }
 }
 
+const idsText = (plan: Plan) => `${JSON.stringify(plan.ids, null, 2)}\n`;
+
 export function writeExports(folder: string, plan: Plan, uploads: Upload[]): void {
-  mkdirSync(join(folder, "owners"), { recursive: true, mode: 0o700 });
+  const owners = resolve(folder, "owners");
+  const firstNew = resolve(mkdirSync(owners, { recursive: true, mode: 0o700 }) ?? owners);
   for (const { name, entries } of archives(plan, uploads)) {
     const zip = new ZipWriter();
     writeNew(join(folder, name), (function* () {
@@ -79,10 +82,20 @@ export function writeExports(folder: string, plan: Plan, uploads: Upload[]): voi
       yield zip.end();
     })());
   }
-  writeNew(join(folder, "ids.json"), [Buffer.from(`${JSON.stringify(plan.ids, null, 2)}\n`)]);
+  writeNew(join(folder, "ids.json"), [Buffer.from(idsText(plan))]);
+  // A new name is on the disk once the folder that holds it is
+  for (let at = owners; ; at = dirname(at)) {
+    const open = openSync(at, "r");
+    try {
+      fsyncSync(open);
+    } finally {
+      closeSync(open);
+    }
+    if (at === dirname(firstNew)) break;
+  }
 }
 
-/** What in the folder differs from the plan, by the names of the zips. */
+/** What in the folder differs from the plan, by the names of the files. */
 export function compareExports(folder: string, plan: Plan, uploads: Upload[]): string[] {
   const names = new Set<string>();
   const wrong: string[] = [];
@@ -99,6 +112,8 @@ export function compareExports(folder: string, plan: Plan, uploads: Upload[]): s
       wrong.push(name);
     }
   }
-  const there = [...readdirSync(join(folder, "owners")).map((n) => `owners/${n}`), ...readdirSync(folder).filter((n) => n !== "owners" && n !== "ids.json")];
+  names.add("ids.json");
+  if (!existsSync(join(folder, "ids.json")) || readFileSync(join(folder, "ids.json"), "utf8") !== idsText(plan)) wrong.push("ids.json");
+  const there = [...readdirSync(join(folder, "owners")).map((n) => `owners/${n}`), ...readdirSync(folder).filter((n) => n !== "owners")];
   return [...wrong, ...there.filter((n) => !names.has(n))];
 }

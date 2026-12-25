@@ -39,7 +39,9 @@ export function readSettings(env: Env = process.env): ImportSettings {
   const uploads = need("IMPORT_UPLOADS", "`absent` or a list of name=folder", (v) => v === "absent" || v.split(",").every((p) => /^[a-z0-9-]+=./.test(p)));
   const roots = uploads === "absent" ? [] : uploads.split(",").map((p) => ({ root: p.slice(0, p.indexOf("=")), folder: p.slice(p.indexOf("=") + 1) }));
   if (new Set(roots.map((r) => r.root)).size !== roots.length) throw new SettingsError("IMPORT_UPLOADS names a folder twice");
-  const time = need("IMPORT_CUTOVER_AT", "a time in UTC like 2026-01-31T12:00:00Z", (v) => /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,3})?Z$/.test(v) && !Number.isNaN(Date.parse(v)));
+  // `Date` turns 31 February into 3 March
+  const isTime = (v: string) => /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,3})?Z$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().startsWith(v.slice(0, 19));
+  const time = need("IMPORT_CUTOVER_AT", "a time in UTC like 2026-01-31T12:00:00Z", isTime);
   const accepted = env.IMPORT_ACCEPT_LOST ? Number(need("IMPORT_ACCEPT_LOST", "a number", (v) => /^\d{1,9}$/.test(v))) : null;
 
   return {

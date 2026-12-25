@@ -61,6 +61,14 @@ describe.runIf(base)("the import", () => {
       ["an owner export is missing", [`owners/${usr2}.zip`], (run) => rmSync(join(run.exportFolder, "owners", `${usr2}.zip`))],
       ["an export has a file too many", ["operator.zip"], (run) => rewrite(run, "operator.zip", (files) => { files["More.jsonl"] = Buffer.alloc(0); })],
       ["there is an export too many", ["owners/more.zip"], (run) => writeFileSync(join(run.exportFolder, "owners", "more.zip"), "")],
+      ["the list of ids is missing", ["ids.json"], (run) => rmSync(join(run.exportFolder, "ids.json"))],
+      ["the list of ids names another row", ["ids.json"], (run) => {
+        const path = join(run.exportFolder, "ids.json");
+        const text = readFileSync(path, "utf8");
+        const other = text.replace(/\d"/, 'x"');
+        expect(other).not.toBe(text);
+        writeFileSync(path, other);
+      }],
       ["an uploaded file has other bytes", ["operator.zip"], (run) => rewrite(run, "operator.zip", (files) => { files["uploads/images/blog/used.webp"][0] ^= 1; })],
     ])("and fails when %s", async (_name, wrong, tamper) => {
       const from = await changed(sources, 

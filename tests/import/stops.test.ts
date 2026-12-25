@@ -204,7 +204,7 @@ describe("the settings of the import", () => {
 
   it.each([
     ["DATABASE_URL", undefined], ["IMPORT_UPLOADS", undefined], ["IMPORT_UPLOADS", "/data/uploads"], ["IMPORT_UPLOADS", "a=/x,a=/y"], ["IMPORT_CUTOVER_AT", undefined],
-    ["IMPORT_CUTOVER_AT", "2026-02-01T00:00:00"], ["IMPORT_CUTOVER_AT", "2026-02-01"], ["IMPORT_CUTOVER_AT", "2026-13-01T00:00:00Z"], ["IMPORT_OLD_SIGN_IN", undefined], ["IMPORT_OLD_SIGN_IN", "email"],
+    ["IMPORT_CUTOVER_AT", "2026-02-01T00:00:00"], ["IMPORT_CUTOVER_AT", "2026-02-01"], ["IMPORT_CUTOVER_AT", "2026-13-01T00:00:00Z"], ["IMPORT_CUTOVER_AT", "2026-02-31T00:00:00Z"], ["IMPORT_CUTOVER_AT", "2026-02-01T24:00:00Z"], ["IMPORT_OLD_SIGN_IN", undefined], ["IMPORT_OLD_SIGN_IN", "email"],
     ["IMPORT_NEW_SIGN_IN", "sso"], ["IMPORT_NEW_SIGN_IN", ""], ["IMPORT_OLD_SIGN_UP", "yes"], ["IMPORT_ACCEPT_LOST", "all"], ["IMPORT_ACCEPT_LOST", "-1"], ["IMPORT_EXPORT_FOLDER", undefined],
   ])("stops when %s is %s", (name, value) => {
     expect(() => readSettings({ ...good, [name]: value })).toThrow(name);

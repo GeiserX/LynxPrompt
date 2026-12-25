@@ -76,7 +76,7 @@ export async function compareDatabase(db: pg.Client, plan: Plan, keys: Keys, sig
       if (!equal) wrong.push(`${table} ${row.id ?? "?"}`);
       want.delete(row.id);
     }
-    wrong.push(...[...want.keys()].map((id) => `${table} ${id}`));
+    for (const id of want.keys()) wrong.push(`${table} ${id}`);
   }
   return wrong;
 }

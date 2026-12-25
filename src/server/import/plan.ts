@@ -109,7 +109,7 @@ export function makePlan(source: Source, dataKey: Buffer, settings: PlanSettings
       const createdAt = latest([t.updatedAt, ...rows.map((v) => v.createdAt)]);
       mine.push({ id: id("version", `${t.id}:${current}`), itemId: t.id, number: current, note: null, createdAt, path: file, text: t.content });
     }
-    versions.push(...mine);
+    for (const v of mine) versions.push(v);
 
     const home = hierarchyOwner.get(t.hierarchyId) === t.userId ? t.hierarchyId : id("personal", t.userId);
     items.push({

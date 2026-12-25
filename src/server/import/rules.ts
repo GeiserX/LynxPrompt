@@ -32,7 +32,7 @@ export function repairVersions(itemId: string, pointer: number, text: string, st
   if ([pointer, ...numbers].some((n) => n < 1 || n > rules.versions.highestNumber) || new Set(numbers).size !== numbers.length) {
     throw new ImportStop("version_number", "A version number is out of range or used twice.", [itemId]);
   }
-  const highest = Math.max(0, ...numbers);
+  const highest = numbers.reduce((a, b) => Math.max(a, b), 0);
   if (stored.find((v) => v.version === highest)?.content === text) return { current: highest, added: false };
   return { current: Math.max(pointer, highest + 1), added: true };
 }

@@ -40,6 +40,11 @@ describe("the import rules follow every example", () => {
     });
   });
 
+  it("versions: more of them than a call takes arguments", () => {
+    const stored = Array.from({ length: 200_000 }, (_, i) => ({ id: `v${i}`, version: i + 1, content: "a" }));
+    expect(repairVersions("t", 1, "b", stored)).toEqual({ current: 200_001, added: true });
+  });
+
   it("the date of an added version", () => {
     for (const c of rules.versions.dateExamples) expect(latest([c.itemUpdatedAt, ...c.storedAt])).toBe(c.addedAt);
   });
