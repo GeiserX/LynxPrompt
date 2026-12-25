@@ -72,9 +72,9 @@ test("a new description leaves the place in the repository alone", async ({ pers
     await page.goto(`/c/${place.id}/${made.id}`);
     await page.getByRole("button", { name: "Edit details" }).click();
     await page.getByLabel(/^Description/).fill("Says more");
-    const saved = page.waitForResponse((answer) => answer.request().method() === "PATCH");
     await page.getByRole("button", { name: "Save", exact: true }).click();
-    expect((await saved).status()).toBe(200);
+    // The page has loaded again by itself, so the next one does not run into it
+    await expect(page.locator("main p", { hasText: "Says more" })).toBeVisible();
     expect(await read(made.id)).toBe(repositoryPath);
   }
 });
