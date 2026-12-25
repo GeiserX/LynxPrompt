@@ -1,96 +1,137 @@
 // @vitest-environment node
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { parse } from "yaml";
 
-// The README quick start curls docker-compose.selfhost.yml and runs it. It once
-// pinned drumsergio/lynxprompt:2.0.0, a tag that was never published, so every
-// reader's `docker compose up` failed at pull.
-const compose = readFileSync(resolve(process.cwd(), "docker-compose.selfhost.yml"), "utf8");
-const image = compose.match(/^\s*image:\s*drumsergio\/lynxprompt:(\S+)\s*$/m);
+const read = (file: string) => readFileSync(resolve(process.cwd(), file), "utf8");
+const compose = read("docker-compose.selfhost.yml");
+const load = (file: string) => parse(read(file), { merge: true });
+const { name, services, networks, volumes } = load("docker-compose.selfhost.yml");
+const upgrade = load("docker-compose.upgrade.yml");
+const mailpit = load("docker-compose.mailpit.yml");
 
-describe("self-host compose file", () => {
-  it("parses as YAML: no unquoted ': ' inside a ${VAR:?message}", () => {
-    // `${DB_PASSWORD:?... generate with: openssl ...}` unquoted is a YAML
-    // mapping error, and docker compose refused to load the file at all.
-    const offenders = compose
-      .split("\n")
-      .filter((line) => /^\s*[\w-]+:\s*\$\{[^}]*:\s[^}]*\}\s*$/.test(line));
-    expect(offenders).toEqual([]);
-  });
-
-  it("mounts Postgres 18+ data where the image expects it", () => {
-    // postgres:18 refuses to start with a volume at /var/lib/postgresql/data.
-    const pg = compose.match(/^\s*image:\s*postgres:(\d+)/m);
-    expect(pg, "no postgres image").not.toBeNull();
-    if (Number(pg![1]) >= 18) {
-      expect(compose).not.toMatch(/:\/var\/lib\/postgresql\/data\s*$/m);
-      expect(compose).toMatch(/:\/var\/lib\/postgresql\s*$/m);
+// tests/selfhost runs these files. Here is what a run would not show.
+describe("the self-host compose files", () => {
+  it("lock every container down", () => {
+    const all = [...Object.entries(services), ...Object.entries(upgrade.services).filter(([service]) => service !== "instance")] as [string, any][];
+    expect(all.map(([service]) => service)).toEqual(["postgres", "lynxprompt", "instance", "old-postgres", "old-copy"]);
+    for (const [service, made] of all) {
+      expect(made, service).toMatchObject({ read_only: true, cap_drop: ["ALL"], security_opt: ["no-new-privileges:true"] });
+      expect(made.privileged ?? made.network_mode, service).toBeUndefined();
+      // The dumps belong to the operator alone, so this one may read them. It may not write
+      expect([made.cap_add, made.user === "root"], service).toEqual(service === "old-copy" ? [["DAC_READ_SEARCH"], true] : [undefined, false]);
+      for (const place of made.tmpfs ?? []) if (place.startsWith("/tmp")) expect(place, service).toBe("/tmp:size=64m,noexec,nosuid,nodev");
     }
   });
 
-  it("hands the app every setting from .env", () => {
-    // The app service listed a fixed set of variables, so ENABLE_SSO
-    // or TRUSTED_PROXY written to .env as the docs say never reached the app.
-    const app = compose.slice(compose.indexOf("\n  lynxprompt:"), compose.indexOf("\nvolumes:"));
-    expect(app).toMatch(/^ {4}env_file:\s*\n\s+- path: \.env\s*\n\s+required: false\s*$/m);
+  it("publish no database, and give it a network of its own", () => {
+    expect(networks.db).toEqual({ internal: true });
+    expect(upgrade.networks.old).toEqual({ internal: true });
+    expect([services.postgres.networks, services.instance.networks, upgrade.services["old-postgres"].networks]).toEqual([["db"], ["db"], ["old"]]);
+    for (const made of [services.postgres, services.instance, upgrade.services["old-postgres"]]) expect(made.ports).toBeUndefined();
+    expect(services.lynxprompt.ports).toEqual(["${LISTEN:-127.0.0.1:3000}:3000"]);
   });
 
-  it("keeps the server on container port 3000 whatever PORT .env holds", () => {
-    // The docs put PORT=8080 in .env to move the host port. Through env_file
-    // that value also reached the server, which then listened on 8080 while
-    // the mapping still pointed at 3000. The environment block beats env_file.
-    const app = compose.slice(compose.indexOf("\n  lynxprompt:"), compose.indexOf("\nvolumes:"));
-    expect(app).toMatch(/^\s*-\s*"\$\{PORT:-3000\}:3000"\s*$/m);
-    const env = app.slice(app.indexOf("\n    environment:"));
-    expect(env).toMatch(/^ {6}PORT:\s*"?3000"?\s*$/m);
-    expect(env).toMatch(/^ {6}HOSTNAME:\s*"?0\.0\.0\.0"?\s*$/m);
+  it("have no default for a secret or for a choice of the operator", () => {
+    const { environment } = services.lynxprompt;
+    for (const [variable, setting] of [["PGPASSWORD", "DB_PASSWORD"], ["DATA_ENCRYPTION_KEY"], ["NEXTAUTH_SECRET"], ["NEXTAUTH_URL"], ["TRUSTED_PROXY"]]) {
+      expect(environment[variable], variable).toMatch(new RegExp(`^\\$\\{${setting ?? variable}:\\?set it in \\.env`));
+    }
+    for (const value of [services.postgres.environment.POSTGRES_PASSWORD, services.instance.environment.PGPASSWORD]) expect(value).toMatch(/^\$\{DB_OWNER_PASSWORD:\?set it in \.env/);
+    // `:-` and `-` are the two ways to write a default
+    expect(compose.match(/\$\{\w*(KEY|SECRET|PASSWORD)\w*:?-/g)).toBeNull();
   });
 
-  it("lets Docker pick the native image on arm64 hosts", () => {
-    // The image ships linux/amd64 and linux/arm64 since 3.0.0; a platform pin
-    // made arm64 hosts without qemu fail with exec format error.
-    expect(compose).not.toMatch(/^\s*platform:/m);
-    for (const doc of ["README.md", "docs/index.md", "docs/getting-started.md", "docs/troubleshooting.md"]) {
-      const text = readFileSync(resolve(process.cwd(), doc), "utf8");
-      expect(text, doc).not.toMatch(/amd64 only|built for linux\/amd64[;,.]|under emulation|does not ship an ARM image/);
+  it("give the login of the owner to the commands, and not to the server", () => {
+    // .env has both, and what stands here wins over it
+    expect(services.lynxprompt.environment).toMatchObject({ DATABASE_URL: "postgresql://lynxprompt_server@postgres:5432/lynxprompt", DATABASE_OWNER_URL: "", DB_OWNER_PASSWORD: "" });
+    expect(services.instance.environment).toMatchObject({ DATABASE_URL: services.lynxprompt.environment.DATABASE_URL, DATABASE_OWNER_URL: "postgresql://lynxprompt@postgres:5432/lynxprompt", DB_OWNER_PASSWORD: "" });
+    expect(services.instance.environment.DB_PASSWORD).toBe(services.lynxprompt.environment.PGPASSWORD);
+    expect(services.postgres.environment.POSTGRES_USER).toBe("lynxprompt");
+  });
+
+  // What Docker makes of the files and of an .env with both logins, not what the files say
+  it.each([[[]], [["docker-compose.mailpit.yml"]], [["docker-compose.upgrade.yml"]]])("give the password of the owner to no container but the database and the commands, with %j", (more) => {
+    const folder = mkdtempSync(join(tmpdir(), "compose-"));
+    try {
+      const files = ["docker-compose.selfhost.yml", ...more];
+      for (const file of files) copyFileSync(resolve(process.cwd(), file), join(folder, file));
+      const [owner, server] = [randomBytes(12).toString("hex"), randomBytes(12).toString("hex")];
+      const address = new URL("postgresql://db.example.com/lynxprompt");
+      [address.username, address.password] = ["owner", owner];
+      const env = { DB_OWNER_PASSWORD: owner, DB_PASSWORD: server, DATABASE_OWNER_URL: address.href, DATA_ENCRYPTION_KEY: "k", NEXTAUTH_SECRET: "s", NEXTAUTH_URL: "http://localhost:3000", TRUSTED_PROXY: "0" };
+      writeFileSync(join(folder, ".env"), Object.entries(env).map(([name, value]) => `${name}=${value}\n`).join(""));
+      const ran = spawnSync("docker", ["compose", ...files.flatMap((file) => ["-f", file]), "--profile", "instance", "config", "--format", "json"], { cwd: folder, encoding: "utf8", env: { PATH: process.env.PATH, HOME: process.env.HOME } as unknown as NodeJS.ProcessEnv });
+      expect(ran.status, ran.stderr).toBe(0);
+      const made = Object.entries(JSON.parse(ran.stdout).services);
+      const holding = (secret: string) => made.filter(([, service]) => JSON.stringify(service).includes(secret)).map(([service]) => service).sort();
+      expect(made.map(([service]) => service)).toContain("lynxprompt");
+      expect(holding(owner)).toEqual(["instance", "postgres"]);
+      expect(holding(server)).toEqual(["instance", "lynxprompt"]);
+    } finally {
+      rmSync(folder, { recursive: true });
     }
   });
 
-  it("keeps SUPERADMIN_EMAIL from .env when ADMIN_EMAIL is not set", () => {
-    // The environment block beats env_file, and `${ADMIN_EMAIL:-}` blanked a
-    // SUPERADMIN_EMAIL set in .env as docs/configuration.md says.
-    expect(compose).toMatch(/^ {6}SUPERADMIN_EMAIL: \$\{ADMIN_EMAIL:-\$\{SUPERADMIN_EMAIL:-\}\}\s*$/m);
+  it("hand every setting of .env to the server and to the commands, and keep the port inside", () => {
+    for (const made of [services.lynxprompt, services.instance]) {
+      expect(made.env_file).toBe(".env");
+      expect(made.environment).toMatchObject({ PORT: "3000", HOSTNAME: "0.0.0.0", TMPDIR: "/data/tmp", NODE_OPTIONS: "--use-openssl-ca", NODE_TLS_REJECT_UNAUTHORIZED: "1" });
+    }
   });
 
-  it("keeps uploads in a named volume at /data/uploads", () => {
-    // Avatars, team logos and blog images are files under /data/uploads with
-    // only their URL in the database. Without a volume, recreating the
-    // container for a new tag deleted them all.
-    const app = compose.slice(compose.indexOf("\n  lynxprompt:"), compose.indexOf("\nvolumes:"));
-    expect(app).toMatch(/^\s*-\s*uploads:\/data\/uploads\s*$/m);
-    expect(compose.slice(compose.indexOf("\nvolumes:"))).toMatch(/^\s{2}uploads:\s*$/m);
+  it("run the commands with the image of the server, and only on request", () => {
+    expect(services.instance.image).toBe(services.lynxprompt.image);
+    expect(services.instance).toMatchObject({ profiles: ["instance"], entrypoint: ["node", "instance.cjs"] });
+    expect(services.instance.restart).toBeUndefined();
   });
 
-  it("publishes Mailpit on loopback only", () => {
-    // The Mailpit inbox holds working sign-in links for every account.
-    const mailpit = readFileSync(resolve(process.cwd(), "docker-compose.mailpit.yml"), "utf8");
-    const ports = [...mailpit.matchAll(/^\s*-\s*"([^"]*:8025)"\s*$/gm)].map((m) => m[1]);
-    expect(ports.length).toBeGreaterThan(0);
-    for (const port of ports) expect(port).toMatch(/^127\.0\.0\.1:/);
+  it("keep large temporary files on a disk", () => {
+    expect(services.lynxprompt.volumes).toContain("tmp:/data/tmp");
+    expect(Object.keys(volumes)).toContain("tmp");
+    expect(services.lynxprompt.tmpfs).toBeUndefined();
   });
 
-  it("pins the app image to a semver tag", () => {
-    expect(image, "no drumsergio/lynxprompt image with a tag").not.toBeNull();
-    expect(image![1]).toMatch(/^\d+\.\d+\.\d+$/);
+  it("never share a volume with 4.x", () => {
+    // Without a name, the folder gives one, and version 5 in the folder of 4.x would open its data
+    expect(name).toBe("lynxprompt5");
+    expect(upgrade.name).toBeUndefined();
+    // A project name from outside wins over that one, so the volumes do not go by it. 4.x never had these names
+    expect({ ...volumes, ...upgrade.volumes }).toEqual({ pgdata: { name: "lynxprompt5-pgdata" }, tmp: { name: "lynxprompt5-tmp" }, old: { name: "lynxprompt5-old" }, export: { name: "lynxprompt5-export" } });
+    // postgres:18 refuses a volume at /var/lib/postgresql/data
+    expect(services.postgres.volumes).toEqual(["pgdata:/var/lib/postgresql"]);
+    expect(upgrade.services["old-copy"].volumes).toEqual(["./copy:/copy:ro"]);
   });
 
-  it("pins a tag that exists on Docker Hub", async () => {
-    const tag = image![1];
-    const res = await fetch(
-      `https://hub.docker.com/v2/repositories/drumsergio/lynxprompt/tags/${tag}`,
-      { signal: AbortSignal.timeout(15_000) },
-    );
-    expect(res.status, `drumsergio/lynxprompt:${tag} is not on Docker Hub`).toBe(200);
+  it("hand the import only the uploads, and stop when they are missing", () => {
+    expect(upgrade.services.instance.volumes).toEqual([{ type: "bind", source: "./copy/uploads", target: "/copy/uploads", read_only: true, bind: { create_host_path: false } }, "export:/data/export"]);
+  });
+
+  it("lock the try-out mailbox down, and publish it on this machine only", () => {
+    expect(mailpit.services.mailpit).toMatchObject({ read_only: true, cap_drop: ["ALL"], security_opt: ["no-new-privileges:true"] });
+    // It holds working sign-in links
+    expect(mailpit.services.mailpit.ports).toEqual(["127.0.0.1:${MAILPIT_PORT:-8025}:8025"]);
+  });
+
+  it("pin every image to a version", () => {
+    for (const { services: made } of [{ services }, upgrade, mailpit]) {
+      for (const [service, { image }] of Object.entries(made) as [string, any][]) if (image) expect(image, service).toMatch(/:v?\d+\.\d+(\.\d+)?(-alpine\d+\.\d+)?$/);
+    }
+    // The dumps go through the same PostgreSQL that the server gets, and that CI tests
+    for (const service of ["old-postgres", "old-copy"]) expect(upgrade.services[service].image).toBe(services.postgres.image);
+    expect(read("charts/lynxprompt/values.yaml")).toContain(`image: ${services.postgres.image}\n`);
+    expect(read(".github/workflows/ci.yml")).toContain(`image: ${services.postgres.image}\n`);
+  });
+
+  it("pin an image of ours that exists", async () => {
+    const tag = services.lynxprompt.image.replace("drumsergio/lynxprompt:", "");
+    expect(tag).toMatch(/^\d+\.\d+\.\d+$/);
+    const { status } = await fetch(`https://hub.docker.com/v2/repositories/drumsergio/lynxprompt/tags/${tag}`, { signal: AbortSignal.timeout(15_000) });
+    // These files need 5.0.0, so they name it before it is released
+    expect(tag === "5.0.0" ? [200, 404] : [200], `drumsergio/lynxprompt:${tag} on Docker Hub`).toContain(status);
   }, 20_000);
 });

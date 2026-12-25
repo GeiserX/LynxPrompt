@@ -6,10 +6,8 @@ First off, thank you for considering contributing to LynxPrompt! 🎉
 
 1. Fork the repository
 2. Clone your fork: `git clone https://github.com/YOUR_USERNAME/LynxPrompt.git`
-3. Start PostgreSQL with four databases and fill in `.env`, as in [docs/development.md](docs/development.md)
-4. Install dependencies: `npm install`
-5. Set up the databases: `npm run db:generate && npm run db:push && npm run db:seed`
-6. Start developing: `npm run dev`
+3. Install the dependencies: `npm install`
+4. Start PostgreSQL and the server, as in [docs/development.md](docs/development.md)
 
 ## 📋 Development Workflow
 
@@ -79,7 +77,7 @@ packages/core/        # Rules that the server and the clients share
 packages/client/      # The client that the CLI, the editor extension and the Action use
 packages/shared/      # Platform table and rules generator of the web wizard
 spec/                 # The contract of version 5: API, files, places, tracking
-prisma/               # The four schemas: app, users, blog, support
+prisma/               # The database, and the four schemas of 4.x for the tests of the import
 tests/                # Vitest tests for the app
 ```
 
@@ -100,7 +98,6 @@ tests/                # Vitest tests for the app
 1. Add template type to `TemplateType` enum in schema
 2. Create template content with variables
 3. Add generator logic
-4. Update seed data
 
 ## 🐛 Reporting Bugs
 

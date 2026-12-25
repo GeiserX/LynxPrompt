@@ -40,8 +40,9 @@ A manual run always releases. A real release runs only from `main`; on any other
 ### 2. What the release triggers
 
 1. `release.yml` tags `vX.Y.Z`, creates the release and dispatches `release-published`.
-2. `docker-publish.yml` builds `drumsergio/lynxprompt:X.Y.Z` from the tag for amd64 and arm64, signs it with cosign and pushes it to Docker Hub. It then starts the production check and `selfhost-pins.yml`, which opens the PR that moves the self-host compose file and the Helm chart to the new image.
-3. `publish-cli.yml` publishes npm, the standalone binaries (attached to the same release), Homebrew, Chocolatey, the Snap Store (`snap.yml`) and the AUR (`aur.yml`). The Snap and AUR jobs build, install and run the package first, and fail the run when their secret is missing or rejected.
+2. `docker-publish.yml` builds the image from the tag for amd64 and arm64, pushes it to Docker Hub without a tag, checks it and signs it with cosign. Only then the image gets its tag, `drumsergio/lynxprompt:X.Y.Z`. It then starts the production check and `selfhost-pins.yml`, which opens the PR that moves the self-host compose file and the Helm chart to the new image.
+3. `release-chart.yml` publishes the Helm chart when a change to it is on `main`, but only after its own lint and tests, and once the image that it names is on Docker Hub. It looks again after every image.
+4. `publish-cli.yml` publishes npm, the standalone binaries (attached to the same release), Homebrew, Chocolatey, the Snap Store (`snap.yml`) and the AUR (`aur.yml`). The Snap and AUR jobs build, install and run the package first, and fail the run when their secret is missing or rejected.
 
 ### 3. Check it
 
@@ -76,20 +77,11 @@ If a release has issues:
 
 ### Quick Rollback (Docker)
 
-A release whose migrations drop columns cannot be rolled back by changing the image tag: the older image still reads the dropped columns and fails. 3.0.0 drops the plan columns (users and support databases) and 3.2.0 drops the device-tracking columns of `Session` (users database), so every signed-in request on a 3.1.0 image fails after 3.2.0 migrated. To roll back across such a release, restore the database backup taken before the upgrade, then pin the older image. Take that backup before every upgrade; the release notes' "Upgrade notes" say when a release has a destructive migration.
+Set the pin back to the tag and digest of the release before, commit and push. The webhook redeploys the stack.
 
-Images after 3.2.1 refuse to start on a database a newer release migrated: before migrating, `entrypoint.sh` looks for a finished migration in `_prisma_migrations` that the image's `prisma/migrations-<name>` does not ship, and exits with `ERROR: <Name> DB was migrated by a newer LynxPrompt release than this image.` Without it the older image starts, `migrate deploy` reports nothing to apply and `/api/health` stays 200 while every sign-in fails. Images up to 3.2.1 have no such check and cannot be given one, because it runs in the older image's own entrypoint. Their health check is a `SELECT 1` on each database, so nothing a newer release writes makes them fail it. Rolling back to 3.2.1 or older therefore still starts green: check the release notes and restore the backup.
-
-For a release without one:
-
-```bash
-# Revert to previous version in docker-compose.yml
-# Change: image: registry/lynxprompt:X.Y.Z
-# To:     image: registry/lynxprompt:PREVIOUS_VERSION
-
-# Use the previous version's tag and digest, commit and push to the GitOps repo.
-# The webhook redeploys the stack; no API call is needed.
-```
+- **Inside version 5.** The server never changes tables. The command `migrate` does, and it only goes forward. A server that finds tables of a newer release does not know them. So when the release that you leave had a migration, restore the database backup taken before the upgrade, then pin the older image. Take that backup before every `migrate`. The release notes' "Upgrade notes" say when a release has one.
+- **From 5 to 4.x.** Version 5 has a database of its own, and the four databases of 4.x are as they were. Stop version 5 and start 4.x again. What people saved in version 5 stays there.
+- **Inside 4.x.** The images of 4.x migrate at their start. A release whose migrations drop columns cannot be rolled back by the image tag: 3.0.0 drops the plan columns and 3.2.0 drops the device-tracking columns of `Session`. Restore the database backup taken before the upgrade first.
 
 ### Git Rollback
 
@@ -132,4 +124,4 @@ Release notes should include:
 
 ---
 
-*Last updated: October 2026*
+*Last updated: December 2026*

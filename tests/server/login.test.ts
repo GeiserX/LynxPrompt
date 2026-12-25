@@ -407,7 +407,7 @@ describe.runIf(base)("the login of the server", () => {
       wrong.password = "wrong";
       for (const [settings, said] of [
         [{ DATABASE_URL: both.DATABASE_URL }, /^DATABASE_OWNER_URL has to be/], [{ DATABASE_OWNER_URL: both.DATABASE_OWNER_URL }, /^DATABASE_URL has to be/],
-        [{ ...both, DATABASE_OWNER_URL: wrong.toString() }, /^The database does not take the login in DATABASE_OWNER_URL$/m],
+        [{ ...both, DATABASE_OWNER_URL: wrong.toString() }, /^The database does not take the login in DATABASE_OWNER_URL\..*DB_OWNER_PASSWORD.*troubleshooting\.md$/m],
       ] as const) expect(command(settings as Record<string, string>)).toMatchObject({ status: 1, stderr: expect.stringMatching(said) });
     });
   });

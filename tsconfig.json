@@ -34,14 +34,11 @@
     "**/*.ts",
     "**/*.tsx",
     ".next/types/**/*.ts",
-    "prisma/seed.ts",
     ".next/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules",
-    "prisma/seed-*.ts",
     "prisma/prisma.config-*.ts",
-    "prisma/migrations/**/*.ts",
     "cli",
     "vscode"
   ]

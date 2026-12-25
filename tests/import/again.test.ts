@@ -102,7 +102,7 @@ describe.runIf(base)("the import", () => {
     it("says so when the database does not take the login of the owner", async () => {
       const env = envOf(settings(sources, await target()));
       const DATABASE_OWNER_URL = enterWith(env.DATABASE_OWNER_URL, made());
-      for (const name of ["fresh", "import"]) expect(command(name, { ...env, DATABASE_OWNER_URL }).stderr, name).toBe("The database does not take the login in DATABASE_OWNER_URL\n");
+      for (const name of ["fresh", "import"]) expect(command(name, { ...env, DATABASE_OWNER_URL }).stderr, name).toMatch(/^The database does not take the login in DATABASE_OWNER_URL\..*troubleshooting\.md\n$/);
     }, 60_000);
 
     it("imports, changes the key, and prints counts only", async () => {

@@ -24,7 +24,7 @@ The release workflow owns every tag and package. Version bumps exist only in the
 
 ## Version 5
 
-The branch `v5` is a rebuild. `spec/` is the contract: when code and contract differ, the code is wrong. `src/server/` is the new server, with one database (`prisma/schema.prisma`) and its settings and commands in `src/server/README.md`.
+The branch `v5` is a rebuild. `spec/` is the contract: when code and contract differ, the code is wrong. `src/server/` is the new server, with one database (`prisma/schema.prisma`). `docs/configuration.md` lists every setting and command, and `src/server/README.md` says how the server and the commands work.
 
 - Who may do what is decided in `src/server/access.ts`, from `spec/access.json`. A route parses, calls the service and answers. A new operation is one entry in `src/server/api/operations.ts`.
 - `src/proxy.ts` lists the addresses that are served, and everything else answers 404. A new page comes into that list. It also sends the strict Content-Security-Policy: no inline script, no `style` attribute, nothing from other hosts.
@@ -33,34 +33,21 @@ The branch `v5` is a rebuild. `spec/` is the contract: when code and contract di
 - `src/app/globals.css` is the one stylesheet, dark by default.
 - `src/server/log.ts` is the only way to write to the log, never with a message of a foreign error.
 - `tests/server/` runs against a real PostgreSQL (`MIGRATE_TEST_DATABASE_URL`), and `tests/image/` in CI against the built image.
+- `tests/selfhost/` runs the commands of `docs/getting-started.md`, `docs/backup.md`, `docs/kubernetes.md` and `UPGRADING.md` in CI, exactly as they are written. Change a page and its test together.
+- One image holds the server and the operator's commands (`node instance.cjs <command>`, bundled from `src/server/command.ts`). The server never changes a table. Only `fresh`, `import` and `migrate` do, with the login in `DATABASE_OWNER_URL`. The login of the server, in `DATABASE_URL`, reads and writes rows only (`src/server/login.ts`).
 - `tests/web/*.e2e.ts` are the journeys through the website: `npx playwright test`, with `MIGRATE_TEST_DATABASE_URL`. They start the development server, or the image that `IMAGE` names.
 
-The rest of this file describes 4.x, whose web app is gone from the tree. What is left of it: the databases and their migrations, the CLI, the compose files, the Helm chart and most of `docs/`.
+The web app of 4.x is not served any more. What is left of 4.x in the tree: its four schemas with their migrations, for the tests of the import, and files in `src/` that nothing serves.
 
 ## Databases and migrations
 
-Four PostgreSQL databases, each with its own schema and Prisma client:
+Version 5 has one PostgreSQL database: `prisma/schema.prisma` and `prisma/migrations/`. The command `migrate` applies the migrations and writes the same history as `prisma migrate deploy`.
 
-| Database | Schema | Client import |
-|---|---|---|
-| app | `prisma/schema-app.prisma` | `prismaApp` from `@/lib/db-app` |
-| users | `prisma/schema-users.prisma` | `prismaUsers` from `@/lib/db-users` |
-| blog | `prisma/schema-blog.prisma` | `prismaBlog` from `@/lib/db-blog` |
-| support | `prisma/schema-support.prisma` | `prismaSupport` from `@/lib/db-support` |
+- A schema change is a new timestamped folder, written with `prisma migrate diff` (recipe in [`docs/development.md`](docs/development.md)), together with `spec/database.json` and `MIGRATIONS` in `src/server/schema.ts`.
+- Never edit a migration that was released. A database that has run it never runs it again.
+- A migration that drops columns makes rollback by image tag impossible. Say so in the release's "Upgrade notes".
 
-Blog and support are optional. The image migrates them only while `ENABLE_BLOG` / `ENABLE_SUPPORT_FORUM` is on.
-
-On start, `entrypoint.sh` runs `prisma migrate deploy` per database against `prisma/migrations-{app,users,blog,support}/`, each starting at `0_init`. A database an old release built with `db push` is first baselined from `prisma/baseline/`, then migrated; an image refuses to start on a database a newer release migrated.
-
-Rules for a schema change:
-
-- Add a new timestamped migration folder under the database's `prisma/migrations-*` directory, written with `prisma migrate diff` from the schema on `origin/main` to yours (recipe in [`docs/development.md`](docs/development.md)). A data fix is a data-only migration.
-- Never edit an existing migration. Databases that recorded it never rerun it.
-- `prisma/baseline/` must stay the schema `0_init` creates. Never update it to the current schema.
-- A migration that drops columns makes rollback by image tag impossible; say so in the release's "Upgrade notes".
-- `npm run db:push` is for a local dev database only.
-
-Upgrades are proven by `tests/workflows/entrypoint-upgrade-db.test.ts`, which CI runs against a real Postgres (it is skipped without `MIGRATE_TEST_DATABASE_URL`). For a risky migration, also replay it on a copy of a real database on a scratch box before releasing.
+The four schemas of 4.x (`prisma/schema-app.prisma`, `prisma/schema-users.prisma`, `prisma/schema-blog.prisma`, `prisma/schema-support.prisma`) and their `prisma/migrations-*` are frozen. The tests of the import build 4.x databases with them, and the image does not hold them.
 
 ## Testing
 
@@ -74,7 +61,7 @@ npx vitest run tests/client             # the built CLI against the server; buil
 bash cli/test/package.sh /tmp/packed    # packs the npm package, installs it and uses it
 ```
 
-`tests/workflows/` tests the workflows, the Dockerfile, `entrypoint.sh` and this file itself, so a change to any of them needs those tests green too.
+`tests/workflows/` tests the workflows, the Dockerfile, the compose files, the Helm chart, the settings in the docs and this file itself, so a change to any of them needs those tests green too.
 
 ## Code rules
 

@@ -8,7 +8,8 @@
 # Infrastructure and CI
 /.github/ @GeiserX
 /Dockerfile @GeiserX
-/docker-compose.yml @GeiserX
+/docker-compose.*.yml @GeiserX
+/charts/ @GeiserX
 
 # Documentation
 /docs/ @GeiserX

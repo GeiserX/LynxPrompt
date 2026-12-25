@@ -1,72 +1,183 @@
 // @vitest-environment node
-import { readdirSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// The self-hosting docs told admins to set variables nothing reads, and left
-// out variables the app needs. `src/server/README.md` describes version 5.
-// docs/configuration.md, the compose files and the chart still install 4.x.
+// An operator sets what env.example and docs/configuration.md name. A name that
+// nothing reads is a setting that silently does nothing, and a setting that no
+// page names cannot be found. So the three are compared here.
 const root = process.cwd();
 const read = (p: string) => readFileSync(resolve(root, p), "utf8");
+const sources = (dir: string) => readdirSync(resolve(root, dir), { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f)).map((f) => `${dir}/${f}`);
 
-/** Every variable that the server of version 5 reads, by name. */
-function variablesRead(): string[] {
-  const vars = new Set(["DATA_ENCRYPTION_KEY", "DATA_ENCRYPTION_KEY_PREVIOUS"]); // the names stand in spec/sealing.json
-  for (const file of readdirSync(resolve(root, "src"), { recursive: true, encoding: "utf8" })) {
-    // The import has a list of its own, in the shell example
-    if (!/\.tsx?$/.test(file) || /^(generated|server\/import)\//.test(file)) continue;
-    const text = read(join("src", file));
-    for (const m of text.matchAll(/(?:\benv\.|need\("|runtimeEnv\(")([A-Z][A-Z0-9_]+)/g)) vars.add(m[1]);
+/** The image, Next.js or the platform sets these. */
+const NOT_FOR_OPERATORS = ["NODE_ENV", "NEXT_RUNTIME", "NEXT_PHASE", "APP_REVISION"];
+/** Names of 4.x. The start looks for two of them to point at the upgrade guide, and files of 4.x that nothing serves read the others. */
+const OLD_NAMES = /^(APP_LOGO_URL|AUTH_SECRET|DATABASE_URL_(APP|BLOG|SUPPORT|USERS)|DB_USERS_HOST|FEDERATION_REGISTRY_URL|MOCK|SSO_\w+|STATUS_PAGE_URL|UPLOAD_DIR)$/;
+
+/** Every variable that the server and its commands read, by name. */
+function readByTheCode(): string[] {
+  const vars = new Set(["DATA_ENCRYPTION_KEY", "DATA_ENCRYPTION_KEY_PREVIOUS"]); // the names of the keys stand in spec/sealing.json
+  for (const file of sources("src").filter((f) => !f.startsWith("src/generated/"))) {
+    const text = read(file);
+    for (const m of text.matchAll(/(?:\benv\.|\b(?:need|signIn|oneOf|runtimeEnv)\(")([A-Z][A-Z0-9_]+)/g)) vars.add(m[1]);
+    for (const m of text.matchAll(/\bclient\("([A-Z]+)"\)/g)) for (const name of [`ENABLE_${m[1]}_OAUTH`, `${m[1]}_CLIENT_ID`, `${m[1]}_CLIENT_SECRET`]) vars.add(name);
+    for (const m of text.matchAll(/\blegalText\(env, "([A-Z]+)"\)/g)) for (const part of ["FILE", "VERSION"]) vars.add(`${m[1]}_${part}`);
     if (/\btmpdir\(\)/.test(text)) vars.add("TMPDIR"); // Node reads it
   }
   vars.delete("NEXT_PUBLIC_"); // a prefix in a comment
-  for (const m of read("src/server/settings.ts").matchAll(/legalText\(env, "([A-Z]+)"\)/g)) for (const part of ["FILE", "VERSION"]) vars.add(`${m[1]}_${part}`);
-  for (const m of read("src/server/settings.ts").matchAll(/client\("([A-Z]+)"\)/g)) for (const name of [`ENABLE_${m[1]}_OAUTH`, `${m[1]}_CLIENT_ID`, `${m[1]}_CLIENT_SECRET`]) vars.add(name);
-  // The image, Next.js or the platform sets these
-  for (const name of ["NODE_ENV", "NEXT_RUNTIME", "NEXT_PHASE", "APP_REVISION"]) vars.delete(name);
-  // Settings of 4.x: the start only points to the upgrade guide then
-  for (const name of ["DATABASE_URL_USERS", "DB_USERS_HOST"]) vars.delete(name);
-  return [...vars].sort();
+  return [...vars].filter((name) => !NOT_FOR_OPERATORS.includes(name) && !OLD_NAMES.test(name)).sort();
 }
 
-describe("the settings of version 5", () => {
-  const readme = read("src/server/README.md");
-  const table = readme.slice(readme.indexOf("## Settings"), readme.indexOf("## Commands"));
-  const documented = [...table.matchAll(/^\| (.*?) \|/gm)].flatMap((row) => [...row[1].matchAll(/`([A-Z][A-Z0-9_]+)`/g)].map((m) => m[1]));
+/** What only the compose files read, from .env. */
+function readByCompose(): string[] {
+  const vars = new Set<string>();
+  for (const file of ["docker-compose.selfhost.yml", "docker-compose.upgrade.yml", "docker-compose.mailpit.yml"]) {
+    for (const m of read(file).matchAll(/(?<!\$)\$\{([A-Z][A-Z0-9_]+)/g)) vars.add(m[1]);
+  }
+  return [...vars].filter((name) => !readByTheCode().includes(name)).sort();
+}
 
-  it("are all in the table", () => {
-    expect(variablesRead().length, "the extractor found no variables").toBeGreaterThan(25);
-    // Files of 4.x that nothing serves still read these
-    const old = /^(APP_LOGO_URL|AUTH_SECRET|DATABASE_URL_(APP|BLOG|SUPPORT|USERS)|FEDERATION_REGISTRY_URL|MOCK|SSO_\w+|STATUS_PAGE_URL|UPLOAD_DIR)$/;
-    expect(variablesRead().filter((name) => !old.test(name) && !table.includes(`\`${name}\``))).toEqual([]);
+const all = () => [...readByTheCode(), ...readByCompose()].sort();
+
+describe("the settings", () => {
+  const lines = read("env.example").split("\n");
+  const offered = lines.flatMap((line, i) => {
+    const name = line.match(/^#?([A-Z][A-Z0-9_]+)=/)?.[1];
+    return name ? [{ name, above: lines[i - 1] }] : [];
   });
 
-  it("are the only ones in the table", () => {
-    expect(documented.length).toBeGreaterThan(20);
-    expect(documented.filter((name) => !variablesRead().includes(name))).toEqual([]);
+  it("are found by the extractor", () => {
+    expect(readByTheCode().length).toBeGreaterThan(40);
+    expect(readByCompose()).toEqual(["DB_OWNER_PASSWORD", "LISTEN", "MAILPIT_PORT"]);
+  });
+
+  it("stand in env.example once each, and nothing else does", () => {
+    expect(offered.map((o) => o.name).sort()).toEqual(all());
+  });
+
+  it("have one line of explanation each in env.example", () => {
+    for (const { name, above } of offered) expect(above, name).toMatch(/^# (?!-)\S.*[^.]$/);
+  });
+
+  it("have no value in env.example that could pass for a secret", () => {
+    for (const line of lines) if (/^#?[A-Z_]*(PASSWORD|SECRET|KEY|PREVIOUS)=/.test(line)) expect(line).toMatch(/=$/);
+  });
+
+  it("are all in docs/configuration.md, and nothing else is", () => {
+    const page = read("docs/configuration.md");
+    const named = new Set([...page.matchAll(/`([A-Z][A-Z0-9_]+)`/g)].map((m) => m[1]));
+    // The guide for the upgrade says what those of the import are for
+    const wanted = all().filter((name) => !name.startsWith("IMPORT_"));
+    expect(wanted.filter((name) => !named.has(name))).toEqual([]);
+    const rows = [...page.matchAll(/^\| (`[A-Z].*?) \|/gm)].flatMap((m) => [...m[1].matchAll(/`([A-Z][A-Z0-9_]+)`/g)].map((n) => n[1]));
+    expect(rows.length).toBeGreaterThan(25);
+    expect(rows.filter((name) => !wanted.includes(name))).toEqual([]);
+  });
+
+  it("have the names that the other pages use", () => {
+    const names = new Set(all());
+    const guide = read("UPGRADING.md");
+    const inGuide = [...guide.matchAll(/\bIMPORT_[A-Z_]+[A-Z]\b/g)].map((m) => m[0]);
+    expect(new Set(inGuide).size).toBeGreaterThan(5);
+    expect(inGuide.filter((name) => !names.has(name))).toEqual([]);
+    for (const file of ["docs/getting-started.md", "docs/backup.md", "docs/kubernetes.md", "docs/troubleshooting.md"]) {
+      const written = [...read(file).matchAll(/(?:^|[ `])([A-Z][A-Z0-9]*_[A-Z0-9_]+)(?==|`)/gm)].map((m) => m[1]);
+      expect(written.filter((name) => !names.has(name) && !["NEW_KEY"].includes(name)), file).toEqual([]);
+    }
   });
 });
 
-describe("the 4.x files that are still in use", () => {
-  it("never show two schemas sharing one database", () => {
-    const urls = [...read("env.example").matchAll(/DATABASE_URL_(?:APP|USERS|BLOG|SUPPORT)=(\S+)/g)].map((m) => m[1]);
-    expect(new Set(urls).size).toBe(4);
+describe("the page for developers", () => {
+  it("builds the CLI before the tests that run it", () => {
+    const [block] = read("docs/development.md").match(/(?<=^## Test\n\n```bash\n)[\s\S]*?(?=^```$)/m)!;
+    expect(block).toMatch(/cd cli && npm ci && npm run build[\s\S]*^npx vitest run$/m);
   });
+});
 
-  it("hand the app of the development compose file its database and its key, and have no value of their own for them", () => {
-    for (const name of ["DATABASE_URL", "DATA_ENCRYPTION_KEY"]) {
-      expect(read("docker-compose.yml").match(new RegExp(`^ {6}${name}: .*$`, "gm"))).toEqual([`      ${name}: \${${name}:?${name} must be set}`]);
-    }
-  });
-
+describe("the pages for operators", () => {
   it("state the CLI's real default URL", () => {
     const cliDefault = read("packages/client/src/server.ts").match(/OFFICIAL = "([^"]+)"/)![1];
-    // The mkdocs pages say it as "the hosted instance, `<url>`" or "... at `<url>`".
+    // The pages say it as "the hosted instance, `<url>`" or "... at `<url>`".
     const claims = readdirSync(resolve(root, "docs"))
       .filter((name) => name.endsWith(".md"))
       .flatMap((name) => [...read(`docs/${name}`).matchAll(/hosted instance(?:'s API)?(?:,| at) `(https?:\/\/[^`]+)`/g)].map((m) => m[1]));
     expect(claims.length, "docs/*.md default URL claims not found").toBeGreaterThan(1);
     for (const claim of claims) expect(claim).toBe(cliDefault);
+  });
+});
+
+// A person pastes a whole block. When one command fails, the shell of a person goes
+// on with the next line, and that one may delete or overwrite something.
+describe("the blocks of the pages for operators", () => {
+  const PAGES = ["README.md", "UPGRADING.md", "docs/getting-started.md", "docs/backup.md", "docs/kubernetes.md", "docs/troubleshooting.md"];
+  const PROGRAMS = ["base64", "cat", "curl", "date", "docker", "grep", "helm", "kubectl", "mkdir", "mv", "openssl", "rm", "sed", "tar"];
+  const blocks = (file: string) => [...read(file).matchAll(/^( *)```sh\n([\s\S]*?)^\1```$/gm)].map(([, indent, code]) => code.replaceAll(new RegExp(`^${indent}`, "gm"), ""));
+
+  // What people have in a terminal: bash, and zsh on a Mac. Neither looks at the first command of a pipe
+  const SHELLS = ["bash", "zsh"].map((name) => [name, ["/bin", "/usr/bin"].map((folder) => join(folder, name)).find(existsSync)] as const);
+  const shells = SHELLS.filter(([, path]) => path).map(([name]) => name);
+  const shell = (name: string) => SHELLS.find(([other]) => other === name)![1]!;
+
+  it("are tried in both shells in CI", () => {
+    if (process.env.CI) expect(shells).toEqual(["bash", "zsh"]);
+  });
+
+  /** Runs a block with programs that only write down how they were called. One of them fails. */
+  function calls(shellName: string, code: string, fails = ""): string[] {
+    const home = mkdtempSync(join(tmpdir(), "pasted-"));
+    try {
+      for (const folder of ["bin", "at", "at/copy"]) mkdirSync(join(home, folder));
+      for (const file of ["log", "at/lynxprompt.dump"]) appendFileSync(join(home, file), "");
+      for (const name of PROGRAMS) {
+        const really = name === "docker" ? "echo 0" : "exit 0"; // the count of finished imports
+        writeFileSync(join(home, "bin", name), `#!/bin/sh\ncall="${name} $*"\nprintf "%s\\n" "$call" >> "$HOME/log"\n[ "$call" != "$FAILS" ] || exit 1\n${really}\n`);
+        chmodSync(join(home, "bin", name), 0o755);
+      }
+      // There is no folder that the block made. A guard with `!` lets the block go on when nothing is found
+      const script = `OLD=old NEW=new\nold() { docker compose -f old.yml "$@"; }\ncd() { :; }\n${code.replaceAll(/^! /gm, "")}`;
+      const ran = spawnSync(shell(shellName), ["-c", script], { cwd: join(home, "at"), encoding: "utf8", env: { HOME: home, PATH: join(home, "bin"), FAILS: fails.replaceAll("~", home) } as unknown as NodeJS.ProcessEnv });
+      expect(ran.stderr, code).not.toMatch(/not found|syntax error/);
+      return readFileSync(join(home, "log"), "utf8").replaceAll(home, "~").split("\n").filter(Boolean);
+    } finally {
+      rmSync(home, { recursive: true });
+    }
+  }
+
+  it.each(shells.flatMap((name) => PAGES.map((file) => [file, name])))("stop at the first command that fails: %s in %s", (file, name) => {
+    const all = blocks(file);
+    expect(all.length).toBeGreaterThan(0);
+    for (const code of all) {
+      const whole = calls(name, code);
+      whole.forEach((call, i) => {
+        if (/^(openssl|date) /.test(call)) return; // a part of a text that the block writes
+        const after = calls(name, code, call).filter((c) => !whole.slice(0, i + 1).includes(c) && !/^(openssl|date) /.test(c));
+        expect(after, `after "${call}" failed in\n${code}`).toEqual([]);
+      });
+    }
+  }, 60_000);
+
+  it.each(shells.flatMap((name) => [["whole", name], ["cut off after its list of ids", name]]))("take the only copy of the exports away when the archive is whole, and only then: %s in %s", (state, name) => {
+    const home = mkdtempSync(join(tmpdir(), "exports-"));
+    try {
+      const code = blocks("UPGRADING.md").find((block) => block.includes("exports.part"))!;
+      for (const folder of ["bin", "data/4.x/owners"]) mkdirSync(join(home, folder), { recursive: true });
+      writeFileSync(join(home, "data/4.x/ids.json"), "{}\n");
+      writeFileSync(join(home, "data/4.x/owners/one.zip"), Buffer.alloc(40_000, 7));
+      expect(spawnSync("tar", ["-cf", join(home, "whole.tar"), "-C", join(home, "data"), "./4.x/ids.json", "./4.x/owners"]).status).toBe(0);
+      const archive = readFileSync(join(home, "whole.tar"));
+      writeFileSync(join(home, "sent.tar"), state === "whole" ? archive : archive.subarray(0, 20_000));
+      // Docker says that all went well either way
+      writeFileSync(join(home, "bin/docker"), '#!/bin/sh\necho "$*" >> "$HOME/log"\ncase "$*" in *" run "*) cat "$HOME/sent.tar" ;; esac\n');
+      chmodSync(join(home, "bin/docker"), 0o755);
+      const { status } = spawnSync(shell(name), ["-c", code], { cwd: home, env: { HOME: home, PATH: `${join(home, "bin")}:/usr/bin:/bin` } as unknown as NodeJS.ProcessEnv });
+      const log = readFileSync(join(home, "log"), "utf8");
+      expect([status === 0, log.includes("volume rm"), log.includes(" rm --stop"), existsSync(join(home, "exports.tar"))]).toEqual(Array(4).fill(state === "whole"));
+    } finally {
+      rmSync(home, { recursive: true });
+    }
   });
 });
 

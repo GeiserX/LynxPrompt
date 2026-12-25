@@ -1,94 +1,106 @@
 # Getting started
 
-LynxPrompt runs as one container next to PostgreSQL. You need Docker with Compose v2 (or Kubernetes for the
-Helm chart) and, for a real deployment, an SMTP server: the default way to sign in is a link sent by mail.
-The image is built for linux/amd64 and linux/arm64, so Apple Silicon, Raspberry Pi and other ARM hosts run it
-natively.
+LynxPrompt is one container next to PostgreSQL. You need Docker with Compose 2.24 or newer. The image runs on amd64 and arm64.
 
-## Docker Compose
+Coming from LynxPrompt 4.x? Follow [the upgrade guide](https://github.com/GeiserX/LynxPrompt/blob/main/UPGRADING.md) instead. For Kubernetes there is [a page of its own](kubernetes.md).
 
-```bash
-curl -O https://raw.githubusercontent.com/GeiserX/LynxPrompt/main/docker-compose.selfhost.yml -O https://raw.githubusercontent.com/GeiserX/LynxPrompt/main/docker-compose.mailpit.yml
-(umask 077; printf 'NEXTAUTH_SECRET=%s\nDB_PASSWORD=%s\nADMIN_EMAIL=you@example.com\n' "$(openssl rand -base64 32)" "$(openssl rand -hex 24)" > .env)
-docker compose -f docker-compose.selfhost.yml -f docker-compose.mailpit.yml up -d
+## Install
+
+Make a folder that only you can open. It gets the compose file and `.env` with your settings.
+
+```sh
+mkdir -m 700 lynxprompt && cd lynxprompt &&
+curl -fsSL -o compose.yml https://raw.githubusercontent.com/GeiserX/LynxPrompt/main/docker-compose.selfhost.yml &&
+(umask 077; cat > .env) <<EOF
+DB_PASSWORD=$(openssl rand -hex 24)
+DB_OWNER_PASSWORD=$(openssl rand -hex 24)
+DATA_ENCRYPTION_KEY=$(openssl rand -hex 32)
+NEXTAUTH_SECRET=$(openssl rand -hex 32)
+NEXTAUTH_URL=http://localhost:3000
+TRUSTED_PROXY=0
+EOF
 ```
 
-What the three lines do:
+**Copy `DATA_ENCRYPTION_KEY` to a safe place now**, such as your password manager. The contents in the database are sealed with it. If you lose it, nobody can read them again, and no backup helps.
 
-1. Download the compose file and, for a try-out, the Mailpit file. Mailpit is a local mailbox that catches
-   the sign-in mail so you can read the link at http://localhost:8025 without an SMTP server.
-2. Write a `.env` only you can read: the session secret, the database password and your own address in
-   `ADMIN_EMAIL`. That address becomes the superadmin the first time it signs in.
-3. Start PostgreSQL and the app. The first start pulls the image and runs the migrations; `docker compose -f
-   docker-compose.selfhost.yml -f docker-compose.mailpit.yml logs -f lynxprompt` shows `Database sync
-   complete.` and then the Next.js ready line.
+Now choose how people sign in. The server needs at least one way:
 
-The app listens on http://localhost:3000. `PORT=8080` in `.env` moves it, and `APP_URL` must then be the URL
-the browser uses (`http://localhost:8080`, or your domain behind a reverse proxy), because the sign-in link is
-built from it.
+- **For real use**, write your mail server into `.env`, or GitHub or Google: see [Sign-in](configuration.md#sign-in).
+- **To try it out**, skip that. A mailbox on your own machine can catch the sign-in links.
 
-## First sign-in
+Make the database ready, once:
 
-Open http://localhost:3000/auth/signin and enter the `ADMIN_EMAIL` address. LynxPrompt mails a link that is
-valid for 24 hours. With the Mailpit file, open http://localhost:8025 and click the link there; the dashboard
-opens, with Quick Actions, your blueprints, drafts and teams. That account is promoted to superadmin at that
-sign-in (the promotion happens whenever the signed-in address equals `SUPERADMIN_EMAIL`, which the compose
-file sets from `ADMIN_EMAIL`).
-
-![The dashboard after the first sign-in: the team, Quick Actions, Saved Drafts and Team Blueprints](images/screenshots/dashboard.png)
-
-For a real deployment, put your mail server in `.env` and leave the Mailpit file out of the `docker compose`
-line:
-
-```bash
-SMTP_HOST=smtp.example.com
-SMTP_PORT=587
-SMTP_USER=lynxprompt
-SMTP_PASSWORD=...
-SMTP_FROM=lynxprompt@example.com
+```sh
+docker compose run --rm instance fresh
 ```
 
-Never expose Mailpit: anyone who can open its port can sign in as anyone. The other ways to sign in (passkeys,
-GitHub or Google OAuth, SSO) are switched on in [Configuration](configuration.md#sign-in); passkeys need an
-account that already exists, so the first sign-in is always the mail link or OAuth.
+Then start the server:
 
-## Upgrading
-
-Change the image tag in `docker-compose.selfhost.yml` to the newer release from
-[Docker Hub](https://hub.docker.com/r/drumsergio/lynxprompt/tags) and run the same `docker compose ... up -d`.
-Migrations run at start. Back up the four databases first (`docker compose ... exec postgres pg_dumpall -U
-lynxprompt > backup.sql`). Uploaded images live in the `uploads` volume, which survives the upgrade.
-
-## Helm chart (Kubernetes)
-
-```bash
-helm repo add lynxprompt https://geiserx.github.io/LynxPrompt
-helm install lynxprompt lynxprompt/lynxprompt
+```sh
+docker compose up -d --wait
 ```
 
-The chart bundles PostgreSQL by default, or points at an external one with `externalDatabase.*`. Its values
-are documented in the [chart README](https://github.com/GeiserX/LynxPrompt/blob/main/charts/lynxprompt/README.md)
-and listed in [values.yaml](https://github.com/GeiserX/LynxPrompt/blob/main/charts/lynxprompt/values.yaml).
-The chart is also on [ArtifactHub](https://artifacthub.io/packages/helm/lynxprompt/lynxprompt).
+Or start it with the try-out mailbox, and read the mail at <http://localhost:8025>:
 
-## Install channels
+```sh
+curl -fsSL -o compose.trial.yml https://raw.githubusercontent.com/GeiserX/LynxPrompt/main/docker-compose.mailpit.yml &&
+docker compose -f compose.yml -f compose.trial.yml up -d --wait
+```
+
+The mailbox counts only while a command names its file. The plain start command goes back to your own settings.
+
+Open <http://localhost:3000> and sign in with your address. If the start fails, `docker compose logs lynxprompt` says why. [Troubleshooting](troubleshooting.md) has the messages.
+
+## Become the admin
+
+Sign in once. Then write your address into `.env` and start again:
+
+```sh
+echo 'SUPERADMIN_EMAIL=you@example.com' >> .env &&
+docker compose up -d --wait
+```
+
+With the try-out mailbox, use its start command instead of the second line.
+
+An admin decides who may publish, and whether new people can make an account.
+
+## Open it to others
+
+1. Put a reverse proxy with HTTPS in front, such as Caddy, nginx or Traefik. nginx needs [one line](configuration.md#behind-a-proxy) that the others do not.
+2. Set `NEXTAUTH_URL` in `.env` to the address that people open, such as `https://prompts.example.com`.
+3. Set `TRUSTED_PROXY` to the number of proxies in front, usually `1`. [Behind a proxy](configuration.md#behind-a-proxy) says why the number matters.
+4. Run `docker compose up -d --wait --remove-orphans`. This also removes the try-out mailbox.
+
+The server listens on `127.0.0.1:3000`, so only this machine reaches it. A proxy on another machine needs `LISTEN=0.0.0.0:3000`. Then make sure that people cannot reach that port around the proxy.
+
+Set up [a backup](backup.md) before you store anything that you need.
+
+## Update
+
+Make [a backup](backup.md) first. Change the version of `drumsergio/lynxprompt` in `compose.yml`, or download the file again. Then:
+
+```sh
+docker compose stop lynxprompt &&
+docker compose run --rm instance migrate &&
+docker compose up -d --wait
+```
+
+`migrate` brings the tables to the new version. When it stops, it has changed nothing and says why, and the server stays stopped. The server never changes tables by itself. It does not start on tables of another version, so do not go back to an older image after an update.
+
+## Install the other parts
 
 | What | Channel | Command or link |
 |---|---|---|
-| Web app | Docker Hub | `drumsergio/lynxprompt` ([tags](https://hub.docker.com/r/drumsergio/lynxprompt/tags)) |
-| Web app | Helm | `helm repo add lynxprompt https://geiserx.github.io/LynxPrompt` |
-| Web app | Hosted instance | [lynxprompt.com](https://lynxprompt.com), no install |
+| Server | Docker Hub | `drumsergio/lynxprompt` ([versions](https://hub.docker.com/r/drumsergio/lynxprompt/tags)) |
+| Server | Helm | `helm repo add lynxprompt https://geiserx.github.io/LynxPrompt` |
+| Server | Hosted instance | [lynxprompt.com](https://lynxprompt.com), no install |
 | CLI `lynxp` | npm | `npm install -g lynxprompt` |
 | CLI `lynxp` | Homebrew (macOS, Linux) | `brew install GeiserX/lynxprompt/lynxprompt` |
 | CLI `lynxp` | Chocolatey (Windows) | `choco install lynxprompt` |
-| CLI `lynxp` | AUR (Arch) | [`lynxprompt`](https://aur.archlinux.org/packages/lynxprompt) (still 2.1.1 for now; npm and Homebrew carry the current version) |
+| CLI `lynxp` | AUR (Arch) | [`lynxprompt`](https://aur.archlinux.org/packages/lynxprompt) |
 | CLI `lynxp` | Snap | `snap install lynxprompt` |
 | CLI `lynxp` | Binaries | attached to each [release](https://github.com/GeiserX/LynxPrompt/releases) |
-| VS Code | Marketplace | [`LynxPrompt.lynxprompt`](https://marketplace.visualstudio.com/items?itemName=LynxPrompt.lynxprompt), or `ext install LynxPrompt.lynxprompt` |
+| VS Code | Marketplace | [`LynxPrompt.lynxprompt`](https://marketplace.visualstudio.com/items?itemName=LynxPrompt.lynxprompt) |
 | CI | GitHub Action | [lynxprompt-action](https://github.com/GeiserX/lynxprompt-action) |
-| AI assistants | MCP server | [lynxprompt-mcp](https://github.com/GeiserX/lynxprompt-mcp) |
 
-After installing the CLI: `lynxp config set-url https://lynxprompt.example.com` for your own instance (the
-default, which `lynxp config show` prints, is the hosted instance at `https://lynxprompt.com`), then
-`lynxp login`. CLI 3.3.1 and earlier use `https://lynxprompt.geiser.cloud` as the default instead; the
-release after 3.3.1 moves that saved setting and its login to `https://lynxprompt.com`. See [Usage](usage.md#the-cli).
+The CLI talks to the hosted instance at `https://lynxprompt.com` until you name your own server. [Usage](usage.md) has the commands.

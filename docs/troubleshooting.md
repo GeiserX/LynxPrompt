@@ -1,75 +1,95 @@
 # Troubleshooting
 
-## The sign-in mail never arrives
+When the server does not start, it says why in its log. It names settings and states, never a value:
 
-The default login sends a link by mail through `SMTP_HOST`, and the self-host compose file sets no mail
-server. `docker compose -f docker-compose.selfhost.yml logs lynxprompt` shows a nodemailer connection error
-after each attempt. Fix: set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` and `SMTP_FROM` in `.env`
-and restart, or add `-f docker-compose.mailpit.yml` to try it out and read the link at http://localhost:8025.
-See [First sign-in](getting-started.md#first-sign-in).
+```sh
+docker compose logs lynxprompt
+```
 
-## The link in the mail points at localhost, or at the wrong port
+On Kubernetes: `kubectl logs deployment/lynxprompt`.
 
-The link is built from `APP_URL`. Set it to the URL the browser uses (`https://lynxprompt.example.com`, or
-`http://localhost:8080` when `PORT=8080`) and restart.
+## Messages at the start
 
-## "Registration is disabled" on sign-in
+| Message | What to do |
+|---|---|
+| `... is missing a value: set it in .env` | Compose stops here. Write the setting into `.env` |
+| `This database lacks tables of this version` | New installation: run `fresh` once. After an update: run `migrate`. [Commands](configuration.md#commands) |
+| `This database was never started` | Run `fresh` or `import` once |
+| `The import did not finish` | Step 3 of [the upgrade guide](https://github.com/GeiserX/LynxPrompt/blob/main/UPGRADING.md) says how to throw it away and import again |
+| `DATA_ENCRYPTION_KEY is not the key that this database was written with` | Put the right key back into `.env`. Look for it where you keep [your backups' key](backup.md) |
+| `This database has rows` | `fresh` needs an empty database. This one is in use, so start the server |
+| `This database does not have the schema of version 5` | It is not a LynxPrompt 5 database, or the login in `DATABASE_OWNER_URL` is not its owner. Use an empty database and its owner |
+| `it is not whole, as after a restore that stopped` | Make a new, empty database and [restore](backup.md#restore) again |
+| `A newer version of LynxPrompt made these tables` | Put the newer version back into `compose.yml` |
+| `The database does not let the login in DATABASE_URL in` | New installation: run `fresh` once. After an update, a restore or a new `DB_PASSWORD`: run `migrate` |
+| `does not take the login in DATABASE_URL with this password` | The login has another password, and the command may not change it. Give the right password, change it with `ALTER ROLE`, or name another login. [The database and the disk](configuration.md#the-database-and-the-disk) says when this happens |
+| `With DB_SSL=true` | Take `sslmode` and every other parameter that begins with `ssl` out of the address that the message names |
+| `may do more than read and write rows` | `DATABASE_URL` names the owner or a superuser: give the server [a login of its own](configuration.md#the-database-and-the-disk). Or the login has a right that it does not need, also through `PUBLIC`: [the upgrade guide](https://github.com/GeiserX/LynxPrompt/blob/main/UPGRADING.md#check-your-settings) lists the usual ones |
+| `Another start, import, migration or rewrap is running` | Wait until it ends, and run the command again |
+| `These are the settings of 4.x` | Follow [the upgrade guide](https://github.com/GeiserX/LynxPrompt/blob/main/UPGRADING.md). Nothing was changed |
+| `Nobody can sign in` | The server runs, but no way to [sign in](configuration.md#sign-in) is set up |
 
-`ENABLE_USER_REGISTRATION=false` and the address has no account yet. Invite the address to a team first: a
-pending, unexpired team invitation lets that address create its account and accept. Or create the account
-with registration on.
+## `The database does not take the login in DATABASE_OWNER_URL`
 
-## My account is not the superadmin
+`DB_OWNER_PASSWORD` counts at the first start of the database only.
 
-The promotion happens at sign-in when the address equals `SUPERADMIN_EMAIL`, ignoring case (the compose file copies
-`ADMIN_EMAIL` into it). Check the value with `docker compose ... exec lynxprompt printenv SUPERADMIN_EMAIL`,
-fix `.env`, restart and sign in again.
+**When you changed it in `.env`,** change it in the database too:
 
-## The container fails to start with a database error
+```sh
+docker compose up -d --wait postgres &&
+docker compose exec -T postgres psql -U lynxprompt <<'EOF'
+\getenv password POSTGRES_PASSWORD
+ALTER USER lynxprompt PASSWORD :'password';
+EOF
+```
 
-The entrypoint runs `prisma migrate deploy` on four schemas and exits if one fails. The log names the schema. Usual
-causes: PostgreSQL not ready yet (the compose file waits for its healthcheck, a hand-written one may not),
-a wrong `DB_*_PASSWORD`, or a PostgreSQL 18 volume mounted at `/var/lib/postgresql/data` instead of
-`/var/lib/postgresql` (the compose file has the right path and a comment).
+**When you made a new `.env`,** the database of an earlier installation is still there. Docker keeps it in the volume `lynxprompt5-pgdata`, also after you delete the folder. To go on with that installation, use its old `.env`: only the old `DATA_ENCRYPTION_KEY` opens its contents.
 
-## Start fails with "DB predates 0_init and holds data of features since removed"
+If nobody needs it, throw it away and begin again. **This deletes every account and item of LynxPrompt 5 on this machine:**
 
-The database comes from a release older than 2.0.43 that still holds rows of a feature LynxPrompt has since
-removed, such as the seller payouts and blueprint prices. The entrypoint brings an old database to the first
-migration with one `prisma db push`, which refuses to drop data, and lists above that line what it would drop.
-The database it names is left as it was, though another one may already have been upgraded in the same start,
-so go back to the earlier image only with the backup. To upgrade, back up the databases, then start once with
-`BASELINE_ACCEPT_DATA_LOSS=true` in `.env` (on Kubernetes, in the chart's `extraEnv`); the listed data is
-deleted and every later migration runs. Remove the variable afterwards. Old blueprint tiers are kept without it: SIMPLE becomes SHORT and
-ADVANCED becomes LONG.
+```sh
+docker compose --profile instance down --volumes
+```
 
-## Sign-in fails with "The table `public.User` does not exist"
+A new `DB_PASSWORD` needs only `docker compose run --rm instance migrate` and a new start.
 
-Two schemas point at the same database. `prisma db push` drops the tables it does not know, so each push at
-start deletes the tables of the one before, and only the last schema's tables survive. Self-host compose files
-fetched before this page was written had that layout. Take the current `docker-compose.selfhost.yml`, which
-gives each schema its own database, and start again; if you set `DB_*_NAME` or `DATABASE_URL_*` yourself, give
-each of the four its own database.
+## A value in `.env` arrives wrong
 
-## Pull or start fails on an ARM host
+Compose replaces `$NAME` in `.env`. Put a value with a `$` between single quotes: `APP_NAME='Prompts for $5'`.
 
-The image is built for linux/amd64 and linux/arm64, and Docker pulls the one that matches the host. If it
-fails with `exec format error`, an override forces the other architecture: remove any `platform:` line you
-added to the compose file, or `DOCKER_DEFAULT_PLATFORM` from the environment, and pull again.
+## The sign-in mail does not arrive
 
-## Port 3000 is already in use
+- The page offers no sign-in by mail: `SMTP_HOST` is not set, or `ENABLE_EMAIL_AUTH` is `false`.
+- The log shows an error of the mail server: check `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER` and `SMTP_PASSWORD`. Port 465 uses TLS from the first byte, all others begin without it.
+- The log shows nothing: look into the spam folder. Many mail servers accept only an `SMTP_FROM` that belongs to your login.
 
-Set `PORT=<free port>` and `APP_URL=http://localhost:<free port>` in `.env`.
+## The link in the mail opens the wrong address
 
-## `lynxp` talks to lynxprompt.com instead of my instance
+Links begin with `NEXTAUTH_URL`. Set it to the address that people open, with `https://` when your proxy uses it, and start again. A wrong `NEXTAUTH_URL` also stops every save, because only pages of that address may write.
 
-The CLI defaults to the hosted instance, `https://lynxprompt.com` (`lynxp config show` prints the
-current value). Run `lynxp config set-url https://lynxprompt.example.com`, or set `LYNXPROMPT_API_URL`, which
-wins over the config file, then `lynxp login` again.
+## People get "too many requests" although they did nothing
+
+`TRUSTED_PROXY` is too low, so all people share one count. See [Behind a proxy](configuration.md#behind-a-proxy).
+
+## Port 3000 is in use
+
+Set `LISTEN=127.0.0.1:8080` in `.env`, and `NEXTAUTH_URL` to match when you open that port directly.
+
+## An export stops
+
+An export of a large account needs up to 3 GB in the volume `tmp`. Look at the free space of the disk where Docker keeps its volumes. An export also ends when nobody reads it for 30 seconds, and after 15 minutes. The log says why.
+
+## `lynxp` talks to lynxprompt.com instead of my server
+
+The CLI uses the hosted instance, `https://lynxprompt.com`, until you name another one. [Usage](usage.md#the-cli) has the command.
 
 ## Reporting a bug
 
-Open an issue at https://github.com/GeiserX/LynxPrompt/issues with: the image tag (`docker compose ... images`),
-the host (OS, architecture, Docker version), the names of the `ENABLE_*` variables you set (never their
-values or any secret), and the last 50 lines of `docker compose ... logs lynxprompt`. For a security problem
-follow [SECURITY.md](https://github.com/GeiserX/LynxPrompt/blob/main/SECURITY.md) instead.
+Open an issue at <https://github.com/GeiserX/LynxPrompt/issues> with:
+
+- the version (`docker compose images`),
+- your system, its architecture and the version of Docker,
+- the names of the settings that you set, without their values,
+- the last 50 lines of `docker compose logs lynxprompt`.
+
+For a security problem, follow [SECURITY.md](https://github.com/GeiserX/LynxPrompt/blob/main/SECURITY.md) instead.

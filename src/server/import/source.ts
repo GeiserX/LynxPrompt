@@ -48,9 +48,12 @@ export async function connect(address: string, tls: Pick<ClientConfig, "ssl"> = 
 }
 
 /** The new database, for the commands. */
+const OWNER_TURNED_AWAY =
+  "The database does not take the login in DATABASE_OWNER_URL. With the compose file or the chart its password is DB_OWNER_PASSWORD, and a database keeps the one from its first start. " +
+  "So the database of an earlier installation can still be there. What to do: https://github.com/GeiserX/LynxPrompt/blob/main/docs/troubleshooting.md";
 export const connectOwner = (address: string, tls?: Pick<ClientConfig, "ssl">): Promise<pg.Client> =>
   connect(address, tls).catch((error) => {
-    throw turnedAway(error) ? new SettingsError("The database does not take the login in DATABASE_OWNER_URL") : error;
+    throw turnedAway(error) ? new SettingsError(OWNER_TURNED_AWAY) : error;
   });
 
 const listed = (columns: { table: string; column: string }[]) => columns.map((c) => `${c.table}.${c.column}`);
