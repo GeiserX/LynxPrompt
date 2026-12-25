@@ -1,0 +1,93 @@
+// @vitest-environment node
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { Refused } from "../../packages/core/src/refused";
+import { writeZip } from "../../packages/core/src/zip";
+import { api, filesOf, filesOfVersion, Refusal, textOf } from "@/lib/api";
+import { explain } from "@/lib/problems";
+import { openZip } from "@/lib/zip";
+
+const FILES = [{ path: "SKILL.md", data: new TextEncoder().encode("hello\n"), executable: false }];
+const answers = (answer: () => Response | Promise<Response>) => {
+  const fetch = vi.fn((_url: string, _init: RequestInit) => Promise.resolve().then(answer));
+  vi.stubGlobal("fetch", fetch);
+  return fetch;
+};
+afterEach(() => vi.unstubAllGlobals());
+
+describe("how a page asks the API", () => {
+  it("sends JSON with the session of this browser", async () => {
+    const fetch = answers(() => Response.json({ id: "a" }));
+    expect(await api("POST", "/collections", { json: { name: "Tools" }, query: { q: "a b&c" } })).toEqual({ id: "a" });
+    const [url, init] = fetch.mock.calls[0];
+    expect(url).toBe("/api/v2/collections?q=a+b%26c");
+    expect(init).toMatchObject({ method: "POST", body: '{"name":"Tools"}', credentials: "same-origin", cache: "no-store", headers: { "Content-Type": "application/json" } });
+  });
+  it("sends a read link alone, without the session", async () => {
+    const fetch = answers(() => Response.json({}));
+    await api("GET", "/me", { bearer: "lpr_1" });
+    expect(fetch.mock.calls[0][1]).toMatchObject({ credentials: "omit", headers: { Authorization: "Bearer lpr_1" } });
+  });
+  it("sends files as one zip, and none when nothing changed", async () => {
+    const fetch = answers(() => new Response(null, { status: 204 }));
+    expect(await api("POST", "/items", { meta: { kind: "skill" }, files: FILES })).toBeUndefined();
+    await api("POST", "/items", { meta: { kind: "skill" }, files: [] });
+    const [full, empty] = fetch.mock.calls.map(([, init]) => init.body as FormData);
+    expect(full.get("meta")).toBe('{"kind":"skill"}');
+    expect(await openZip(new Uint8Array(await (full.get("archive") as File).arrayBuffer()))).toEqual(FILES);
+    expect(empty.has("archive")).toBe(false);
+  });
+  it("reads the files of an item and of an old version", async () => {
+    const fetch = answers(() => new Response(writeZip(FILES) as BodyInit, { headers: { "X-Item-Version": "7" } }));
+    expect(await filesOf("i1")).toEqual({ files: FILES, version: 7 });
+    expect(await filesOfVersion("i1", 3)).toEqual(FILES);
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual(["/api/v2/items/i1/archive", "/api/v2/items/i1/versions/3/archive"]);
+  });
+});
+
+describe("how a page learns of a refusal", () => {
+  const refusal = (answer: () => Response | Promise<Response>) => { answers(answer); return api("GET", "/items").catch((e: unknown) => e); };
+  it("keeps the code and the details", async () => {
+    const error = await refusal(() => Response.json({ error: "wrong_code", details: { triesLeft: 2 } }, { status: 400 }));
+    expect(error).toBeInstanceOf(Refusal);
+    expect(error).toMatchObject({ code: "wrong_code", details: { triesLeft: 2 }, message: "The code is wrong. 2 tries are left." });
+  });
+  it("tells a lost connection from a broken server", async () => {
+    expect(await refusal(() => { throw new TypeError("no network"); })).toMatchObject({ code: "offline" });
+    // A proxy in front answers with a page
+    expect(await refusal(() => new Response("<h1>Bad gateway</h1>", { status: 502 }))).toMatchObject({ code: "offline" });
+  });
+  it("does not know whether a write was done when its answer is lost, and says where to look", async () => {
+    const lost: (() => Response)[] = [
+      () => { throw new TypeError("no network"); }, () => new Response("<h1>Bad gateway</h1>", { status: 502 }), () => new Response("{", { status: 201 }),
+    ];
+    for (const answer of lost) {
+      answers(answer);
+      await expect(api("POST", "/items", { json: {}, unclear: "Look at your library first." })).rejects.toMatchObject({ code: "unclear", message: "Look at your library first." });
+      await expect(api("DELETE", "/items/a")).rejects.toThrow("not clear whether this was done");
+    }
+  });
+  it("tells a guest that the link has ended, and nobody else", async () => {
+    answers(() => Response.json({ error: "invalid_credential" }, { status: 401 }));
+    await expect(api("GET", "/items", { bearer: "lpr_1" })).rejects.toMatchObject({ code: "link_gone" });
+    await expect(api("GET", "/items")).rejects.toMatchObject({ code: "invalid_credential" });
+  });
+  it("knows how long to wait, also from a proxy that says it only in the header", async () => {
+    const wait = async (answer: () => Response) => { answers(answer); return api("POST", "/items", { json: {} }).catch((e: Refusal) => [e.code, e.details]); };
+    expect(await wait(() => Response.json({ error: "rate_limited", details: { retryAfterSeconds: 5 } }, { status: 429 }))).toEqual(["rate_limited", { retryAfterSeconds: 5 }]);
+    expect(await wait(() => new Response("<h1>Slow down</h1>", { status: 429, headers: { "Retry-After": "7" } }))).toEqual(["rate_limited", { retryAfterSeconds: 7 }]);
+    expect(await wait(() => new Response("", { status: 429, headers: { "Retry-After": "Wed, 21 Oct 2026 07:28:00 GMT" } }))).toEqual(["rate_limited", { retryAfterSeconds: 5 }]);
+    expect(await wait(() => new Response("<h1>Too large</h1>", { status: 413 }))).toEqual(["request_too_large", {}]);
+  });
+  it("reports a zip that broke off", async () => {
+    answers(() => new Response(new ReadableStream({ start: (c) => { c.enqueue(new Uint8Array(3)); c.error(new Error("cut")); } })));
+    await expect(filesOf("i1")).rejects.toMatchObject({ code: "offline" });
+  });
+  it("has a text for all that can go wrong, and shows no raw error", () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(textOf(new Refusal("not_found"))).toBe(explain("not_found"));
+    expect(textOf(new Refused("archive_refused", { rule: "encrypted" }))).toBe("The zip has a password. Make one without.");
+    expect(textOf(new Error("x is not a function"))).toBe(explain("no such code"));
+    expect(log).toHaveBeenCalledOnce();
+    log.mockRestore();
+  });
+});

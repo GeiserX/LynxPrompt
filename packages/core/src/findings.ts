@@ -3,14 +3,23 @@ import { asText, readFrontmatter, type Kind } from "./kinds";
 import { byBytes, type FileContent } from "./paths";
 
 // The facts that a review shows, as spec/findings.json defines them. A fact is
-// no verdict, and the text that matched is never repeated.
+// no verdict, and the text that matched is never repeated. Pages run this in the
+// browser too, before an upload.
 
 export type Finding = { path: string; line: number | null; fact: string };
-export type Review = {
-  itemId: string | null;
-  version: number | null;
+/** An item as a person saw it. Every change of its texts moves `updatedAt`, and every change of its files both. */
+export type ItemState = { itemId: string; version: number; updatedAt: string };
+export type Facts = {
   files: { path: string; size: number; executable: boolean }[];
   findings: Finding[];
+};
+/** Everything of one item that becomes public. */
+export type Review = Facts & {
+  itemId: string | null;
+  version: number | null;
+  updatedAt: string | null;
+  name: string;
+  description: string | null;
 };
 
 const HIDDEN = new RegExp(spec.hiddenInText, "u");
@@ -20,9 +29,11 @@ const SECRET_NAMES = spec.secretNames.map((pattern) => new RegExp(pattern));
 const NO_SECRET_NAMES = new RegExp(spec.noSecretNames);
 const HEAD = new RegExp(spec.frontmatterStart);
 const LINES = /\r\n|\r|\n/;
+/** The lines that a finding counts. */
+export const linesOf = (text: string): string[] => text.split(LINES);
 
 /** Whether a line of the text looks like a password or a key. */
-export const holdsSecret = (text: string): boolean => text.split(LINES).some((line) => SECRETS.some((secret) => secret.test(line)));
+export const holdsSecret = (text: string): boolean => linesOf(text).some((line) => SECRETS.some((secret) => secret.test(line)));
 
 const has = (value: unknown, key: string) => typeof value === "object" && value !== null && Object.hasOwn(value, key);
 
@@ -67,8 +78,9 @@ function findingsOf(kind: Kind, { path, data, executable }: FileContent): Findin
   add("unclear_frontmatter", unclear);
   add("secret_file_name", SECRET_NAMES.some((secret) => secret.test(name)) && !NO_SECRET_NAMES.test(name));
   add("script", spec.scriptEndings.some((ending) => name.endsWith(ending)) || (text?.startsWith("#!") ?? false));
-  text?.split(LINES).forEach((line, i) => {
-    add("hidden_character", HIDDEN.test(line), i + 1);
+  const ends = text?.match(new RegExp(LINES, "g")) ?? [];
+  if (text !== null) linesOf(text).forEach((line, i) => {
+    add("hidden_character", HIDDEN.test(line) || ends[i] === "\r", i + 1);
     add("secret_like_text", SECRETS.some((secret) => secret.test(line)), i + 1);
     add("shell_line", SHELL.test(line), i + 1);
   });
@@ -76,7 +88,7 @@ function findingsOf(kind: Kind, { path, data, executable }: FileContent): Findin
 }
 
 /** The whole version that would become public. Whole-file facts come first per file, then line by line, both by name. */
-export function reviewOf(kind: Kind, files: FileContent[], from: { itemId: string | null; version: number | null }): Review {
+export function reviewOf<T extends object>(kind: Kind, files: FileContent[], from: T): T & Facts {
   const sorted = [...files].sort((a, b) => byBytes(a.path, b.path));
   return {
     ...from,

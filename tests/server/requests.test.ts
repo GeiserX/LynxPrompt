@@ -13,7 +13,7 @@ import { OPERATIONS } from "@/server/api/operations";
 import { forgetRates } from "@/server/rate";
 import { useRuntime, type Runtime } from "@/server/runtime";
 import { base, dropDatabases } from "./databases";
-import { api, call, checked, collection, endWorld, file, item, operations, ORIGIN, person, request, skill, token, until, world, type Answer, type As, type Person } from "./world";
+import { asPage, api, call, checked, collection, endWorld, file, item, operations, ORIGIN, person, request, skill, token, until, world, type Answer, type As, type Person, times } from "./world";
 
 // What the server says about the form of a request, for every operation and
 // every field of openapi.yaml.
@@ -128,6 +128,46 @@ describe.runIf(base)("the form of a request", () => {
     await dropDatabases();
   }, 60_000);
 
+  it.each(named.filter(([, op]) => op.security.some((s: object) => "session" in s)))("%s: is refused when the page was made for another account, before anything else", async (_id, op) => {
+    const [alice, bob] = [await person(rt), await person(rt)];
+    expect(op.parameters).toContainEqual({ $ref: "#/components/parameters/ForAccount" });
+    const ask = (as: As, account: string, more = {}) => call(as, op.method, pathOf(op), { ...good(op), ...more, headers: { "x-for-account": account } });
+    expect((await ask(bob.session, alice.id)).error).toBe("other_account");
+    // Also when the rest is wrong, and for a read link, which stands for nobody
+    if (bodyOf(op)) expect((await ask(bob.session, alice.id, { json: 5, meta: undefined, archive: undefined })).error).toBe("other_account");
+    expect((await ask(await token(rt, alice.id, "read_link", alice.personal), alice.id)).error).toBe("other_account");
+    expect((await ask({}, alice.id)).error).toBe("invalid_credential");
+    expect((await call(bob.session, "GET", "/me", { headers: { "x-for-account": bob.id } })).status).toBe(200);
+    expect((await ask(alice.session, alice.id)).error).not.toBe("other_account");
+  });
+
+  // A plain link sends no header, so these two take it in the address
+  const linked = ["exportMe", "downloadItem"];
+  it.each(named.filter(([id, op]) => op.security.some((s: object) => "session" in s) && (op.method !== "GET" || linked.includes(id))))("%s: a session has to say for which account", async (id, op) => {
+    const { session } = await person(rt);
+    const answer = await call(session, op.method, pathOf(op), { ...good(op), headers: { "x-for-account": null } });
+    expect([answer.error, fieldsOf(answer)]).toEqual(["invalid_request", [{ field: linked.includes(id) ? "forAccount" : "X-For-Account", reason: "missing" }]]);
+    // A page from before the sign-in
+    expect((await call(session, op.method, pathOf(op), { ...good(op), headers: { "x-for-account": "nobody" } })).error).toBe("other_account");
+  });
+  it("a download takes the account from its address, and then it is compared like the header", async () => {
+    const [alice, bob] = [await person(rt), await person(rt, { canPublish: true })];
+    const place = await collection(rt, bob.id, { visibility: "public" });
+    const { body: { id } } = await call(bob.session, "POST", "/items", { meta: { collectionId: place, kind: "skill", publicReviewed: true }, archive: skill() });
+    for (const path of ["/me/export", `/items/${id}/archive`]) {
+      const ask = (as: As, forAccount?: string, header: string | null = null) => call(as, "GET", path, { query: forAccount === undefined ? {} : { forAccount }, headers: { "x-for-account": header } });
+      expect((await ask(bob.session, bob.id)).status).toBe(200);
+      for (const [query, header] of [[alice.id, null], ["nobody", null], [alice.id, bob.id], [bob.id, alice.id]]) expect((await ask(bob.session, query!, header)).error, `${path} ${query} ${header}`).toBe("other_account");
+      expect((await ask({}, bob.id)).error).toBe("invalid_credential");
+      const reader = await token(rt, bob.id, "write");
+      if (path !== "/me/export") for (const as of [reader, {}]) expect((await ask(as)).status).toBe(200);
+    }
+    expect((await call({}, "GET", `/items/${id}/archive`, { query: { forAccount: "nobody" } })).status).toBe(200);
+    // Nowhere else, and the header alone is enough
+    expect((await call(bob.session, "GET", "/me", { query: { forAccount: bob.id } })).error).toBe("invalid_request");
+    expect((await call(bob.session, "GET", "/me/export")).status).toBe(200);
+  });
+
   // These two would end the session of all others
   const ends = ["deleteMe", "signOutEverywhere"];
 
@@ -228,8 +268,7 @@ describe.runIf(base)("the form of a request", () => {
 
   it("says when a body cannot be read", async () => {
     const send = async (type: string, body: BodyInit) => {
-      const cookie = `next-auth.session-token=${who.session.cookie}`;
-      return checked("POST", "/items", await handle(new Request(`${ORIGIN}/api/v2/items`, { method: "POST", body, headers: { cookie, origin: ORIGIN, ...(type ? { "content-type": type } : {}) } })));
+      return checked("POST", "/items", await handle(new Request(`${ORIGIN}/api/v2/items`, { method: "POST", body, headers: { ...asPage(who.session), origin: ORIGIN, ...(type ? { "content-type": type } : {}) } })));
     };
     expect(fieldsOf(await send("multipart/form-data; boundary=x", "no parts"))).toEqual([{ field: "body", reason: "value" }]);
     const form = (parts: [string, string][]) => { const f = new FormData(); for (const [k, v] of parts) f.append(k, v); return f; };
@@ -239,7 +278,7 @@ describe.runIf(base)("the form of a request", () => {
     expect(fieldsOf(await send("", form([["meta", meta]])))).toEqual([{ field: "archive", reason: "missing" }]);
     expect(fieldsOf(await send("", form([["meta", meta], ["meta", meta], ["archive", "x"], ["more", "x"]])))).toEqual([{ field: "meta", reason: "value" }, { field: "more", reason: "unknown" }]);
     expect((await send("", form([["meta", meta], ["archive", "x"]]))).error).toBe("archive_refused");
-    const json = await checked("PATCH", "/me", await handle(new Request(`${ORIGIN}/api/v2/me`, { method: "PATCH", body: '{"name":', headers: { cookie: `next-auth.session-token=${who.session.cookie}`, origin: ORIGIN, "content-type": "application/json" } })));
+    const json = await checked("PATCH", "/me", await handle(new Request(`${ORIGIN}/api/v2/me`, { method: "PATCH", body: '{"name":', headers: { ...asPage(who.session), origin: ORIGIN, "content-type": "application/json" } })));
     expect(fieldsOf(json)).toEqual([{ field: "body", reason: "value" }]);
   });
 
@@ -252,7 +291,7 @@ describe.runIf(base)("the form of a request", () => {
         archive, Buffer.from("\r\n--boundary--\r\n"),
       ]);
     const send = (path: string, body: Buffer, type = "multipart/form-data; boundary=boundary") =>
-      handle(new Request(`${ORIGIN}/api/v2${path}`, { method: "POST", body: new Uint8Array(body), headers: { cookie: `next-auth.session-token=${who.session.cookie}`, origin: ORIGIN, "content-type": type } }));
+      handle(new Request(`${ORIGIN}/api/v2${path}`, { method: "POST", body: new Uint8Array(body), headers: { ...asPage(who.session), origin: ORIGIN, "content-type": type } }));
     const shapes: [[string, string], string?, string?][] = [
       [['name="meta"', 'name="archive"']],
       [["name=meta", "name=archive"], " \t", 'multipart/form-data; charset=utf-8; BOUNDARY="boundary"'],
@@ -300,7 +339,7 @@ describe.runIf(base)("the form of a request", () => {
       return { seen, body };
     }
     const send = (path: string, method: string, type: string, body: ReadableStream, { cookie, bearer }: As = who.session) => {
-      const credential: Record<string, string> = cookie ? { cookie: `next-auth.session-token=${cookie}` } : { authorization: `Bearer ${bearer}` };
+      const credential: Record<string, string> = cookie ? asPage({ cookie }) : { authorization: `Bearer ${bearer}` };
       return handle(new Request(`${ORIGIN}/api/v2${path}`, { method, body, duplex: "half", headers: { ...credential, origin: ORIGIN, "content-type": type } } as RequestInit));
     };
     const upload = (body: ReadableStream, as?: As) => send("/items", "POST", "multipart/form-data; boundary=x", body, as);
@@ -458,7 +497,7 @@ describe.runIf(base)("the form of a request", () => {
 
     const send = (headers: Record<string, string>, bytes: number, slow = false) =>
       new Promise<{ status: number; body: any }>((done, fail) => {
-        const all = { cookie: `next-auth.session-token=${who.session.cookie}`, origin: ORIGIN, "content-type": "application/json", ...headers };
+        const all = { ...asPage(who.session), origin: ORIGIN, "content-type": "application/json", ...headers };
         const req = httpRequest({ port, host: "127.0.0.1", method: "PATCH", path: "/api/v2/me", headers: all }, (res) => {
           let text = "";
           res.on("data", (d) => (text += d));
@@ -490,7 +529,7 @@ describe.runIf(base)("the form of a request", () => {
     it("answers before a long body ends", async () => {
       let sent = 0;
       const body = new ReadableStream({ pull(c) { sent += 1_000_000; if (sent > 60_000_000) c.close(); else c.enqueue(new Uint8Array(1_000_000)); } });
-      const headers = { cookie: `next-auth.session-token=${who.session.cookie}`, origin: ORIGIN, "content-type": "application/json" };
+      const headers = { ...asPage(who.session), origin: ORIGIN, "content-type": "application/json" };
       const answer = await handle(new Request(`${ORIGIN}/api/v2/me`, { method: "PATCH", headers, body, duplex: "half" } as RequestInit));
       expect(answer.status).toBe(413);
       expect(sent).toBeLessThan(60_000_000);
@@ -529,9 +568,8 @@ describe.runIf(base)("the form of a request", () => {
     const as = await token(rt, who.id, role, await collection(rt, who.id));
     const other = await token(rt, who.id, "read_link", await collection(rt, who.id));
     forgetRates();
-    let last = 0;
-    for (let i = 0; i <= LIMITS.requestsPerMinute; i++) last = (await handle(request(as, "GET", "/me"))).status;
-    expect(last).toBe(429);
+    await times(LIMITS.requestsPerMinute, () => handle(request(as, "GET", "/me")));
+    expect((await handle(request(as, "GET", "/me"))).status).toBe(429);
     expect((await handle(request(other, "GET", "/me"))).status).toBe(200);
     expect((await handle(request(who.session, "DELETE", `/tokens/${as.id}`))).status).toBe(204);
   }, 60_000);

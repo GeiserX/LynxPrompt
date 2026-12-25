@@ -1,8 +1,8 @@
 import { Prisma } from "@/generated/prisma/client";
-import { LIMITS } from "../../packages/core/src";
+import { LIMITS, type ItemState } from "../../packages/core/src";
 import { isMine, may, need, ownId, type Action, type Who } from "./access";
 import { ApiError, overLimit } from "./api/errors";
-import { change, later, look, newId } from "./change";
+import { change, checkReviewed, later, look, newId } from "./change";
 import { page, type Paging } from "./pages";
 import type { Db, Runtime } from "./runtime";
 import { open, seal } from "./sealing";
@@ -99,15 +99,9 @@ export const deleteCollection = (rt: Runtime, who: Who, id: string, baseUpdatedA
     await db.collection.delete({ where: { id } });
   });
 
-export type ItemVersion = { itemId: string; version: number };
-
-export const publishCollection = (rt: Runtime, who: Who, id: string, baseUpdatedAt: Date, reviewed: ItemVersion[]) =>
+export const publishCollection = (rt: Runtime, who: Who, id: string, baseUpdatedAt: Date, reviewed: ItemState[]) =>
   changeOne(rt, who, "collection.publish", id, baseUpdatedAt, true, async (db, row) => {
-    const items = await db.item.findMany({ where: { collectionId: id }, select: { id: true, currentVersion: true }, orderBy: { id: "asc" } });
-    const seen = new Map(reviewed.map((r) => [r.itemId, r.version]));
-    if (reviewed.length !== items.length || items.some((i) => seen.get(i.id) !== i.currentVersion)) {
-      throw new ApiError("review_outdated", { items: items.map((i) => ({ itemId: i.id, version: i.currentVersion })) });
-    }
+    checkReviewed(await db.item.findMany({ where: { collectionId: id }, select: { id: true, currentVersion: true, updatedAt: true }, orderBy: { id: "asc" } }), reviewed);
     return setVisibility(rt, who, db, row, "public");
   });
 

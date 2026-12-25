@@ -2,12 +2,12 @@ import { Prisma } from "@/generated/prisma/client";
 import type { ItemKind } from "@/generated/prisma/enums";
 import {
   checkKind, checkSet, editFiles, frontmatter, asText, LIMITS, manifestOf, manifestText, openZip, pathRule, readZip, Refused, reviewOf, writeZip,
-  type FileContent, type Manifest, type Review,
+  type FileContent, type ItemState, type Manifest, type Review,
 } from "../../packages/core/src";
 import { isMine, may, need, type Action, type Place, type Who } from "./access";
 import { ApiError, fromRefused, invalid, overLimit } from "./api/errors";
 import { checkRepositoryPath, name as nameRule } from "./api/input";
-import { change, checkRoom, later, look, newId } from "./change";
+import { change, checkReviewed, checkRoom, later, look, newId } from "./change";
 import { holdsWords, page, type Key, type Page, type Paging } from "./pages";
 import type { Db, Runtime } from "./runtime";
 import { open, seal } from "./sealing";
@@ -40,12 +40,13 @@ async function itemFor(db: Db, who: Who, action: Action, itemId: string): Promis
 }
 
 /** Where an item is, for whoever may read it. Reads and opens nothing that is sealed. */
-export async function findItem(rt: Runtime, who: Who, itemId: string): Promise<{ id: string; collectionId: string }> {
-  const [row] = await rt.db.$queryRaw<Row[]>`SELECT ${COLUMNS} FROM ${FROM} WHERE i."id" = ${itemId}`;
-  if (!row) throw new ApiError("not_found");
-  need(who, "item.read", placeOf(row));
-  return row;
-}
+export const findItem = (rt: Runtime, who: Who, itemId: string): Promise<{ id: string; collectionId: string }> =>
+  look(rt, who, async (db) => {
+    const [row] = await db.$queryRaw<Row[]>`SELECT ${COLUMNS} FROM ${FROM} WHERE i."id" = ${itemId}`;
+    if (!row) throw new ApiError("not_found");
+    need(who, "item.read", placeOf(row));
+    return row;
+  });
 
 export async function collectionPlace(db: Db, collectionId: string): Promise<Place> {
   const row = await db.collection.findUnique({ where: { id: collectionId }, include: { user: { select: { canPublish: true } } } });
@@ -162,7 +163,8 @@ export const downloadItem = (rt: Runtime, who: Who, itemId: string) =>
 
 export const reviewItem = (rt: Runtime, who: Who, itemId: string) => look(rt, who, async (db) => reviewRow(rt, db, await itemFor(db, who, "item.review", itemId)));
 const reviewRow = async (rt: Runtime, db: Db, row: Row): Promise<Review> =>
-  reviewOf(row.kind, await currentFiles(rt, db, row), { itemId: row.id, version: row.currentVersion });
+  reviewOf(row.kind, await currentFiles(rt, db, row), { ...textsOf(row), itemId: row.id, version: row.currentVersion });
+const textsOf = (row: Row) => ({ name: row.name, description: row.description, updatedAt: row.updatedAt.toISOString() });
 
 /** Runs the file rules and turns what they refuse into an answer. */
 function rules<T>(work: () => T): T {
@@ -240,7 +242,8 @@ export async function createItem(rt: Runtime, who: Who, meta: NewItem, archive: 
     if (items >= LIMITS.itemsPerUser) throw overLimit("itemsPerUser", items + 1);
     await checkRoom(rt, db, now.userId, version.size);
     if (now.visibility === "public" && !meta.publicReviewed) {
-      throw new ApiError("review_required", { reviews: [reviewOf(meta.kind, files, { itemId: null, version: null })] });
+      const texts = { name, description: meta.description ?? null, updatedAt: null };
+      throw new ApiError("review_required", { reviews: [reviewOf(meta.kind, files, { ...texts, itemId: null, version: null }) satisfies Review] });
     }
     await db.item.create({
       data: {
@@ -272,7 +275,7 @@ async function addVersion(rt: Runtime, who: Who, action: "item.save" | "item.res
     if (!version) return { created: false, item: await detail(rt, db, who, now, manifest) };
     await checkRoom(rt, db, now.userId, version.size);
     if (now.visibility === "public" && !meta.publicReviewed) {
-      throw new ApiError("review_required", { reviews: [reviewOf(row.kind, files, { itemId: row.id, version: null })] });
+      throw new ApiError("review_required", { reviews: [reviewOf(row.kind, files, { ...textsOf(now), itemId: row.id, version: null }) satisfies Review] });
     }
     await db.version.create({ data: version });
     await db.item.update({ where: { id: row.id }, data: { currentVersion: version.number, updatedAt: later(now.updatedAt) } });
@@ -306,15 +309,17 @@ export const restoreVersion = (rt: Runtime, who: Who, itemId: string, number: nu
     return addVersion(rt, who, "item.restore", row, meta, files, old.id);
   });
 
-export type ItemUpdate = { baseUpdatedAt: Date; name?: string; description?: string | null; repositoryPath?: string | null };
+export type ItemUpdate = { baseUpdatedAt: Date; baseVisibility?: Place["visibility"]; name?: string; description?: string | null; repositoryPath?: string | null };
 
-export async function updateItem(rt: Runtime, who: Who, itemId: string, { baseUpdatedAt, repositoryPath, ...texts }: ItemUpdate) {
+export async function updateItem(rt: Runtime, who: Who, itemId: string, { baseUpdatedAt, baseVisibility, repositoryPath, ...texts }: ItemUpdate) {
   const { userId } = await itemFor(rt.db, who, "item.update", itemId);
   return change(rt, who, userId, { bytes: false }, async (db) => {
     const row = await itemFor(db, who, "item.update", itemId);
     if (repositoryPath !== undefined && row.kind === "skill") throw invalid({ field: "repositoryPath", reason: "value" });
     checkRepositoryPath(repositoryPath);
     if (baseUpdatedAt.getTime() !== row.updatedAt.getTime()) throw changedItem(row);
+    // Publishing a collection leaves its items as they are, so only this says that everyone would read the new texts
+    if (row.visibility === "public" && baseVisibility === "private") throw changedItem(row);
     const path = repositoryPath === undefined ? {} : { repositoryPath: sealPath(rt, itemId, repositoryPath) };
     await db.item.update({ where: { id: itemId }, data: { ...texts, ...path, updatedAt: later(row.updatedAt) } });
     return detail(rt, db, who, (await rowsOf(db, [itemId]))[0]);
@@ -329,7 +334,7 @@ export async function deleteItem(rt: Runtime, who: Who, itemId: string, base: Re
   });
 }
 
-export type Move = { items: ({ itemId: string } & Required<Base>)[]; toCollectionId: string; publicReviewed: boolean };
+export type Move = { items: ({ itemId: string } & Required<Base>)[]; toCollectionId: string; reviewed?: ItemState[] };
 
 /** All of them or none. */
 export async function moveItems(rt: Runtime, who: Who, move: Move) {
@@ -351,9 +356,12 @@ export async function moveItems(rt: Runtime, who: Who, move: Move) {
     checkBases(changes);
     const there = changes.flatMap(({ row }, i) => (row.collectionId === to.id ? [{ field: `items.${i}.itemId`, reason: "value" as const }] : []));
     if (there.length) throw invalid(...there);
-    if (to.visibility === "public" && !move.publicReviewed) {
-      unseen = changes.map((c) => c.row);
-      return [];
+    if (to.visibility === "public") {
+      if (!move.reviewed) {
+        unseen = changes.map((c) => c.row);
+        return [];
+      }
+      checkReviewed(changes.map((c) => c.row), move.reviewed);
     }
     await db.$executeRaw`UPDATE "Item" SET "collectionId" = ${to.id},
       "updatedAt" = GREATEST(${new Date()}::timestamptz, "updatedAt" + interval '1 millisecond') WHERE "id" = ANY(${ids})`;

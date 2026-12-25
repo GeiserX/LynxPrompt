@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { Prisma } from "@/generated/prisma/client";
-import { LIMITS } from "../../packages/core/src";
+import { LIMITS, type ItemState } from "../../packages/core/src";
 import { stillLive, type Who } from "./access";
 import { ApiError, overLimit } from "./api/errors";
 import type { Db, Runtime } from "./runtime";
@@ -25,6 +25,14 @@ export function change<T>(rt: Runtime, who: Who, ownerId: string, what: { bytes:
     if (!owner.length) throw new ApiError("not_found");
     return work(db);
   });
+}
+
+/** Refuses when a person has not seen exactly these items as they are now. */
+export function checkReviewed(rows: { id: string; currentVersion: number; updatedAt: Date }[], reviewed: ItemState[]): void {
+  const now = rows.map((row): ItemState => ({ itemId: row.id, version: row.currentVersion, updatedAt: row.updatedAt.toISOString() }));
+  const seen = new Map(reviewed.map((item) => [item.itemId, item]));
+  const same = (item: ItemState) => seen.get(item.itemId)?.version === item.version && seen.get(item.itemId)?.updatedAt === item.updatedAt;
+  if (reviewed.length !== now.length || !now.every(same)) throw new ApiError("review_outdated", { items: now });
 }
 
 /**

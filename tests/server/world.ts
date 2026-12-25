@@ -80,8 +80,14 @@ export async function until(done: () => boolean): Promise<void> {
 export type As = { cookie?: string; bearer?: string };
 export type Person = { id: string; email: string; personal: string; session: As };
 
+/** The account of each cookie. Requests name it, like the pages do. */
+const accounts = new Map<string, string>();
+export const belongs = (as: As, userId: string): void => void accounts.set(as.cookie!, userId);
+/** What a page sends with a session. */
+export const asPage = ({ cookie = "" }: As): Record<string, string> => ({ cookie: `next-auth.session-token=${cookie}`, ...(accounts.has(cookie) ? { "x-for-account": accounts.get(cookie)! } : {}) });
 export async function signIn(rt: Runtime, userId: string): Promise<As> {
   const cookie = randomBytes(32).toString("hex");
+  belongs({ cookie }, userId);
   const now = new Date();
   await rt.db.session.create({ data: { id: newId(), userId, tokenHash: sha256(cookie), createdAt: now, expires: new Date(now.getTime() + 3_600_000) } });
   return { cookie };
@@ -136,7 +142,7 @@ export function request(as: As, method: string, path: string, { query, json, met
   for (const [key, value] of Object.entries(query ?? {})) url.searchParams.set(key, value);
   const all = new Headers({ "x-forwarded-for": "192.0.2.1" });
   if (as.bearer) all.set("authorization", `Bearer ${as.bearer}`);
-  if (as.cookie) all.set("cookie", `next-auth.session-token=${as.cookie}`);
+  if (as.cookie) for (const [key, value] of Object.entries(asPage(as))) all.set(key, value);
   if (as.cookie && method !== "GET") all.set("origin", ORIGIN);
   let body: BodyInit | undefined;
   if (json !== undefined) {
@@ -194,4 +200,11 @@ export async function checked(method: string, path: string, response: Response):
     for (const name of Object.keys(shape.headers)) if (!headers.has(name)) throw new Error(`${where}: no ${name}`);
   } else if (bytes.length) throw new Error(`${where} has a body`);
   return { status, body, headers, bytes };
+}
+
+/** Many requests, a few at a time, so that a test that uses up a limit ends in time on a busy machine too. */
+export async function times<T>(count: number, ask: () => Promise<T>): Promise<T[]> {
+  const got: T[] = [];
+  while (got.length < count) got.push(...(await Promise.all(Array.from({ length: Math.min(20, count - got.length) }, ask))));
+  return got;
 }

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import spec from "../../spec/access.json";
 import type { TokenScope, UserRole, Visibility } from "@/generated/prisma/enums";
 import { secureCookiesEnabled, sessionCookieName } from "@/lib/auth-cookies";
-import { ApiError } from "./api/errors";
+import { ApiError, invalid } from "./api/errors";
 import type { Db } from "./runtime";
 
 // Who asks, and what they may do. spec/access.json is the table, and it decides
@@ -66,6 +66,21 @@ export async function whoAsks(db: Db, request: { headers: Headers }): Promise<Wh
   const session = await findSession(db, cookie);
   if (!session) throw new ApiError("invalid_credential");
   return session;
+}
+
+/**
+ * A page says which account it was made for, or `nobody`. A browser has one
+ * session for all its tabs, so another person can be signed in by the time the
+ * page asks. A download is a plain link, which has no header, so it says it in
+ * its address. `must` is for what a session may not do without saying it.
+ */
+export function checkAccount(request: { headers: Headers; url: string }, who: Who, { must, inAddress = false }: { must: boolean; inAddress?: boolean }): void {
+  const named = [request.headers.get("x-for-account"), inAddress ? new URL(request.url).searchParams.get("forAccount") : null].filter((name) => name !== null);
+  if (must && who.kind === "session" && !named.length) throw invalid({ field: inAddress ? "forAccount" : "X-For-Account", reason: "missing" });
+  for (const meant of named) {
+    if (meant === "nobody" ? who.kind === "nobody" : isMine(who, meant)) continue;
+    throw new ApiError(who.kind === "nobody" ? "invalid_credential" : "other_account");
+  }
 }
 
 /** Behind every lock that a change waits for: whether the session or token was ended or ran out meanwhile. */

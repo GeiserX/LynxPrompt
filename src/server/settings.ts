@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { LIMITS } from "../../packages/core/src";
 
 // The settings of the server, read once at the start.
@@ -26,6 +27,16 @@ export type Settings = {
     termsVersion?: string;
     privacyVersion?: string;
   };
+  /** What the pages say about this server. */
+  site: {
+    name: string;
+    /** Whom to ask for permission to publish. */
+    contact?: string;
+    turnstileSiteKey?: string;
+    /** The texts of the operator, as Markdown. Without one there is no such page. */
+    terms?: string;
+    privacy?: string;
+  };
 };
 
 const on = (value: string | undefined, usually: boolean) => (value ? value === "true" || value === "1" : usually);
@@ -33,6 +44,8 @@ const on = (value: string | undefined, usually: boolean) => (value ? value === "
 function address(env: Env): URL {
   const text = env.NEXTAUTH_URL || env.APP_URL || "";
   if (!URL.canParse(text) || !/^https?:$/.test(new URL(text).protocol)) throw new SettingError("NEXTAUTH_URL has to be the address of this server");
+  // Pages put it into commands for a terminal
+  if (!/^([a-z0-9.-]+|\[[0-9a-f:.]+\])$/.test(new URL(text).hostname)) throw new SettingError("NEXTAUTH_URL has a host name with characters that no host has");
   return new URL(text);
 }
 
@@ -47,6 +60,23 @@ function instanceBytes(text: string | undefined): number {
   if (!/^\d+$/.test(text) || !Number.isSafeInteger(Number(text))) throw new SettingError("INSTANCE_STORAGE_BYTES has to be a whole number of bytes");
   return Number(text);
 }
+
+/** The Markdown text of `TERMS_FILE` or `PRIVACY_FILE`. Nobody agrees to a text that no page shows. */
+function legalText(env: Env, name: "TERMS" | "PRIVACY"): string | undefined {
+  const [file, version] = [env[`${name}_FILE`], env[`${name}_VERSION`]];
+  if (!file) {
+    if (version) throw new SettingError(`${name}_FILE is not set: ${name}_VERSION needs it`);
+    return undefined;
+  }
+  try {
+    return readFileSync(/*turbopackIgnore: true*/ file, "utf8");
+  } catch {
+    throw new SettingError(`${name}_FILE has to be a file that this server can read`);
+  }
+}
+
+/** The name on the pages. */
+export const siteName = (env: Env) => env.APP_NAME || "LynxPrompt";
 
 export function readSettings(env: Env): Settings {
   const need = (name: string, why: string): string => {
@@ -77,6 +107,13 @@ export function readSettings(env: Env): Settings {
       turnstileSecret: on(env.ENABLE_TURNSTILE, false) ? need("TURNSTILE_SECRET_KEY", "ENABLE_TURNSTILE needs it") : undefined,
       termsVersion: env.TERMS_VERSION || undefined,
       privacyVersion: env.PRIVACY_VERSION || undefined,
+    },
+    site: {
+      name: siteName(env),
+      contact: env.CONTACT_EMAIL || undefined,
+      turnstileSiteKey: on(env.ENABLE_TURNSTILE, false) ? need("NEXT_PUBLIC_TURNSTILE_SITE_KEY", "ENABLE_TURNSTILE needs it") : undefined,
+      terms: legalText(env, "TERMS"),
+      privacy: legalText(env, "PRIVACY"),
     },
   };
 }

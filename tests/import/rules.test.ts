@@ -4,7 +4,7 @@ import rules from "../../spec/migration/rules.json";
 import sealing from "../../spec/sealing.json";
 import types from "../../spec/migration/types.json";
 import * as reference from "../spec/reference";
-import { publicRepositoryPath } from "@/lib/repository-path";
+import { publicRepositoryPath } from "../4x/repository-path";
 import { mayInstall } from "../../packages/core/src";
 import { publicPathBefore } from "@/server/import/public-path";
 import {

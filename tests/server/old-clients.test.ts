@@ -10,7 +10,7 @@ import { findOldPage } from "@/server/old-clients";
 import { forgetRates } from "@/server/rate";
 import { useRuntime, type Runtime } from "@/server/runtime";
 import { base, dropDatabases } from "./databases";
-import { call, collection, endWorld, item, ORIGIN, person, request, token, world, type As, type Person } from "./world";
+import { call, collection, endWorld, item, ORIGIN, person, request, token, world, type As, type Person, times } from "./world";
 
 const [ok, refused] = v1.kept[0].answers;
 
@@ -50,7 +50,7 @@ describe.runIf(base)("what stays of 4.x", () => {
     });
 
     it("limits how often one address asks", async () => {
-      for (let i = 0; i < LIMITS.requestsPerMinute; i++) await ask({});
+      await times(LIMITS.requestsPerMinute, () => ask({}));
       expect((await ask({})).status).toBe(429);
     });
 
@@ -58,7 +58,7 @@ describe.runIf(base)("what stays of 4.x", () => {
       const [first, second] = [await token(rt, owner.id, "write"), await token(rt, owner.id, "read")];
       forgetRates();
       expect(await ask(first)).toEqual(ok);
-      for (let i = 0; i < LIMITS.requestsPerMinute; i++) expect((await ask({ bearer: "lp_nothing" })).status).toBe(401);
+      for (const { status } of await times(LIMITS.requestsPerMinute, () => ask({ bearer: "lp_nothing" }))) expect(status).toBe(401);
       expect((await ask({ bearer: "lp_nothing" })).status).toBe(429);
       expect(await ask(second)).toEqual(ok);
       expect((await rt.db.apiToken.findUniqueOrThrow({ where: { id: second.id } })).revokedAt).not.toBeNull();
@@ -83,7 +83,7 @@ describe.runIf(base)("what stays of 4.x", () => {
       await rt.db.version.updateMany({ where: { itemId: "tpl0000000000000000000001" }, data: { manifest: new Uint8Array(1) } });
       const page = `/c/${owner.personal}/tpl0000000000000000000001`;
       expect(await asks(owner.session, "tpl0000000000000000000001")).toBe(page);
-      for (let i = 1; i < LIMITS.requestsPerMinute; i++) await asks({}, "nothing");
+      await times(LIMITS.requestsPerMinute - 1, () => asks({}, "nothing"));
       expect(await asks(owner.session, "tpl0000000000000000000001")).toBeNull();
       forgetRates();
       expect(await asks(owner.session, "tpl0000000000000000000001")).toBe(page);

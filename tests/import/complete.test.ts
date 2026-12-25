@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import sealing from "../../spec/sealing.json";
-import { publicRepositoryPath } from "@/lib/repository-path";
+import { publicRepositoryPath } from "../4x/repository-path";
 import { checkInstance } from "@/server/instance";
 import { runImport } from "@/server/import/run";
 import { importId } from "@/server/import/rules";

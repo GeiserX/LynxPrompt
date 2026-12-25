@@ -8,7 +8,7 @@
     "mcp_command": "A server under `mcpServers` in an `mcp` file has a `command`, or the `mcp` file is no JSON with an object there, or a key stands twice in one of its objects, or the frontmatter of a Markdown file has `mcpServers` or `mcp-servers` as a top-level key. Whole file.",
     "unclear_frontmatter": "A Markdown file starts like a frontmatter, and nobody can say for sure what it sets: other programs may find hooks or servers in it. It starts so when `frontmatterStart` matches. It is unclear when it breaks `frontmatter` of kinds.json, holds a CR without an LF after it, or has `<<` as a top-level key. Whole file.",
     "shell_line": "The line holds an exclamation mark directly before a backtick or an opening brace, or opens a code fence that has an exclamation mark directly after it. For every fact about a line, a line ends in LF, CRLF or CR.",
-    "hidden_character": "The line holds a character of `hiddenInText`. Joined emoji and accents are not hidden.",
+    "hidden_character": "A match of `hiddenInText` starts in the line, its end included: a character that nobody sees, a blank that is no space, or a CR without an LF after it. Joined emoji and accents are not hidden.",
     "secret_like_text": "The line matches one of `secretPatterns`.",
     "secret_file_name": "The path in lower case matches one of `secretNames` and not `noSecretNames`: such files mostly hold passwords or keys. Whole file. A client asks before it sends one."
   },
@@ -38,7 +38,7 @@
     ".so",
     ".dylib"
   ],
-  "hiddenInText": "[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f\\u00ad\\u180e\\u200b\\u200c\\u200e\\u200f\\u2028-\\u202e\\u2060-\\u2069\\ufeff\\u{e0000}-\\u{e007f}]",
+  "hiddenInText": "[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180b-\\u180f\\u200b\\u200c\\u200e\\u200f\\u2028-\\u202e\\u2060-\\u206f\\u2800\\u3164\\ufe00-\\ufe0d\\ufeff\\uffa0\\ufff0-\\ufffb\\u{1bca0}-\\u{1bca3}\\u{1d173}-\\u{1d17a}\\u{e0000}-\\u{e0fff}]|\\r(?!\\n)|(?<=[\\u0000-\\u007e])\\u200d|(?<=[\\ufe00-\\ufe0f])[\\ufe0e\\ufe0f]",
   "shellLine": "![`{]|^\\s*(`{3,}|~{3,})!",
   "frontmatterStart": "^[\\s\\ufeff]*---(?!-)",
   "secretNames": [
@@ -152,6 +152,48 @@
     },
     {
       "kind": "skill",
+      "why": "Fillers and blanks that look like a space or like nothing, one per line.",
+      "files": [{ "path": "a.md", "text": "a\u3164\na\u115f\na\u1160\na\uffa0\na\u2800\na\u034f\na\u061c\na\u180b\na\u2065\n" }],
+      "findings": [
+        { "path": "a.md", "line": 1, "fact": "hidden_character" },
+        { "path": "a.md", "line": 2, "fact": "hidden_character" },
+        { "path": "a.md", "line": 3, "fact": "hidden_character" },
+        { "path": "a.md", "line": 4, "fact": "hidden_character" },
+        { "path": "a.md", "line": 5, "fact": "hidden_character" },
+        { "path": "a.md", "line": 6, "fact": "hidden_character" },
+        { "path": "a.md", "line": 7, "fact": "hidden_character" },
+        { "path": "a.md", "line": 8, "fact": "hidden_character" },
+        { "path": "a.md", "line": 9, "fact": "hidden_character" }
+      ]
+    },
+    {
+      "kind": "skill",
+      "why": "Variation selectors can carry a hidden text. One after an emoji is how the emoji is written.",
+      "files": [{ "path": "a.md", "text": "a\udb40\udd00\na\ufe00\n\u2764\ufe0f\ufe0f\n\u2764\ufe0f\n" }],
+      "findings": [
+        { "path": "a.md", "line": 1, "fact": "hidden_character" },
+        { "path": "a.md", "line": 2, "fact": "hidden_character" },
+        { "path": "a.md", "line": 3, "fact": "hidden_character" }
+      ]
+    },
+    {
+      "kind": "skill",
+      "why": "A carriage return in a line lets a terminal write over what stands before it.",
+      "files": [{ "path": "a.md", "text": "one\rtwo\nthree\r\n" }],
+      "findings": [
+        { "path": "a.md", "line": 1, "fact": "hidden_character" }
+      ]
+    },
+    {
+      "kind": "skill",
+      "why": "A joiner after a plain letter joins nothing.",
+      "files": [{ "path": "a.md", "text": "a\u200db\n\ud83d\udc69\u200d\ud83d\udcbb\n\u0915\u094d\u200d\u0937\n" }],
+      "findings": [
+        { "path": "a.md", "line": 1, "fact": "hidden_character" }
+      ]
+    },
+    {
+      "kind": "skill",
       "files": [{ "path": "a.md", "repeat": { "before": "key = lp_", "text": "0", "times": 64 } }],
       "findings": [{ "path": "a.md", "line": 1, "fact": "secret_like_text" }]
     },
@@ -246,13 +288,13 @@
       "kind": "agent",
       "why": "Lines that end in CR only.",
       "files": [{ "path": "a.md", "text": "---\rhooks: {}\r---\r" }],
-      "findings": [{ "path": "a.md", "line": null, "fact": "unclear_frontmatter" }]
+      "findings": [{ "path": "a.md", "line": null, "fact": "unclear_frontmatter" }, { "path": "a.md", "line": 1, "fact": "hidden_character" }, { "path": "a.md", "line": 2, "fact": "hidden_character" }, { "path": "a.md", "line": 3, "fact": "hidden_character" }]
     },
     {
       "kind": "agent",
       "why": "One line end that is a CR only.",
       "files": [{ "path": "a.md", "text": "---\nname: a # b\rhooks: {}\n---\n" }],
-      "findings": [{ "path": "a.md", "line": null, "fact": "unclear_frontmatter" }]
+      "findings": [{ "path": "a.md", "line": null, "fact": "unclear_frontmatter" }, { "path": "a.md", "line": 2, "fact": "hidden_character" }]
     },
     {
       "kind": "skill",
@@ -264,7 +306,7 @@
       "kind": "instructions",
       "why": "A line that ends in CR only.",
       "files": [{ "path": "a.md", "text": "ok\r```!\ndate\n```\n" }],
-      "findings": [{ "path": "a.md", "line": 2, "fact": "shell_line" }]
+      "findings": [{ "path": "a.md", "line": 1, "fact": "hidden_character" }, { "path": "a.md", "line": 2, "fact": "shell_line" }]
     },
     {
       "kind": "mcp",
