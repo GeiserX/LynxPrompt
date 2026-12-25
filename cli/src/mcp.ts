@@ -2,6 +2,7 @@ import { createInterface } from "node:readline";
 import { asText, checkKind, editFiles, holdsSecret, reviewOf, type FileContent } from "../../packages/core/src";
 import { commandText, isId, isKind, json, line, openSession, Problem, type Api, type Context } from "../../packages/client/src";
 import { ruled } from "../../packages/client/src/problem";
+import { Whole } from "../../packages/client/src/text";
 import { entriesOf } from "../../packages/client/src/work";
 
 // An MCP server on stdin and stdout, one JSON message per line. It speaks the
@@ -34,6 +35,8 @@ const isCount = (v: unknown): v is number => Number.isInteger(v) && (v as number
 const isTexts = (v: unknown): v is string[] => Array.isArray(v) && v.every(isText);
 
 function tools(api: Api, signedIn: boolean, write: boolean): Tool[] {
+  /** The page of an item. In a terminal it names the server too, which may be another one there. */
+  const addressOf = ({ id, collectionId }: { id: string; collectionId: string }) => `${api.connection.origin}/c/${collectionId}/${id}`;
   const read: Tool[] = [
     {
       name: "search",
@@ -49,7 +52,7 @@ function tools(api: Api, signedIn: boolean, write: boolean): Tool[] {
         const most = Math.min(field(input, "limit", isCount, "a number from 1") ?? 20, 100);
         if (where === "mine" && !signedIn) throw new Problem("sign_in_required", line`This server runs without a login. The person can run ${commandText("login", { server: api.connection.origin })}, or search with where set to public.`);
         const items = where === "mine" ? await api.items(filter, most) : await api.publicItems(filter, most);
-        return { where, items: items.map(({ id, kind, name, description, version, collectionId, updatedAt, fileCount }) => ({ id, kind, name, description, version, collectionId, updatedAt, fileCount })) };
+        return { where, items: items.map(({ id, kind, name, description, version, collectionId, updatedAt, fileCount }) => ({ id, kind, name, description, version, collectionId, updatedAt, fileCount, address: addressOf({ id, collectionId }) })) };
       },
     },
     {
@@ -67,12 +70,12 @@ function tools(api: Api, signedIn: boolean, write: boolean): Tool[] {
         let left = path === undefined ? WHOLE_BYTES : Infinity;
         const { files: _, ...about } = item;
         return {
-          ...about,
+          ...about, address: addressOf(item),
           files: wanted.map(({ path: at, data, executable }) => {
             const content = asText(data);
             const fits = content !== null && data.length <= left;
             if (fits) left -= data.length;
-            return { path: at, size: data.length, executable, ...(content === null ? { note: "Not text" } : fits ? { text: content } : { note: "Left out because the answer would be too long. Ask for it with path" }) };
+            return { path: at, size: data.length, executable, ...(content === null ? { note: "Not text" } : fits ? { text: new Whole(content) } : { note: "Left out because the answer would be too long. Ask for it with path" }) };
           }),
         };
       },
@@ -140,11 +143,12 @@ export async function serveMcp(context: Context, options: { write: boolean; vers
   const all = tools(session.api, session.token !== null, options.write);
   const list = all.map(({ run: _, ...tool }) => tool);
   const serverInfo = { name: "lynxprompt", title: "LynxPrompt", version: options.version };
-  const instructions = `The library of skills, instructions, agents and MCP configurations at ${session.origin}. Search first, then read an item by its id. To install an item into a project, the person runs: lynxp pull <id>`;
+  const instructions = `The library of skills, instructions, agents and MCP configurations at ${session.origin}. Search first, then read an item by its id. To install an item into a project, the person runs lynxp pull with its address: lynxp pull ${session.origin}/c/<collectionId>/<id>`;
   const capabilities = { tools: {} };
 
   const send = (message: object) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
-  const cancelled = new Set<unknown>();
+  /** The requests that have no answer yet, by their id. */
+  const open = new Map<unknown, { isCancelled: boolean }>();
   const running = new Set<Promise<void>>();
   let greeted = false;
 
@@ -177,8 +181,8 @@ export async function serveMcp(context: Context, options: { write: boolean; vers
       const known = Object.keys((tool.inputSchema as { properties: object }).properties);
       const unknown = Object.keys(input).filter((key) => !known.includes(key));
       if (unknown.length) throw wrong(`${tool.name} does not know ${unknown.join(", ")}.`);
-      // Hidden characters are escaped, so a model and its person see that they are there. The files stay as they are
-      return complete({ content: [{ type: "text", text: json(await tool.run(input), false, true) }], isError: false });
+      // Hidden characters are escaped, so a model and its person see that they are there. Only the text of a file keeps what looks like a token
+      return complete({ content: [{ type: "text", text: json(await tool.run(input), false) }], isError: false });
     } catch (error) {
       if (!(error instanceof Problem)) throw error;
       return complete({ content: [{ type: "text", text: json({ error: error.code, message: error.line, details: error.details }, false) }], isError: true });
@@ -199,9 +203,12 @@ export async function serveMcp(context: Context, options: { write: boolean; vers
       return void send({ id: null, error: { code: -32600, message: "Invalid request" } });
     }
     if (id === undefined || id === null) {
-      if (method === "notifications/cancelled") cancelled.add(params?.requestId);
+      const request = method === "notifications/cancelled" ? open.get(params?.requestId) : undefined;
+      if (request) request.isCancelled = true;
       return;
     }
+    const request = { isCancelled: false };
+    open.set(id, request);
     let reply: object;
     try {
       reply = { result: await answer(method, typeof params === "object" && params !== null ? params : {}) };
@@ -209,7 +216,8 @@ export async function serveMcp(context: Context, options: { write: boolean; vers
       if (!(error instanceof RpcError)) context.ui.tell(line`${error instanceof Error ? error.message : String(error)}`);
       reply = { error: error instanceof RpcError ? { code: error.code, message: error.message, ...(error.data !== undefined && { data: error.data }) } : { code: -32603, message: "Internal error" } };
     }
-    if (!cancelled.delete(id)) send({ id, ...reply });
+    if (open.get(id) === request) open.delete(id);
+    if (!request.isCancelled) send({ id, ...reply });
   }
 
   for await (const textOfLine of createInterface({ input: process.stdin, crlfDelay: Infinity })) {

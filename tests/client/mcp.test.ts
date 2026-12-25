@@ -1,14 +1,16 @@
 // @vitest-environment node
 import { spawn } from "node:child_process";
+import { join } from "node:path";
 import { Client as ModernClient } from "@modelcontextprotocol/client";
 import { StdioClientTransport as ModernStdio } from "@modelcontextprotocol/client/stdio";
 import { Client as OlderClient } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport as OlderStdio } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Runtime } from "@/server/runtime";
+import { writeZip } from "../../packages/core/src";
 import { base, dropDatabases } from "../server/databases";
 import { call, collection, endWorld, file, item, person, publicNow, skill, token, world, type Person } from "../server/world";
-import { CLI, Machine, serve, type Served } from "./serve";
+import { CLI, Machine, put, serve, tree, type Served } from "./serve";
 
 // `lynxp mcp` with the official clients, of the newest revision and of the ones before.
 
@@ -89,6 +91,42 @@ describe.skipIf(!base)("lynxp mcp", () => {
     }, 30_000);
   });
 
+  it("gives the address of an item, which a terminal takes to the same server", async () => {
+    const client = await ways["2026-07-28"]([]);
+    const [found] = read(await client.callTool({ name: "search", arguments: { query: "tidy" } })).value.items;
+    const { address } = read(await client.callTool({ name: "get_item", arguments: { id } })).value;
+    await client.close();
+    expect([address, found.address]).toEqual([`${server.url}/c/${me.personal}/${id}`, address]);
+    // This terminal is set up for another server
+    const elsewhere = new Machine("");
+    try {
+      const { LYNXPROMPT_CONFIG_DIR: _, ...env } = elsewhere.env;
+      put(elsewhere.home, { "settings/logins.json": JSON.stringify({ format: 1, server: "http://localhost:9", confirmed: [], logins: { [server.url]: { token: signedIn.LYNXPROMPT_TOKEN } } }) });
+      const folder = elsewhere.project("p");
+      const more = { ...env, LYNXPROMPT_CONFIG_DIR: join(elsewhere.home, "settings") };
+      expect(await elsewhere.run(folder, ["pull", id], more)).toMatchObject({ status: 2 });
+      expect(await elsewhere.run(folder, ["pull", address], more)).toMatchObject({ status: 0 });
+      expect(Object.keys(tree(folder))).toContain(".agents/skills/tidy/SKILL.md");
+    } finally {
+      elsewhere.remove();
+    }
+  }, 30_000);
+
+  it("shows the secret of a token in the text of a file only", async () => {
+    const secret = `lp_${"d".repeat(64)}`;
+    const text = `---\nname: leaky\ndescription: use ${secret}\n---\n${secret}\n`;
+    const { body: made } = await call(me.session, "POST", "/items", { meta: { collectionId: me.personal, kind: "skill", description: `use ${secret}` }, archive: writeZip([file("SKILL.md", text)]) });
+    const client = await ways["2026-07-28"]([]);
+    try {
+      const search = await client.callTool({ name: "search", arguments: { query: "leaky" } });
+      expect(read(search).value.items[0].description).toBe("use lp_…");
+      const got = read(await client.callTool({ name: "get_item", arguments: { id: made.id } })).value;
+      expect([got.description, got.files[0].text]).toEqual(["use lp_…", text]);
+    } finally {
+      await client.close();
+    }
+  }, 30_000);
+
   it("shows public items without a login, and does not start to write without one", async () => {
     const client = await ways["2026-07-28"]([], {});
     expect(read(await client.callTool({ name: "search", arguments: {} })).value).toMatchObject({ where: "public", items: [{ name: "everyone" }] });
@@ -103,6 +141,8 @@ describe.skipIf(!base)("lynxp mcp", () => {
       "{", '["a"]', { id: 1, method: "tools/list" }, { id: 2, method: "tools/list", params: { _meta: { ...meta, "io.modelcontextprotocol/protocolVersion": "1999-01-01" } } },
       { id: 3, method: "server/discover", params: { _meta: meta } }, { id: 4, method: "nope", params: { _meta: meta } }, { id: 5, method: "tools/list", params: { _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28" } } },
       { id: 6, method: "tools/call", params: { _meta: meta, name: "search", arguments: { where: "public" } } }, { method: "notifications/cancelled", params: { requestId: 6 } },
+      // A number that no request has yet is nothing to cancel
+      { method: "notifications/cancelled", params: { requestId: 8 } },
       { id: 7, method: "initialize", params: { protocolVersion: "2020-01-01" } }, { id: 8, method: "ping" },
     ];
     const child = spawn(process.execPath, [CLI, "mcp"], { env: m.env as unknown as NodeJS.ProcessEnv, stdio: ["pipe", "pipe", "inherit"] });
