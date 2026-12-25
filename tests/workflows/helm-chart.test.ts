@@ -169,10 +169,23 @@ describe("what the chart makes", () => {
     expect(containers[0].env).toContainEqual({ name: "TMPDIR", value: "/data/tmp" });
   });
 
-  it("writes a large number as one", () => {
+  it("writes a number as it stands in the file", () => {
     const file = resolve(process.cwd(), "tests/workflows/fixtures/chart-settings.yaml");
     const [{ env }] = the(rendered("-f", file), "Deployment").spec.template.spec.containers;
-    expect(env).toEqual(expect.arrayContaining([{ name: "INSTANCE_STORAGE_BYTES", value: "50000000000" }, { name: "SMTP_PORT", value: "465" }, { name: "ALLOW_SIGNUP", value: "false" }]));
+    expect(env).toEqual(expect.arrayContaining([{ name: "INSTANCE_STORAGE_BYTES", value: "50000000000" }, { name: "SMTP_PORT", value: "465" }, { name: "TERMS_VERSION", value: "1.1" }, { name: "PRIVACY_VERSION", value: "1.2" }, { name: "ALLOW_SIGNUP", value: "false" }]));
+  });
+
+  it.each(["1.1", "1.2", "5", "1000000", "12345678.5"])("keeps the number %s", (number) => {
+    for (const how of ["--set", "--set-json"]) {
+      const [{ env }] = the(rendered(how, `settings.TERMS_VERSION=${number}`), "Deployment").spec.template.spec.containers;
+      expect(env, how).toContainEqual({ name: "TERMS_VERSION", value: number });
+    }
+  });
+
+  it("gives every pod the login of the registry", () => {
+    const pods = rendered(...set("task=fresh"), ...set("imagePullSecrets[0].name=registry")).flatMap((k) => (k.kind === "Pod" ? [[k.kind, k.spec]] : k.spec?.template ? [[k.kind, k.spec.template.spec]] : []));
+    expect(pods.map(([kind]) => kind).sort()).toEqual(["Deployment", "Job", "Pod", "StatefulSet"]);
+    for (const [kind, pod] of pods) expect(pod.imagePullSecrets, kind).toEqual([{ name: "registry" }]);
   });
 
   it.each(["fresh", "migrate", "rewrap"])("runs %s once and no server meanwhile", (task) => {

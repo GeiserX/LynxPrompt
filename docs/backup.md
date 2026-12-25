@@ -30,6 +30,17 @@ docker compose up -d --wait
 
 `pg_restore` brings everything or nothing. It stops at an installation that you still use, and leaves it as it was. `migrate` then gives the server its login, which is not in the dump.
 
+**When the block stopped after `pg_restore`**, do not restore again. Go on with this one, as often as you need:
+
+```sh
+docker compose up -d --wait postgres &&
+docker compose exec -T postgres psql -U lynxprompt -tAc 'SELECT "readyAt" FROM "Instance"' &&
+docker compose run --rm instance migrate &&
+docker compose up -d --wait
+```
+
+When it says that `"Instance"` does not exist, the dump is not in the database yet. Then run the first block again.
+
 Try this once on another machine, before you need it. The server starts only when the key fits the dump, so a start is a good test.
 
 ## Change the key

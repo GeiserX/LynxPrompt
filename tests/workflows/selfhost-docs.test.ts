@@ -90,6 +90,13 @@ describe("the settings", () => {
   });
 });
 
+describe("the page for developers", () => {
+  it("builds the CLI before the tests that run it", () => {
+    const [block] = read("docs/development.md").match(/(?<=^## Test\n\n```bash\n)[\s\S]*?(?=^```$)/m)!;
+    expect(block).toMatch(/cd cli && npm ci && npm run build[\s\S]*^npx vitest run$/m);
+  });
+});
+
 describe("the pages for operators", () => {
   it("state the CLI's real default URL", () => {
     const cliDefault = read("packages/client/src/server.ts").match(/OFFICIAL = "([^"]+)"/)![1];

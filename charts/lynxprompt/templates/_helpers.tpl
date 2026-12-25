@@ -178,8 +178,8 @@ env:
   {{- end }}
   {{- range $name, $value := .Values.settings }}
   - name: {{ $name }}
-    # Helm reads a large number as 1.5e+09
-    value: {{ ternary (printf "%.0f" $value) (toString $value) (kindIs "float64" $value) | quote }}
+    # Helm reads a large number as 1.5e+09. JSON writes its digits, and keeps a fraction
+    value: {{ ternary (toJson $value) (toString $value) (kindIs "float64" $value) | quote }}
   {{- end }}
 volumeMounts:
   - name: tmp

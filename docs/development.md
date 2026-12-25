@@ -38,6 +38,7 @@ To work with data of 4.x, import a copy of it into a new database: [Import from 
 ```bash
 # The address of the owner with the password in it. Without this, the tests that need a database are skipped
 export MIGRATE_TEST_DATABASE_URL=${DATABASE_OWNER_URL/@/:$PGPASSWORD@}
+(cd cli && npm ci && npm run build)   # tests/client runs the built CLI
 npx vitest run
 npm run typecheck
 ```

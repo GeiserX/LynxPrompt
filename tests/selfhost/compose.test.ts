@@ -50,6 +50,20 @@ describe.runIf(process.env.IMAGE)("a fresh installation with Docker Compose", ()
     await isThere();
   });
 
+  it("starts with legal files and the try-out mailbox together", async () => {
+    const page = "docs/configuration.md";
+    const [override] = new Page(page).take("The website", 1, "yaml");
+    operator.write("compose.override.yml", override);
+    operator.do("mkdir legal && echo 'Our own terms' > legal/terms.md && chmod -R a+rX legal");
+    operator.set("TERMS_FILE", "/legal/terms.md");
+    expect(operator.try("docker compose -f compose.yml -f compose.trial.yml up -d --wait").status).not.toBe(0);
+    operator.do(/`(docker compose -f [^`]*compose\.override\.yml[^`]*)`/.exec(readFileSync(page, "utf8"))![1]);
+    expect(await (await fetch(`${SERVER}/terms`)).text()).toContain("Our own terms");
+    expect(operator.do("docker compose exec -T lynxprompt printenv SMTP_HOST")).toBe("mailpit\n");
+    operator.set("TERMS_FILE", null);
+    operator.do("rm -r legal compose.override.yml && docker compose -f compose.yml -f compose.trial.yml up -d --wait");
+  });
+
   it("goes back to the settings of the operator without the try-out mailbox", () => {
     expect(operator.do("docker compose exec -T lynxprompt printenv SMTP_HOST")).toBe("mailpit\n");
     operator.do(`${up} --remove-orphans`);
@@ -153,7 +167,7 @@ describe.runIf(process.env.IMAGE)("a fresh installation with Docker Compose", ()
 
   it("comes back from a backup, and only into an empty database", async () => {
     operator.do(...backup.take("Back up", 1));
-    const [restore] = backup.take("Restore", 1);
+    const [restore, goOn] = backup.take("Restore", 2);
     expect(operator.try(restore).status).not.toBe(0);
     await isThere();
     // A database that is not empty: its index has a name that the dump needs, so the restore fails late
@@ -166,6 +180,15 @@ describe.runIf(process.env.IMAGE)("a fresh installation with Docker Compose", ()
     expect(tables()).toBe(other);
     expect(await health()).toBe(0);
     operator.do(throwAway, restore);
+    await isThere();
+    // The second block does nothing to an empty database, which a restore still needs empty
+    operator.do(throwAway);
+    expect(operator.try(goOn)).toMatchObject({ status: 1, err: expect.stringContaining('"Instance" does not exist') });
+    // The terminal closes when the data is in, and before the server has its login
+    expect(operator.try(`docker() { case "$*" in *"instance migrate") return 1 ;; esac; command docker "$@"; }\n${restore}`).status).toBe(1);
+    expect(operator.try("docker compose up -d --wait").status).not.toBe(0);
+    expect(operator.try(restore)).toMatchObject({ status: 1, err: expect.stringContaining("already exists") });
+    operator.do(goOn, goOn);
     await isThere();
   });
 });
@@ -263,7 +286,18 @@ describe.runIf(process.env.IMAGE)(`the upgrade from ${OLD}, with one project nam
     expect(all).toEqual(expect.arrayContaining(["lynxprompt5-export", "lynxprompt5-old", "lynxprompt5-pgdata"]));
     expect(operator.try(discard).status).not.toBe(0);
     expect(volumes()).toEqual(all);
-    operator.do(`docker compose exec -T postgres psql -U lynxprompt -c 'UPDATE "Instance" SET "readyAt" = NULL'`, discard);
+    const ready5 = (value: string) => `docker compose up -d --wait postgres && docker compose exec -T postgres psql -U lynxprompt -c 'UPDATE "Instance" SET "readyAt" = ${value}'`;
+    const both = "docker compose -f compose.yml -f compose.upgrade.yml";
+    // Somebody starts the import again after the block has looked, and it finishes
+    operator.do(ready5("NULL"));
+    const late = operator.try(`docker() { command docker "$@"; local ended=$?; case "$*" in *'count("readyAt")'*) (${both.replace("docker", "command docker")} up -d --wait old-postgres; ${ready5("now()").replaceAll("docker compose", "command docker compose")}) >&2 ;; esac; return $ended; }\n${discard}`);
+    expect(late).toMatchObject({ status: 1, err: expect.stringContaining("volume is in use") });
+    expect(volumes()).toContain("lynxprompt5-pgdata");
+    expect(operator.do(`docker compose up -d --wait postgres && docker compose exec -T postgres psql -U lynxprompt -tAc 'SELECT count("readyAt") FROM "Instance"'`)).toBe("1\n");
+    // An import that still runs ends before the block looks
+    operator.do(ready5("NULL"), `${both} run --rm -d --no-deps --entrypoint sleep instance 600`);
+    const seen = operator.do(`docker() { case "$*" in *'count("readyAt")'*) command docker ps --quiet --filter label=com.docker.compose.service=instance | sed 's/^/still there: /' >&2 ;; esac; command docker "$@"; }\n{ ${discard.trim()}; } 2>&1`);
+    expect(seen).not.toContain("still there");
     expect(volumes()).toEqual([]);
     expect(oldFiles()).toEqual(files);
     expect(ready(operator.do(load)).ready).toBe(true);
@@ -298,7 +332,7 @@ describe.runIf(process.env.IMAGE)(`the upgrade from ${OLD}, with one project nam
 
   it("goes back to 4.x, where nothing has changed", async () => {
     expect(oldFiles()).toEqual(files);
-    operator.do(...guide.take("Go back to 4.x", 1));
+    operator.do(guide.take("Go back to 4.x", 2)[0]);
     await until("4.x answers", async () => (await health()) === 200);
     expect((await (await fetch(`${SERVER}/api/health`)).json()).version).toBe(OLD);
     expect((await rawRows(installed.urls.users())).rows).toEqual(before);
@@ -339,9 +373,13 @@ describe.runIf(process.env.IMAGE)(`the upgrade from ${OLD} with four PostgreSQL 
     expect(operator.try(load).status).toBe(1);
   });
 
-  it("goes back with the same commands", async () => {
-    operator.do(...guide.take("Go back to 4.x", 1));
+  it("goes back with the same commands, and throws version 5 away", async () => {
+    const [back, away] = guide.take("Go back to 4.x", 2);
+    operator.do(back);
     await until("4.x answers", async () => (await health()) === 200);
+    operator.do(away);
+    nothingLeft();
+    expect(await health()).toBe(200);
     expect((await (await fetch(`${SERVER}/api/health`)).json()).version).toBe(OLD);
   });
 

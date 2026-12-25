@@ -171,13 +171,16 @@ When it stops, it says why, and the new server does not start on that database:
 - **An interrupted run, `comparison_failed`, `export_folder`, or `This database has rows`**: run this block, and then the import again. It throws the new installation away, but only when its import did not finish:
 
     ```sh
+    docker compose -f compose.yml -f compose.upgrade.yml --profile instance down --remove-orphans &&
     docker compose up -d --wait postgres &&
     FINISHED=$(docker compose exec -T postgres psql -U lynxprompt -tAc 'SELECT count("readyAt") FROM "Instance"') &&
     [ "$FINISHED" = 0 ] &&
-    docker compose -f compose.yml -f compose.upgrade.yml --profile instance down --volumes
+    docker compose rm --stop --force postgres &&
+    docker volume rm --force lynxprompt5-old lynxprompt5-export &&
+    docker volume rm --force lynxprompt5-pgdata lynxprompt5-tmp
     ```
 
-    When it stops without a message, **the import had finished** and only its report was lost. Keep it, and go on with step 4. When it says that `"Instance"` does not exist, there is nothing to throw away.
+    It ends an import that still runs before it looks. When it stops without an error, **the import had finished** and only its report was lost. Keep it, and go on with step 4. When it says that `"Instance"` does not exist, there is nothing to throw away. When it says that a volume is in use, somebody has started an import again, and the new database stays.
 - **Another reason**: [Import from 4.x](src/server/README.md#import-from-4x) explains the others.
 
 ### 4. Open version 5
@@ -216,7 +219,11 @@ old up -d
 
 4.x goes on where it stopped in step 2. **What people saved in version 5 does not come along.** So once others use version 5, solve a problem there instead of going back.
 
-To begin again later, throw version 5 away with the last command of the block in step 3, and do steps 2 to 5 again.
+To begin again later, throw version 5 away, **with all that people saved in it**, and do steps 2 to 5 again:
+
+```sh
+docker compose -f compose.yml -f compose.upgrade.yml --profile instance down --volumes
+```
 
 ### Other 4.x setups
 

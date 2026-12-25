@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { spawn, type ChildProcess } from "node:child_process";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { fill, tpl, u1, UPLOADS, using } from "../import/fixture";
+import { fill, FULL_BLOG, FULL_SUPPORT, tpl, u1, UPLOADS, using, type Rows } from "../import/fixture";
 import { compose, decide, login, modes, nothingLeft, OLD, Operator, Page, TOKEN, until, uploads, users } from "./operator";
 
 // The commands of docs/kubernetes.md, run as they are written in a cluster of
@@ -34,14 +34,14 @@ describe.runIf(process.env.IMAGE)("the Helm chart in a cluster", () => {
 
   describe(`next to a release of chart 0.x with ${OLD}`, () => {
     beforeAll(async () => {
-      operator.do(`helm install lynxprompt ${chart4} --create-namespace \
+      operator.do(`helm install lynxprompt ${chart4} --create-namespace --set app.enableBlog=true --set app.enableSupportForum=true \
         --set ingress.enabled=true --set 'ingress.hosts[0].host=prompts.example.com' --set 'ingress.hosts[0].paths[0].path=/' --set 'ingress.hosts[0].paths[0].pathType=Prefix' --wait --timeout 10m`);
       expect(kubectl("get deployment lynxprompt -o jsonpath='{.spec.template.spec.containers[0].image}'")).toBe(`drumsergio/lynxprompt:${OLD}`);
       const password = kubectl("get secret lynxprompt -o jsonpath='{.data.db-password}' | base64 -d");
       children.push(spawn("kubectl", ["--kubeconfig", `${operator.home}/.kube/config`, "--namespace", "lynxprompt", "port-forward", "service/lynxprompt-postgresql", "5999:5432"], { stdio: "ignore" }));
-      const url = login("lynxprompt", password, "127.0.0.1:5999/lynxprompt_users");
-      await until("the port of the old database", () => using(url, async () => true).catch(() => false), 60);
-      await using(url, (db) => fill(db, users, true));
+      const url = (name: string) => login("lynxprompt", password, `127.0.0.1:5999/lynxprompt_${name}`);
+      await until("the port of the old database", () => using(url("users"), async () => true).catch(() => false), 60);
+      for (const [name, rows] of Object.entries<Rows>({ users, blog: FULL_BLOG, support: FULL_SUPPORT })) await using(url(name), (db) => fill(db, rows, true));
       operator.do(`tar -C ${uploads()} -cf - . | kubectl --namespace lynxprompt exec -i deployment/lynxprompt -c lynxprompt -- tar -C /data/uploads -xf -`);
     });
 
@@ -65,9 +65,12 @@ describe.runIf(process.env.IMAGE)("the Helm chart in a cluster", () => {
       operator.do(...guide.take("1. Prepare the new folder", 2));
       decide(operator);
       operator.set("IMPORT_ACCEPT_LOST", "1");
-      operator.do(...page.take("Freeze 4.x and copy it", 3));
+      for (const name of ["IMPORT_BLOG_URL", "IMPORT_SUPPORT_URL"]) operator.set(name, null);
+      operator.do(...page.take("Freeze 4.x and copy it", 5));
       modes(operator);
-      operator.do(guide.take("3. Import and compare", 2)[0], ...guide.take("5. Save the exports, and tidy up", 1), ...page.take("Import on your computer", 1));
+      const said = operator.do(guide.take("3. Import and compare", 2)[0]);
+      expect(JSON.parse(said.slice(said.indexOf("{"))).report.rows).toMatchObject({ BlogPost: 2, SupportPost: 1, SupportComment: 2 });
+      operator.do(...guide.take("5. Save the exports, and tidy up", 1), ...page.take("Import on your computer", 1));
       expect(Object.keys(UPLOADS).every((path) => operator.do(`ls "copy/uploads/${path}"`))).toBe(true);
       operator.write("values.yaml", values.replace("existingSecret: lynxprompt", "existingSecret: lynxprompt5"));
       operator.do(...page.take("Install version 5 next to 4.x", 3));
@@ -105,19 +108,32 @@ describe.runIf(process.env.IMAGE)("the Helm chart in a cluster", () => {
       operator.do(...page.take("Update", 1));
     });
 
+    let oldKey: string;
+    const instance = () => kubectl(`exec statefulset/lynxprompt-postgresql -- psql -U lynxprompt -tAc 'SELECT * FROM "Instance"'`);
+    let backedUp: string;
+
     it("backs up, and changes the key", () => {
+      backedUp = instance();
       operator.do(...page.take("Back up", 1));
       expect(operator.do("head -c 5 lynxprompt.dump; stat -c ' %a' lynxprompt.dump")).toBe("PGDMP 600\n");
       const [swap, seal] = page.take("Change the key", 2);
       const before = secret("lynxprompt", "DATA_ENCRYPTION_KEY");
-      operator.do(swap);
+      oldKey = before;
+      // Two people begin at once. The second has read the old key when the first one puts a new one there
+      const early = operator.try(`kubectl() { case "$*" in *" patch "*) (unset -f kubectl\n${swap}\n) </dev/null >&2; command kubectl "$@" ;; *) command kubectl "$@" ;; esac; }\n${swap}\nended=$?; echo "$NEW_KEY"; (exit $ended)`);
       const after = secret("lynxprompt", "DATA_ENCRYPTION_KEY");
+      expect(early.status, early.err).not.toBe(0);
+      expect(early.out).not.toContain(after);
       expect(after).toMatch(/^(?!0{64})[0-9a-f]{64}$/);
       expect([after === before, secret("lynxprompt", "DATA_ENCRYPTION_KEY_PREVIOUS")]).toEqual([false, before]);
       expect(kubectl("get pods --selector app.kubernetes.io/component=web -o name")).toBe("");
       // A second change before the end of the first would lose the old key
       expect(operator.try(swap).status).not.toBe(0);
-      operator.do(seal);
+      // Another key gets into the Secret while the Job runs. Then the old one stays
+      const put = (key: string) => `kubectl --namespace lynxprompt patch secret lynxprompt --patch '{"stringData": {"DATA_ENCRYPTION_KEY": "${key}"}}'`;
+      expect(operator.try(`helm() { command helm "$@" && ${put("0".repeat(63) + "1")}; }\n${seal}`).status).not.toBe(0);
+      expect(secret("lynxprompt", "DATA_ENCRYPTION_KEY_PREVIOUS")).toBe(before);
+      operator.do(put(after), seal);
       expect([secret("lynxprompt", "DATA_ENCRYPTION_KEY"), secret("lynxprompt", "DATA_ENCRYPTION_KEY_PREVIOUS")]).toEqual([after, ""]);
       operator.do("helm test lynxprompt --namespace lynxprompt");
     });
@@ -125,6 +141,17 @@ describe.runIf(process.env.IMAGE)("the Helm chart in a cluster", () => {
     it("keeps the data when it is removed", () => {
       operator.do("helm uninstall lynxprompt --namespace lynxprompt --wait");
       expect(kubectl("get pvc --selector app.kubernetes.io/instance=lynxprompt -o name")).toMatch(/^persistentvolumeclaim\/\S+\n$/);
+    });
+
+    it("comes back from the backup, with nothing but the page, the values, the dump and its key", () => {
+      operator.do("kubectl delete namespace lynxprompt --wait --timeout=300s");
+      operator.write("key", `${oldKey}\n`);
+      const [secrets, restore, start] = page.take("Restore", 3);
+      operator.do(secrets, restore);
+      expect(instance()).toBe(backedUp);
+      operator.do(start);
+      expect([secret("lynxprompt", "DATA_ENCRYPTION_KEY"), operator.try("ls key").status === 0]).toEqual([oldKey, false]);
+      operator.do("helm test lynxprompt --namespace lynxprompt");
     });
 
     it("has run every command of the page", () => {

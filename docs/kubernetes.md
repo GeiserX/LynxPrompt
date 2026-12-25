@@ -109,7 +109,39 @@ Always give Helm your `values.yaml`. With `--reuse-values`, a new chart does not
 (umask 077; kubectl --namespace lynxprompt exec statefulset/lynxprompt-postgresql -- pg_dump -U lynxprompt -Fc lynxprompt > lynxprompt.dump)
 ```
 
-To restore it, make a new release as in [Install version 5 next to 4.x](#install-version-5-next-to-4x), with the key that belongs to the dump.
+## Restore
+
+This puts `lynxprompt.dump` into a new release, in a cluster without the namespace `lynxprompt`. You need your `values.yaml` too. Write the `DATA_ENCRYPTION_KEY` that belongs to the dump into a file with the name `key`, alone on one line. This makes the Secret with it, and with new passwords:
+
+```sh
+KEY=$(grep -xE '[0-9a-fA-F]{64}' key) &&
+kubectl create namespace lynxprompt &&
+kubectl --namespace lynxprompt create secret generic lynxprompt --from-env-file=/dev/stdin <<EOF &&
+DB_PASSWORD=$(openssl rand -hex 24)
+DB_OWNER_PASSWORD=$(openssl rand -hex 24)
+DATA_ENCRYPTION_KEY=$KEY
+NEXTAUTH_SECRET=$(openssl rand -hex 32)
+EOF
+rm key
+```
+
+Put your other secrets into it too, such as `SMTP_PASSWORD`. Then start the database without a server, and give it the dump:
+
+```sh
+helm repo add lynxprompt https://geiserx.github.io/LynxPrompt &&
+helm install lynxprompt lynxprompt/lynxprompt --namespace lynxprompt --values values.yaml --set replicaCount=0 --set ingress.enabled=false --wait &&
+kubectl --namespace lynxprompt exec -i statefulset/lynxprompt-postgresql -- pg_restore -U lynxprompt -d lynxprompt --single-transaction --exit-on-error --no-acl < lynxprompt.dump
+```
+
+`pg_restore` brings everything or nothing. Only when it went well, make the login of the server and start it. You can repeat this block:
+
+```sh
+kubectl --namespace lynxprompt exec statefulset/lynxprompt-postgresql -- psql -U lynxprompt -tAc 'SELECT "readyAt" FROM "Instance"' &&
+helm upgrade lynxprompt lynxprompt/lynxprompt --namespace lynxprompt --values values.yaml --set task=migrate --wait --wait-for-jobs &&
+helm upgrade lynxprompt lynxprompt/lynxprompt --namespace lynxprompt --values values.yaml --wait
+```
+
+When it says that `"Instance"` does not exist, the dump is not in the database yet.
 
 ## Change the key
 
@@ -123,20 +155,29 @@ To restore it, make a new release as in [Install version 5 next to 4.x](#install
     KEYS=$(kubectl --namespace lynxprompt get secret lynxprompt -o jsonpath='{.data.DATA_ENCRYPTION_KEY_PREVIOUS}:{.data.DATA_ENCRYPTION_KEY}') &&
     echo "$KEYS" | grep -q '^:.' &&
     NEW_KEY=$(openssl rand -hex 32) &&
-    kubectl --namespace lynxprompt patch secret lynxprompt --patch-file=/dev/stdin <<EOF
-    {"data": {"DATA_ENCRYPTION_KEY_PREVIOUS": "${KEYS#:}"}, "stringData": {"DATA_ENCRYPTION_KEY": "$NEW_KEY"}}
+    BASE64=$(printf %s "$NEW_KEY" | openssl base64 -A) &&
+    kubectl --namespace lynxprompt patch secret lynxprompt --type=json --patch-file=/dev/stdin <<EOF
+    [{"op": "test", "path": "/data/DATA_ENCRYPTION_KEY", "value": "${KEYS#:}"},
+     {"op": "add", "path": "/data/DATA_ENCRYPTION_KEY_PREVIOUS", "value": "${KEYS#:}"},
+     {"op": "replace", "path": "/data/DATA_ENCRYPTION_KEY", "value": "$BASE64"}]
     EOF
     ```
 
-    Copy the new key to its safe place too. If the block stops without a message, another change is not done yet. Go on with step 2.
+    If the block stops without a message, another change is not done yet. If it says `The request is invalid`, somebody else was faster, and the Secret has their key. Either way go on with step 2. **Copy the new key from the Secret to its safe place first**, with the command in [Install](#install).
 
 2. Seal everything again, take the old key out, and start:
 
     ```sh
+    USED=$(kubectl --namespace lynxprompt get secret lynxprompt -o jsonpath='{.data.DATA_ENCRYPTION_KEY}') &&
     helm upgrade lynxprompt lynxprompt/lynxprompt --namespace lynxprompt --values values.yaml --set task=rewrap --wait --wait-for-jobs &&
-    kubectl --namespace lynxprompt patch secret lynxprompt --type=json --patch '[{"op": "remove", "path": "/data/DATA_ENCRYPTION_KEY_PREVIOUS"}]' &&
+    kubectl --namespace lynxprompt patch secret lynxprompt --type=json --patch-file=/dev/stdin <<EOF &&
+    [{"op": "test", "path": "/data/DATA_ENCRYPTION_KEY", "value": "$USED"},
+     {"op": "remove", "path": "/data/DATA_ENCRYPTION_KEY_PREVIOUS"}]
+    EOF
     helm upgrade lynxprompt lynxprompt/lynxprompt --namespace lynxprompt --values values.yaml --wait
     ```
+
+    If it says `The request is invalid`, the key in the Secret changed while the Job ran. Put the key that you copied in step 1 back as `DATA_ENCRYPTION_KEY`, and run this step again.
 
 ## From chart 0.x
 
@@ -155,6 +196,16 @@ echo "IMPORT_CUTOVER_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> .env &&
 rm -rf copy && mkdir copy &&
 kubectl --namespace lynxprompt exec statefulset/lynxprompt-postgresql -- pg_dump -U lynxprompt -Fc lynxprompt > copy/app.dump &&
 kubectl --namespace lynxprompt exec statefulset/lynxprompt-postgresql -- pg_dump -U lynxprompt -Fc lynxprompt_users > copy/users.dump
+```
+
+Only if you removed a line for the blog or the support forum in step 1, copy that database too:
+
+```sh
+kubectl --namespace lynxprompt exec statefulset/lynxprompt-postgresql -- pg_dump -U lynxprompt -Fc lynxprompt_blog > copy/blog.dump
+```
+
+```sh
+kubectl --namespace lynxprompt exec statefulset/lynxprompt-postgresql -- pg_dump -U lynxprompt -Fc lynxprompt_support > copy/support.dump
 ```
 
 The uploads are in the volume claim `lynxprompt-uploads`. Read them through a small pod:
@@ -224,6 +275,8 @@ helm install lynxprompt5 lynxprompt/lynxprompt --namespace lynxprompt --values v
 kubectl --namespace lynxprompt exec -i statefulset/lynxprompt5-postgresql -- pg_restore -U lynxprompt -d lynxprompt --single-transaction --exit-on-error --no-acl < lynxprompt.dump &&
 helm upgrade lynxprompt5 lynxprompt/lynxprompt --namespace lynxprompt --values values.yaml --set ingress.enabled=false --set task=migrate --wait --wait-for-jobs
 ```
+
+When only the last command fails, run that one again. The data is in the database by then.
 
 An ingress of 4.x has the same host name. Save it for the way back, and remove it:
 

@@ -82,6 +82,8 @@ services:
 
 Then set `TERMS_FILE=/legal/terms.md` and `PRIVACY_FILE=/legal/privacy.md`. The server has to be allowed to read them: `chmod -R a+rX legal`.
 
+A command that names its files with `-f` leaves `compose.override.yml` out. So with the try-out mailbox, start with `docker compose -f compose.yml -f compose.override.yml -f compose.trial.yml up -d --wait`.
+
 ## The database and the disk
 
 The compose file sets these itself. You need them for a PostgreSQL of your own.
