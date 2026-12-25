@@ -1,3 +1,4 @@
+import { LIMITS } from "../../../packages/core/src";
 import { getClientIP } from "@/lib/client-ip";
 import { clearedCookie, whoAsks, type Token, type Session, type Who } from "../access";
 import { logError } from "../log";
@@ -46,9 +47,21 @@ function checkOrigin(rt: Runtime, request: Request, operation: Operation, who: W
 const counted = (who: Session | Token) =>
   ({ owner: who.kind === "read_link" ? `read link ${who.id}` : `${who.kind === "session" ? "browsers" : "tokens"} ${who.userId}` });
 
-/** Uploads that are read or worked on now. Each one holds its whole body in memory. */
-let uploads = 0;
-const MOST_UPLOADS = 10;
+/** The accounts whose uploads are read or worked on now. Each upload holds its whole body in memory. */
+const uploads: string[] = [];
+
+/**
+ * Takes a place for an upload, and gives back what frees it. An account has few,
+ * so that others have some too. A credential that cannot save never takes the
+ * last one of its owner.
+ */
+function uploadPlace(who: Session | Token): () => void {
+  const saves = who.kind === "session" || who.role === "write";
+  const own = uploads.filter((userId) => userId === who.userId).length;
+  if (uploads.length >= LIMITS.uploadsAtOnce || own >= (saves ? LIMITS.uploadsAtOncePerUser : 1)) throw new ApiError("rate_limited", { retryAfterSeconds: 5 });
+  uploads.push(who.userId);
+  return () => void uploads.splice(uploads.indexOf(who.userId), 1);
+}
 
 /** Credential, `Origin`, the shape of the request, and then the service with access and all the rest. */
 async function answer(request: Request): Promise<Response> {
@@ -78,13 +91,12 @@ async function answer(request: Request): Promise<Response> {
     return operation.run({ ...ask, body: undefined });
   }
   if (!operation.upload) return operation.run({ ...ask, body: await readJson(request, operation.body) });
-  if (uploads >= MOST_UPLOADS) throw new ApiError("rate_limited", { retryAfterSeconds: 5 });
-  uploads++;
+  const free = uploadPlace(who as Session | Token);
   try {
     const { meta, archive } = await readUpload(request, operation.body, operation.upload);
     return await operation.run({ ...ask, body: meta, archive });
   } finally {
-    uploads--;
+    free();
   }
 }
 

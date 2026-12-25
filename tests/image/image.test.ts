@@ -112,9 +112,9 @@ describe.runIf(process.env.IMAGE)("the image", () => {
   const save = (baseVersion: number, text: string) =>
     ask(me, "POST", `/items/${thing.id}/versions`, { meta: { baseVersion, baseCollectionId: place }, archive: writeZip([file("a.txt", text)]) });
 
-  it("takes one of several saves that start from the same version", async () => {
-    const answers = await Promise.all(["two", "three", "four", "five"].map((text) => save(1, text)));
-    expect(answers.map((a) => a.error ?? a.status).sort()).toEqual([201, "version_conflict", "version_conflict", "version_conflict"]);
+  it("takes one of two saves that start from the same version", async () => {
+    const answers = await Promise.all(["two", "three"].map((text) => save(1, text)));
+    expect(answers.map((a) => a.error ?? a.status).sort()).toEqual([201, "version_conflict"]);
     expect((await ask(me, "GET", `/items/${thing.id}`)).body.version).toBe(2);
   });
 
@@ -122,7 +122,7 @@ describe.runIf(process.env.IMAGE)("the image", () => {
     expect((await ask(me, "POST", `/items/${thing.id}/versions/1/restore`, { json: { baseVersion: 2, baseCollectionId: place } })).body).toMatchObject({ created: true, item: { version: 3 } });
     const [now, second] = [await ask(used, "GET", `/items/${thing.id}/archive`), await ask(me, "GET", `/items/${thing.id}/versions/2/archive`)];
     expect(texts(now)).toMatchObject({ "a.txt": "one", "SKILL.md": expect.stringContaining("tidy-notes") });
-    expect(["two", "three", "four", "five"]).toContain(texts(second)["a.txt"]);
+    expect(["two", "three"]).toContain(texts(second)["a.txt"]);
   });
 
   it("refuses a body over the limit while it still arrives", async () => {

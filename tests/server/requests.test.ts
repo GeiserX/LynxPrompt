@@ -11,7 +11,7 @@ import { OPERATIONS } from "@/server/api/operations";
 import { forgetRates } from "@/server/rate";
 import { useRuntime, type Runtime } from "@/server/runtime";
 import { base, dropDatabases } from "./databases";
-import { api, call, checked, collection, endWorld, file, item, operations, ORIGIN, person, request, skill, token, until, world, type Answer, type Person } from "./world";
+import { api, call, checked, collection, endWorld, file, item, operations, ORIGIN, person, request, skill, token, until, world, type Answer, type As, type Person } from "./world";
 
 // What the server says about the form of a request, for every operation and
 // every field of openapi.yaml.
@@ -277,9 +277,11 @@ describe.runIf(base)("the form of a request", () => {
       });
       return { seen, body };
     }
-    const send = (path: string, method: string, type: string, body: ReadableStream) =>
-      handle(new Request(`${ORIGIN}/api/v2${path}`, { method, body, duplex: "half", headers: { cookie: `next-auth.session-token=${who.session.cookie}`, origin: ORIGIN, "content-type": type } } as RequestInit));
-    const upload = (body: ReadableStream) => send("/items", "POST", "multipart/form-data; boundary=x", body);
+    const send = (path: string, method: string, type: string, body: ReadableStream, { cookie, bearer }: As = who.session) => {
+      const credential: Record<string, string> = cookie ? { cookie: `next-auth.session-token=${cookie}` } : { authorization: `Bearer ${bearer}` };
+      return handle(new Request(`${ORIGIN}/api/v2${path}`, { method, body, duplex: "half", headers: { ...credential, origin: ORIGIN, "content-type": type } } as RequestInit));
+    };
+    const upload = (body: ReadableStream, as?: As) => send("/items", "POST", "multipart/form-data; boundary=x", body, as);
     const json = (body: ReadableStream) => send("/me", "PATCH", "application/json", body);
     beforeEach(() => {
       forgetRates();
@@ -311,17 +313,44 @@ describe.runIf(base)("the form of a request", () => {
       expect(seen.cancelled).toBe(true);
     });
 
-    it("holds only a few uploads at once", async () => {
-      const slow = Array.from({ length: 10 }, () => endless(300_000));
-      const answers = slow.map(({ body }) => upload(body));
-      await until(() => slow.every(({ seen }) => seen.sent === 300_000));
-      const next = () => call(who.session, "POST", "/items", { meta: { collectionId: who.personal, kind: "skill" }, archive: skill() });
-      const refused = await next();
-      expect([refused.error, refused.headers.get("retry-after")]).toEqual(["rate_limited", "5"]);
-      expect((await call(who.session, "GET", "/me")).status).toBe(200);
-      vi.advanceTimersByTime(120_000);
-      expect((await Promise.all(answers)).map((a) => a.status)).toEqual(Array(10).fill(422));
-      expect((await next()).status).toBe(201);
+    describe("uploads at once", () => {
+      const slowly = async (as: As, count: number) => {
+        const all = Array.from({ length: count }, () => endless(300_000));
+        const answers = all.map(({ body }) => upload(body, as));
+        await until(() => all.every(({ seen }) => seen.sent === 300_000));
+        return answers;
+      };
+      const whole = (of: Person) => call(of.session, "POST", "/items", { meta: { collectionId: of.personal, kind: "skill" }, archive: skill() });
+      const busy = (answer: Answer) => expect([answer.status, answer.error, answer.headers.get("retry-after")]).toEqual([429, "rate_limited", "5"]);
+      const ended = async (answers: Promise<Response>[]) => {
+        vi.advanceTimersByTime(120_000);
+        for (const answer of await Promise.all(answers)) expect(answer.status).toBe(422);
+      };
+
+      it("are two for an account, whatever its credentials, and others go on", async () => {
+        const answers = [...(await slowly(who.session, 1)), ...(await slowly(await token(rt, who.id, "write"), 1))];
+        busy(await whole(who));
+        expect((await call(who.session, "GET", "/me")).status).toBe(200);
+        expect((await whole(await person(rt))).status).toBe(201);
+        await ended(answers);
+        expect((await whole(who)).status).toBe(201);
+      });
+
+      it.each(["read", "read_link"] as const)("leave one to the owner of a %s credential", async (role) => {
+        const [one, two] = [await token(rt, who.id, role, role === "read_link" ? who.personal : undefined), await token(rt, who.id, role, role === "read_link" ? who.personal : undefined)];
+        const answers = await slowly(one, 1);
+        for (const as of [one, two]) busy(await call(as, "POST", "/items", { meta: { collectionId: who.personal, kind: "skill" }, archive: skill() }));
+        expect((await whole(who)).status).toBe(201);
+        await ended(answers);
+      });
+
+      it("are ten for all accounts together", async () => {
+        const five = await Promise.all(Array.from({ length: LIMITS.uploadsAtOnce / LIMITS.uploadsAtOncePerUser }, () => person(rt)));
+        const answers = (await Promise.all(five.map((p) => slowly(p.session, LIMITS.uploadsAtOncePerUser)))).flat();
+        busy(await whole(who));
+        await ended(answers);
+        expect((await whole(who)).status).toBe(201);
+      });
     });
   });
 
