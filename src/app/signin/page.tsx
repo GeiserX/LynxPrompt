@@ -1,7 +1,10 @@
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { Shell } from "@/components/shell";
 import { ApproveLogin, SignInForm } from "@/components/sign-in";
 import { Name, Notice, When } from "@/components/text";
+import { sessionCookieName } from "@/lib/auth-cookies";
+import { WAITING } from "@/lib/drafts";
 import { count } from "@/lib/format";
 import { explain } from "@/lib/problems";
 import { safeCallbackUrl } from "@/lib/safe-callback-url";
@@ -25,12 +28,24 @@ const ERRORS: Record<string, string> = {
 };
 const FAILED = "The sign-in did not work. Try again, or use another way.";
 
+/**
+ * Where the last try in this browser wanted to go, as Auth.js keeps it. Its page
+ * after the mail does not say it. Files that wait for a sign-in are left out:
+ * only the tab that they came from may name them.
+ */
+async function lastPlace(origin: string): Promise<string | undefined> {
+  const value = (await cookies()).get(sessionCookieName().replace("session-token", "callback-url"))?.value;
+  const place = value && safeCallbackUrl(value, origin);
+  return place && !place.startsWith(WAITING) ? place : undefined;
+}
+
 export default async function SignIn({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const query = await searchParams;
   const { rt, who, me } = await visitor();
   const { site, signIn } = rt;
   const login = one(query, "cli");
-  if (me && !login) redirect(safeCallbackUrl(one(query, "to")));
+  const wanted = one(query, "to") ?? one(query, "callbackUrl");
+  if (me && !login) redirect(safeCallbackUrl(wanted, rt.origin));
 
   if (login && me) {
     let asked: Awaited<ReturnType<typeof getCliLogin>> | undefined;
@@ -62,7 +77,8 @@ export default async function SignIn({ searchParams }: { searchParams: Promise<R
   }
 
   const error = one(query, "error");
-  const to = login ? `/signin?cli=${encodeURIComponent(login)}` : safeCallbackUrl(one(query, "to"));
+  const again = !!error || one(query, "again") !== undefined;
+  const to = login ? `/signin?cli=${encodeURIComponent(login)}` : safeCallbackUrl(wanted ?? (again ? await lastPlace(rt.origin) : undefined), rt.origin);
   const ways = { mail: !!signIn.mail, github: !!signIn.github, google: !!signIn.google };
   const agreed = [signIn.termsVersion && <a key="t" href="/terms">terms</a>, signIn.privacyVersion && <a key="p" href="/privacy">privacy notice</a>].filter(Boolean);
   if (one(query, "sent")) {
@@ -80,7 +96,7 @@ export default async function SignIn({ searchParams }: { searchParams: Promise<R
       {error && <Notice tone="error">{ERRORS[error] ?? FAILED}</Notice>}
       {login && <Notice title="A terminal waits for you"><p>Sign in first. Then you see what it asks for.</p></Notice>}
       <p className="muted">{(await signupIsOpen(rt, rt.db)) ? "There is no password. The first sign-in makes your account." : "There is no password. This server takes no new accounts at the moment."}</p>
-      {Object.values(ways).some(Boolean) ? <SignInForm ways={ways} to={to} again={!!error || one(query, "again") !== undefined} siteKey={site.turnstileSiteKey} /> : <Notice tone="error">This server has no way to sign in yet. Its admin has to set one up.</Notice>}
+      {Object.values(ways).some(Boolean) ? <SignInForm ways={ways} to={to} again={again} siteKey={site.turnstileSiteKey} /> : <Notice tone="error">This server has no way to sign in yet. Its admin has to set one up.</Notice>}
       {agreed.length > 0 && <p className="muted small">By signing in you agree to the {agreed[0]}{agreed[1] && <> and the {agreed[1]}</>}.</p>}
     </Shell>
   );

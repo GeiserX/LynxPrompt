@@ -35,11 +35,12 @@ export function Shared({ origin }: { origin: string }) {
   const turn = useRef(0);
   const put = useCallback((next: Open | null) => { here.current.open = next; setOpen(next); }, []);
 
-  const show = useCallback(async (item: ItemSummary) => {
+  const show = useCallback(async (item: ItemSummary, fresh = false) => {
     const mine = ++turn.current;
     setError(null);
-    // The browser goes forward to the one that was open last
-    if (here.current.open?.item.id === item.id) return setOpen(here.current.open);
+    // The browser goes forward to the one that was open last. A new choice shows what is there now
+    if (!fresh && here.current.open?.item.id === item.id) return setOpen(here.current.open);
+    here.current.open = null;
     try {
       const { files, version } = await filesOf(item.id, here.current.secret);
       if (mine !== turn.current) return;
@@ -102,8 +103,10 @@ export function Shared({ origin }: { origin: string }) {
   }, [start, show]);
   const enter = (item: ItemSummary) => {
     rememberLink();
-    history.pushState(null, "", `/share?item=${item.id}`);
-    void show(item);
+    // After a try that failed the address has an item already. The link stays one step behind it, for a reload
+    const tried = new URLSearchParams(location.search).has("item");
+    history[tried ? "replaceState" : "pushState"](null, "", `/share?item=${item.id}`);
+    void show(item, true);
   };
 
   /** Exactly the files that are shown, also when somebody saved newer ones since. */

@@ -117,3 +117,94 @@ test("a command stands only where it works", async ({ person, visitor }) => {
   await expect(guest.locator(".command code")).toContainText("npx lynxprompt pull");
   await expect(guest.getByRole("button", { name: /^Copy/ })).toHaveCount(0);
 });
+
+test("an old version and both sides of a comparison can be downloaded", async ({ person }) => {
+  const { page, item, collection, save } = await person();
+  const first = await item((await collection("Things")).id, skill("sides", file("n.md", "one\n")));
+  await save(await save(first, [file("n.md", "two\n")]), [file("n.md", "three\n")]);
+  const text = async (label: string) => {
+    const download = page.waitForEvent("download");
+    await page.getByRole("link", { name: label }).click();
+    const done = await download;
+    expect(done.suggestedFilename()).toBe(`${first.id}-${label.split(" ").at(-1)}.zip`);
+    return openZip(await readFile(await done.path()), Infinity).find((e) => e.shown === "n.md")!.unpack(100)!.toString("utf8");
+  };
+  const here = `/c/${first.collectionId}/${first.id}`;
+  await page.goto(`${here}?v=1`);
+  expect(await text("Download version 1")).toBe("one\n");
+  await page.goto(`${here}?view=compare&from=2&to=3`);
+  expect([await text("Download version 2"), await text("Download version 3")]).toEqual(["two\n", "three\n"]);
+});
+
+test("a read link shows what is there now, and a second try does not get between the item and the link", async ({ person, visitor }) => {
+  const { page, item, collection, save } = await person();
+  const place = await collection("Shared");
+  const made = await item(place.id, skill("newest"));
+  await page.goto(`/c/${place.id}`);
+  await page.getByLabel("For whom").fill("A friend");
+  await page.getByRole("button", { name: "Make a read link" }).click();
+  const link = await page.locator(".notice .command code").innerText();
+  const guest = await visitor();
+  await guest.goto(link);
+  const open = guest.getByRole("button", { name: "newest" });
+  await open.click();
+  await expect(guest.getByText("Shared with you, version 1")).toBeVisible();
+  await guest.getByRole("button", { name: "Back to all items" }).click();
+  await save(made, [file("new.txt", "new\n")]);
+  // The browser shows what was open. A new choice asks the server
+  await guest.goForward();
+  await expect(guest.getByText("Shared with you, version 1")).toBeVisible();
+  await guest.goBack();
+  await open.click();
+  await expect(guest.getByText("Shared with you, version 2")).toBeVisible();
+  await guest.goBack();
+
+  await guest.route(/\/archive$/, (route) => route.abort(), { times: 2 });
+  for (let i = 0; i < 2; i++) {
+    await open.click();
+    await expect(guest.getByText("The server did not answer.")).toBeVisible();
+  }
+  await open.click();
+  await expect(guest.getByText("Shared with you, version 2")).toBeVisible();
+  await guest.reload();
+  await expect(open).toBeVisible();
+  await expect(guest).toHaveURL(link);
+});
+
+test("the own name can be set back, and the page says who sees it", async ({ person }) => {
+  const { page } = await person();
+  await page.goto("/settings");
+  const name = page.getByLabel("Your name");
+  const form = page.locator("form", { has: name });
+  await expect(form).toContainText("every program that has a token of yours");
+  for (const value of ["Alice", "Bob", "Alice"]) {
+    await name.fill(value);
+    await form.getByRole("button", { name: "Save" }).click();
+    await expect(form.getByText("Saved.")).toBeVisible();
+    await expect(form.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect((await (await page.request.get("/api/v2/me")).json()).account.name).toBe(value);
+  }
+});
+
+test("files that come while others are read are not read behind the back of the page", async ({ person }) => {
+  const { page } = await person();
+  await page.goto("/new");
+  await page.evaluate(() => {
+    const real = Blob.prototype.arrayBuffer;
+    let go!: () => void;
+    const held = new Promise<void>((done) => (go = done));
+    const read: string[] = [];
+    Object.assign(window, { go, read });
+    Blob.prototype.arrayBuffer = async function () { read.push((this as File).name); await held; return real.call(this); };
+  });
+  const files = page.getByTestId("files");
+  await files.setInputFiles({ name: "AGENTS.md", mimeType: "text/markdown", buffer: Buffer.from("First\n") });
+  await expect(page.getByText("Reading the files…")).toBeVisible();
+  await files.setInputFiles({ name: "CLAUDE.md", mimeType: "text/markdown", buffer: Buffer.from("Second\n") });
+  const drop = await page.evaluateHandle(() => { const transfer = new DataTransfer(); transfer.items.add(new File(["Third\n"], "GEMINI.md")); return transfer; });
+  await page.locator("body").dispatchEvent("drop", { dataTransfer: drop });
+  await page.evaluate(() => (window as unknown as { go: () => void }).go());
+  await expect(page.getByRole("heading", { name: "One item to save" })).toBeVisible();
+  await expect(page.getByLabel("File name")).toHaveValue("AGENTS.md");
+  expect(await page.evaluate(() => (window as unknown as { read: string[] }).read)).toEqual(["AGENTS.md"]);
+});

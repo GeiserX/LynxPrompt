@@ -11,9 +11,10 @@ export function DropZone({ title, onFiles }: { title: string; onFiles: (dropped:
   const [over, setOver] = useState(false);
   const folder = useRef<HTMLInputElement>(null);
   const files = useRef<HTMLInputElement>(null);
-  const take = useRef((_: Promise<Dropped>) => {});
+  const take = useRef((_: () => Promise<Dropped>) => {});
+  // It reads only what it takes: one at a time
   useEffect(() => {
-    take.current = (reading) => void run(async () => onFiles(await reading));
+    take.current = (reading) => void run(async () => onFiles(await reading()));
   });
   useEffect(() => {
     folder.current?.setAttribute("webkitdirectory", "");
@@ -29,7 +30,8 @@ export function DropZone({ title, onFiles }: { title: string; onFiles: (dropped:
       setOver(false);
       // The browser empties the list as soon as this function waits
       const entries = [...event.dataTransfer!.items].map((item) => item.webkitGetAsEntry()).filter((entry) => entry !== null);
-      take.current(entries.length ? readEntries(entries) : readPicked(event.dataTransfer!.files));
+      const list = [...event.dataTransfer!.files];
+      take.current(() => (entries.length ? readEntries(entries) : readPicked(list)));
     };
     const events = ["dragenter", "dragover", "dragleave"] as const;
     events.forEach((name) => document.addEventListener(name, drag));
@@ -42,7 +44,7 @@ export function DropZone({ title, onFiles }: { title: string; onFiles: (dropped:
   const picked = (event: React.ChangeEvent<HTMLInputElement>) => {
     const list = [...(event.target.files ?? [])];
     event.target.value = "";
-    if (list.length) take.current(readPicked(list));
+    if (list.length) take.current(() => readPicked(list));
   };
   return (
     <section className={over ? "drop over" : "drop"} aria-label="Add files">

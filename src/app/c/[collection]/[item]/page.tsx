@@ -12,16 +12,17 @@ import { count } from "@/lib/format";
 import { ApiError } from "@/server/api/errors";
 import { getCollection } from "@/server/collections";
 import { reviewOf } from "../../../../../packages/core/src/findings";
-import { downloadItem, downloadVersion, getItem, getVersion, listVersions } from "@/server/items";
+import { downloadVersion, getVersion, listVersions, readItem } from "@/server/items";
 import { allCollections } from "@/server/lists";
 import { address, filesIn, one, page, shown, versionIn, visitor, type Query } from "@/server/web";
 
-type Item = Awaited<ReturnType<typeof getItem>>;
+type Current = Awaited<ReturnType<typeof readItem>>;
+type Item = Current["item"];
 
 /** The files of one version. Another version than the current one is for the owner only, and the service says so. */
-async function filesAt(item: Item, number: number) {
+async function filesAt({ item, files }: Current, number: number) {
   const { rt, who } = await visitor();
-  if (number === item.version) return filesIn((await shown(downloadItem(rt, who, item.id))).zip, item.size);
+  if (number === item.version) return files;
   const { size } = await shown(getVersion(rt, who, item.id, number));
   return filesIn((await shown(downloadVersion(rt, who, item.id, number))).zip, size);
 }
@@ -29,7 +30,8 @@ async function filesAt(item: Item, number: number) {
 export default async function ItemPage({ params, searchParams }: { params: Promise<{ collection: string; item: string }>; searchParams: Promise<Query> }) {
   const [{ collection, item: itemId }, query] = await Promise.all([params, searchParams]);
   const { rt, who, me } = await visitor();
-  const item = await shown(getItem(rt, who, itemId));
+  const current = await shown(readItem(rt, who, itemId));
+  const { item } = current;
   const here = `/c/${item.collectionId}/${item.id}`;
   // An old link, from before the item was moved
   if (collection !== item.collectionId) redirect(address(here, Object.fromEntries(Object.keys(query).map((key) => [key, one(query, key)]))));
@@ -69,9 +71,10 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
       </div>
       {saved && <Notice tone="good" title={saved === 1 ? "Saved" : `Saved as version ${saved}`} />}
       {restored && <Notice tone="good" title={`Version ${restored} is back, as version ${item.version}`} />}
+      {done("texts") && <Notice title="The library may still show the old name or description"><p>They follow the files after a save, but somebody changed the item or its collection in the meantime, or the server did not answer. Look at them under Edit details.</p></Notice>}
       {same && <Notice title="Nothing changed"><p>Version {same}, the current one, has these files already, so no new version was made.</p></Notice>}
 
-      {view !== "history" && view !== "compare" && !versionIn(query, "v") && <Install item={item} isPublic={isPublic} accountId={me?.id} />}
+      {view !== "history" && view !== "compare" && !versionIn(query, "v") && <Install current={current} isPublic={isPublic} accountId={me?.id} />}
 
       {item.mine && (
         <nav className="tabs" aria-label="Views of this item">
@@ -80,14 +83,14 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
           {item.version > 1 && <a href={`${here}?view=compare`} aria-current={view === "compare" ? "page" : undefined}>Compare</a>}
         </nav>
       )}
-      {view === "history" ? <History item={item} here={here} query={query} now={now} /> : view === "compare" ? <Compare item={item} here={here} query={query} /> : <Files item={item} here={here} query={query} />}
+      {view === "history" ? <History item={item} here={here} query={query} now={now} /> : view === "compare" ? <Compare current={current} here={here} query={query} accountId={me?.id} /> : <Files current={current} here={here} query={query} accountId={me?.id} />}
     </Shell>
   );
 }
 
-async function Install({ item, isPublic, accountId }: { item: Item; isPublic: boolean; accountId?: string }) {
+async function Install({ current: { item, files }, isPublic, accountId }: { current: Current; isPublic: boolean; accountId?: string }) {
   const { rt } = await visitor();
-  const { findings } = reviewOf(item.kind, await filesAt(item, item.version), { itemId: item.id, version: item.version });
+  const { findings } = reviewOf(item.kind, files, { itemId: item.id, version: item.version });
   const kind = { kind: item.kind, file: item.manifest.files[0].path, repositoryPath: item.repositoryPath };
   const [placed, user] = [hasPlace(kind), everywhere(kind)];
   return (
@@ -118,14 +121,22 @@ async function Install({ item, isPublic, accountId }: { item: Item; isPublic: bo
   );
 }
 
-async function Files({ item, here, query }: { item: Item; here: string; query: Query }) {
+/** For the versions of the owner. */
+const Versions = ({ item, numbers, accountId }: { item: Item; numbers: number[]; accountId?: string }) => (
+  <div className="actions">
+    <Download className="small" account={accountId} first={`/items/${item.id}`} links={[...new Set(numbers)].map((n) => ({ path: `/items/${item.id}/versions/${n}/archive`, label: `Download version ${n}`, nameless: true }))} />
+  </div>
+);
+
+async function Files({ current, here, query, accountId }: { current: Current; here: string; query: Query; accountId?: string }) {
+  const { item } = current;
   const number = versionIn(query, "v") ?? item.version;
-  const files = await filesAt(item, number);
+  const files = await filesAt(current, number);
   const old = number !== item.version;
   const v = old ? number : undefined;
   return (
     <>
-      {old && <Notice title={`This is version ${number}. The current one is version ${item.version}.`}><p><a href={here}>Go to the current one</a> or <a href={address(here, { view: "compare", from: number, to: item.version })}>compare the two</a>.</p></Notice>}
+      {old && <Notice title={`This is version ${number}. The current one is version ${item.version}.`}><p><a href={here}>Go to the current one</a> or <a href={address(here, { view: "compare", from: number, to: item.version })}>compare the two</a>.</p><Versions item={item} numbers={[number]} accountId={accountId} /></Notice>}
       <FileView files={files} open={one(query, "file") ?? mainFile(item.kind, files)!.path} source={one(query, "source") === "1"} link={(more) => address(here, { v, ...more })} />
     </>
   );
@@ -161,7 +172,8 @@ async function History({ item, here, query, now }: { item: Item; here: string; q
   );
 }
 
-async function Compare({ item, here, query }: { item: Item; here: string; query: Query }) {
+async function Compare({ current, here, query, accountId }: { current: Current; here: string; query: Query; accountId?: string }) {
+  const { item } = current;
   const { rt, who } = await visitor();
   const { data, nextCursor } = await shown(listVersions(rt, who, item.id, { limit: 100 }));
   const numbers = data.map((v) => v.number);
@@ -190,7 +202,7 @@ async function Compare({ item, here, query }: { item: Item; here: string; query:
         <button type="submit">Compare</button>
       </form>
       {gone ? <Notice title={`There is no version ${gone}`}><p>It was deleted, or never saved. Choose two that are here.</p></Notice>
-        : <Changes kind={item.kind} before={await filesAt(item, from)} after={await filesAt(item, to)} />}
+        : <><Versions item={item} numbers={[from, to]} accountId={accountId} /><Changes kind={item.kind} before={await filesAt(current, from)} after={await filesAt(current, to)} /></>}
     </>
   );
 }

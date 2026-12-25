@@ -198,8 +198,9 @@ export function Editor({ item, accountId }: Props) {
         files,
         unclear: "The answer of the server got lost, so it is not clear whether your version was saved. Your changes are still here. Save again: the page finds out, and saves nothing twice.",
       }));
-      if (created) await rename(saved, base.files, mine);
-      await draft.leave(() => location.assign(`/c/${saved.collectionId}/${saved.id}?${created ? "saved" : "same"}=${saved.version}`), true);
+      // Without a review it was saved in a private collection, and the texts are for that one too
+      const followed = !created || (await rename(saved, base.files, mine, publicReviewed ? "public" : "private"));
+      await draft.leave(() => location.assign(`/c/${saved.collectionId}/${saved.id}?${created ? "saved" : "same"}=${saved.version}${followed ? "" : `&texts=${saved.version}`}`), true);
     } catch (problem) {
       if (!(problem instanceof Refusal)) throw problem;
       if (problem.code === "version_conflict") {
@@ -218,15 +219,16 @@ export function Editor({ item, accountId }: Props) {
     }
   });
 
-  /** The library follows the frontmatter as long as nobody gave the item other texts. */
-  async function rename(saved: ItemDetail, before: FileContent[], after: FileContent[]) {
+  /** The library follows the frontmatter as long as nobody gave the item other texts. False when it did not. */
+  async function rename(saved: ItemDetail, before: FileContent[], after: FileContent[], baseVisibility: "private" | "public"): Promise<boolean> {
     const [was, is] = [textsOf(item.kind, before), textsOf(item.kind, after)];
     const texts = {
       ...(is.name && is.name !== was.name && saved.name === was.name ? { name: is.name } : {}),
       ...(is.description && is.description !== was.description && (saved.description ?? "") === was.description ? { description: is.description } : {}),
     };
-    // The version is saved by now, so a failure here is no reason to stop
-    if (Object.keys(texts).length) await api("PATCH", `/items/${item.id}`, { json: { baseUpdatedAt: saved.updatedAt, ...texts } }).catch(() => undefined);
+    if (!Object.keys(texts).length) return true;
+    // The version is saved by now, so a failure here is no reason to stop. The next page says it
+    return api("PATCH", `/items/${item.id}`, { json: { baseUpdatedAt: saved.updatedAt, baseVisibility, ...texts } }).then(() => true, () => false);
   }
 
   const secrets = useSecrets();
@@ -347,7 +349,7 @@ export function Editor({ item, accountId }: Props) {
       <div className="savebar">
         <Waiting wait={wait} />
         {error && <Notice tone="error"><p>{error}</p></Notice>}
-        {question && <SecretsAsk found={question} disabled={!ready} save={() => { secrets.clear(); void run(() => save(latest.current, false)); }} />}
+        {question && <SecretsAsk found={question} disabled={!ready} save={() => { secrets.clear(); trySave(); }} />}
         <div className="row">
           {/* The other button of the bar asks with a form of its own, so this one stands beside it and not around it */}
           <form id={`${id}save`} className="grow" onSubmit={(event) => { event.preventDefault(); trySave(); }}>

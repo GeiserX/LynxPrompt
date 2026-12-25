@@ -10,7 +10,7 @@ export default async function Terms() {
   return (
     <Shell title="Terms" size="narrow" open={{ path: "/terms", description: "The terms of this server." }}>
       <h1>Terms</h1>
-      <Markdown>{rt.site.terms}</Markdown>
+      <Markdown whole>{rt.site.terms}</Markdown>
     </Shell>
   );
 }

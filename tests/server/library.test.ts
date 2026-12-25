@@ -7,7 +7,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import contract from "../../spec/database.json";
 import findings from "../../spec/findings.json";
 import { LIMITS, manifestOf, manifestText, openZip, writeZip, reviewOf } from "../../packages/core/src";
-import { archiveOf } from "@/server/items";
+import { archiveOf, listItems, readItem, searchPublic } from "@/server/items";
+import { whoAsks } from "@/server/access";
 import { newId } from "@/server/change";
 import { seal } from "@/server/sealing";
 import { Spool } from "@/server/spool";
@@ -134,6 +135,22 @@ describe.runIf(base)("the library", () => {
       expect(Date.parse(cleared.body.updatedAt)).toBeGreaterThan(Date.parse(one.body.updatedAt));
     });
 
+    it("is shown with its own files, also when somebody saves between two reads", async () => {
+      const made = await item(as, owner.personal, writeZip([file("a.md", "one")]), "instructions");
+      let saves = 0;
+      const db = new Proxy(rt.db, {
+        get: (all, key) => key !== "$transaction" ? Reflect.get(all, key) : async (...how: Parameters<typeof all.$transaction>) => {
+          const read = await all.$transaction(...how);
+          expect((await save(made.id, ++saves, {}, writeZip([file("a.md", `longer and longer ${saves}`)]))).status).toBe(201);
+          return read;
+        },
+      });
+      const { item: shown, files } = await readItem({ ...rt, db }, await whoAsks(rt.db, request(as, "GET", "/me")), made.id);
+      expect([shown.version, shown.size, files.map((f) => Buffer.from(f.data).toString())]).toEqual([1, 3, ["one"]]);
+      expect(saves).toBeGreaterThan(0);
+      await expect(readItem(rt, { kind: "nobody" }, made.id)).rejects.toMatchObject({ code: "not_found" });
+    });
+
     it("does not take texts for everyone that were written for a private collection", async () => {
       const person1 = await person(rt, { canPublish: true });
       const as = person1.session;
@@ -207,6 +224,24 @@ describe.runIf(base)("the library", () => {
       const [first] = updated;
       for (let v = 1; v < 5; v++) expect((await save(first.id, v, {}, writeZip([file("n", `${v}`)]))).status).toBe(201);
       expect((await walk(as, `/items/${first.id}/versions`)).map((v) => v.number)).toEqual([5, 4, 3, 2, 1]);
+    });
+
+    it("go on in the API where a page of the website began, whatever the order of its filters", async () => {
+      const who = await whoAsks(rt.db, request(as, "GET", "/me"));
+      const open = await collection(rt, owner.id, { visibility: "public" });
+      for (const collectionId of [open, open, open]) expect((await call(as, "POST", "/items", { meta: { collectionId, kind: "skill", name: "Same word", publicReviewed: true }, archive: skill() })).status).toBe(201);
+      const query = { q: "word", kind: "skill" as const };
+      for (const [first, path, more] of [
+        [await listItems(rt, who, { ...query, sort: "name" }, { limit: 1 }), "/items", { sort: "name" }],
+        [await listItems(rt, who, { sort: "updated", ...query, collection: open }, { limit: 1 }), "/items", { collection: open }],
+        [await searchPublic(rt, query, { limit: 1 }), "/public/items", {}],
+      ] as const) {
+        const next = await call(as, "GET", path, { query: { ...query, ...more, limit: "2", cursor: first.nextCursor! } });
+        expect([next.status, next.body.data?.length], path).toEqual([200, 2]);
+        expect(next.body.data.map((i: { id: string }) => i.id)).not.toContain(first.data[0].id);
+        // It is still a cursor of these filters only
+        expect((await call(as, "GET", path, { query: { ...query, ...more, q: "same", cursor: first.nextCursor! } })).error).toBe("invalid_request");
+      }
     });
 
     it("find words in name and description, and take signs as signs", async () => {

@@ -95,6 +95,7 @@ export function NewItems({ accountId, places: first, place, ready, home, title }
   const started = useStarted();
   const running = useRef(false);
   const ids = useId();
+  const form = useRef<HTMLFormElement>(null);
   const busy = state !== null;
   const remember = useFocusBack(busy, () => document.getElementById(`${ids}go`));
 
@@ -207,6 +208,7 @@ export function NewItems({ accountId, places: first, place, ready, home, title }
   const question = busy ? null : secrets.question(sending);
   /** Asks first about what looks like a password. In a public collection the person has just looked at the same list. */
   const trySave = () => { if (seen || secrets.pass(sending)) void alone(save); };
+  const canSave = !busy && started && read && !blocked && !unclear && (!signedIn || (to !== "" && (!toPublic || seen)));
 
   async function toSignIn() {
     setState("Keeping your files in this browser…");
@@ -348,7 +350,7 @@ export function NewItems({ accountId, places: first, place, ready, home, title }
 
       {waiting.length > 0 && (
         <>
-          <form id={`${ids}save`} onSubmit={(event) => { event.preventDefault(); if (signedIn) trySave(); else void alone(toSignIn); }}>
+          <form ref={form} id={`${ids}save`} onSubmit={(event) => { event.preventDefault(); if (signedIn) trySave(); else void alone(toSignIn); }}>
             {left.junk.length > 0 && (
               <Notice title={`${count(left.junk.length, "file or folder", "files and folders")} left out`}>
                 <p>The operating system, git or a package manager made them: <span className="mono small">{left.junk.slice(0, 20).map(visible).join(", ")}{left.junk.length > 20 && ` and ${left.junk.length - 20} more`}</span></p>
@@ -393,10 +395,11 @@ export function NewItems({ accountId, places: first, place, ready, home, title }
               <p className="muted">Sign in to save. The files wait in this browser for {NEW_MINUTES} minutes until you are back.</p>
             )}
           </form>
-          {question && <SecretsAsk found={question} disabled={busy} save={() => { secrets.clear(); void alone(save); }} />}
+          {/* The answer is about what was asked. The rest is checked again, as with the button below */}
+          {question && <SecretsAsk found={question} disabled={!canSave} save={() => { secrets.clear(); form.current!.requestSubmit(); }} />}
           {/* Outside of the form, because one of these asks with a form of its own */}
           <div className="actions">
-            <button type="submit" id={`${ids}go`} form={`${ids}save`} className="primary" disabled={busy || !started || !read || blocked > 0 || unclear > 0 || (signedIn && (to === "" || (toPublic && !seen)))}>
+            <button type="submit" id={`${ids}go`} form={`${ids}save`} className="primary" disabled={!canSave}>
               {signedIn ? (waiting.length === 1 ? "Save" : `Save ${waiting.length} items`) : "Sign in and save"}
             </button>
             <Confirm title="Start over?" open="Start over" disabled={busy} action="Throw them away" act={async () => { await draft.discard(); setEntries(saved); setLeft({ junk: [], rest: [] }); setNewPlace(""); setLostPlace(null); setTo((old) => old || (place ?? first[0]?.id ?? "")); }}>

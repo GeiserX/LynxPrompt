@@ -395,7 +395,7 @@ test("a sign-out that leaves drafts behind says so, and the next try takes them 
 
 for (const { what, method, path, start, sure, said } of [
   { what: "a sign-out everywhere", method: "DELETE", path: "/me/sessions", start: "Sign out everywhere", sure: "Sign out everywhere", said: "it is not clear whether the other browsers were signed out. Reload this page, sign in if it asks you to, and do it again." },
-  { what: "the end of an account", method: "POST", path: "/me/delete", start: "Delete the account…", sure: "Delete everything", said: "it is not clear whether your account was deleted. Reload this page and try to sign in." },
+  { what: "the end of an account", method: "POST", path: "/me/delete", start: "Delete the account…", sure: "Delete everything", said: "it is not clear whether your account was deleted. Reload this page and try to sign in. When your items are still there, delete the account again. If it was deleted, the sign-in can make a new, empty account." },
 ]) {
   test(`${what} whose answer got lost is not taken for done`, async ({ person }) => {
     const { email, page, item, collection } = await person();

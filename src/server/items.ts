@@ -106,6 +106,14 @@ async function again<T>(read: () => Promise<T>): Promise<T> {
 export const getItem = (rt: Runtime, who: Who, itemId: string) =>
   look(rt, who, async (db) => detail(rt, db, who, await itemFor(db, who, "item.read", itemId)));
 
+/** The same with its files, for a page that shows both. Two reads could get two versions. */
+export const readItem = (rt: Runtime, who: Who, itemId: string) =>
+  look(rt, who, async (db) => {
+    const row = await itemFor(db, who, "item.read", itemId);
+    need(who, "item.download", placeOf(row));
+    return { item: await detail(rt, db, who, row), files: await currentFiles(rt, db, row) };
+  });
+
 export type ItemFilter = { collection?: string; kind?: ItemKind; q?: string; sort: "updated" | "name" };
 const TEXTS = [Prisma.sql`i."name"`, Prisma.sql`i."description"`];
 const byId: Key = { by: Prisma.sql`i."id"`, type: "text" };

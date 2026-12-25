@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { writeZip } from "../../packages/core/src";
 import { accessible, asPage, database, expect, file, hold, KEPT, signInAs, skill, test, write } from "./journey";
 
 // A page acts for the account it was made for, and publishes only what the person has seen.
@@ -280,4 +281,67 @@ test("details that were written for a private item are not saved once everyone r
   await two.getByLabel("Name in the library").fill("For everyone");
   await two.getByRole("button", { name: "Save", exact: true }).click();
   await expect(two.getByRole("heading", { level: 1, name: "For everyone" })).toBeVisible();
+});
+
+test("the answer about one item says nothing about what was typed into another one since", async ({ person }) => {
+  const { page, collection } = await person();
+  const place = await collection("Mine");
+  const sent: string[] = [];
+  page.on("request", (request) => { if (request.method() === "POST" && new URL(request.url()).pathname === "/api/v2/items") sent.push(request.url()); });
+  await page.goto(`/new?collection=${place.id}`);
+  await page.getByTestId("files").setInputFiles([skill("env", file(".env", "A=1\n")), [file("AGENTS.md", "Rules\n")]].map((files, i) => ({ name: `${i}.zip`, mimeType: "application/zip", buffer: Buffer.from(writeZip(files)) })));
+  await page.getByRole("button", { name: "Save 2 items" }).click();
+  await expect(ask(page)).toContainText(".env");
+  const about = page.getByLabel(/^Description/);
+  await about.fill(`Use ${KEY}`);
+  const yes = ask(page).getByRole("button", { name: "It is no secret, save it" });
+  await yes.click();
+  await expect(ask(page)).toContainText("A description looks like one.");
+  await expect(ask(page)).not.toContainText(".env");
+  expect(sent).toEqual([]);
+  // Nor does it save where the button would not
+  await page.getByLabel("Save in").selectOption({ label: "A new collection…" });
+  await yes.click();
+  await expect(ask(page)).toHaveCount(0);
+  await expect(page.getByLabel("Name of the collection")).toBeFocused();
+  expect(sent).toEqual([]);
+  await page.getByLabel("Save in").selectOption({ label: "Mine" });
+  await page.getByRole("button", { name: "Save 2 items" }).click();
+  await expect(page.getByText("2 items saved")).toBeVisible();
+  expect(sent).toHaveLength(2);
+});
+
+test("a name that follows the files does not become public when somebody published meanwhile", async ({ person }) => {
+  const { page, collection, publicCollection, item } = await person();
+  await publicCollection("Lets the account publish");
+  const place = await collection("Private until now");
+  const made = await item(place.id, skill("harmless"));
+  const address = `/c/${place.id}/${made.id}`;
+  const write2 = async (name: string) => {
+    await page.goto(`${address}/edit`);
+    await expect(page.locator(".cm-content")).toBeVisible();
+    await page.getByTestId("upload").setInputFiles({ name: "SKILL.md", mimeType: "text/markdown", buffer: Buffer.from(skill(name)[0].data) });
+    await expect(page.getByText("1 file changed.")).toBeVisible();
+  };
+  await write2("internal");
+  const texts = await hold(page, new RegExp(`/items/${made.id}$`), "PATCH");
+  await page.getByRole("button", { name: "Save as version 2" }).click();
+  await texts.arrived;
+  const now = await detail(page, made.id);
+  const done = await page.request.post(`/api/v2/collections/${place.id}/publish`, { headers: await asPage(page), data: { baseUpdatedAt: place.updatedAt, reviewed: [{ itemId: made.id, version: 2, updatedAt: now.updatedAt }] } });
+  expect(done.ok(), await done.text()).toBe(true);
+  texts.go();
+  await expect(page.getByText("Saved as version 2")).toBeVisible();
+  await expect(page.getByText("The library may still show the old name or description")).toBeVisible();
+  expect((await detail(page, made.id)).name).toBe("harmless");
+  // In a public collection the person sees the files first, and then the name goes with them
+  await page.unrouteAll();
+  await patch(page, `/items/${made.id}`, { baseUpdatedAt: now.updatedAt, baseVisibility: "public", name: "internal" });
+  await write2("for-everyone");
+  await page.getByRole("button", { name: "Save as version 3" }).click();
+  await page.getByLabel(LOOKED).check();
+  await page.getByRole("button", { name: "Save version 3 for everyone" }).click();
+  await expect(page.getByText("Saved as version 3")).toBeVisible();
+  await expect(page.getByText("The library may still show")).toHaveCount(0);
+  expect((await detail(page, made.id)).name).toBe("for-everyone");
 });

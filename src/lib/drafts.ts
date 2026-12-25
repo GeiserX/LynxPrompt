@@ -206,6 +206,8 @@ function equal(a: unknown, b: unknown): boolean {
 }
 
 export type OtherDraft = { id: string; rev: string; savedAt: number };
+/** What became of a draft that should go. `changed`: there is a newer state than the one that was meant, and it is still there. */
+export type Dropped = "gone" | "changed" | "stays";
 /** `elsewhere`: somebody else is signed in here now, or nobody. */
 export type Kept = "kept" | "failed" | "elsewhere";
 
@@ -311,19 +313,22 @@ export class Session<T extends object> {
   /** Drops the state that this tab knows, and nothing newer. False when it may still be there. */
   drop = (): Promise<boolean> => this.queue(async () => {
     if (this.rev === null) return true;
-    const gone = await this.remove(this.id, this.rev);
+    const gone = (await this.remove(this.id, this.rev)) !== "stays";
     if (gone) this.rev = null;
     return gone;
   });
-  dropOther = ({ id, rev }: Omit<OtherDraft, "savedAt">): Promise<boolean> => this.remove(id, rev);
-  private async remove(id: string, rev: string): Promise<boolean> {
+  dropOther = ({ id, rev }: Omit<OtherDraft, "savedAt">): Promise<Dropped> => this.remove(id, rev);
+  private async remove(id: string, rev: string): Promise<Dropped> {
     const key = `${this.start}${id}`;
-    const gone = await within("readwrite", true, (store) => {
+    const how = await within<Dropped>("readwrite", "gone", (store, give) => {
       const known = store.get(`edit ${key}`);
-      known.onsuccess = () => { if (known.result?.rev === rev) { store.delete(`edit ${key}`); store.delete(`sent ${key}`); } };
-    }).catch(() => false);
-    if (gone) tell(`edit ${key}`);
-    return gone;
+      known.onsuccess = () => {
+        if (known.result?.rev === rev) { store.delete(`edit ${key}`); store.delete(`sent ${key}`); }
+        else if (known.result) give("changed");
+      };
+    }).catch(() => "stays" as const);
+    if (how === "gone") tell(`edit ${key}`);
+    return how;
   }
 
   /** Tells when the kept state is not the one of this tab any more: somebody threw it away, or a doubled tab wrote over it. */

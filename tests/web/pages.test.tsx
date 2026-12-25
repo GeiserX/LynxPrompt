@@ -55,6 +55,19 @@ describe("the preview of Markdown", () => {
     expect(html("---\n---\nText\n").textContent!.trim()).toBe("Text");
     expect(html("---\na: 1\na: 2\n---\nText\n").querySelector("pre")!.textContent).toContain("a: 2");
   });
+  it("starts a list where the text does", () => {
+    for (const [text, start] of [["0. a", "0"], ["1. a", "1"], ["7. a", "7"]]) expect(html(text).querySelector("ol")!.getAttribute("start"), text).toBe(start);
+  });
+
+  it("shows a lone carriage return, in the source, and takes a line end of Windows for what it is", () => {
+    for (const text of ["one\rtwo", "---\nname: a\n---\none\rtwo", "one\r"]) {
+      const box = html(text);
+      expect(box.textContent, JSON.stringify(text)).toContain("line ends that a formatted view would hide");
+      expect(box.querySelector(".hidden-character"), JSON.stringify(text)).not.toBeNull();
+    }
+    expect(html("# one\r\n\r\ntwo\r\n").querySelector("h2")!.textContent).toBe("one");
+  });
+
   it("survives a text that is made to go deep", () => {
     for (const text of [">".repeat(5_000), `${"- ".repeat(3_000)}x`, "[".repeat(5_000), "*".repeat(20_000)]) expect(() => html(text)).not.toThrow();
   });
@@ -66,6 +79,13 @@ describe("a Markdown file that is made to be slow", () => {
     const { container } = render(<Markdown>{text}</Markdown>);
     expect(container.textContent).toContain("here is its source");
     expect(container.querySelector("pre")!.textContent).toContain(text);
+  });
+  it("shows all of a text of the operator, which nobody can download", () => {
+    const text = `${"A line of the terms.\n".repeat(25_000)}The end.`;
+    const shown = (whole: boolean) => render(<Markdown whole={whole}>{text}</Markdown>).container;
+    expect(shown(true).querySelector("pre")!.textContent).toBe(text);
+    expect(shown(true).textContent).not.toContain("Download");
+    expect(shown(false).textContent).toContain("Download it to see the rest.");
   });
   it("makes no endless row of marks for hidden characters", () => {
     const { container } = render(<Markdown>{"\u200b".repeat(40_000)}</Markdown>);

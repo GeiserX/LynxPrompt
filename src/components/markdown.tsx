@@ -93,7 +93,7 @@ function block(token: Token): React.ReactNode {
     case "list": {
       const { ordered, start, items } = token as Tokens.List;
       const lines = items.map((item, i) => <li key={i}><Blocks tokens={item.tokens} /></li>);
-      return ordered ? <ol start={start || undefined}>{lines}</ol> : <ul>{lines}</ul>;
+      return ordered ? <ol start={typeof start === "number" ? start : undefined}>{lines}</ol> : <ul>{lines}</ul>;
     }
     case "table": {
       const { header, rows } = token as Tokens.Table;
@@ -113,17 +113,22 @@ function block(token: Token): React.ReactNode {
 
 const HEAD = /^---\r?\n(?:[^]*?\n)?---(?:\r?\n|$)/;
 
-export function Markdown({ children }: { children: string }) {
+/** The formatted view would end the line there too, and hide the character. */
+const LONE_RETURN = /\r(?!\n)/;
+
+/** `whole` is for a text of the operator: there is nothing to download, so its source has no bound. */
+export function Markdown({ children, whole = false }: { children: string; whole?: boolean }) {
   const head = HEAD.exec(children);
   const read = head && readFrontmatter(children);
   const values = read?.value;
   // The header counts too: it is shown above the text
-  const tokens = children.length > MOST_CHARACTERS || !fits([children]) ? null : tokensOf(head ? children.slice(head[0].length) : children);
+  const hides = LONE_RETURN.test(children);
+  const tokens = hides || children.length > MOST_CHARACTERS || !fits([children]) ? null : tokensOf(head ? children.slice(head[0].length) : children);
   if (!tokens) {
     return (
       <div className="plain-source">
-        <p className="muted">This file is too long or too tangled for a formatted view, so here is its source.</p>
-        <Lines text={children} label="Source" />
+        <p className="muted">This {whole ? "text" : "file"} {hides ? "has line ends that a formatted view would hide" : "is too long or too tangled for a formatted view"}, so here is its source.</p>
+        {whole ? <pre className="plain-text" tabIndex={0} aria-label="Source"><Shown>{children}</Shown></pre> : <Lines text={children} label="Source" />}
       </div>
     );
   }
