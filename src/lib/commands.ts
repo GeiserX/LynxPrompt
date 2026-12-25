@@ -1,4 +1,4 @@
-import { mayInstall } from "../../packages/core/src/install";
+import { matches, mayInstall } from "../../packages/core/src/install";
 import type { Kind } from "../../packages/core/src/kinds";
 import spec from "../../spec/install-paths.json";
 
@@ -35,6 +35,6 @@ export function everywhere(item: Placed): string | null {
   const place = item.kind === "agent" ? placeOf(item) : null;
   if (!place) return null;
   // The agent that reads it in a project
-  const found = Object.entries(spec.agents).find(([, { groups }]) => groups.some((g) => g.kind === "agent" && g.user.length > 0 && g.project.some((pattern) => place.startsWith(pattern.slice(0, pattern.indexOf("*"))))));
+  const found = Object.entries(spec.agents).find(([, { groups }]) => groups.some((g) => g.kind === "agent" && g.user.length > 0 && g.project.some((pattern) => matches(pattern, place))));
   return found ? ` -g --for ${found[0]}` : null;
 }

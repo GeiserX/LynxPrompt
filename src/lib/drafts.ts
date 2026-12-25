@@ -88,16 +88,35 @@ channel?.addEventListener("message", ({ data }) => {
 
 // ---- the account
 
-/** Only after a sign-out that has worked. A draft that still waits to be written stays out. */
-export async function forgetDrafts(): Promise<void> {
-  await within("readwrite", undefined, (store) => { store.clear(); store.put("", "account"); }).catch(() => undefined);
+/** Every row of one kind that belongs to the account. */
+const rowsOf = (kind: "edit" | "sent", account: string) => IDBKeyRange.bound(`${kind} ${account} `, `${kind} ${account} \uffff`);
+
+/**
+ * Only after the session of this account has ended. A draft that still waits to
+ * be written stays out. Somebody else can have signed in here since: that took
+ * the drafts of this account away already, and what is there now is not touched.
+ * Without a marker nobody knows whose the rest is, so only its own drafts go.
+ * It fails when the browser does not let go of them. Then it can run again.
+ */
+export async function forgetDrafts(account: string): Promise<void> {
+  const own = await within("readwrite", false, (store, give) => {
+    const marked = store.get("account");
+    marked.onsuccess = () => {
+      if (marked.result !== undefined && marked.result !== account) return;
+      if (marked.result === account) store.clear();
+      else for (const kind of ["edit", "sent"] as const) store.delete(rowsOf(kind, account));
+      store.put("", "account");
+      give(true);
+    };
+  });
   forgetTab();
+  if (!own) return;
   memory.drop(WAITS);
   tell(ALL);
 }
 
 export const countDrafts = (account: string): Promise<number> =>
-  within<number>("readonly", 0, (store, give) => { const all = store.count(IDBKeyRange.bound(`edit ${account} `, `edit ${account} \uffff`)); all.onsuccess = () => give(all.result); }).catch(() => 0);
+  within<number>("readonly", 0, (store, give) => { const all = store.count(rowsOf("edit", account)); all.onsuccess = () => give(all.result); }).catch(() => 0);
 
 /** The name in the address of a page that somebody comes to from a sign-in. It is read once, before the page takes it out of there. */
 const arrived = typeof location === "undefined" ? null : new URLSearchParams(location.search).get("draft");
@@ -108,34 +127,51 @@ const cameBack = (): boolean =>
 /** Between the drop and the sign-in: the page of the sign-in, and the texts that one agrees to there. Every other page gives the files up. */
 const onTheWay = (): boolean => /^\/(signin|terms|privacy)$/.test(location.pathname) || cameBack();
 
+/** Whether this account is the one that is signed in here. No answer is no yes. */
+const isHere = (account: string): Promise<boolean> =>
+  fetch("/api/v2/me", { cache: "no-store", headers: { "X-For-Account": account }, signal: AbortSignal.timeout(10_000) }).then((answer) => answer.ok, () => false);
+
+/** The last `tidyDrafts`. Until it is done, the store can still be marked for the account before this one. */
+let tidied: Promise<void> = Promise.resolve();
+
 /**
  * On every page. With an account: what another one left goes, and so do files
  * that wait for a sign-in which was not this one. Without one: files that wait
  * for a sign-in which this tab has left, so that the next person in it gets none.
  */
-export const tidyDrafts = (account: string | null): Promise<void> => {
+export const tidyDrafts = (account: string | null): Promise<void> => (tidied = tidy(account).catch(() => undefined));
+
+async function tidy(account: string | null): Promise<void> {
   const gone: string[] = [];
   const left = account !== null || !onTheWay() ? memory.get(WAITS) : null;
   if (left) memory.drop(WAITS);
-  return within("readwrite", undefined, (store) => {
+  const before = account === null ? undefined : await within<string | undefined>("readonly", undefined, (store, give) => { const marked = store.get("account"); marked.onsuccess = () => give(marked.result); });
+  // The page of somebody who was signed in here earlier can come this far late, and then nothing here is its own
+  if (account !== null && before !== undefined && before !== account && !(await isHere(account))) return;
+  await within("readwrite", undefined, (store) => {
     const marked = store.get("account");
-    // After a sign-out, also in a tab that did not hear of it
-    marked.onsuccess = () => { if (account === null && marked.result === "") forgetTab(); };
-    if (account !== null) store.put(account, "account");
-    const cursor = store.openCursor();
-    cursor.onsuccess = () => {
-      const at = cursor.result;
-      if (!at) return;
-      const [kind, owner] = String(at.key).split(" ");
-      if (kind === "new" ? isOver(at.value) || (owner !== arrived && (account !== null || owner === left)) : kind !== "account" && account !== null && owner !== account) {
-        at.delete();
-        gone.push(String(at.key));
-      }
-      at.continue();
+    marked.onsuccess = () => {
+      // After a sign-out, also in a tab that did not hear of it
+      if (account === null) { if (marked.result === "") forgetTab(); }
+      // Somebody else has signed in or out since the server was asked
+      else if (marked.result !== before && marked.result !== account) return;
+      else store.put(account, "account");
+      const cursor = store.openCursor();
+      cursor.onsuccess = () => {
+        const at = cursor.result;
+        if (!at) return;
+        const [kind, owner] = String(at.key).split(" ");
+        if (kind === "new" ? isOver(at.value) || (owner !== arrived && (account !== null || owner === left)) : kind !== "account" && account !== null && owner !== account) {
+          at.delete();
+          gone.push(String(at.key));
+        }
+        at.continue();
+      };
     };
+  });
   // A page of the other account that is still open must not go on saying that its draft is kept
-  }).then(() => gone.forEach(tell), () => undefined);
-};
+  gone.forEach(tell);
+}
 const isOver = ({ savedAt }: { savedAt?: number }) => !savedAt || Math.abs(Date.now() - savedAt) > NEW_MINUTES * 60_000;
 
 // ---- one draft
@@ -214,6 +250,7 @@ export class Session<T extends object> {
   keep = (draft: T): Promise<Kept> => this.queue(async () => {
     const fresh = random();
     let rev = random();
+    await tidied;
     try {
       const id = await within<string | null>("readwrite", null, (store, give) => {
         const [marked, known] = [store.get("account"), store.get(this.key)];

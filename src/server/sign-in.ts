@@ -254,8 +254,11 @@ export async function takeStep(rt: Runtime, request: NextRequest): Promise<Respo
   }
   // The page of one account signs no other one out. A session that has ended already may end once more
   if (action === "signout") {
+    // Auth.js ends the session of the cookie and knows no other credential
+    const headers = new Headers(request.headers);
+    headers.delete("authorization");
     try {
-      checkAccount(request, await whoAsks(rt.db, request), { must: request.method !== "GET" });
+      checkAccount(request, await whoAsks(rt.db, { headers }), { must: request.method !== "GET" });
     } catch (error) {
       if (!(error instanceof ApiError)) throw error;
       if (error.code !== "invalid_credential") return errorResponse(error);

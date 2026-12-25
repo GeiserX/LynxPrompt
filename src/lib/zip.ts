@@ -86,6 +86,8 @@ export async function openZip(zip: Uint8Array, left = room()): Promise<FileConte
 
   const files: FileContent[] = [];
   const seen = new Set<string>();
+  // Files that each have their own bytes are never larger packed than the zip. Without this, many of them could unpack the same bytes
+  let bytesLeft = zip.length;
   for (let i = 0; i < count; i++) {
     if (at + 46 > end || u32(at) !== CENTRAL) throw refuse("not_a_zip");
     const [flags, method, crc, nameLength, mode] = [u16(at + 8), u16(at + 10), u32(at + 16), u16(at + 28), u16(at + 40)];
@@ -121,6 +123,7 @@ export async function openZip(zip: Uint8Array, left = room()): Promise<FileConte
     if (start + 30 > zip.length || u32(start) !== LOCAL) throw refuse("broken", shown);
     const from = start + 30 + u16(start + 26) + u16(start + 28);
     if (from + packed > zip.length) throw refuse("broken", shown);
+    if ((bytesLeft -= packed) < 0) throw refuse("broken", shown);
     take(left, 0, size);
     const bytes = zip.subarray(from, from + packed);
     const data = method === 0 ? bytes.slice() : await inflate(bytes, size, shown);

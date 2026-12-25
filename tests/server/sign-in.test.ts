@@ -16,7 +16,7 @@ import ConfirmPage from "@/app/signin/confirm/page";
 import { Browser, formOf } from "./browser";
 import { base, dropDatabases } from "./databases";
 import { mailbox } from "./mailbox";
-import { call, endWorld, ORIGIN, person, signIn, world } from "./world";
+import { call, endWorld, ORIGIN, person, signIn, token, world } from "./world";
 
 // The page needs the real one
 vi.unmock("next/navigation");
@@ -219,11 +219,19 @@ describe.runIf(base)("the sign-in", () => {
     const old = browser.session;
     expect((await browser.go(`${ORIGIN}/api/auth/session`)).body.user).not.toHaveProperty("role");
     const { body } = await browser.go(`${ORIGIN}/api/auth/csrf`);
-    const out = (account?: string) => browser.go(`${ORIGIN}/api/auth/signout`, { csrfToken: body.csrfToken, json: "true" }, ORIGIN, account ? { "x-for-account": account } : {});
+    const out = (account?: string, more = {}) => browser.go(`${ORIGIN}/api/auth/signout`, { csrfToken: body.csrfToken, json: "true" }, ORIGIN, { ...(account ? { "x-for-account": account } : {}), ...more });
     expect((await out()).body.error).toBe("invalid_request");
     // The page of somebody who used this browser before
     expect((await out("another")).body.error).toBe("other_account");
     const { account } = (await call(old, "GET", "/me")).body;
+    // It is the session of the cookie that ends, so no other credential speaks for it
+    const other = await person(rt);
+    const { bearer } = await token(rt, other.id, "write");
+    for (const authorization of [`Bearer ${bearer}`, "Bearer lp_wrong", "Basic wrong"]) {
+      expect((await out(other.id, { authorization })).body.error, authorization).toBe("other_account");
+      expect((await out(undefined, { authorization })).body.error, authorization).toBe("invalid_request");
+    }
+    expect((await call(old, "GET", "/me")).error).toBeUndefined();
     await out(account.id);
     expect(browser.session.cookie).toBeUndefined();
     expect((await call(old, "GET", "/me")).error).toBe("invalid_credential");

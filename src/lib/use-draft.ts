@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Refusal } from "./api";
 import type { Kept, Session } from "./drafts";
 
@@ -19,6 +19,8 @@ type Options = {
 export function useDraft<T extends object>(session: Session<T> | null, now: T | null, { active, busy }: Options) {
   const [known, setKnown] = useState<{ what: T; how: Kept | "removed" } | null>(null);
   const leaving = useRef(false);
+  const latest = useRef(now);
+  useLayoutEffect(() => { latest.current = now; }, [now]);
   const state: DraftState = now === null ? "nothing" : !session ? "guest" : known?.what === now ? known.how : "waiting";
 
   /** Writes it and reads it back. */
@@ -77,8 +79,15 @@ export function useDraft<T extends object>(session: Session<T> | null, now: T | 
 
   return {
     state, keep, discard,
-    /** Goes to another page without a question. The draft stays. */
-    goes: useCallback((go: () => void) => { leaving.current = true; go(); }, []),
+    /** Goes to another page without a question. The draft stays, with all that was typed until then. The page stays too when the browser cannot keep it. */
+    goes: useCallback(async (go: () => void) => {
+      for (let what: T | null = null; session && latest.current !== null && latest.current !== what; ) {
+        what = latest.current;
+        if (!(await keep(what))) throw new Refusal("draft_not_kept");
+      }
+      leaving.current = true;
+      go();
+    }, [session, keep]),
     /** The page is on its way to another one, so nothing on it should wake up again. */
     isLeaving: useCallback(() => leaving.current, []),
     /** The same without the draft. `saved` is for after a save, when a draft that stays does no harm. */

@@ -94,7 +94,7 @@ const CLOSED: Record<string, string> = {
 
 export type Details = Record<string, any> | undefined;
 
-/** `offline`, `unclear`, `link_gone`, `stopped`, `draft_stays`, `draft_not_kept` and `still_signed_in` are no codes of the server. */
+/** `offline`, `unclear`, `link_gone`, `stopped`, `draft_stays`, `drafts_left`, `draft_not_kept` and `still_signed_in` are no codes of the server. */
 const TEXTS: Record<string, string | ((d: NonNullable<Details>) => string)> = {
   offline: "The server did not answer. Check your connection and try again. Nothing on this page is lost.",
   unclear: (d) => d.text ?? "The answer of the server got lost, so it is not clear whether this was done. Look at it in another tab before you try again.",
@@ -105,6 +105,7 @@ const TEXTS: Record<string, string | ((d: NonNullable<Details>) => string)> = {
   other_account: (d) => `${d.who ? `${visible(d.who)} is signed in here now` : "Somebody else is signed in here now"}, and this page ${d.guest ? "was opened before that. Nothing was sent. Reload the page to see what this account may see" : "belongs to another account. Nothing was sent. What you wrote is still here. Sign in with the first account again in another tab, then try again here"}.`,
   draft_not_kept: "This browser cannot keep what you have here, so save or discard it first.",
   draft_stays: "This browser did not let go of the draft, so it would come back later. Try again.",
+  drafts_left: "You are signed out, but this browser did not let go of your drafts, so they may still be here. Try again to remove them. If it fails again, delete the data of this site in the settings of the browser.",
   origin_refused: "This page was opened under another address than the server knows. Open it under its own address.",
   publishing_off: "Your account may not publish. An admin of this server can allow it.",
   not_found: (d) => d.text ?? "It does not exist any more, or you may not see it.",

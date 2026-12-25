@@ -85,12 +85,12 @@ export const versionIn = (query: Query, key: string): number | undefined => {
   return text && /^[1-9]\d{0,8}$/.test(text) ? Number(text) : undefined;
 };
 
-/** The search words and the place in a list, as an address has them. A broken cursor starts again. */
+/** The search words and the place in a list, as an address has them. The list judges the cursor, and one that is not its own leads to the 404 page. */
 export function page(query: Query): { q?: string; cursor?: string } {
-  const [q, cursor] = [one(query, "q")?.trim(), one(query, "cursor")];
+  const q = one(query, "q")?.trim();
   return {
     q: q ? [...q.toWellFormed().replaceAll("\0", "")].slice(0, LIMITS.searchCharacters).join("") : undefined,
-    cursor: cursor && /^[\w-]{1,2000}$/.test(cursor) ? cursor : undefined,
+    cursor: one(query, "cursor"),
   };
 }
 

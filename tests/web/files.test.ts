@@ -4,6 +4,7 @@ import { openZip as openOnServer, readZip, writeZip } from "../../packages/core/
 import { buildZip } from "../../spec/archive-build.mjs";
 import archive from "../../spec/archive.json";
 import { diff } from "@/lib/diff";
+import { readPicked, readUpload } from "@/lib/drop";
 import { asSkill, editOf, join, problemsOf, sortFiles } from "@/lib/files";
 import { pieces, visible } from "@/lib/hidden";
 import { KINDS, starter } from "@/lib/kinds";
@@ -61,6 +62,41 @@ describe("the zip reader of the browser", () => {
     await expect(openZip(zip)).rejects.toMatchObject({ code: "archive_refused", details: { rule: "broken" } });
   });
 
+  it("refuses places and sizes that lead out of the file", async () => {
+    const good = new Uint8Array(await makeZip([file("a.md", "hello hello hello")]).arrayBuffer());
+    const list = Buffer.from(good).indexOf("PK\x01\x02");
+    const broken = async (at: number, value: number, rule: string) => {
+      const zip = Buffer.from(good);
+      zip.writeUInt16LE(value, at);
+      await expect(openZip(zip), `${at}`).rejects.toMatchObject({ code: "archive_refused", details: { rule } });
+    };
+    await broken(list + 28, 5_000, "not_a_zip");
+    await broken(list + 20, 5_000, "broken");
+    await broken(list + 42, 5_000, "broken");
+    await broken(list + 42, 3, "broken");
+    await broken(list + 24, 18, "size_mismatch");
+    await broken(good.length - 12, 0xffff, "not_a_zip");
+  });
+
+  it("refuses many files that unpack the same bytes, as the server does", async () => {
+    const bytes = Uint8Array.from({ length: 5_000 }, (_, i) => (i * i * 31) >> 5);
+    const zip = Buffer.from(await makeZip([file("a", bytes)]).arrayBuffer());
+    const [list, end] = [zip.indexOf("PK\x01\x02"), zip.length - 22];
+    const naming = (count: number) => {
+      const entries = Array.from({ length: count }, (_, i) => { const entry = Buffer.from(zip.subarray(list, end)); entry[46] += i; return entry; });
+      const last = Buffer.from(zip.subarray(end));
+      last.writeUInt16LE(count, 8);
+      last.writeUInt16LE(count, 10);
+      last.writeUInt32LE(count * (end - list), 12);
+      return Buffer.concat([zip.subarray(0, list), ...entries, last]);
+    };
+    expect(await openZip(naming(1))).toHaveLength(1);
+    for (const count of [2, 50]) {
+      expect(() => openOnServer(naming(count))).toThrow(expect.objectContaining({ code: "archive_refused" }));
+      await expect(openZip(naming(count))).rejects.toMatchObject({ code: "archive_refused", details: { rule: "broken" } });
+    }
+  });
+
   it("draws on one budget with the other files of the drop, and stops at deep folders", async () => {
     const zip = async (...files: ReturnType<typeof file>[]) => new Uint8Array(await makeZip(files).arrayBuffer());
     const left = { ...room(), entries: 3 };
@@ -78,6 +114,26 @@ describe("the zip reader of the browser", () => {
     expect(plain(readZip(zip, "edit")).sort()).toEqual(plain(files).sort());
     expect(plain(await openZip(zip))).toEqual(plain(files));
     expect(plain(await openZip(writeZip(files))).sort()).toEqual(plain(files).sort());
+  });
+});
+
+describe("a drop", () => {
+  it("becomes one folder for each zip, and one zip alone is the drop itself", async () => {
+    const zip = async (name: string, ...files: ReturnType<typeof file>[]) => new File([makeZip(files)], name);
+    const [one, two] = [await zip("one.zip", file("SKILL.md", "1")), await zip("Two.SKILL", file("SKILL.md", "2"), file("run", "#!/bin/sh", true))];
+    expect((await readPicked([one])).files.map((f) => f.path)).toEqual(["SKILL.md"]);
+    expect((await readPicked([one, two])).files.map((f) => [f.path, f.executable])).toEqual([["one/SKILL.md", false], ["Two/SKILL.md", false], ["Two/run", true]]);
+  });
+  it("has the paths of the picked folder, and names once what is not even read", async () => {
+    const picked = ["s/SKILL.md", "s/.git/a", "s/.git/b", "s/x/node_modules/c/d", "s/.DS_Store"].map((path) => Object.assign(new File(["x"], path.split("/").pop()!), { webkitRelativePath: path }));
+    const { files, skipped } = await readPicked(picked);
+    expect([files.map((f) => f.path), skipped]).toEqual([["s/SKILL.md"], ["s/.DS_Store", "s/.git", "s/x/node_modules"]]);
+  });
+  it("stays as it is when it is for an item that is open, a zip too", async () => {
+    const zip = new File([makeZip([file("a", "1")])], "a.zip");
+    const { files, skipped } = await readUpload([zip, new File(["#!/bin/sh"], "e\u0301"), new File(["x"], ".DS_Store")]);
+    expect([files.map((f) => [f.path, f.executable]), skipped]).toEqual([[["a.zip", false], ["\u00e9", true]], [".DS_Store"]]);
+    await expect(readUpload([{ name: "a", size: 60_000_000 }] as unknown as File[])).rejects.toMatchObject({ code: "limit_exceeded" });
   });
 });
 
@@ -172,6 +228,18 @@ describe("edits", () => {
     const { files, clashes } = join("skill", base, [file("b", "1"), file("c", "1")], [file("a", "theirs"), file("b", "1")]);
     expect(clashes).toMatchObject([{ path: "a", mine: undefined, theirs: { path: "a" } }]);
     expect(paths(files)).toEqual(["b"]);
+  });
+
+  it("takes a kind with one file as one choice", () => {
+    const [old, mine, theirs] = [[file("a.md", "1")], [file("a.md", "mine")], [file("b.md", "theirs")]];
+    expect(join("agent", old, old, theirs).files).toEqual(theirs);
+    expect(join("agent", old, mine, old).files).toEqual(mine);
+    expect(join("agent", old, mine, theirs)).toMatchObject({ files: [], clashes: [{ path: "b.md", mine: { path: "a.md" }, theirs: { path: "b.md" } }] });
+  });
+
+  it("keeps what both sides deleted out, and what one side deleted", () => {
+    expect(join("skill", base, [file("b", "1")], [file("b", "1")]).files.map((f) => f.path)).toEqual(["b"]);
+    expect(join("skill", base, [file("b", "1"), file("c", "1")], base).files.map((f) => f.path)).toEqual(["b", "c"]);
   });
 
   it("asks about every difference when nobody has the base any more", () => {

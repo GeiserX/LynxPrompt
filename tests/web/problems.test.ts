@@ -36,6 +36,7 @@ describe("the text of a refusal", () => {
       ["junk_files", { paths: [name] }], ["kind_refused", { kind: "skill", rule: "skill_file_missing", path: name }], ["limit_exceeded", { limit: "x", max: 1, actual: 2, path: name }], ["other_account", { who: name }],
     ] as [string, any][]) expect(explain(...details), details[0]).not.toContain("\u202e");
   });
+  it("goes without a reason that it does not know", () => expect(explain("login_closed", { reason: "new" })).toMatch(/^This login is closed\. +Start again in the terminal\.$/));
   it("names every field that does not fit", () =>
     expect(explain("invalid_request", { fields: [{ field: "meta.name", reason: "missing" }, { field: "note", reason: "limit" }, { field: "sort", reason: "invalid" }] })).toBe("The name is missing. The note is too long or too large. The field sort is not valid."));
   it("says where a field stands that is one of many, and every problem of one request", () =>
