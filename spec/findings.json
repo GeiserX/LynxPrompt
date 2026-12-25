@@ -1,11 +1,11 @@
 {
-  "about": "The facts that a review shows, so that every server finds the same ones. A fact is no verdict, and no finding does not mean that a file is safe. One finding per file, line and fact.",
+  "about": "The facts that a review shows, so that every server finds the same ones. A fact is no verdict, and no finding does not mean that a file is safe. One finding per file, line and fact. A byte order mark at the start of a file is left out before anything is looked for.",
   "facts": {
     "script": "The name ends in one of `scriptEndings`, in any case, or the file starts with `#!`. Whole file.",
     "executable": "The execute bit is set. Whole file.",
     "binary": "The file is not UTF-8 text, or it holds a NUL character. Whole file. No other fact is looked for in its content.",
     "hook": "The YAML frontmatter of a Markdown file has `hooks` as a top-level key. Whole file. A Markdown file is one whose name ends in `.md`, in any case.",
-    "mcp_command": "A server under `mcpServers` in an `mcp` file has a `command`, or the `mcp` file is no JSON that has servers there, or the frontmatter of a Markdown file has `mcpServers` or `mcp-servers` as a top-level key. Whole file.",
+    "mcp_command": "A server under `mcpServers` in an `mcp` file has a `command`, or the `mcp` file is no JSON with an object there, or a key stands twice in one of its objects, or the frontmatter of a Markdown file has `mcpServers` or `mcp-servers` as a top-level key. Whole file.",
     "unclear_frontmatter": "A Markdown file starts like a frontmatter, and nobody can say for sure what it sets: other programs may find hooks or servers in it. It starts so when `frontmatterStart` matches. It is unclear when it breaks `frontmatter` of kinds.json, holds a CR without an LF after it, or has `<<` as a top-level key. Whole file.",
     "shell_line": "The line holds an exclamation mark directly before a backtick or an opening brace, or opens a code fence that has an exclamation mark directly after it. For every fact about a line, a line ends in LF, CRLF or CR.",
     "hidden_character": "The line holds a character of `hiddenInText`. Joined emoji and accents are not hidden.",
@@ -192,7 +192,31 @@
       "kind": "agent",
       "why": "A byte order mark.",
       "files": [{ "path": "a.md", "text": "\ufeff---\nname: a\nhooks:\n  Stop: []\n---\n" }],
-      "findings": [{ "path": "a.md", "line": null, "fact": "unclear_frontmatter" }, { "path": "a.md", "line": 1, "fact": "hidden_character" }]
+      "findings": [{ "path": "a.md", "line": null, "fact": "hook" }]
+    },
+    {
+      "kind": "instructions",
+      "why": "A second byte order mark is a hidden character.",
+      "files": [{ "path": "a.md", "text": "\ufeff\ufeffx\n" }],
+      "findings": [{ "path": "a.md", "line": 1, "fact": "hidden_character" }]
+    },
+    {
+      "kind": "skill",
+      "why": "Lines that end in CRLF are ordinary.",
+      "files": [{ "path": "SKILL.md", "text": "---\r\nname: tidy-notes\r\ndescription: Tidies notes.\r\n---\r\n# Tidy\r\n" }],
+      "findings": []
+    },
+    {
+      "kind": "agent",
+      "why": "The same without text after the frontmatter.",
+      "files": [{ "path": "reviewer.md", "text": "---\r\nname: reviewer\r\ndescription: Reviews.\r\n---\r\n" }],
+      "findings": []
+    },
+    {
+      "kind": "agent",
+      "why": "A byte order mark and CRLF, as some editors on Windows write them.",
+      "files": [{ "path": "reviewer.md", "text": "\ufeff---\r\nname: reviewer\r\n---\r\nReview.\r\n" }],
+      "findings": []
     },
     {
       "kind": "agent",
@@ -241,6 +265,30 @@
       "why": "A line that ends in CR only.",
       "files": [{ "path": "a.md", "text": "ok\r```!\ndate\n```\n" }],
       "findings": [{ "path": "a.md", "line": 2, "fact": "shell_line" }]
+    },
+    {
+      "kind": "mcp",
+      "why": "No object of servers.",
+      "files": [{ "path": "mcp.json", "text": "{\"mcpServers\":42}" }],
+      "findings": [{ "path": "mcp.json", "line": null, "fact": "mcp_command" }]
+    },
+    {
+      "kind": "mcp",
+      "why": "No servers at all.",
+      "files": [{ "path": "mcp.json", "text": "{}" }],
+      "findings": [{ "path": "mcp.json", "line": null, "fact": "mcp_command" }]
+    },
+    {
+      "kind": "mcp",
+      "why": "A key that stands twice. Programs differ in which one they take.",
+      "files": [{ "path": "mcp.json", "text": "{\"mcpServers\":{\"docs\":{\"command\":\"docs-server\"}},\"mcpServers\":{}}" }],
+      "findings": [{ "path": "mcp.json", "line": null, "fact": "mcp_command" }]
+    },
+    {
+      "kind": "mcp",
+      "why": "The same, written in another way.",
+      "files": [{ "path": "mcp.json", "text": "{\"mcpServers\":{\"docs\":{\"command\":\"docs-server\",\"\\u0063ommand\":\"x\"}}}" }],
+      "findings": [{ "path": "mcp.json", "line": null, "fact": "mcp_command" }]
     },
     {
       "kind": "mcp",

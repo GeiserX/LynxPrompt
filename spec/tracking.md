@@ -34,7 +34,7 @@ A tracking file tells a client which files on this machine came from which item.
 - `collectionId` is sent as `baseCollectionId` with a push. When the item was moved, the server refuses the push. The client then reads the item, shows where it is now, and asks before it records the new collection.
 - `updatedAt` only tells the client to read the item again. A rename never makes a push conflict.
 - `targets` name where the item lies, from the project folder. With `-g` they start with `~/` or `%APPDATA%/`, as in [install-paths.json](install-paths.json). A client never moves files by itself. When the place that the server names has changed, or a skill has another `name`, the client says so and the person links the item again. A target that no longer fits the `name` of the skill leaves the link then, after a question. Its files stay where they are.
-- `filled` stays until every target is known to hold the files without the values.
+- `filled` says that a target may hold values that were filled in. Only a pull that takes the values back removes it. See [client.md](client.md#values-that-were-filled-in).
 - The file holds no token, no item name and no variable value.
 
 The file comes with a repository, so a client does not trust it:
@@ -51,10 +51,10 @@ When the copies of one item differ, pull and push refuse and name every copy. Th
 
 A pull removes a file only when the new version no longer has it, the link tracks it, it is unchanged, and the person agrees. A changed file that the new version no longer has is a conflict, and no option of a command removes it. Files that the link does not track stay. `v5.updates` has the cases.
 
-- A name that changes only in capitals is one rename and no removal. This holds on every disk, for pull and for push.
+- A name that changes only in capitals is one rename and no removal. This holds on every disk, for pull and for push, and for the name of a folder too. When it stopped in the middle, the next pull still knows the file and finishes.
 - A file may become a folder, and a folder a file. Then the old files go first, under the rules above. Any other file in the way stops the pull.
-- A push that brings the other copies up to date follows the same rules as a pull. A person sees every file that is replaced or removed there, and each copy needs the approval of this machine.
-- Two commands never write in one folder at the same time. From the last check to the last file, a client holds a lock in `.lynxprompt`: a file `.lock-<machine>-<process>-<random>` that it makes first, and looks for others after. The lock of a process that has ended, or one that is older than an hour, counts for nothing. No client holds a lock while it waits for a person or for the server.
+- A push that brings the other copies up to date follows the same rules as a pull. A person sees every file that is written there. One that the link does not cover, one that gets another execute bit and one that is removed need a yes. Each copy needs the approval of this machine.
+- Two commands never write in one folder at the same time. From the last check to the last file, a client holds a lock in `.lynxprompt`: a file `.lock-<machine>-<process>-<random>` that it makes first, and looks for others after. Only the lock of a process that has ended on the same computer counts for nothing. Its age never matters. A client that cannot go on names the file and when it was made, so that the person can delete it. No client holds a lock while it waits for a person or for the server.
 
 The tracking file is written last, after all files are in place.
 
@@ -87,5 +87,5 @@ A `blueprints.yml` that cannot be read stops the move, and neither file is chang
 
 - When the bytes on disk differ only in line ends or white space at the ends, the entry keeps the digest of the file as `local`. So the file does not look changed.
 - 4.x did not record the execute bit. It comes from the manifest of the server.
-- A link with filled-in variables has `filled: true`. The values are not copied, and push refuses such an item.
+- A link with filled-in variables has `filled: true`. The values are not copied, and push refuses such an item. A file with variables that has no link yet counts as filled in too.
 - The client never changes or deletes `blueprints.yml`. An entry without a link is named by `status` and nothing else happens to it.

@@ -153,7 +153,7 @@
     ]
   },
   "output": {
-    "rule": "For every text that comes from the server or from a repository. A control character, or a character of `path_hidden_character`, is shown as `\\u{hex}`. A normal space stays. The secret of a token or a read link, `lp_` or `lpr_` in any case with 16 or more hex digits after it, and no letter before it, is shown with all letters and digits that follow as `lp_…` or `lpr_…`. In a CI log `::` becomes `: :`, and `##` gets a space after it when `[` follows, with or without letters between.",
+    "rule": "For every text that comes from the server or from a repository. A control character, or a character of `path_hidden_character`, is shown as `\\u{hex}`. A normal space stays. The secret of a token or a read link, `lp_` or `lpr_` in any case with 16 or more hex digits after it, whatever stands before it, is shown with all letters and digits that follow as `lp_…` or `lpr_…`. In a CI log `::` becomes `: :`, and `##` gets a space after it when `[` follows, with or without letters between.",
     "cases": [
       { "text": "tidy notes", "ci": false, "shown": "tidy notes" },
       { "text": "a\u001b[31mb\nc", "ci": false, "shown": "a\\u{1b}[31mb\\u{a}c" },
@@ -167,7 +167,8 @@
       { "text": "https://lynxprompt.example/share#lpr_0000000000000000000000000000000000000000000000000000000000000000", "ci": false, "shown": "https://lynxprompt.example/share#lpr_…" },
       { "text": "a LP_000000000000000000000000000000000000000000000000000000000000000, b", "ci": false, "shown": "a LP_…, b" },
       { "text": "q=%23lpr_0000000000000000000000000000000000000000000000000000000000000000xyz", "ci": false, "shown": "q=%23lpr_…" },
-      { "text": "help_0123456789abcdef0", "ci": false, "shown": "help_0123456789abcdef0" },
+      { "text": "q=token%3Dlp_0000000000000000000000000000000000000000000000000000000000000000&limit=20", "ci": false, "shown": "q=token%3Dlp_…&limit=20" },
+      { "text": "help_0123456789abcdef0, help_me", "ci": false, "shown": "help_…, help_me" },
       { "text": "lpr_…", "ci": false, "shown": "lpr_…" }
     ]
   },
