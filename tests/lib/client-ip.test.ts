@@ -19,11 +19,16 @@ describe("getClientIP", () => {
     await new Promise<void>((done) => server.listen(0, LOCAL, done));
   });
   afterAll(() => server.close());
+  // The hook stays for the whole process, so what a request finds without it is read before
+  let before: string;
+  beforeAll(async () => {
+    before = await seen({ "x-lynxprompt-connection": "6.6.6.6", "x-forwarded-for": "6.6.6.6" });
+    noteConnections();
+  });
   afterEach(() => vi.unstubAllEnvs());
 
   it("believes no header before the start hook runs", async () => {
-    expect(await seen({ "x-lynxprompt-connection": "6.6.6.6", "x-forwarded-for": "6.6.6.6" })).toBe("unknown");
-    noteConnections();
+    expect(before).toBe("unknown");
     expect(await seen()).toBe(LOCAL);
   });
 

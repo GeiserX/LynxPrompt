@@ -194,6 +194,12 @@ describe("self-hosting docs", () => {
     expect(page).not.toMatch(/same PostgreSQL database/);
   });
 
+  it("hands the app of the development compose file its database and its key, and has no value of its own for them", () => {
+    for (const name of ["DATABASE_URL", "DATA_ENCRYPTION_KEY"]) {
+      expect(devCompose.match(new RegExp(`^ {6}${name}: .*$`, "gm"))).toEqual([`      ${name}: \${${name}:?${name} must be set}`]);
+    }
+  });
+
   it("gives a quick start the compose file accepts", () => {
     const start = page.slice(page.indexOf('id="quick-start"'), page.indexOf('id="environment-variables"'));
     // docker-compose.selfhost.yml refuses to start without DB_PASSWORD.
