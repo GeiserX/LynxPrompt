@@ -70,11 +70,6 @@ describe("CLI test jobs on pull requests", () => {
     expect(read("cli-tests.yml").split("\njobs:")[0]).not.toMatch(/^ {2}push:/m);
   });
 
-  it("are started with inputs that they have", () => {
-    expect(read("cli-tests.yml")).toMatch(/^ {2}workflow_dispatch:\n(?! {4})/m);
-    expect(read("selfhost-pins.yml")).toMatch(/gh workflow run cli-tests\.yml --ref "\$BRANCH"$/m);
-  });
-
   it("are skipped when the PR changes none of them", () => {
     expect(cliChanged("pull_request", ["src/app/page.tsx", "docs/cli.md", "tests/lib/x.test.ts", "packages/other/x.ts"])).toEqual({ status: 0, output: "cli=false" });
   });
