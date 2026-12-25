@@ -102,16 +102,17 @@ export function handoffs(logins: OldLogin[], tokens: { id: string; userId: strin
   return { revoked, missing };
 }
 
-/** The new addresses, in the same order. Null where several accounts would have the same one. */
+/** The new addresses, in the same order. Null where nothing is left, and where several accounts would have the same one. */
 export function newAddresses(old: (string | null)[]): (string | null)[] {
-  const tidy = old.map((a) => a?.trim().toLowerCase() ?? null);
+  const tidy = old.map((a) => a?.trim().toLowerCase() || null);
   const times = new Map<string | null, number>();
   for (const a of tidy) times.set(a, (times.get(a) ?? 0) + 1);
   return tidy.map((a) => (times.get(a) === 1 ? a : null));
 }
 
 export type SignInConfig = { mail: boolean; providers: string[]; sso?: boolean };
-export type SignInAccount = { mail: "unique" | "shared" | null; providers: string[] };
+/** `blank` is an address of spaces: 4.x had one, and no mail reaches it. */
+export type SignInAccount = { mail: "unique" | "shared" | "blank" | null; providers: string[] };
 
 export function signInResult(account: SignInAccount, source: SignInConfig, target: SignInConfig): "ok" | "lost" | "unreachable_before" {
   const linked = (config: SignInConfig) => account.providers.some((p) => config.providers.includes(p));

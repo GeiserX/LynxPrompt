@@ -17,11 +17,11 @@ describe.runIf(base)("the import", () => {
   }, 120_000);
   afterAll(cleanUp, 120_000);
 
-  describe("can be run again", () => {
-    const interrupted = (at: ImportStep) => async (step: ImportStep) => {
-      if (step === at) throw new Error("interrupted");
-    };
+  const interrupted = (at: ImportStep) => async (step: ImportStep) => {
+    if (step === at) throw new Error("interrupted");
+  };
 
+  describe("can be run again", () => {
     it.each(["planned", "exported", "written"] as const)("after it was interrupted when it had %s", async (at) => {
       const run = settings(sources, await target());
       await expect(runImport(run, KEYS, interrupted(at))).rejects.toThrow("interrupted");
@@ -76,6 +76,16 @@ describe.runIf(base)("the import", () => {
       const keys = { DATA_ENCRYPTION_KEY: "d2".repeat(32), DATA_ENCRYPTION_KEY_PREVIOUS: DATA_ENCRYPTION_KEY };
       expect(JSON.parse(command("rewrap", { ...env, ...keys }).stdout)).toMatchObject({ ready: true, sealedAgain: { "Version.archive": 12, "Version.note": 1 } });
       await using(run.target, (db) => checkInstance(db, { current: Buffer.from(keys.DATA_ENCRYPTION_KEY, "hex") }));
+    }, 60_000);
+
+    it("does not call an interrupted import ready when it changes the key", async () => {
+      const run = settings(sources, await target());
+      const old = { current: Buffer.from(DATA_ENCRYPTION_KEY, "hex") };
+      await expect(runImport(run, old, interrupted("written"))).rejects.toThrow("interrupted");
+      const before = await newRows(run.target, old);
+      const env = { DATABASE_URL: run.target, DATA_ENCRYPTION_KEY: "d2".repeat(32), DATA_ENCRYPTION_KEY_PREVIOUS: DATA_ENCRYPTION_KEY };
+      expect(command("rewrap", env)).toMatchObject({ status: 1, stdout: "", stderr: expect.stringMatching(/^import_unfinished: /) });
+      expect(await newRows(run.target, old)).toEqual(before);
     }, 60_000);
 
     it("starts a new installation, and says nothing of a row or an address when the database fails", async () => {
