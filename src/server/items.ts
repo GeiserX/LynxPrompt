@@ -1,14 +1,13 @@
 import { Prisma } from "@/generated/prisma/client";
 import type { ItemKind } from "@/generated/prisma/enums";
 import {
-  checkKind, checkSet, editFiles, frontmatter, asText, LIMITS, manifestOf, manifestText, openZip, pathRule, readZip, Refused, writeZip,
-  type FileContent, type Manifest,
+  checkKind, checkSet, editFiles, frontmatter, asText, LIMITS, manifestOf, manifestText, openZip, pathRule, readZip, Refused, reviewOf, writeZip,
+  type FileContent, type Manifest, type Review,
 } from "../../packages/core/src";
 import { isMine, may, need, type Action, type Place, type Who } from "./access";
 import { ApiError, fromRefused, invalid, overLimit } from "./api/errors";
 import { checkRepositoryPath, name as nameRule } from "./api/input";
 import { change, checkRoom, later, look, newId } from "./change";
-import { reviewOf, type Review } from "./findings";
 import { holdsWords, page, type Key, type Page, type Paging } from "./pages";
 import type { Db, Runtime } from "./runtime";
 import { open, seal } from "./sealing";

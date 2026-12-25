@@ -1799,7 +1799,7 @@ components:
           minimum: 1
           description: Counted from 1. Null when the fact is about the whole file.
         fact:
-          enum: [ script, executable, binary, hook, mcp_command, shell_line, hidden_character, secret_like_text ]
+          enum: [ script, executable, binary, hook, mcp_command, unclear_frontmatter, shell_line, hidden_character, secret_like_text, secret_file_name ]
       description: A fact, never a verdict. The matching text is not repeated.
     Review:
       type: object
