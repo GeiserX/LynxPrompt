@@ -37,7 +37,7 @@ function check(schema: object, value: unknown, where: string): void {
 export const checkSchema = (name: string, value: unknown) => check({ $ref: `#/$defs/${name}` }, value, name);
 
 export const env = (url: string, more: Record<string, string> = {}): Record<string, string> => ({
-  DATABASE_URL: url, NEXTAUTH_URL: ORIGIN, DATA_ENCRYPTION_KEY: randomBytes(32).toString("hex"), ...more,
+  DATABASE_URL: url, NEXTAUTH_URL: ORIGIN, NEXTAUTH_SECRET: "a-secret-of-the-tests", DATA_ENCRYPTION_KEY: randomBytes(32).toString("hex"), ...more,
 });
 
 /** A server on its own new database. */

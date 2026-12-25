@@ -49,11 +49,14 @@ async function stillAdmin(db: Db, who: Who): Promise<void> {
   if (who.kind === "nobody" || !(await db.user.count({ where: { id: who.userId, role: "admin" } }))) throw new ApiError("not_found");
 }
 
+/** Whether a new account may be made now. */
+export const signupIsOpen = async (rt: Runtime, db: Db): Promise<boolean> =>
+  !rt.signupClosedByOperator && (await db.instance.findFirstOrThrow({ select: { signupOpen: true } })).signupOpen;
+
 export async function getSettings(rt: Runtime, who: Who) {
   need(who, "admin.settings");
-  const { signupOpen } = await rt.db.instance.findFirstOrThrow({ select: { signupOpen: true } });
   return {
-    signupOpen: signupOpen && !rt.signupClosedByOperator, signupClosedByOperator: rt.signupClosedByOperator,
+    signupOpen: await signupIsOpen(rt, rt.db), signupClosedByOperator: rt.signupClosedByOperator,
     storedBytes: await storedBytes(rt.db), maxBytes: rt.maxInstanceBytes,
   };
 }

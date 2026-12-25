@@ -1,51 +1,23 @@
 import pg from "pg";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Prisma, PrismaClient } from "@/generated/prisma/client";
-import { LIMITS } from "../../packages/core/src";
 import { checkInstance } from "./instance";
 import { logError } from "./log";
 import { readKeys, type Keys } from "./sealing";
+import { readSettings, SettingError, type Settings } from "./settings";
 
 /** Everything that a request needs from the outside. Made once, after the checks of the start. */
-export type Runtime = {
+export type Runtime = Settings & {
   db: PrismaClient;
   pool: pg.Pool;
   keys: Keys;
-  /** The one origin whose pages may write. */
-  origin: string;
-  maxInstanceBytes: number;
-  signupClosedByOperator: boolean;
 };
 /** The database, or one transaction on it. */
 export type Db = Prisma.TransactionClient;
 
-/** A setting that the server cannot start with. Names the variable, never its value. */
-export class SettingError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "SettingError";
-  }
-}
-
-type Env = Record<string, string | undefined>;
-
-export function configuredOrigin(env: Env = process.env): string {
-  const address = env.NEXTAUTH_URL || env.APP_URL || "";
-  if (!URL.canParse(address) || !/^https?:$/.test(new URL(address).protocol)) throw new SettingError("NEXTAUTH_URL has to be the address of this server");
-  return new URL(address).origin;
-}
-
-function instanceBytes(env: Env): number {
-  const text = env.INSTANCE_STORAGE_BYTES;
-  if (!text) return LIMITS.storedBytesPerInstance;
-  if (!/^\d+$/.test(text) || !Number.isSafeInteger(Number(text))) throw new SettingError("INSTANCE_STORAGE_BYTES has to be a whole number of bytes");
-  return Number(text);
-}
-
-export async function makeRuntime(env: Env = process.env): Promise<Runtime> {
+export async function makeRuntime(env: Record<string, string | undefined> = process.env): Promise<Runtime> {
   const keys = readKeys(env);
-  const origin = configuredOrigin(env);
-  const maxInstanceBytes = instanceBytes(env);
+  const settings = readSettings(env);
   if (!URL.canParse(env.DATABASE_URL ?? "")) throw new SettingError("DATABASE_URL has to be the address of the database");
   const ssl = env.DB_SSL === "true" ? { ssl: { rejectUnauthorized: env.DB_SSL_REJECT_UNAUTHORIZED !== "false" } } : {};
   const pool = new pg.Pool({ connectionString: env.DATABASE_URL, max: 10, ...ssl });
@@ -61,7 +33,7 @@ export async function makeRuntime(env: Env = process.env): Promise<Runtime> {
   // A change waits for the lock of its account, and behind it for the one before
   const transactionOptions = { maxWait: 10_000, timeout: 30_000 };
   const db = new PrismaClient({ adapter: new PrismaPg(pool), errorFormat: "minimal", log: [], transactionOptions });
-  return { db, pool, keys, origin, maxInstanceBytes, signupClosedByOperator: env.ALLOW_SIGNUP === "false" };
+  return { ...settings, db, pool, keys };
 }
 
 /** The verified owner of the configured address becomes admin. No sign-in and no request does this. */
