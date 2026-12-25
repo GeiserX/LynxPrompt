@@ -62,12 +62,12 @@
     "unsupported_media_type": { "status": 415, "when": "The body is not in the content type of the operation." },
     "invalid_request": {
       "status": 422,
-      "when": "A field is missing, unknown, has the wrong type or an invalid value.",
+      "when": "A field is missing, unknown, has the wrong type or an invalid value, or a text or number in the request is over its limit.",
       "details": ["fields"]
     },
     "limit_exceeded": {
       "status": 422,
-      "when": "A limit other than `requestBytes` is passed. `path` is present when one file is the reason.",
+      "when": "The files, the account or the token count would pass a limit. `path` is present when one file is the reason.",
       "details": ["limit", "max", "actual"]
     },
     "path_refused": { "status": 422, "when": "One or more paths break a rule of `paths.json`.", "details": ["paths"] },
@@ -104,6 +104,27 @@
       "when": "The server is not ready: the import has no success record, or the data key does not open the test value."
     },
     "instance_full": { "status": 507, "when": "The instance has reached `storedBytesPerInstance`." }
+  },
+  "detailShapes": {
+    "about": "What each key of `details` holds. A path, name or value is given as it was sent.",
+    "fields": "List of `{ field, reason, limit? }`. `field` is the name in the request, with dots for inner fields. `reason` is `missing`, `unknown`, `type`, `value` or `limit`. With `limit`, the key of limits.json is in `limit`.",
+    "limit": "Key of limits.json.",
+    "max": "Number: the limit.",
+    "actual": "Number: what the request would give. When unpacking stops early, the count at that moment.",
+    "path": "Text: one file of the version, as named in the zip. Only in `limit_exceeded` and `archive_refused`, when one file is the reason.",
+    "paths": "For `path_refused` a list of `{ path, rule }` with a rule of paths.json. For `junk_files` and `edit_refused` a list of paths.",
+    "rule": "Text: for `archive_refused` a rule of archive.json, for `kind_refused` a rule of kinds.json, for `edit_refused` either `delete_unknown` or `delete_and_upload`.",
+    "kind": "One of the four kinds.",
+    "itemId": "Id.",
+    "baseVersion": "Number: what the request named.",
+    "currentVersion": "Number.",
+    "currentUpdatedAt": "Date and time.",
+    "items": "List of `{ itemId, version }`.",
+    "reviews": "List of `Review` of openapi.yaml.",
+    "itemCount": "Number.",
+    "triesLeft": "Number, at least 1.",
+    "reason": "`expired`, `denied`, `collected` or `too_many_tries`.",
+    "retryAfterSeconds": "Number."
   },
   "onEveryOperation": ["invalid_credential", "method_not_allowed", "rate_limited", "internal", "unavailable"]
 }

@@ -109,6 +109,14 @@ describe("openapi.yaml", () => {
     expect([...used].filter((e) => !errors[e as string])).toEqual([]);
   });
 
+  it("says what every detail holds", () => {
+    const { detailShapes } = readJson("errors.json");
+    const named = Object.values(errors as Record<string, any>).flatMap((e) => e.details ?? []);
+    expect([...new Set([...named, "path"])].sort()).toEqual(Object.keys(detailShapes).filter((k) => k !== "about").sort());
+    const shown = readJson("archive.json").cases.flatMap((c: any) => Object.keys(c.expect.details ?? {}));
+    expect(shown.filter((k: string) => !detailShapes[k])).toEqual([]);
+  });
+
   it.each(each)("%s has an answer for every error it names", (_id, op) => {
     const want = [...new Set(op["x-errors"].map((e: string) => String(errors[e].status)))].sort();
     const got = Object.keys(op.responses).filter((s) => /^[45]/.test(s)).sort();

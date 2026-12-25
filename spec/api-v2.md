@@ -2,7 +2,7 @@
 
 [openapi.yaml](openapi.yaml) lists every operation with its request, answers and error codes. This page holds the rules that belong to more than one operation. OpenAPI 3.1 was chosen because the clients can take their types from it.
 
-The base is `/api/v2`. Bodies are JSON in UTF-8, apart from files. Unknown fields are refused with `invalid_request`. Every answer has `Cache-Control: no-store` and no `ETag`, because a tag made from content would confirm a guess of it. There are no CORS headers.
+The base is `/api/v2`. Bodies are JSON in UTF-8, apart from files. Unknown fields are refused with `invalid_request`. Every answer has `Cache-Control: no-store` and no `ETag`, because a tag made from content would confirm a guess of it. There are no CORS headers. Sign-in itself stays with Auth.js under `/api/auth/` and is not part of this contract.
 
 ## Who is asking
 
@@ -35,7 +35,7 @@ Checks run in this order: credential, `Origin`, shape of the request, access, al
 { "error": "limit_exceeded", "message": "docs/big.bin makes this version larger than 5,000,000 bytes.", "details": { "limit": "unpackedBytesPerVersion", "max": 5000000, "actual": 5100000, "path": "docs/big.bin" } }
 ```
 
-Clients branch on `error`. The codes, their status and the keys in `details` are in [errors.json](errors.json). `onEveryOperation` lists the codes that any operation can give, and `x-errors` lists the rest. A list in `details` names every problem of that code. When unpacking stops at a limit, `actual` is the count at that moment.
+Clients branch on `error`. The codes, their status, and the keys and shapes of `details` are in [errors.json](errors.json). `onEveryOperation` lists the codes that any operation can give, and `x-errors` lists the rest. A list in `details` names every problem of that code. When unpacking stops at a limit, `actual` is the count at that moment.
 
 A path in an answer or a message can hold any character that a zip can hold. Clients show control and hidden characters in a visible form.
 
@@ -54,6 +54,10 @@ Files travel as a zip, never inside JSON. An upload is `multipart/form-data` wit
 - [kinds.json](kinds.json) says which files each kind holds.
 - The server keeps files as they are. It never changes line ends, never fills in `[[NAME|default]]`, and never drops a file. System and git files are refused with `junk_files`. The client shows that list and sends the zip again without them.
 - A client checks a download against the limits, the path rules and the manifest before it writes the first file.
+
+`repositoryPath` is the folder of a single-file item in its repository. It is empty for the root, or it passes the path rules. `repositoryRoot` is free text that helps the person recognise the repository. No client uses it as a path.
+
+The kind of an item never changes. "Convert to a skill" creates a new item.
 
 ## Saving
 
@@ -130,13 +134,19 @@ With `versions=current` only the current version of each item is in it. A zip wi
 
 ## Limits
 
-[limits.json](limits.json) is the only place for numbers. Over a limit the server refuses with `limit_exceeded`, which names the limit by its key, and the file when one file is the reason. `limits.requestBytes` gives 413 `request_too_large`. A full instance gives 507 `instance_full`.
+[limits.json](limits.json) is the only place for numbers. Over a limit the server refuses and names the limit by its key.
+
+- A name, description, note, search text, page size or token life over its limit gives `invalid_request` with the field.
+- Files, stored bytes, items, collections and tokens over their limit give `limit_exceeded`, with the file when one file is the reason.
+- `limits.requestBytes` gives 413 `request_too_large`. A full instance gives 507 `instance_full`.
+
+How they are counted:
 
 - Sizes are the real unpacked bytes. Characters are Unicode code points.
 - `limits.storedBytesPerUser` counts every kept version, at least `limits.countedBytesPerVersion` each. Deleting a version or an item gives the space back at once.
 - An import may leave an account above a limit. It can read, export, delete and move. New writes that would go above the limit are refused.
 - `limits.mailLinkMinutes` is for sign-in by mail and `limits.oldDataDays` for the operator. No operation uses them.
-- Names are trimmed. They hold no control characters and are not empty.
+- Names are trimmed before they are counted. They hold no control characters and are not empty.
 
 ## What is left of the 4.x API
 
