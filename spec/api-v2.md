@@ -15,7 +15,7 @@ Every answer has `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` an
 | Read link | `Authorization: Bearer lpr_<64 hex>` | A person without an account |
 | None | | The public |
 
-- A request with an `Authorization` header is judged by that header alone. When it is not live, the answer is 401 `invalid_credential`. It never falls back to the cookie or to public access.
+- A request with an `Authorization` header is judged by that header alone. When it is not live, the answer is 401 `invalid_credential`. It never falls back to the cookie or to public access. A session cookie that is not live gives the same answer, which also clears the cookie. So the next request of that browser is one without a credential.
 - A token is 32 random bytes. The server keeps the SHA-256 of the whole string. Tokens of 4.x keep working, because their stored hash is copied.
 - A read link is the address `/share#lpr_…`. Browsers do not send the part after `#`. The page reads it and sends it in the header. It must not store it or put it in another address.
 - Every write with a session needs an `Origin` header that equals the configured origin exactly. A missing one is refused with 403 `origin_refused`. Requests with a token do not need it. `POST /cli/logins` and its `/token` accept a request without the header, and refuse another origin.
@@ -133,6 +133,7 @@ The login ends after `limits.cliLoginMinutes`, or at wrong try number `limits.cl
 - The token waits sealed in the login row. It works only after it is collected, and is erased from the row then.
 - Until it is collected, an approved login can still end, and its token ends with it. That happens when time runs out, on "sign out everywhere", when the token is revoked, and when its collection or account is deleted. A token that was collected stays.
 - The network address comes from the connection, or from the proxy that the operator configured. A header that any client can send is not used.
+- Once an account has approved or denied a login, `GET`, `approve` and `deny` answer 404 to every other account.
 - A closed login answers with its `reason` until the server deletes its row, for at least `limits.cliLoginMinutes` more.
 
 ## Export
@@ -156,6 +157,7 @@ When something fails on the way, the server breaks the stream off before the end
 
 - A name, description, note, search text, page size or token life over its limit gives `invalid_request` with the field.
 - Files, stored bytes, items, collections and tokens over their limit give `limit_exceeded`, with the file when one file is the reason.
+- Too many requests give 429 `rate_limited`. `limits.requestsPerMinute` counts per account, and per network address when there is no live credential. `limits.cliLoginsPerMinute` counts per network address.
 - `limits.requestBytes` gives 413 `request_too_large`. A full instance gives 507 `instance_full`.
 
 How they are counted:
@@ -165,8 +167,9 @@ How they are counted:
 - Every transaction that changes counted bytes locks the `Instance` row first and the row of the owner second. So two accounts cannot both take the last room. The totals need 64 bits.
 - A save checks the limits of the version first. Then it compares the result with the current version, and an unchanged one costs nothing. Then come the account and the instance. When both are full, the answer names the account.
 - An import may leave an account above a limit. It can read, export, delete and move. New writes that would go above the limit are refused.
-- `limits.mailLinkMinutes` is for sign-in by mail and `limits.oldDataDays` for the operator. No operation uses them.
+- `limits.mailLinkMinutes`, `limits.mailLinksPerAddress` and `limits.signInsPerMinute` are for the sign-in, and `limits.oldDataDays` for the operator. No operation uses them.
 - Names are trimmed before they are counted. They hold no control characters and are not empty. A name taken from the files obeys the same rule.
+- No text in a request holds a NUL character or half of a surrogate pair: the database cannot keep either one as it was sent.
 - `fields` in [changes.json](changes.json) has a case for each rule on text.
 
 ## What is left of the 4.x API

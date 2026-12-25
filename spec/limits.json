@@ -86,6 +86,25 @@
       "from": "contract",
       "note": "How long a client waits between two polls."
     },
+    "requestsPerMinute": {
+      "value": 1200,
+      "unit": "requests",
+      "from": "contract",
+      "note": "API v2, per account. Requests without a live credential count per network address."
+    },
+    "signInsPerMinute": {
+      "value": 20,
+      "unit": "requests",
+      "from": "contract",
+      "note": "Per network address: asking for a mail link, starting with a provider, and coming back from either."
+    },
+    "mailLinksPerAddress": {
+      "value": 3,
+      "unit": "mails",
+      "from": "contract",
+      "note": "Sent to one mail address within mailLinkMinutes."
+    },
+    "cliLoginsPerMinute": { "value": 10, "unit": "logins", "from": "contract", "note": "Started from one network address." },
     "oldDataDays": {
       "value": 14,
       "unit": "days",
