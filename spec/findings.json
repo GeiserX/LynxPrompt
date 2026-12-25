@@ -227,7 +227,7 @@
     {
       "kind": "agent",
       "why": "One line end that is a CR only.",
-      "files": [{ "path": "a.md", "text": "---\nname: a\rhooks: {}\n---\n" }],
+      "files": [{ "path": "a.md", "text": "---\nname: a # b\rhooks: {}\n---\n" }],
       "findings": [{ "path": "a.md", "line": null, "fact": "unclear_frontmatter" }]
     },
     {

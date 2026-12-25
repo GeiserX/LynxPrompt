@@ -422,7 +422,7 @@ export function serverCheck(address: string): "ok" | "ask" | "refused" {
   const four = /^\d+\.\d+\.\d+\.\d+$/.test(host) ? host.split(".").map(Number) : null;
   const near = four
     ? four[0] === 10 || (four[0] === 172 && four[1] >= 16 && four[1] < 32) || (four[0] === 192 && four[1] === 168) || (four[0] === 100 && four[1] >= 64 && four[1] < 128)
-    : /^\[(f[cd]|fe[89ab])/.test(host) || (!host.includes(".") && !host.startsWith("[")) || /\.(local|internal|home\.arpa)$/.test(host);
+    : /^\[(f[cd][0-9a-f]{2}|fe[89ab][0-9a-f]):/.test(host) || (!host.includes(".") && !host.startsWith("[")) || /\.(local|internal|home\.arpa)$/.test(host);
   return near ? "ask" : "refused";
 }
 
@@ -436,8 +436,8 @@ export function consent(c: { mine: boolean; kind: string; group: string; change:
 export const changeOf = (agreed: number | null, version: number) => (agreed === null ? "first" : agreed === version ? "none" : "newer");
 
 export function shown(value: string, ci: boolean): string {
-  const visible = [...value].map((c) => (/\p{Cc}/u.test(c) || HIDDEN.test(c) ? `\\u{${c.codePointAt(0)!.toString(16)}}` : c)).join("");
-  return ci ? visible.replace(/:(?=:)/g, ": ").replace(/##\[/g, "## [") : visible;
+  const visible = [...value].map((c) => (/\p{Cc}/u.test(c) || HIDDEN.test(c) ? `\\u{${c.codePointAt(0)!.toString(16)}}` : c)).join("").replace(/(^|[^a-z])(lpr?_)[0-9a-f]{16}[0-9a-z]*/gi, "$1$2…");
+  return ci ? visible.replace(/:(?=:)/g, ": ").replace(/##(?=[a-z]*\[)/gi, "## ") : visible;
 }
 
 type Entry = { path: string; sha256: string; local?: string; executable?: boolean; also?: string[] };
