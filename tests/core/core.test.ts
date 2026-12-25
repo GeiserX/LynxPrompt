@@ -145,6 +145,18 @@ describe("archive.json", () => {
     expect(result(() => readZip(zip(true), "edit"))).toMatchObject({ details: { rule: "broken", path: "docs/" } });
   });
 
+  it("uses ZIP64 when a size reads like the mark of the end record", () => {
+    const mark = 0x06054b50;
+    for (const [at, ends] of [[mark, "the last mark"], [mark + 1, "the only one"]] as const) {
+      const zip = new ZipWriter();
+      zip.file(file("a.md", "a"));
+      // As if 101 MB came before
+      (zip as unknown as { at: number }).at = at;
+      const bytes = zip.end();
+      expect(bytes.lastIndexOf("PK\x05\x06"), ends).toBe(bytes.length - 22);
+    }
+  });
+
   it("uses ZIP64 for more entries than a classic zip can count", () => {
     const zip = new ZipWriter();
     const parts = Array.from({ length: 65_536 }, (_, i) => zip.file(file(`f${i}`, "x")));

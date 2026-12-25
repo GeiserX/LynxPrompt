@@ -277,7 +277,8 @@ export class ZipWriter {
   end(): Buffer {
     const directory = Buffer.concat(this.directory);
     const count = this.directory.length;
-    const wide = count >= 0xffff || this.at >= ONES || directory.length >= ONES;
+    // A number that reads like the mark of the end record would hide the real one
+    const wide = count >= 0xffff || [this.at, directory.length].some((n) => n >= ONES || n === END);
     const end64 = wide
       ? [
           u32(END64), u64(44), u16(45), u16(45), u32(0), u32(0), u64(count), u64(count), u64(directory.length), u64(this.at),

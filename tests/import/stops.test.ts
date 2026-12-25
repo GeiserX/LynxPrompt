@@ -2,7 +2,7 @@
 import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type pg from "pg";
+import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import example from "../../spec/migration/example.json";
 import rules from "../../spec/migration/rules.json";
@@ -10,7 +10,8 @@ import { lockTarget } from "@/server/instance";
 import { runImport } from "@/server/import/run";
 import { readSettings, type ImportSettings } from "@/server/import/settings";
 import { openZip } from "../../packages/core/src";
-import { base } from "../server/databases";
+import { connect } from "@/server/import/source";
+import { base, withSchema } from "../server/databases";
 import { cleanUp, changed, copy, fill, KEYS, newFolder, newRows, rowsIn, settings, small, target, uploadFolder, using, usr1, usr2, type Sources } from "./fixture";
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -77,9 +78,21 @@ describe.runIf(base)("the import", () => {
       ["support does not answer", { support: "postgresql://postgres:postgres@127.0.0.1:1/postgres" }],
       ["app is a database that does not exist", { app: `${base}_missing` }],
       ["blog is no address", { blog: "somewhere" }],
-      ["support is an empty schema", { support: `${base}?schema=nothing_here` }],
+      ["support is an empty schema", { support: base && withSchema(base, "nothing_here") }],
     ])("when %s", async (_name, change) => {
       expect((await stopOf(settings({ ...sources, ...change }, await target()))).code).toBe("source_unreachable");
+    });
+
+    it("and closes a connection whose schema it cannot use", async () => {
+      const closed = vi.spyOn(pg.Client.prototype, "end");
+      try {
+        const address = new URL(base!);
+        address.searchParams.set("schema", "");
+        await expect(connect(address.toString())).rejects.toMatchObject({ code: "42601" });
+        expect(closed).toHaveBeenCalledTimes(1);
+      } finally {
+        closed.mockRestore();
+      }
     });
 
     it("when a store is another one, or one of another release", async () => {

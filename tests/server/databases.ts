@@ -16,6 +16,13 @@ export function urlOf(label: string): string {
   return url.toString();
 }
 
+/** The address with a schema, next to what it already says, such as `sslmode`. */
+export function withSchema(address: string, schema?: string): string {
+  const url = new URL(address);
+  if (schema) url.searchParams.set("schema", schema);
+  return url.toString();
+}
+
 export async function connect(url: string): Promise<pg.Client> {
   const client = new pg.Client({ connectionString: url });
   await client.connect();
@@ -67,7 +74,7 @@ export function prisma(args: string[], env: Record<string, string>): Promise<{ s
 
 /** A database that the migrations made: of version 5, or of one store of 4.x. */
 export async function migrated(label: string, store?: string, schema?: string): Promise<string> {
-  const url = `${await database(label)}${schema ? `?schema=${schema}` : ""}`;
+  const url = withSchema(await database(label), schema);
   const [config, variable] = store ? [`-${store}`, `DATABASE_URL_${store.toUpperCase()}`] : ["", "DATABASE_URL"];
   const { status, output } = await prisma(["migrate", "deploy", `--config=prisma/prisma.config${config}.ts`], { [variable]: url });
   if (status !== 0) throw new Error(output);
