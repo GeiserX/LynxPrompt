@@ -123,6 +123,8 @@ export function Dialog({ title, open, openClass = "quiet", wide, onOpen, childre
       <button type="button" className={openClass} onClick={() => { setShown(true); onOpen?.(); box.current?.showModal(); }}>{open}</button>
       <dialog ref={box} className={wide ? "wide" : undefined} aria-labelledby={id} onClose={() => setShown(false)}>
         <h2 id={id}>{title}</h2>
+        {/* `close` reads the ref only when it is called */}
+        {/* eslint-disable-next-line react-hooks/refs */}
         {shown && children(close)}
       </dialog>
     </>

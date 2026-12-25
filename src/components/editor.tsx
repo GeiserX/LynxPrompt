@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { asText } from "../../packages/core/src/kinds";
 import { LIMITS } from "../../packages/core/src/limits";
 import { byBytes, isJunk, pathRule, type FileContent } from "../../packages/core/src/paths";
-import { api, filesOf, filesOfVersion, Refusal, textOf } from "@/lib/api";
+import { api, filesOf, filesOfVersion, Refusal } from "@/lib/api";
 import { dropDraft, editKey, keepDraft, readDraft, type EditDraft } from "@/lib/drafts";
 import { readPicked } from "@/lib/drop";
 import { byPath, editOf, join, mainFile, problemsOf, sameFile, textsOf, type Clash } from "@/lib/files";
@@ -37,7 +37,9 @@ export function Editor({ item, accountId }: Props) {
   const [note, setNote] = useState("");
   const [clashes, setClashes] = useState<Clash[]>([]);
   const [news, setNews] = useState<{ title: string; text: string } | null>(null);
-  const [draft, setDraft] = useState<"" | "waiting" | "failed" | number>("");
+  /** The last state that the browser was asked to keep, and whether it did. */
+  const [kept, setKept] = useState<{ files: FileContent[]; ok: boolean } | null>(null);
+  const [leaving, setLeaving] = useState(false);
   const [review, setReview] = useState<Review[] | null>(null);
   const { busy, error, setError, run } = useWork();
   const upload = useRef<HTMLInputElement>(null);
@@ -79,22 +81,22 @@ export function Editor({ item, accountId }: Props) {
 
   useEffect(() => {
     // While a choice is open, the draft before it stays
-    if (!base || clashes.length) return;
-    if (!changed) { setDraft(""); void dropDraft(key); return; }
-    setDraft("waiting");
+    if (!base || clashes.length || leaving) return;
+    if (!changed) return void dropDraft(key);
     const timer = setTimeout(() => {
-      const savedAt = Date.now();
-      void keepDraft(key, { savedAt, baseVersion: base.version, files }).then((ok) => setDraft(ok ? savedAt : "failed"));
+      void keepDraft(key, { savedAt: Date.now(), baseVersion: base.version, files }).then((ok) => setKept({ files, ok }));
     }, 700);
     return () => clearTimeout(timer);
-  }, [base, files, changed, clashes, key]);
+  }, [base, files, changed, clashes, key, leaving]);
+
+  const inBrowser = changed === 0 || (kept?.files === files && kept.ok);
 
   useEffect(() => {
-    if (draft !== "waiting" && draft !== "failed") return;
+    if (inBrowser || leaving) return;
     const ask = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener("beforeunload", ask);
     return () => window.removeEventListener("beforeunload", ask);
-  }, [draft]);
+  }, [inBrowser, leaving]);
 
   const put = (path: string, more: Partial<FileContent>) => setFiles((all) => all.map((f) => (f.path === path ? { ...f, ...more } : f)));
   const show = (path: string) => { setOpen(path); if (view === "changes") setView("edit"); };
@@ -112,6 +114,15 @@ export function Editor({ item, accountId }: Props) {
     setOpen(mainFile(item.kind, rest)?.path ?? "");
   }
 
+  /** Goes to another page without a draft and without a question. */
+  async function leave(to: string) {
+    setLeaving(true);
+    // One turn, so that no draft is waiting to be kept any more
+    await new Promise((done) => setTimeout(done));
+    await dropDraft(key);
+    location.assign(to);
+  }
+
   async function save(publicReviewed: boolean) {
     if (!base) return;
     try {
@@ -120,10 +131,7 @@ export function Editor({ item, accountId }: Props) {
         files: edit.changed,
       });
       if (created) await rename(saved, base.files);
-      await dropDraft(key);
-      setDraft("");
-      // One turn, so that the page no longer asks before it goes
-      setTimeout(() => location.assign(`/c/${saved.collectionId}/${saved.id}?${created ? "saved=1" : `same=${saved.version}`}`));
+      await leave(`/c/${saved.collectionId}/${saved.id}?${created ? "saved=1" : `same=${saved.version}`}`);
     } catch (problem) {
       if (!(problem instanceof Refusal)) throw problem;
       if (problem.code === "version_conflict") {
@@ -254,9 +262,7 @@ export function Editor({ item, accountId }: Props) {
             <button type="submit" className="primary" disabled={!ready}>{busy ? "Saving…" : `Save as version ${base.version + 1}`}</button>
             {changed > 0 && (
               <Confirm title="Throw your changes away?" open="Discard" openClass="quiet" action="Throw them away" act={async () => {
-                await dropDraft(key);
-                setDraft("");
-                setTimeout(() => location.assign(`/c/${base.collectionId}/${item.id}`));
+                await leave(`/c/${base.collectionId}/${item.id}`);
               }}>
                 <p>{count(changed, "changed file")} {changed === 1 ? "goes" : "go"} back to version {base.version}.</p>
               </Confirm>
@@ -264,7 +270,7 @@ export function Editor({ item, accountId }: Props) {
           </div>
           <p role="status" className="hint">
             {!changed ? "No changes yet." : `${count(changed, "file")} changed. `}
-            {changed > 0 && (draft === "failed" ? "This browser cannot keep a draft, so save before you leave." : typeof draft === "number" ? "A draft is kept in this browser." : "")}
+            {changed > 0 && (inBrowser ? "A draft is kept in this browser." : kept?.ok === false ? "This browser cannot keep a draft, so save before you leave." : "")}
           </p>
         </form>
       )}

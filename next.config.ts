@@ -3,6 +3,9 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   output: "standalone",
   poweredByHeader: false,
+  // AGENTS.md is written by people: `next dev` adds nothing to it
+  agentRules: false,
+  experimental: { agentUpgrade: false },
   // The head is complete when the page arrives, and an item that is not there answers 404
   htmlLimitedBots: /.*/,
 

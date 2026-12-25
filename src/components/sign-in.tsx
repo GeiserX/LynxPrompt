@@ -46,23 +46,23 @@ export function SignInForm({ ways, to, siteKey }: { ways: Ways; to: string; site
   const id = useId();
   const [email, setEmail] = useState("");
   const { busy, error, run } = useWork();
-  const person = useTurnstile(ways.mail ? siteKey : undefined);
+  const { box, token, failed, again } = useTurnstile(ways.mail ? siteKey : undefined);
   const start = (provider: "email" | "github" | "google", more?: Record<string, string>) => run(async () => {
     await startSignIn(provider, to, more);
     // The page stays when only the part after # or nothing changed
-    person.again();
+    again();
   });
   return (
     <div className="stack">
       {ways.mail && (
-        <form className="stack" onSubmit={(event) => { event.preventDefault(); void start("email", { email: email.trim(), ...(siteKey ? { turnstileToken: person.token } : {}) }); }}>
+        <form className="stack" onSubmit={(event) => { event.preventDefault(); void start("email", { email: email.trim(), ...(siteKey ? { turnstileToken: token } : {}) }); }}>
           <div>
             <label htmlFor={`${id}m`}>Email</label>
             <input id={`${id}m`} type="email" name="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
           </div>
-          {siteKey && <div ref={person.box} />}
-          {person.failed && <Notice tone="error">The check that you are a person did not load. Allow challenges.cloudflare.com, or use another way to sign in.</Notice>}
-          <button type="submit" className="primary" disabled={busy || (!!siteKey && !person.token)}>Send me a sign-in link</button>
+          {siteKey && <div ref={box} />}
+          {failed && <Notice tone="error">The check that you are a person did not load. Allow challenges.cloudflare.com, or use another way to sign in.</Notice>}
+          <button type="submit" className="primary" disabled={busy || (!!siteKey && !token)}>Send me a sign-in link</button>
         </form>
       )}
       {ways.mail && (ways.github || ways.google) && <p className="muted small">or</p>}

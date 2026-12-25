@@ -1,7 +1,5 @@
 import type { MetadataRoute } from "next";
-import { getClientIP } from "@/lib/client-ip";
 import { searchPublic } from "@/server/items";
-import { limitRate } from "@/server/rate";
 import { visitor } from "@/server/web";
 
 export const dynamic = "force-dynamic";
