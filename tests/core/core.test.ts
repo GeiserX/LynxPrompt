@@ -1,12 +1,13 @@
 // @vitest-environment node
 import { randomBytes } from "node:crypto";
 import { Readable } from "node:stream";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   byBytes, checkKind, decodeUtf8, editFiles, frontmatter, isJunk, kindRule, LIMITS, manifestOf, manifestText, mayInstall, openZip, pathRule, readManifest, readZip, Refused, setProblems, writeZip, ZipWriter,
   type FileContent, type Manifest, type PathProblem,
 } from "../../packages/core/src";
 import { buildZip } from "../../spec/archive-build.mjs";
+import { setProblems as plainProblems } from "../spec/reference";
 import archive from "../../spec/archive.json";
 import installPaths from "../../spec/install-paths.json";
 import kinds from "../../spec/kinds.json";
@@ -42,6 +43,32 @@ describe("paths.json", () => {
 
   it("judges sets", () => {
     for (const c of spec.paths.sets) expect(byPath(setProblems(c.paths)), c.paths.join()).toEqual(byPath(c.refused));
+  });
+
+  it("judges a set like the plain comparison of all its folders", () => {
+    let seed = 1;
+    const below = (n: number) => Math.floor(((seed = (seed * 48_271) % 2_147_483_647) / 2_147_483_647) * n);
+    const one = <T>(of: T[]) => of[below(of.length)];
+    // Names that become one name, by case or by normal form, and names next to them
+    const names = ["a", "A", "b", "ss", "ß", "ẞ", "σ", "ς", "Σ", "aΣ", "é", "e\u0301", "\u0301", "\u0338", "i\u0307", "İ", "\u0345", ""];
+    const seen: Record<string, number> = {};
+    for (let i = 0; i < 20_000; i++) {
+      const paths = Array.from({ length: 2 + below(4) }, () => Array.from({ length: 1 + below(3) }, () => one(names) + one(["", "", "x", "Σ"])).join("/"));
+      const got = setProblems(paths);
+      expect(byPath(got), JSON.stringify(paths)).toEqual(byPath(plainProblems(paths)));
+      for (const { rule } of got) seen[rule] = (seen[rule] ?? 0) + 1;
+    }
+    for (const rule of ["path_duplicate", "path_file_and_folder", "path_collision"]) expect(seen[rule], rule).toBeGreaterThan(200);
+  });
+
+  it("judges a set in work that grows with the length of its paths only", () => {
+    // As deep as a path can be. A comparison of whole folders normalizes the start of each path hundreds of times
+    const paths = Array.from({ length: 100 }, (_, i) => `d${i}/${"a/".repeat(500)}b`);
+    const normalized = vi.spyOn(String.prototype, "normalize");
+    expect(setProblems(paths)).toEqual([]);
+    const characters = normalized.mock.contexts.reduce((sum: number, text) => sum + String(text).length, 0);
+    normalized.mockRestore();
+    expect(characters).toBeLessThan(10 * paths.join("").length);
   });
 
   it.each(spec.paths.edits.cases as any[])("edit $base - $deleted + $zip", (c) => {

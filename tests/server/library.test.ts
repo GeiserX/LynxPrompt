@@ -6,6 +6,7 @@ import findings from "../../spec/findings.json";
 import { LIMITS, manifestOf, manifestText, openZip, writeZip } from "../../packages/core/src";
 import { archiveOf } from "@/server/items";
 import { reviewOf } from "@/server/findings";
+import { seal } from "@/server/sealing";
 import { handle } from "@/server/api/handler";
 import { grantFirstAdmin, useRuntime, type Runtime } from "@/server/runtime";
 import { base, dropDatabases } from "./databases";
@@ -359,6 +360,23 @@ describe.runIf(base)("the library", () => {
         expect(next.status).toBe(200);
         await next.arrayBuffer();
       });
+      log.mockRestore();
+    });
+
+    it("trusts the manifest that the server sealed, and no other", async () => {
+      const made = await item(as, owner.personal);
+      const { id } = await rt.db.version.findFirstOrThrow({ where: { itemId: made.id }, select: { id: true } });
+      const files = ["a.md", "A.md"].map((path) => ({ path, size: 1, sha256: "0".repeat(64), executable: false }));
+      const store = (rowId: string, text: string) => rt.db.version.update({ where: { id }, data: { manifest: new Uint8Array(seal(rt.keys, "Version.manifest", rowId, text)) } });
+      const read = () => Promise.all([`/items/${made.id}`, `/items/${made.id}/versions/1`].map((path) => call(as, "GET", path)));
+      // No client could save these two names together. A read that judges them again would do so each time
+      await store(id, JSON.stringify({ format: 1, files }));
+      for (const { status, body } of await read()) expect([status, body.manifest.files]).toEqual([200, files]);
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      for (const [rowId, text] of [[id, "{}"], [id, "null"], ["another", JSON.stringify({ format: 1, files })]] as const) {
+        await store(rowId, text);
+        expect((await read()).map((a) => a.status)).toEqual([500, 500]);
+      }
       log.mockRestore();
     });
 

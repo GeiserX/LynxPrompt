@@ -1,7 +1,7 @@
 import { Prisma } from "@/generated/prisma/client";
 import type { ItemKind } from "@/generated/prisma/enums";
 import {
-  checkKind, checkSet, editFiles, frontmatter, asText, LIMITS, manifestOf, manifestText, openZip, pathRule, readManifest, readZip, Refused, writeZip,
+  checkKind, checkSet, editFiles, frontmatter, asText, LIMITS, manifestOf, manifestText, openZip, pathRule, readZip, Refused, writeZip,
   type FileContent, type Manifest,
 } from "../../packages/core/src";
 import { isMine, may, need, type Action, type Place, type Who } from "./access";
@@ -64,7 +64,17 @@ const summary = (who: Who, row: Row) => ({ ...publicSummary(row), mine: isMine(w
 
 async function manifestFor(rt: Runtime, db: Db, versionId: string): Promise<Manifest> {
   const { manifest } = await db.version.findUniqueOrThrow({ where: { id: versionId }, select: { manifest: true } });
-  return readManifest(open(rt.keys, "Version.manifest", versionId, manifest).toString("utf8"));
+  return openManifest(rt, versionId, manifest);
+}
+/**
+ * The manifest of a version. Its rules held when this server sealed it, and only
+ * then the seal opens, so a read looks at the shape alone. To check every path
+ * again would let one item hold up all the others.
+ */
+function openManifest(rt: Runtime, versionId: string, sealed: Uint8Array): Manifest {
+  const manifest = JSON.parse(open(rt.keys, "Version.manifest", versionId, sealed).toString("utf8")) as Manifest;
+  if (manifest?.format !== 1 || !Array.isArray(manifest.files)) throw new Error("not a manifest");
+  return manifest;
 }
 
 export const openPath = (rt: Runtime, row: { id: string; repositoryPath: Uint8Array | null }) =>
@@ -384,7 +394,7 @@ export async function getVersion(rt: Runtime, who: Who, itemId: string, number: 
   return {
     ...versionSummary(v),
     note: v.note && open(rt.keys, "Version.note", v.id, v.note).toString("utf8"),
-    manifest: readManifest(open(rt.keys, "Version.manifest", v.id, v.manifest).toString("utf8")),
+    manifest: openManifest(rt, v.id, v.manifest),
   };
 }
 
@@ -420,8 +430,7 @@ export async function exportedItem(rt: Runtime, db: Db, itemId: string, which: "
       const version = {
         id, number: v.number, createdAt: v.createdAt,
         note: v.note && open(rt.keys, "Version.note", id, v.note).toString("utf8"),
-        // Its rules held when it was sealed. To check them again takes too long for thousands of versions with deep folders
-        manifest: JSON.parse(open(rt.keys, "Version.manifest", id, v.manifest).toString("utf8")) as Manifest,
+        manifest: openManifest(rt, id, v.manifest),
       };
       yield Buffer.from(`${i ? "," : ""}\n${JSON.stringify(version, null, 2)}`.replaceAll("\n", "\n    "));
     }
