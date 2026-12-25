@@ -4,7 +4,7 @@ import { NOBODY } from "@/lib/api";
 import { analytics } from "@/lib/env";
 import { visible } from "@/lib/hidden";
 import { visitor } from "@/server/web";
-import { Menu, SignOut, ThemeButton, Tidy } from "./controls";
+import { Menu, SignOut, ThemeButton, Tidy, Visit } from "./controls";
 import { Email, Name } from "./text";
 
 export const MANUAL = "https://geiserx.github.io/LynxPrompt/";
@@ -25,7 +25,7 @@ type Props = {
 
 /**
  * The frame of a page whose address holds a secret: no link to another server,
- * no script that counts, and no look into the database.
+ * nothing that counts, and no look into the database.
  */
 export const Bare = ({ name, title, children }: { name: string; title: string; children: React.ReactNode }) => (
   <>
@@ -48,7 +48,7 @@ export async function Shell({ title, current, open, size, children }: Props) {
   const { rt, me } = await visitor();
   const { name } = rt.site;
   const head = await headers();
-  // On the page of a mail link, whose address holds the token, no script of another server may run
+  // The page of a mail link, whose address holds the token, asks no other server
   const counted = open && !me && head.get("x-own-only") !== "1" ? analytics(head.get("host"), open.path) : null;
   const link = (place: Place, label: string) => <a href={`/${place}`} aria-current={current === place ? "page" : undefined}>{label}</a>;
   const full = title === name ? title : `${visible(title)} · ${name}`;
@@ -69,7 +69,8 @@ export async function Shell({ title, current, open, size, children }: Props) {
       ) : (
         <meta name="robots" content="noindex" />
       )}
-      {counted && <script async nonce={head.get("x-nonce") ?? undefined} src={counted.script} data-website-id={counted.id} data-do-not-track="true" data-exclude-search="true" data-exclude-hash="true" />}
+      {/* Umami takes visits beside its script */}
+      {counted && <Visit endpoint={new URL("api/send", counted.script).href} website={counted.id} />}
       <Tidy account={me?.id ?? null} />
       <a className="skip" href="#main">Skip to the content</a>
       <header className="top">

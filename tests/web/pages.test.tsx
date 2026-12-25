@@ -3,6 +3,7 @@ import { fireEvent } from "@testing-library/dom";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Changes } from "@/components/changes";
+import { Visit } from "@/components/controls";
 import { Markdown, realPlace, webAddress } from "@/components/markdown";
 import { Lines } from "@/components/lines";
 import { Findings } from "@/components/review";
@@ -103,6 +104,52 @@ describe("where a link leads", () => {
     const { container } = render(<Markdown>{"[**bank**.example](https://example.com/a) [docs](https://example.com)"}</Markdown>);
     expect(container.textContent).toContain("bank.example (leads to example.com) docs");
     expect(container.textContent!.match(/leads to/g)).toHaveLength(1);
+  });
+});
+
+describe("a visit", () => {
+  let off: string | null = null;
+  beforeEach(() => { off = null; vi.stubGlobal("localStorage", { getItem: (name: string) => (name === "umami.disabled" ? off : null) }); });
+  const count = () => {
+    const ask = vi.fn<typeof fetch>(async () => { throw new TypeError("offline"); });
+    vi.stubGlobal("fetch", ask);
+    render(<Visit endpoint="https://stats.example.org/api/send" website="site" />).rerender(<Visit endpoint="https://stats.example.org/api/send" website="site" />);
+    return ask.mock.calls;
+  };
+  const from = (address: string) => vi.spyOn(document, "referrer", "get").mockReturnValue(address);
+  afterEach(() => { vi.restoreAllMocks(); window.history.replaceState(null, "", "/"); });
+
+  it("is one request without what the addresses asked for, and it may fail", () => {
+    window.history.replaceState(null, "", "/public?q=secret#part");
+    document.title = "Public · Lynx";
+    from("https://example.org/a/page?q=secret#part");
+    const calls = count();
+    expect(calls).toHaveLength(1);
+    const [address, { body, ...how }] = calls[0] as [string, RequestInit];
+    expect(address).toBe("https://stats.example.org/api/send");
+    expect(how).toEqual({ method: "POST", keepalive: true, credentials: "omit", headers: { "Content-Type": "application/json" } });
+    expect(JSON.parse(body as string)).toEqual({ type: "event", payload: {
+      website: "site", hostname: location.hostname, url: `${location.origin}/public`, title: "Public · Lynx", referrer: "https://example.org/a/page",
+      language: navigator.language, screen: `${window.screen.width}x${window.screen.height}`,
+    } });
+  });
+
+  it("does not tell which own page came before", () => {
+    from(`${location.origin}/c/abc/abc`);
+    expect(JSON.parse(count()[0][1]!.body as string).payload.referrer).toBe("");
+  });
+
+  it("is not counted for somebody who does not want it, as in the tracker of Umami", () => {
+    for (const [where, name, wish, times] of [
+      [navigator, "doNotTrack", "1", 0], [navigator, "doNotTrack", "yes", 0], [navigator, "msDoNotTrack", "1", 0], [window, "doNotTrack", "1", 0], [window, "doNotTrack", 1, 0],
+      [navigator, "doNotTrack", "0", 1], [navigator, "doNotTrack", "unspecified", 1], [navigator, "doNotTrack", null, 1],
+    ] as const) {
+      Object.defineProperty(where, name, { value: wish, configurable: true });
+      expect(count(), `${name} ${wish}`).toHaveLength(times);
+      Reflect.deleteProperty(where, name);
+    }
+    off = "1";
+    expect(count()).toHaveLength(0);
   });
 });
 

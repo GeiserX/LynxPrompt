@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { writeZip } from "../../packages/core/src";
-import { accessible, asPage, database, expect, file, hold, KEPT, signInAs, skill, test, write } from "./journey";
+import { accessible, asPage, database, expect, file, hold, KEPT, ORIGIN, PORT, signInAs, skill, test, write } from "./journey";
 
 // A page acts for the account it was made for, and publishes only what the person has seen.
 
@@ -334,14 +334,74 @@ test("a name that follows the files does not become public when somebody publish
   await expect(page.getByText("Saved as version 2")).toBeVisible();
   await expect(page.getByText("The library may still show the old name or description")).toBeVisible();
   expect((await detail(page, made.id)).name).toBe("harmless");
-  // In a public collection the person sees the files first, and then the name goes with them
+  // The review for everyone shows the files and not the texts of the library, so after it the name stays too
   await page.unrouteAll();
+  const changes: string[] = [];
+  page.on("request", (request) => { if (request.method() === "PATCH") changes.push(request.url()); });
   await patch(page, `/items/${made.id}`, { baseUpdatedAt: now.updatedAt, baseVisibility: "public", name: "internal" });
   await write2("for-everyone");
   await page.getByRole("button", { name: "Save as version 3" }).click();
   await page.getByLabel(LOOKED).check();
   await page.getByRole("button", { name: "Save version 3 for everyone" }).click();
   await expect(page.getByText("Saved as version 3")).toBeVisible();
+  await expect(page.getByText("The library may still show the old name or description")).toBeVisible();
+  expect(changes).toEqual([]);
+  expect((await detail(page, made.id)).name).toBe("internal");
+  // Without another name there is nothing to say
+  await page.goto(`${address}/edit`);
+  await write(page, "More");
+  await page.getByRole("button", { name: "Save as version 4" }).click();
+  await page.getByLabel(LOOKED).check();
+  await page.getByRole("button", { name: "Save version 4 for everyone" }).click();
+  await expect(page.getByText("Saved as version 4")).toBeVisible();
   await expect(page.getByText("The library may still show")).toHaveCount(0);
-  expect((await detail(page, made.id)).name).toBe("for-everyone");
+});
+
+test("a description that leaves the file leaves the library too, when the file gave it", async ({ person }) => {
+  const { page, item, collection } = await person();
+  const place = await collection("Helpers");
+  const agent = (head: string) => [file("helper.md", `---\nname: helper\n${head}---\n\nHelp.\n`)];
+  const save = async (made: { id: string }, head: string, version: number) => {
+    await page.goto(`/c/${place.id}/${made.id}/edit`);
+    await expect(page.locator(".cm-content")).toBeVisible();
+    await page.getByTestId("upload").setInputFiles({ name: "helper.md", mimeType: "text/markdown", buffer: Buffer.from(agent(head)[0].data) });
+    await page.getByRole("button", { name: `Save as version ${version}` }).click();
+    await expect(page.getByText(`Saved as version ${version}`)).toBeVisible();
+    await expect(page.getByText("The library may still show")).toHaveCount(0);
+    return (await detail(page, made.id)).description;
+  };
+  const given = agent("description: Helps.\n");
+  const [follows, own] = [await item(place.id, given, "agent", { name: "helper.md", description: "Helps." }), await item(place.id, given, "agent", { name: "helper.md", description: "My words" })];
+  // A header that cannot be read does not say that there is no description
+  expect(await save(follows, "description: [\n", 2)).toBe("Helps.");
+  expect(await save(follows, "description: Helps.\n", 3)).toBe("Helps.");
+  expect(await save(follows, "", 4)).toBeNull();
+  expect(await save(follows, "description: Helps again.\n", 5)).toBe("Helps again.");
+  expect(await save(own, "", 2)).toBe("My words");
+});
+
+test("a visit is one request, on the open pages and for somebody without an account only", async ({ visitor, person }) => {
+  const watched = async (page: Page, path: string, look = accessible) => {
+    const seen: { url: string; body: string | null }[] = [];
+    const note = (request: import("@playwright/test").Request) => { if (new URL(request.url()).origin !== ORIGIN) seen.push({ url: request.url(), body: request.postData() }); };
+    page.on("request", note);
+    const answer = await page.goto(path);
+    await look(page);
+    page.off("request", note);
+    expect(await page.locator("script[src]").evaluateAll((all) => all.filter((s) => new URL((s as HTMLScriptElement).src).origin !== location.origin).length), path).toBe(0);
+    expect(/script-src [^;]*/.exec(answer!.headers()["content-security-policy"])![0], path).not.toContain("http");
+    return seen;
+  };
+  const guest = await visitor();
+  for (const path of ["/", "/public?q=secret"]) {
+    const seen = await watched(guest, path);
+    expect(seen.map((one) => one.url), path).toEqual([`http://localhost:${PORT + 1}/numbers/api/send`]);
+    expect(JSON.parse(seen[0].body!)).toMatchObject({ type: "event", payload: { website: "journeys", hostname: "localhost", url: ORIGIN + path.split("?")[0], referrer: "", title: await guest.title() } });
+  }
+  for (const path of ["/new", "/signin", "/share"]) expect(await watched(guest, path), path).toEqual([]);
+  const { page } = await person();
+  for (const path of ["/", "/public", "/library"]) expect(await watched(page, path), path).toEqual([]);
+  const quiet = await visitor();
+  await quiet.addInitScript(() => Object.defineProperty(navigator, "doNotTrack", { get: () => "1" }));
+  expect(await watched(quiet, "/")).toEqual([]);
 });

@@ -43,7 +43,10 @@ async function serve(open: (() => unknown)[]): Promise<void> {
   open.push(() => box.close());
   // The tests run in other processes and ask here for the link in a mail
   const links = createServer((request, response) => {
-    response.end(box.link(new URL(request.url!, "http://localhost").searchParams.get("to") ?? "") ?? "");
+    const { pathname, searchParams } = new URL(request.url!, "http://localhost");
+    // It stands in for Umami too, which lets the pages of every site ask
+    if (pathname === "/numbers/api/send") response.setHeader("Access-Control-Allow-Origin", "*").setHeader("Access-Control-Allow-Headers", "*");
+    response.end(box.link(searchParams.get("to") ?? "") ?? "");
   }).listen(mailPort, "127.0.0.1");
   open.push(() => links.close());
   open.push(dropDatabases);
@@ -52,6 +55,7 @@ async function serve(open: (() => unknown)[]): Promise<void> {
   const env: Record<string, string> = {
     DATABASE_URL, DATA_ENCRYPTION_KEY: randomBytes(32).toString("hex"), NEXTAUTH_SECRET: randomBytes(24).toString("hex"), NEXTAUTH_URL: origin,
     SMTP_HOST: "127.0.0.1", SMTP_PORT: `${box.port}`, SMTP_FROM: "noreply@example.com", TRUSTED_PROXY: "1", PORT: `${port}`, CONTACT_EMAIL: "operator@example.com",
+    UMAMI_SCRIPT_URL: `http://localhost:${mailPort}/numbers/script.js`, NEXT_PUBLIC_UMAMI_WEBSITE_ID: "journeys",
   };
   // For what a journey does as the operator
   process.env.SITE_OWNER_URL = DATABASE_OWNER_URL;

@@ -5,7 +5,7 @@ import { FileView } from "@/components/file-view";
 import { DeleteItem, DeleteVersion, EditItem, MoveItem, Restore } from "@/components/item-actions";
 import { Findings } from "@/components/review";
 import { Shell } from "@/components/shell";
-import { KindMark, Name, Notice, Shown, Size, When } from "@/components/text";
+import { KindMark, Name, Notice, OldTexts, Shown, Size, When } from "@/components/text";
 import { everywhere, hasPlace, login, pull } from "@/lib/commands";
 import { mainFile } from "@/lib/files";
 import { count } from "@/lib/format";
@@ -71,7 +71,7 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
       </div>
       {saved && <Notice tone="good" title={saved === 1 ? "Saved" : `Saved as version ${saved}`} />}
       {restored && <Notice tone="good" title={`Version ${restored} is back, as version ${item.version}`} />}
-      {done("texts") && <Notice title="The library may still show the old name or description"><p>They follow the files after a save, but somebody changed the item or its collection in the meantime, or the server did not answer. Look at them under Edit details.</p></Notice>}
+      {done("texts") && <OldTexts />}
       {same && <Notice title="Nothing changed"><p>Version {same}, the current one, has these files already, so no new version was made.</p></Notice>}
 
       {view !== "history" && view !== "compare" && !versionIn(query, "v") && <Install current={current} isPublic={isPublic} accountId={me?.id} />}

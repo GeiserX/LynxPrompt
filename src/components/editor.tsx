@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { asText } from "../../packages/core/src/kinds";
+import { asText, readFrontmatter } from "../../packages/core/src/kinds";
 import { LIMITS } from "../../packages/core/src/limits";
 import { byBytes, isJunk, pathRule, type FileContent } from "../../packages/core/src/paths";
 import { api, filesOf, filesOfVersion, Refusal } from "@/lib/api";
@@ -26,7 +26,7 @@ import { SecretTexts } from "./review";
 import { Reviewed } from "./reviewed";
 import { SecretsAsk } from "./secrets";
 import { MoreDrafts } from "./more-drafts";
-import { Name, Notice, Shown, Size } from "./text";
+import { Name, Notice, OldTexts, Shown, Size } from "./text";
 
 type Base = { version: number; collectionId: string; files: FileContent[] };
 type Props = { item: ItemDetail; accountId: string };
@@ -35,6 +35,20 @@ const encode = (text: string) => new TextEncoder().encode(text);
 const byName = (files: FileContent[]) => [...files].sort((a, b) => byBytes(a.path, b.path));
 const same = (a: FileContent[], b: FileContent[]) => { const { changed, deleted } = editOf(a, b); return !changed.length && !deleted.length; };
 const isMarkdown = (path: string) => /\.(md|mdc|markdown)$/i.test(path);
+
+/** What the library shows, and has to change to follow the files. It follows the frontmatter as long as nobody gave the item other texts. */
+function newTexts(kind: ItemDetail["kind"], shown: { name: string; description: string | null }, before: FileContent[], after: FileContent[]): { name?: string; description?: string | null } | null {
+  const [was, is] = [textsOf(kind, before), textsOf(kind, after)];
+  const main = mainFile(kind, after);
+  const head = main?.path.endsWith(".md") ? asText(main.data) : null;
+  // A frontmatter that cannot be read does not say that there is no description
+  const readable = head !== null && !(/^---\r?\n/.test(head) && !readFrontmatter(head));
+  const texts = {
+    ...(is.name && is.name !== was.name && shown.name === was.name ? { name: is.name } : {}),
+    ...((is.description || readable) && is.description !== was.description && (shown.description ?? "") === was.description ? { description: is.description || null } : {}),
+  };
+  return Object.keys(texts).length ? texts : null;
+}
 
 /** The files of one item as they are being changed. Nothing is saved before the button, and a draft stays in the browser. */
 export function Editor({ item, accountId }: Props) {
@@ -50,7 +64,7 @@ export function Editor({ item, accountId }: Props) {
   /** What the person had before the choice that is open now, on its own base. Until they have chosen, this is the draft. */
   const [before, setBefore] = useState<{ baseVersion: number; files: FileContent[] } | null>(null);
   const [joined, setJoined] = useState<Joined | null>(null);
-  const [news, setNews] = useState<{ title: string; text: React.ReactNode } | null>(null);
+  const [news, setNews] = useState<{ title: string; text: React.ReactNode; oldTexts?: boolean } | null>(null);
   const [others, setOthers] = useState<OtherDraft[]>([]);
   const [today, setToday] = useState(0);
   /** The files that the person looks at before everyone can read them. Exactly these are sent. */
@@ -76,6 +90,9 @@ export function Editor({ item, accountId }: Props) {
     const touched = !from.files || !same(from.files, mine);
     // The answer to a save can have been lost. Then the version has the note as well, and nothing is left of it here
     const saved = nothing && touched && why.trim() !== "" && (await api<{ note: string | null }>("GET", `/items/${item.id}/versions/${next.version}`).catch(() => null))?.note === why.trim();
+    // Then the library did not hear of a new name or description either
+    const library = nothing && touched && from.files ? await api<ItemDetail>("GET", `/items/${item.id}`).catch(() => item) : null;
+    const oldTexts = library !== null && newTexts(item.kind, library, from.files!, next.files) !== null;
     setNote(saved ? "" : why);
     setBefore(both.clashes.length ? { baseVersion: from.version, files: mine } : null);
     setBase((b) => ({ collectionId: b?.collectionId ?? item.collectionId, ...next }));
@@ -87,11 +104,11 @@ export function Editor({ item, accountId }: Props) {
     const noteStays = !saved && why.trim() !== "" ? " Your note is still here, for your next change." : "";
     setNews(
       nothing && !touched ? { title: `Version ${next.version} was saved in the meantime`, text: `You had changed no file yet.${noteStays}` }
-      : nothing ? { title: `Version ${next.version} has the same files as yours`, text: `So there is nothing left to save.${noteStays}` }
+      : nothing ? { title: `Version ${next.version} has the same files as yours`, text: `So there is nothing left to save.${noteStays}`, oldTexts }
       : both.clashes.length ? null
       : { title: `Version ${next.version} was saved in the meantime`, text: "It changed other files than you did, so both changes fit together. Look at them below, then save." }
     );
-  }, [item.collectionId, item.id, item.kind, put, showOneOf]);
+  }, [item, put, showOneOf]);
 
   const load = async () => {
     const [current, mine] = [await filesOf(item.id), (await session.read())?.draft];
@@ -198,8 +215,10 @@ export function Editor({ item, accountId }: Props) {
         files,
         unclear: "The answer of the server got lost, so it is not clear whether your version was saved. Your changes are still here. Save again: the page finds out, and saves nothing twice.",
       }));
-      // Without a review it was saved in a private collection, and the texts are for that one too
-      const followed = !created || (await rename(saved, base.files, mine, publicReviewed ? "public" : "private"));
+      // The review for everyone showed the files and not these texts, so after it they stay. Without one they are for a private collection.
+      // The version is saved by now, so a failure here is no reason to stop. The next page says it
+      const texts = newTexts(item.kind, saved, base.files, mine);
+      const followed = !texts || (!publicReviewed && (await api("PATCH", `/items/${item.id}`, { json: { baseUpdatedAt: saved.updatedAt, baseVisibility: "private", ...texts } }).then(() => true, () => false)));
       await draft.leave(() => location.assign(`/c/${saved.collectionId}/${saved.id}?${created ? "saved" : "same"}=${saved.version}${followed ? "" : `&texts=${saved.version}`}`), true);
     } catch (problem) {
       if (!(problem instanceof Refusal)) throw problem;
@@ -218,18 +237,6 @@ export function Editor({ item, accountId }: Props) {
       throw problem;
     }
   });
-
-  /** The library follows the frontmatter as long as nobody gave the item other texts. False when it did not. */
-  async function rename(saved: ItemDetail, before: FileContent[], after: FileContent[], baseVisibility: "private" | "public"): Promise<boolean> {
-    const [was, is] = [textsOf(item.kind, before), textsOf(item.kind, after)];
-    const texts = {
-      ...(is.name && is.name !== was.name && saved.name === was.name ? { name: is.name } : {}),
-      ...(is.description && is.description !== was.description && (saved.description ?? "") === was.description ? { description: is.description } : {}),
-    };
-    if (!Object.keys(texts).length) return true;
-    // The version is saved by now, so a failure here is no reason to stop. The next page says it
-    return api("PATCH", `/items/${item.id}`, { json: { baseUpdatedAt: saved.updatedAt, baseVisibility, ...texts } }).then(() => true, () => false);
-  }
 
   const secrets = useSecrets();
   /** What really goes up, and not what the version has already. */
@@ -271,6 +278,7 @@ export function Editor({ item, accountId }: Props) {
     <>
       <MoreDrafts session={session} others={others} setOthers={setOthers} what="of this item" now={today} busy={busy} open={goOn} />
       {news && <Notice title={news.title}>{typeof news.text === "string" ? <p>{news.text}</p> : news.text}{!clashes.length && together}</Notice>}
+      {news?.oldTexts && <OldTexts />}
       {clashes.length > 0 && (
         <Choices clashes={clashes} version={base.version} together={together} done={(chosen) => {
           const all = byName([...latest.current, ...chosen]);

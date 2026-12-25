@@ -16,6 +16,9 @@ function directive(csp: string, name: string): string[] {
   return part ? part.split(/\s+/).slice(1) : [];
 }
 
+/** The nonce as Next.js finds it, in the policy that goes on to the page. */
+const nonceOf = (response: Response) => /'nonce-([^']+)'/.exec(response.headers.get("x-middleware-request-content-security-policy") ?? "")?.[1];
+
 async function loadProxy() {
   vi.resetModules();
   return (await import("@/proxy")).proxy;
@@ -38,7 +41,7 @@ describe("proxy Content-Security-Policy", () => {
     expect(scriptSrc).not.toContain("'unsafe-inline'");
     expect(scriptSrc).not.toContain("'unsafe-eval'");
 
-    const nonce = res.headers.get("x-middleware-request-x-nonce");
+    const nonce = nonceOf(res);
     expect(nonce).toMatch(/^[A-Za-z0-9+/=]{16,}$/);
     expect(scriptSrc).toContain(`'nonce-${nonce}'`);
   });
@@ -53,13 +56,13 @@ describe("proxy Content-Security-Policy", () => {
 
   it("uses a fresh nonce on every request", async () => {
     const proxy = await loadProxy();
-    const a = proxy(pageRequest()).headers.get("x-middleware-request-x-nonce");
-    const b = proxy(pageRequest()).headers.get("x-middleware-request-x-nonce");
+    const a = nonceOf(proxy(pageRequest()));
+    const b = nonceOf(proxy(pageRequest()));
     expect(a).toBeTruthy();
     expect(a).not.toBe(b);
   });
 
-  it("lets in the counter on the open pages only, and the check for persons at the sign-in only", async () => {
+  it("lets the open pages ask the counter without a script of it, and the check for persons at the sign-in only", async () => {
     vi.stubEnv("UMAMI_SCRIPT_URL", "https://stats.example.org/script.js");
     vi.stubEnv("ENABLE_TURNSTILE", "true");
     const proxy = await loadProxy();
@@ -69,7 +72,7 @@ describe("proxy Content-Security-Policy", () => {
       return ["script-src", "connect-src", "frame-src"].map((name) => directive(csp, name).filter((source) => source.startsWith("https:")));
     };
     const [stats, person] = ["https://stats.example.org", "https://challenges.cloudflare.com"];
-    for (const path of ["/", "/public", "/security", "/privacy", "/terms"]) expect(outside(path), path).toEqual([[stats], [stats], []]);
+    for (const path of ["/", "/public", "/security", "/privacy", "/terms"]) expect(outside(path), path).toEqual([[], [stats], []]);
     expect(outside("/signin")).toEqual([[person], [person], [person]]);
     // Nobody else learns the address of a page that shows what somebody has
     for (const path of ["/library", "/new", "/c/abc", "/c/abc/abc", "/c/abc/abc/edit", "/share", "/settings", "/admin"]) expect(outside(path), path).toEqual([[], [], []]);

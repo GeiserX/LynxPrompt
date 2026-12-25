@@ -24,6 +24,7 @@ Remove `ENABLE_AI`, `AI_MODEL` and `ANTHROPIC_API_KEY` from your environment and
 - A Markdown file that is longer than 50,000 characters, or made to take long, is shown as its source. A link whose words name another place says where it leads.
 - The review finds more characters that nobody sees: blank fillers, variation selectors that hide a text, and a carriage return inside a line. It also names files such as `.env` or `id_rsa`, and files whose header cannot be read for sure. The website asks before it saves what looks like a password or a key.
 - `TERMS_FILE` and `PRIVACY_FILE` give the server your own legal pages, and `CONTACT_EMAIL` names whom to ask.
+- With Umami set up, the website counts a visit with one request of its own and does not load the script of Umami. The settings stay as they are.
 
 ### Removed
 - The web app of 4.x: both wizards, the blueprint pages, hierarchies, teams, the blog, the support forum, public profiles, favourites, in-app docs and uploads. Its old item addresses lead to the item.
