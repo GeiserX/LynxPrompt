@@ -50,7 +50,7 @@ describe.runIf(base)("a complete 4.x installation", () => {
     report = await runImport(run, KEYS);
     after = await newRows(run.target);
   }, 120_000);
-  afterAll(cleanUp);
+  afterAll(cleanUp, 120_000);
 
   it("has a row in every table of 4.x, and leaves all of them as they were", async () => {
     expect(Object.keys(tableRules).filter((t) => !before.rows[t]?.length)).toEqual([]);

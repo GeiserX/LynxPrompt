@@ -20,7 +20,7 @@ describe.runIf(base)("the import", () => {
   beforeAll(async () => {
     sources = await small();
   }, 120_000);
-  afterAll(cleanUp);
+  afterAll(cleanUp, 120_000);
 
   describe("compares what it wrote", () => {
     const note = (row: string, text: string) => seal(KEYS, "Version.note", row, text);

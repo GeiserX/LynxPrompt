@@ -28,7 +28,7 @@ describe.runIf(base)("the database of version 5", () => {
   afterAll(async () => {
     await db?.end();
     await dropDatabases();
-  });
+  }, 60_000);
   beforeEach(async () => {
     await db.query(`TRUNCATE ${Object.keys(contract.tables).map((t) => `"${t}"`).join()} CASCADE`);
   });

@@ -17,7 +17,7 @@ describe.runIf(base)("the import", () => {
   beforeAll(async () => {
     sources = await small();
   }, 120_000);
-  afterAll(cleanUp);
+  afterAll(cleanUp, 120_000);
 
   /** The reason to stop. Nothing was written before it: no row and no file. */
   async function stopOf(run: ImportSettings, rows = 0): Promise<{ code: string; ids: string[]; message: string }> {

@@ -94,10 +94,14 @@ const NOT_FOR_OPERATORS = new Set([
   "MOCK", // development switch that serves sample templates
 ]);
 
+// Read by the commands of version 5 only. The pages describe the running app,
+// which does not know them yet, so the README of the commands has them.
+const VERSION_5 = ["ALLOW_SIGNUP", "DATABASE_URL"];
+
 // Every variable the server reads that an operator may set.
 function operatorVariables(): string[] {
   const vars = new Set([...variablesReadIn(["src", "prisma"]), ...entrypointVariables()]);
-  return [...vars].filter((name) => !NOT_FOR_OPERATORS.has(name)).sort();
+  return [...vars].filter((name) => !NOT_FOR_OPERATORS.has(name) && !VERSION_5.includes(name)).sort();
 }
 
 // configuration.md writes the per-database variables once, as DB_<NAME>_HOST
@@ -128,11 +132,13 @@ describe("self-hosting docs", () => {
     expect(vars.filter((name) => !inConfiguration.has(name)), "missing from docs/configuration.md").toEqual([]);
     // The page leaves the per-database DB_<NAME>_* parts to configuration.md
     // and the compose file; it documents every variable the app code reads.
-    const appVars = [...variablesReadIn(["src", "prisma"])].filter((name) => !NOT_FOR_OPERATORS.has(name));
+    const appVars = [...variablesReadIn(["src", "prisma"])].filter((name) => !NOT_FOR_OPERATORS.has(name) && !VERSION_5.includes(name));
     const missing = appVars.filter(
       (name) => !new RegExp(`<code[^>]*>${name}(?:=[^<]*)?</code>|\\b${name}=`).test(page),
     );
     expect(missing, "missing from the self-hosting page").toEqual([]);
+    const commands = read("src/server/README.md");
+    expect(VERSION_5.filter((name) => !commands.includes(`\`${name}`)), "missing from src/server/README.md").toEqual([]);
   });
 
   it("reads no variable into a feature-flags constant nothing uses", () => {

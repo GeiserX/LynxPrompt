@@ -15,7 +15,7 @@ describe.runIf(base)("the import", () => {
   beforeAll(async () => {
     sources = await small();
   }, 120_000);
-  afterAll(cleanUp);
+  afterAll(cleanUp, 120_000);
 
   describe("can be run again", () => {
     const interrupted = (at: ImportStep) => async (step: ImportStep) => {
