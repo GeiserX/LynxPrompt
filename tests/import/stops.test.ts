@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -253,11 +254,11 @@ describe.runIf(base)("the import", () => {
 
     it("when a reader may not see everything", async () => {
       const users = await copy("users_small", "users_reader");
-      const role = `reader_${process.pid}_${Date.now()}`;
+      const [role, key] = [`reader_${randomBytes(4).toString("hex")}`, randomBytes(16).toString("hex")];
       await using(users, async (db) => {
-        await db.query(`CREATE ROLE ${role} LOGIN PASSWORD 'made-up'; GRANT SELECT ON ALL TABLES IN SCHEMA public TO ${role}; REVOKE SELECT ON "_prisma_migrations" FROM ${role}`);
+        await db.query(`CREATE ROLE ${role} LOGIN PASSWORD '${key}'; GRANT SELECT ON ALL TABLES IN SCHEMA public TO ${role}; REVOKE SELECT ON "_prisma_migrations" FROM ${role}`);
         try {
-          const address = Object.assign(new URL(users), { username: role, password: "made-up" }).toString();
+          const address = Object.assign(new URL(users), { username: role, password: key }).toString();
           const run = settings({ ...sources, users: address }, await target());
           expect(await stopOf(run)).toMatchObject({ code: "source_unreachable", message: "users cannot be read (42501)." });
           await db.query(`GRANT SELECT ON "_prisma_migrations" TO ${role}; REVOKE SELECT ON "Preference" FROM ${role}`);
