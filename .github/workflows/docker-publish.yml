@@ -21,6 +21,8 @@ env:
 
 jobs:
   prepare:
+    # A run started by hand takes the workflow file of the branch it names.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

@@ -40,6 +40,8 @@ jobs:
   # Resolve the version and its release tag
   # ===========================================
   check:
+    # A run started by hand takes the workflow file of the branch it names.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -506,7 +508,7 @@ jobs:
   # and the release holds every binary.
   verify:
     needs: [check, publish-npm, publish-binaries, sign-macos, update-homebrew]
-    if: ${{ always() && !cancelled() && !contains(needs.*.result, 'failure') }}
+    if: ${{ always() && !cancelled() && needs.check.result == 'success' && !contains(needs.*.result, 'failure') }}
     runs-on: macos-latest
     permissions:
       contents: read

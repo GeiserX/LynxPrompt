@@ -11,7 +11,7 @@ on:
   # No path filter on pull requests: the build and public tests are required
   # checks, and a required check that never starts blocks the PR forever.
   pull_request:
-    branches: [main, develop]
+    branches: [main, develop, v5]
   # release.yml runs the build and the public tests before it tags a CLI release.
   workflow_call:
     inputs:
