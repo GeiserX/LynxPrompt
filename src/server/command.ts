@@ -1,18 +1,31 @@
 import { freshStart, InstanceError, MAKE_ADMIN, rewrap } from "./instance";
+import { turnedAway, type Login } from "./login";
+import { migrate } from "./migrate";
+import { readAddress, tlsOf } from "./schema";
 import { ImportStop } from "./import/rules";
 import { runImport } from "./import/run";
 import { readSettings, SettingsError } from "./import/settings";
 import { connect } from "./import/source";
 import { KeyError, readKeys, SealError } from "./sealing";
 
-// npm run instance -- fresh | import | rewrap | admin <user id>
+// node instance.cjs fresh | import | migrate | rewrap | admin <user id>
 //
-// The commands of the operator. They print counts and ids, never what is in a
+// The commands of the operator, one file in the image next to the server. In a
+// checkout they are `npm run instance -- <command>`. They print counts and ids, never what is in a
 // row, an address of a person or a key.
 
+/** The login that the server uses, for `migrate`, which makes it. */
+function readLogin(env: Record<string, string | undefined>): Login {
+  const url = URL.canParse(env.DATABASE_URL ?? "") ? new URL(env.DATABASE_URL!) : null;
+  if (!url?.username) throw new SettingsError("DATABASE_URL has to be the address of the database, with the login of the server");
+  return { name: decodeURIComponent(url.username), password: decodeURIComponent(url.password) || env.DB_PASSWORD || "" };
+}
+
 async function withTarget<T>(work: (db: Awaited<ReturnType<typeof connect>>) => Promise<T>): Promise<T> {
-  if (!URL.canParse(process.env.DATABASE_URL ?? "")) throw new SettingsError("DATABASE_URL has to be the address of the database");
-  const db = await connect(process.env.DATABASE_URL!);
+  if (!URL.canParse(process.env.DATABASE_OWNER_URL ?? "")) throw new SettingsError("DATABASE_OWNER_URL has to be the address of the database, with the login of its owner");
+  const db = await connect(process.env.DATABASE_OWNER_URL!, tlsOf(process.env)).catch((error) => {
+    throw turnedAway(error) ? new SettingsError("The database does not take the login in DATABASE_OWNER_URL") : error;
+  });
   try {
     return await work(db);
   } finally {
@@ -20,17 +33,24 @@ async function withTarget<T>(work: (db: Awaited<ReturnType<typeof connect>>) => 
   }
 }
 
+const makeTables = (db: Awaited<ReturnType<typeof connect>>) => migrate(db, readAddress(process.env.DATABASE_OWNER_URL!).schema, readLogin(process.env));
+
 const COMMANDS: Record<string, (id?: string) => Promise<unknown>> = {
   // Sign-up starts open, unless the operator closed it
   fresh: async () => {
     const keys = readKeys();
-    await withTarget((db) => freshStart(db, keys, process.env.ALLOW_SIGNUP !== "false"));
+    await withTarget(async (db) => {
+      await makeTables(db);
+      await freshStart(db, keys, process.env.ALLOW_SIGNUP !== "false");
+    });
     return { ready: true };
   },
   import: async () => {
-    const keys = readKeys();
-    return { ready: true, report: await runImport(readSettings(), keys) };
+    const [keys, settings] = [readKeys(), readSettings()];
+    await withTarget(makeTables);
+    return { ready: true, report: await runImport(settings, keys) };
   },
+  migrate: async () => ({ migrated: await withTarget(makeTables) }),
   rewrap: async () => {
     const keys = readKeys();
     return { ready: true, sealedAgain: await withTarget((db) => rewrap(db, keys)) };

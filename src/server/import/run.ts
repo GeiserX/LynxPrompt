@@ -45,7 +45,7 @@ export type ImportStep = "planned" | "exported" | "written";
  */
 export async function runImport(settings: ImportSettings, keys: Keys, onStep: (step: ImportStep) => Promise<void> = async () => {}): Promise<Plan["report"]> {
   checkExportFolder(settings.exportFolder, settings.uploads);
-  const target = await connect(settings.target);
+  const target = await connect(settings.target, settings.tls);
   try {
     if (!(await lockTarget(target))) throw new ImportStop("import_running", "Another import holds the lock of the new database.");
     const plan = makePlan(await readSource(settings.sources, target), keys.current, settings);

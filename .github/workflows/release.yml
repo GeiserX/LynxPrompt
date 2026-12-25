@@ -42,7 +42,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   prepare:
@@ -130,9 +130,21 @@ jobs:
           context: .
           platforms: ${{ matrix.platform }}
           push: false
-          build-args: |
-            APP_URL=https://lynxprompt.com
+          load: true
+          tags: lynxprompt:smoke
           cache-from: type=gha,scope=${{ matrix.arch }}
+
+      # Both programs of the image, on the processor they will run on. CI tests
+      # the rest on amd64.
+      - name: Start the server and the commands
+        run: |
+          check() {
+            said=$(docker run --rm lynxprompt:smoke node "$@" 2>&1) && status=0 || status=$?
+            echo "$*: exit $status: $said"
+            [ "$status" = 1 ] && grep -q "DATA_ENCRYPTION_KEY is not set" <<< "$said"
+          }
+          check server.js
+          check instance.cjs fresh
 
   # ===========================================
   # Tag, release, and start the publishes
@@ -141,6 +153,9 @@ jobs:
     needs: [prepare, ci, cli-tests, docker-smoke]
     if: ${{ needs.prepare.outputs.release == 'true' }}
     runs-on: ubuntu-latest
+    # The tag, the release and the start of the publishes
+    permissions:
+      contents: write
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
       LAST: ${{ needs.prepare.outputs.last }}
