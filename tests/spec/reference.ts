@@ -508,7 +508,7 @@ export function reviewAnswer(c: { change: string; mayPublish: boolean; base: str
   if (!c.mayPublish) return "publishing_off";
   if (c.base === "old") return c.change === "publish" ? "changed_since_read" : "version_conflict";
   if (c.request === "right") return "ok";
-  return c.change === "publish" ? "review_outdated" : "review_required";
+  return c.request === "missing" ? "review_required" : "review_outdated";
 }
 
 /** Runs behind the lock of the instance and then of the account. */

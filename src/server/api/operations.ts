@@ -84,6 +84,8 @@ const eachOnce = ({ items }: { items?: unknown }, ctx: z.RefinementCtx) => {
 };
 const listOf = <T extends z.ZodType>(item: T, limit: "itemsPerUser" | "filesPerVersion") =>
   z.array(item).refine((v) => v.length <= LIMITS[limit], { params: { limit }, abort: true });
+/** Every item with the state that a person has seen. */
+const reviewed = listOf(z.strictObject({ itemId: is.id, version: is.version, updatedAt: is.time.transform((time) => time.toISOString()) }), "itemsPerUser");
 
 export const OPERATIONS: Operation[] = [
   // ---- account
@@ -150,7 +152,7 @@ export const OPERATIONS: Operation[] = [
     done(collections.deleteCollection(rt, who, params.collectionId, query.baseUpdatedAt))),
   operation(
     "publishCollection", "POST /collections/{collectionId}/publish",
-    { params: collectionId, body: z.strictObject({ baseUpdatedAt: is.time, reviewed: listOf(z.strictObject({ itemId: is.id, version: is.version }), "itemsPerUser") }) },
+    { params: collectionId, body: z.strictObject({ baseUpdatedAt: is.time, reviewed }) },
     ({ rt, who, params, body }) => ok(collections.publishCollection(rt, who, params.collectionId, body.baseUpdatedAt, body.reviewed))
   ),
   operation("unpublishCollection", "POST /collections/{collectionId}/unpublish", { params: collectionId, body: z.strictObject({ baseUpdatedAt: is.time }) }, ({ rt, who, params, body }) =>
@@ -178,7 +180,7 @@ export const OPERATIONS: Operation[] = [
       body: z
         .strictObject({
           items: listOf(z.strictObject({ itemId: is.id, ...based }), "itemsPerUser").refine((v) => v.length > 0),
-          toCollectionId: is.id, publicReviewed: z.boolean().default(false),
+          toCollectionId: is.id, reviewed: reviewed.optional(),
         })
         .superRefine(eachOnce, is.always),
     },

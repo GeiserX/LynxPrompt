@@ -145,14 +145,14 @@ describe.runIf(base)("the library", () => {
     it("shows a review of what everyone would see", async () => {
       const made = await item(as, owner.personal, skill("tidy-notes", file("run.sh", "#!/bin/sh\necho ok\n", true)));
       const { body } = await call(as, "GET", `/items/${made.id}/review`);
-      expect(body).toMatchObject({ itemId: made.id, version: 1, files: [{ path: "SKILL.md" }, { path: "run.sh", executable: true }] });
+      expect(body).toMatchObject({ itemId: made.id, version: 1, updatedAt: made.updatedAt, name: "tidy-notes", description: null, files: [{ path: "SKILL.md" }, { path: "run.sh", executable: true }] });
       expect(body.findings.map((f: any) => f.fact)).toEqual(expect.arrayContaining(["executable", "script"]));
       const open = await collection(rt, owner.id, { visibility: "public" });
-      const move = (publicReviewed?: boolean) => call(as, "POST", "/items/move", { json: { items: [{ itemId: made.id, baseVersion: 1, baseCollectionId: owner.personal }], toCollectionId: open, publicReviewed } });
+      const move = (reviewed?: object[]) => call(as, "POST", "/items/move", { json: { items: [{ itemId: made.id, baseVersion: 1, baseCollectionId: owner.personal }], toCollectionId: open, reviewed } });
       expect((await move()).body.details.reviews).toEqual([body]);
-      expect((await move(true)).status).toBe(200);
-      const create = (publicReviewed?: boolean) => call(as, "POST", "/items", { meta: { collectionId: open, kind: "skill", publicReviewed }, archive: skill() });
-      expect((await create()).body.details.reviews).toMatchObject([{ itemId: null, version: null, files: [{ path: "SKILL.md" }], findings: [] }]);
+      expect((await move([{ itemId: body.itemId, version: body.version, updatedAt: body.updatedAt }])).status).toBe(200);
+      const create = (publicReviewed?: boolean) => call(as, "POST", "/items", { meta: { collectionId: open, kind: "skill", name: "N", description: "D", publicReviewed }, archive: skill() });
+      expect((await create()).body.details.reviews).toMatchObject([{ itemId: null, version: null, updatedAt: null, name: "N", description: "D", files: [{ path: "SKILL.md" }], findings: [] }]);
       expect((await create(true)).status).toBe(201);
     });
   });
@@ -253,8 +253,8 @@ describe.runIf(base)("the library", () => {
       const [a, b] = [await item(as, place), await item(as, place)];
       const { updatedAt } = (await call(as, "GET", `/collections/${place}`)).body;
       const publish = (reviewed: object[], base_ = updatedAt) => call(as, "POST", `/collections/${place}/publish`, { json: { baseUpdatedAt: base_, reviewed } });
-      const right = [a, b].map((i) => ({ itemId: i.id, version: 1 }));
-      const wrong = [[], [right[0]], [right[0], right[0]], [...right, { itemId: "x", version: 1 }], [right[0], { ...right[1], version: 2 }]];
+      const right = [a, b].map((i) => ({ itemId: i.id, version: 1, updatedAt: i.updatedAt }));
+      const wrong = [[], [right[0]], [right[0], right[0]], [...right, { ...right[0], itemId: "x" }], [right[0], { ...right[1], version: 2 }], [right[0], { ...right[1], updatedAt }]];
       for (const reviewed of wrong) {
         const { body } = await publish(reviewed);
         expect(body.details.items.sort((x: any, y: any) => (x.itemId < y.itemId ? -1 : 1))).toEqual([...right].sort((x, y) => (x.itemId < y.itemId ? -1 : 1)));
@@ -447,7 +447,7 @@ describe.runIf(base)("the library", () => {
       const log = vi.spyOn(console, "error").mockImplementation(() => {});
       const large = () => handle(request(as, "GET", "/me/export"));
       const filesOfSpools = () => (closed.mock.contexts as unknown as { file?: { fd: number } }[]).map((spool) => spool.file?.fd);
-      const names = () => readdirSync(tmpdir()).filter((name) => name.startsWith("lynxprompt-"));
+      const names = () => readdirSync(tmpdir()).filter((name) => /^lynxprompt-[0-9a-f]{8}-/.test(name));
 
       const bytes = Buffer.from(await (await large()).arrayBuffer());
       expect(openZip(bytes, Infinity)).toHaveLength(9000 + 4);

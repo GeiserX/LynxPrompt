@@ -44,7 +44,7 @@
     },
     "review_outdated": {
       "status": 409,
-      "when": "The items or versions named in `reviewed` are not exactly the current ones.",
+      "when": "The items named in `reviewed`, their versions or their `updatedAt` are not exactly the current ones.",
       "details": ["items"]
     },
     "collection_not_empty": {

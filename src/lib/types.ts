@@ -14,8 +14,7 @@ export type CollectionSummary = {
   id: string; name: string; description: string | null; visibility: string; personal: boolean; itemCount: number; createdAt: When; updatedAt: When;
 };
 export type CollectionDetail = CollectionSummary & { mine: boolean; repositoryRoot?: string | null };
-export type Finding = { path: string; line: number | null; fact: string };
-export type Review = { itemId: string | null; version: number | null; files: { path: string; size: number; executable: boolean }[]; findings: Finding[] };
+export type { Finding, ItemState, Review } from "../../packages/core/src/findings";
 export type Token = {
   id: string; name: string; role: "read" | "write" | "read_link"; scope: "all" | "collection"; collectionId: string | null; lastFour: string;
   createdAt: When; expiresAt: When; lastUsedAt: When | null; revokedAt: When | null;

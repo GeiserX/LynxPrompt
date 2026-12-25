@@ -7,11 +7,19 @@ import { byBytes, type FileContent } from "./paths";
 // browser too, before an upload.
 
 export type Finding = { path: string; line: number | null; fact: string };
-export type Review = {
-  itemId: string | null;
-  version: number | null;
+/** An item as a person saw it. Every change of its texts moves `updatedAt`, and every change of its files both. */
+export type ItemState = { itemId: string; version: number; updatedAt: string };
+export type Facts = {
   files: { path: string; size: number; executable: boolean }[];
   findings: Finding[];
+};
+/** Everything of one item that becomes public. */
+export type Review = Facts & {
+  itemId: string | null;
+  version: number | null;
+  updatedAt: string | null;
+  name: string;
+  description: string | null;
 };
 
 const HIDDEN = new RegExp(spec.hiddenInText, "u");
@@ -73,7 +81,7 @@ function findingsOf(kind: Kind, { path, data, executable }: FileContent): Findin
 }
 
 /** The whole version that would become public. Whole-file facts come first per file, then line by line, both by name. */
-export function reviewOf(kind: Kind, files: FileContent[], from: { itemId: string | null; version: number | null }): Review {
+export function reviewOf<T extends object>(kind: Kind, files: FileContent[], from: T): T & Facts {
   const sorted = [...files].sort((a, b) => byBytes(a.path, b.path));
   return {
     ...from,

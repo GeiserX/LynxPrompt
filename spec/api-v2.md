@@ -73,7 +73,7 @@ These changes name what they are based on. The other ones have no base.
 | Save, restore, move, delete an item, delete a version | `baseVersion` | 409 `version_conflict` |
 | Save, restore, move, delete an item, in addition | `baseCollectionId`: the collection the item was in | 409 `changed_since_read` |
 | Name, description, repository path or root, publish, unpublish, delete a collection | `baseUpdatedAt` | 409 `changed_since_read` |
-| Publish, in addition | `reviewed`: every item with its version | 409 `review_outdated` |
+| Publish, or move into a public collection, in addition | `reviewed`: every item with its version and its `updatedAt` | 409 `review_outdated` |
 
 ```json
 { "error": "version_conflict", "message": "This item has a newer version.", "details": { "itemId": "0f8fad5bd9cb469fa16570867728950e", "baseVersion": 6, "currentVersion": 7 } }
@@ -102,13 +102,13 @@ Every change that adds files to a collection marked public needs a review by a p
 
 | Change | How the review is confirmed |
 |---|---|
-| Publish a collection | `reviewed` with every item and version. The page reads `GET /items/{itemId}/review` for each |
+| Publish a collection | `reviewed` with every item: its version and `updatedAt`, as the person saw them. The page reads `GET /items/{itemId}/review` for each |
 | Create, save or restore in a public collection | `publicReviewed: true` |
-| Move items into a public collection | `publicReviewed: true` |
+| Move items into a public collection | `reviewed` with every moved item, in the same form |
 
-- Without `publicReviewed` the answer is 409 `review_required` and nothing is saved. `details.reviews` holds the file list and the findings, so the page can show them. The page then sends the same request with `publicReviewed: true`.
-- `reviewed` is a required field, so a missing one gives `invalid_request`. When it is not exactly the current items and versions, the answer is 409 `review_outdated`.
-- A review covers the whole version that the change would make, also the files that a save keeps. Its file list has no digests.
+- Without the confirmation the answer is 409 `review_required` and nothing is saved. `details.reviews` holds name, description, file list and findings of each item, so the page can show them. The page then sends the same request with the confirmation.
+- To publish, `reviewed` is a required field, so a missing one gives `invalid_request`. When it is not exactly the current state of these items, the answer is 409 `review_outdated`. A new version moves the version number, and a new name or description moves `updatedAt`, so nothing becomes public that the person has not seen.
+- A review covers everything that strangers would see of the item: its name, its description and the whole version that the change would make, also the files that a save keeps. Its file list has no digests.
 - Findings are facts, and [findings.json](findings.json) defines each one. A finding names file and line and does not repeat the text. No answer says that something is safe.
 
 Write tokens cannot change anything in a collection marked public. When the owner may not publish, everything in the table answers 403 `publishing_off`. The owner can still unpublish, move items out and delete.

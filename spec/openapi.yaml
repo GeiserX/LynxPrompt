@@ -645,7 +645,7 @@ paths:
       operationId: publishCollection
       tags: [ Collections ]
       summary: Make it public
-      description: "`reviewed` names every item of the collection with the version the person has seen. The checks run in
+      description: "`reviewed` names every item of the collection as the person has seen it. The checks run in
         this order: `publishing_off`, `personal_collection`, `changed_since_read`, `review_outdated`. A collection
         that is public already goes through the same checks, then answers 200 and stays as it is."
       x-access: [ collection.publish ]
@@ -671,7 +671,7 @@ paths:
                 baseUpdatedAt: { $ref: "#/components/schemas/Time" }
                 reviewed:
                   type: array
-                  items: { $ref: "#/components/schemas/ItemVersion" }
+                  items: { $ref: "#/components/schemas/ItemState" }
                   maxItems: 1000
                   x-limit: itemsPerUser
               additionalProperties: false
@@ -865,7 +865,8 @@ paths:
       summary: Move items to another collection
       description: All of them or none. Every collection belongs to the account, and the items may come from several. An id
         that stands twice, or an item that is in the target already, gives `invalid_request`. The answer keeps the
-        order of the request.
+        order of the request. When the target is public, `reviewed` names every moved item as the person has seen it.
+        It is compared last, after the bases.
       x-access: [ item.move_out, item.move_in ]
       x-errors:
         - sign_in_required
@@ -874,6 +875,7 @@ paths:
         - version_conflict
         - changed_since_read
         - review_required
+        - review_outdated
         - request_too_large
         - unsupported_media_type
       security: [ { session: [] } ]
@@ -902,11 +904,12 @@ paths:
                   maxItems: 1000
                   x-limit: itemsPerUser
                 toCollectionId: { $ref: "#/components/schemas/Id" }
-                publicReviewed:
-                  type: boolean
-                  default: false
-                  description: True when a person has seen the files and the findings of exactly these bytes. Needed only when the
-                    collection is public.
+                reviewed:
+                  type: array
+                  items: { $ref: "#/components/schemas/ItemState" }
+                  maxItems: 1000
+                  x-limit: itemsPerUser
+                  description: Every moved item as a person has seen it. Needed only when the target is public.
               additionalProperties: false
       responses:
         "200":
@@ -924,7 +927,7 @@ paths:
           description: "`origin_refused`, `publishing_off`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "409":
-          description: "`version_conflict`, `changed_since_read`, `review_required`"
+          description: "`version_conflict`, `changed_since_read`, `review_required`, `review_outdated`"
           content:
             application/json:
               schema:
@@ -932,6 +935,7 @@ paths:
                   - { $ref: "#/components/schemas/VersionConflict" }
                   - { $ref: "#/components/schemas/ChangedSinceRead" }
                   - { $ref: "#/components/schemas/ReviewRequired" }
+                  - { $ref: "#/components/schemas/ReviewOutdated" }
         "413":
           description: "`request_too_large`"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
@@ -1663,13 +1667,18 @@ components:
           properties:
             items:
               type: array
-              items: { $ref: "#/components/schemas/ItemVersion" }
-              description: The exact current set.
-    ItemVersion:
+              items: { $ref: "#/components/schemas/ItemState" }
+              description: The exact current set. In a move, of the items that it names.
+    ItemState:
       type: object
-      required: [ itemId, version ]
-      properties: { itemId: { $ref: "#/components/schemas/Id" }, version: { type: integer, minimum: 1 } }
+      required: [ itemId, version, updatedAt ]
+      properties:
+        itemId: { $ref: "#/components/schemas/Id" }
+        version: { type: integer, minimum: 1 }
+        updatedAt: { $ref: "#/components/schemas/Time" }
       additionalProperties: false
+      description: An item as a person saw it. The version stands for its files, and `updatedAt` also for its name and
+        description.
     Collection:
       type: object
       required: [ id, name, description, visibility, personal, itemCount, createdAt, updatedAt ]
@@ -1835,7 +1844,7 @@ components:
       description: A fact, never a verdict. The matching text is not repeated.
     Review:
       type: object
-      required: [ itemId, version, files, findings ]
+      required: [ itemId, version, updatedAt, name, description, files, findings ]
       properties:
         itemId:
           anyOf: [ { $ref: "#/components/schemas/Id" }, { type: "null" } ]
@@ -1843,9 +1852,14 @@ components:
         version:
           type: [ integer, "null" ]
           description: The version that the files were read from. Null for bytes that are not saved yet.
+        updatedAt:
+          anyOf: [ { $ref: "#/components/schemas/Time" }, { type: "null" } ]
+          description: The state that name and description were read from. Null for an item that does not exist yet.
+        name: { type: string }
+        description: { type: [ string, "null" ] }
         files: { type: array, items: { $ref: "#/components/schemas/ReviewFile" } }
         findings: { type: array, items: { $ref: "#/components/schemas/Finding" } }
-      description: The whole version that would become public, kept files included, and what was found in it. Files are in
+      description: Everything of one item that would become public, kept files included, and what was found in its files. Files are in
         manifest order. Findings are sorted by path, line and fact, with null first. `findings.json` defines every
         fact.
     TokenRole: { enum: [ read, write, read_link ] }
