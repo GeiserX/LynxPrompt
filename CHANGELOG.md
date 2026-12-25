@@ -9,9 +9,11 @@ From 3.0.0 the web app and the CLI share one version and one release: the `vX.Y.
 
 ## [Unreleased]
 
-### Upgrade notes
+## [4.1.0] - 2026-12-25
 
-Remove `ENABLE_AI`, `AI_MODEL` and `ANTHROPIC_API_KEY` from your environment and `app.enableAi`, `ai.anthropicApiKey` and `ai.model` from your Helm values. Revoke the Anthropic key if nothing else uses it. Existing blueprints need no migration. Upgrade the CLI alongside the server because older clients still offer the `ai:` shortcut and receive a 404 when they use it.
+4.1.0 makes the CLI ask before it writes files that can run commands, before it replaces a blueprint through a link it does not know, and before it sends more than the file you named. The web app and the API check repository paths with the same rules as the CLI. No database migrations and no new environment variables.
+
+### Upgrade notes
 
 Scripts that run `lynxp pull` or `lynxp sync` without a terminal need `--allow-commands` for files that can run commands (MCP configs, tool settings, and skills, commands or subagents that run shell commands or set hooks, MCP servers or permissions such as `allowed-tools`), also with `--yes`. API clients that send a `repository_path` outside the rules now get a 400 instead of a blueprint without a path. `lynxp sync` also needs `--yes` there to push, or to take updates from a blueprint the account does not own, unless the link was made on that computer. `lynxp wizard -y` needs `--force` to replace a file, and exits with code 1 when it keeps one. `lynxp push` needs `--only-skill-md` for a skill that has other files.
 
@@ -19,11 +21,7 @@ Scripts that run `lynxp pull` or `lynxp sync` without a terminal need `--allow-c
 
 `lynxp login` needs the CLI's server URL to match the address the server signs users in at; if it does not, the CLI prints the `lynxp config set-url` command to run.
 
-### Removed
-- The built-in AI editor in the blueprint editor and wizard, the CLI wizard’s `ai:` shortcut, `POST /api/ai/edit-blueprint`, the public `enableAI` flag and `@anthropic-ai/sdk`. LynxPrompt no longer sends blueprint content to Anthropic. The privacy policy and DPA reflect this change. You can still generate configuration files for Claude Code and all other supported platforms.
-
 ### Changed
-- In `lynxp wizard`, “Write custom content” now accepts multiple lines for new files, just as it does for existing files. Type `EOF` on a line by itself to finish.
 - `lynxp pull` names each file that can run commands and asks before it writes it, and warns about hidden Unicode characters. It asks once per blueprint, before the first write, and the question covers the copies for other tools. `--allow-commands` answers yes.
 - Creating or editing a blueprint with a repository path the rules refuse answers 400 and names the rule, instead of saving it without a path. A path stored earlier does not block other edits.
 - `lynxp sync` asks once per file before it pushes the file, and before a blueprint you do not own replaces it, unless you made the link on this computer with `pull`, `push`, `link` or the wizard. `--yes` answers yes, except for a push to a public blueprint, and `--allow-commands` covers files that can run commands. The answer is remembered once the write or the upload succeeded.
@@ -47,6 +45,18 @@ Scripts that run `lynxp pull` or `lynxp sync` without a terminal need `--allow-c
 - `lynxp wizard`, its drafts and `lynxp import` do not write through a link that leads outside the project.
 - `LYNXPROMPT_API_URL` can end in a slash.
 - The CLI keeps a login on the server that issued it when a request is redirected, and names the new address instead. https://lynxprompt.geiser.cloud and https://lynxprompt.com count as one server, so a CLI set to the first one stays signed in through the redirect.
+
+## [4.0.0] - 2026-12-22
+
+### Upgrade notes
+
+Remove `ENABLE_AI`, `AI_MODEL` and `ANTHROPIC_API_KEY` from your environment and `app.enableAi`, `ai.anthropicApiKey` and `ai.model` from your Helm values. Revoke the Anthropic key if nothing else uses it. Existing blueprints need no migration. Upgrade the CLI alongside the server because older clients still offer the `ai:` shortcut and receive a 404 when they use it.
+
+### Removed
+- The built-in AI editor in the blueprint editor and wizard, the CLI wizard’s `ai:` shortcut, `POST /api/ai/edit-blueprint`, the public `enableAI` flag and `@anthropic-ai/sdk`. LynxPrompt no longer sends blueprint content to Anthropic. The privacy policy and DPA reflect this change. You can still generate configuration files for Claude Code and all other supported platforms.
+
+### Changed
+- In `lynxp wizard`, “Write custom content” now accepts multiple lines for new files, just as it does for existing files. Type `EOF` on a line by itself to finish.
 
 ## [3.4.0] - 2026-12-22
 
