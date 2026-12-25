@@ -10,20 +10,12 @@ metadata:
     "helm.sh/hook-delete-policy": hook-succeeded
 spec:
   automountServiceAccountToken: false
-  containers:
-    - name: wget
-      image: busybox:1.36.1
-      command:
-        - /bin/sh
-        - -ec
-      args:
-        - wget --spider --quiet "http://{{ include "lynxprompt.fullname" . }}:{{ .Values.service.port }}/api/health"
-      securityContext:
-        allowPrivilegeEscalation: false
-        capabilities:
-          drop:
-            - ALL
-        readOnlyRootFilesystem: true
-        runAsNonRoot: true
-        runAsUser: 65534
   restartPolicy: Never
+  containers:
+    - name: health
+      image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+      command: ["wget", "-q", "-O", "/dev/null", "http://{{ include "lynxprompt.fullname" . }}:{{ .Values.service.port }}/api/health"]
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        {{- include "lynxprompt.lockedDown" . | nindent 8 }}

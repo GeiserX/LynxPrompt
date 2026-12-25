@@ -1,93 +1,133 @@
 // @vitest-environment node
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { parseAllDocuments } from "yaml";
 
-const chart = (file: string) =>
-  readFileSync(resolve(process.cwd(), "charts/lynxprompt", file), "utf8");
+const CHART = resolve(process.cwd(), "charts/lynxprompt");
+const GOOD = ["-f", `${CHART}/ci/test-values.yaml`];
+const helm = (...args: string[]) => spawnSync("helm", ["template", "it", CHART, ...args], { encoding: "utf8" });
 
-const values = chart("values.yaml");
-const deployment = chart("templates/deployment.yaml");
-const schema = JSON.parse(chart("values.schema.json"));
-
-// The env entry that reads `key` from the chart's Secret, up to the next entry.
-function secretEnv(key: string): string {
-  const start = deployment.indexOf(`key: ${key}`);
-  expect(start, `no secretKeyRef for ${key}`).toBeGreaterThan(-1);
-  const next = deployment.indexOf("- name:", start);
-  const block = deployment.slice(deployment.lastIndexOf("- name:", start), next);
-  return block;
+type Kube = { kind: string; metadata: { name: string }; spec: any };
+function rendered(...args: string[]): Kube[] {
+  const { status, stdout, stderr } = helm(...GOOD, ...args);
+  expect(status, stderr).toBe(0);
+  return parseAllDocuments(stdout).map((d) => d.toJS()).filter(Boolean);
 }
-
-// The `{{- if ... }}` that gates the env entry for `key`.
-function gateOf(key: string): string {
-  const at = deployment.indexOf(`key: ${key}`);
-  const ifAt = deployment.lastIndexOf("{{- if", at);
-  return deployment.slice(ifAt, deployment.indexOf("}}", ifAt) + 2);
+const the = (all: Kube[], kind: string) => {
+  const found = all.filter((k) => k.kind === kind);
+  expect(found.length, kind).toBe(1);
+  return found[0];
+};
+/** Why Helm stops. It renders everything before it changes a cluster. */
+function refused(...args: string[]): string {
+  const { status, stderr } = helm(...args);
+  expect(status, "Helm took it").not.toBe(0);
+  return stderr;
 }
+const set = (value: string) => ["--set", value];
 
-// The first `path:` inside a top-level block of values.yaml, read line by line.
-function probePath(block: string): string | undefined {
-  const lines = values.split("\n");
-  const start = lines.indexOf(`${block}:`);
-  expect(start, `no ${block} in values.yaml`).toBeGreaterThan(-1);
-  for (const line of lines.slice(start + 1)) {
-    if (line !== "" && !line.startsWith(" ")) break;
-    const m = line.trim().match(/^path:\s*(\S+)$/);
-    if (m) return m[1];
-  }
-  return undefined;
-}
-
-describe("Helm chart rollout", () => {
-  // The uploads PVC defaults to ReadWriteOnce. A rolling update starts the new
-  // pod before the old one stops, so on another node it hangs on Multi-Attach.
-  it("defaults to the Recreate strategy and renders it", () => {
-    expect(values).toMatch(/^strategy:\n\s+type: Recreate$/m);
-    expect(deployment).toMatch(/\{\{- with \.Values\.strategy \}\}\n\s+strategy:/);
+describe("the chart without an answer to what only the operator knows", () => {
+  it("stops with the defaults alone, and shows the way from 4.x", () => {
+    expect(refused()).toMatch(/Set url .*UPGRADING\.md/s);
   });
 
-  // A liveness probe on the database endpoint restarts every pod on a
-  // database blip; readiness is the probe that should react to it.
-  it("keeps the database out of the liveness probe", () => {
-    expect(probePath("livenessProbe")).toBe("/api/health/live");
-    expect(probePath("readinessProbe")).toBe("/api/health");
+  it.each([
+    ["url=", /Set url/], ["url=prompts.example.com", /Set url/], ["trustedProxy=", /Set trustedProxy/], ["trustedProxy=yes", /Set trustedProxy/],
+    ["existingSecret=", /Set existingSecret/], ["task=import", /task is one of/], ["task=admin", /task is one of/],
+  ])("stops at %s", (value, why) => {
+    expect(refused(...GOOD, ...set(value))).toMatch(why);
+  });
+
+  it.each(["0", "2", "cloudflare"])("takes trustedProxy=%s", (value) => {
+    const [{ env }] = the(rendered(...set(`trustedProxy=${value}`)), "Deployment").spec.template.spec.containers;
+    expect(env).toContainEqual({ name: "TRUSTED_PROXY", value });
   });
 });
 
-describe("Helm chart secrets", () => {
-  // smtp.host set without smtp.password (a relay without AUTH) left the
-  // Secret without smtp-password, and the pod never started.
-  it("treats smtp-password as optional", () => {
-    expect(secretEnv("smtp-password")).toMatch(/optional: true/);
+describe("the chart and values that it does not use", () => {
+  it.each([
+    "ai.model=x", "app.enableSso=true", "app.url=https://example.com", "auth.nextauthSecret=x", "oauth.github.clientId=x", "turnstile.siteKey=x", "analytics.websiteId=x", "smtp.password=x",
+    "postgresql.enabled=false", "externalDatabase.host=x", "waitForDatabase.enabled=false", "persistence.uploads.enabled=false", "extraEnv[0].name=x", "extraEnvFrom[0].secretRef.name=x",
+    "strategy.type=Recreate", "startupProbe.enabled=false", "livenessProbe.enabled=false", "readinessProbe.enabled=false", "podSecurityContext.runAsUser=0", "securityContext.readOnlyRootFilesystem=false",
+  ])("refuses %s of chart 0.x, and says where to go", (value) => {
+    const why = refused(...GOOD, ...set(value));
+    expect(why).toContain(`These values are of chart 0.x: ${value.split(/[.[]/)[0]} (now:`);
+    expect(why).toMatch(/Nothing was changed.*UPGRADING\.md/);
   });
 
-  // With auth.existingSecret the values hold no secrets, so gating these on
-  // the value meant the keys in the existing Secret were never read.
-  it.each(["turnstile-secret-key"])(
-    "reads %s from an existing Secret",
-    (key) => {
-      expect(gateOf(key)).toContain(".Values.auth.existingSecret");
-      expect(secretEnv(key)).toMatch(/optional: true/);
-    },
-  );
+  it("refuses a value that nobody knows", () => {
+    expect(refused(...GOOD, ...set("replicas=2"))).toContain("no value replicas");
+  });
+
+  it.each(["DATA_ENCRYPTION_KEY", "DATA_ENCRYPTION_KEY_PREVIOUS", "NEXTAUTH_SECRET", "DB_PASSWORD", "SMTP_PASSWORD", "GITHUB_CLIENT_SECRET", "GOOGLE_CLIENT_SECRET", "TURNSTILE_SECRET_KEY", "DATABASE_URL"])("refuses the secret %s among the settings", (name) => {
+    expect(refused(...GOOD, ...set(`settings.${name}=hidden-value`))).toContain(`${name} is a secret`);
+  });
+
+  it.each(["NEXTAUTH_URL", "TRUSTED_PROXY", "PORT", "TMPDIR"])("refuses %s among the settings, which it sets itself", (name) => {
+    expect(refused(...GOOD, ...set(`settings.${name}=1`))).toContain(`sets ${name} itself`);
+  });
 });
 
-describe("Helm chart values schema", () => {
-  // The template quotes these, so `enableSso: true` works, but the schema
-  // rejected a YAML boolean or a numeric port before the template ran.
-  it("accepts booleans for the app.enable* flags", () => {
-    const app = schema.properties.app.properties;
-    const flags = Object.keys(app).filter((k) => k.startsWith("enable"));
-    expect(flags.length).toBeGreaterThan(5);
-    for (const flag of flags) {
-      expect(app[flag].type, flag).toEqual(expect.arrayContaining(["string", "boolean"]));
+describe("what the chart makes", () => {
+  it("has no Secret, and no value of one", () => {
+    const { stdout } = helm(...GOOD);
+    expect(stdout).not.toMatch(/^kind: Secret$/m);
+    expect(readFileSync(`${CHART}/values.yaml`, "utf8")).not.toMatch(/^\s*\w*([Pp]assword|[Ss]ecretKey|[Tt]oken)\w*:/m);
+  });
+
+  it("locks every container down, and pins every image", () => {
+    const pods = rendered(...set("task=fresh")).flatMap((k) => (k.kind === "Pod" ? [k.spec] : k.spec?.template ? [k.spec.template.spec] : []));
+    const containers = pods.flatMap((p) => [...(p.initContainers ?? []), ...p.containers].map((c) => ({ ...p.securityContext, ...c.securityContext, image: c.image })));
+    expect(containers.length).toBe(5);
+    for (const c of containers) {
+      expect(c).toMatchObject({ runAsNonRoot: true, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } });
+      expect(c.image).toMatch(/:\d+\.\d+(\.\d+)?(-alpine\d+\.\d+)?$/);
     }
+    for (const p of pods) expect(p.automountServiceAccountToken).toBe(false);
   });
 
-  it("accepts a numeric smtp.port", () => {
-    expect(schema.properties.smtp.properties.port.type).toEqual(
-      expect.arrayContaining(["string", "integer"]),
-    );
+  it("asks the server whether it is ready, and leaves the database out of whether it lives", () => {
+    const [server] = the(rendered(), "Deployment").spec.template.spec.containers;
+    expect([server.startupProbe, server.readinessProbe, server.livenessProbe].map((p) => p.httpGet.path)).toEqual(["/api/health", "/api/health", "/api/health/live"]);
+  });
+
+  it("gives temporary files a disk", () => {
+    const { volumes, containers } = the(rendered(), "Deployment").spec.template.spec;
+    expect(volumes).toContainEqual({ name: "tmp", emptyDir: { sizeLimit: "10Gi" } });
+    expect(containers[0].volumeMounts).toContainEqual({ name: "tmp", mountPath: "/data/tmp" });
+    expect(containers[0].env).toContainEqual({ name: "TMPDIR", value: "/data/tmp" });
+  });
+
+  it("writes a large number as one", () => {
+    const file = resolve(process.cwd(), "tests/workflows/fixtures/chart-settings.yaml");
+    const [{ env }] = the(rendered("-f", file), "Deployment").spec.template.spec.containers;
+    expect(env).toEqual(expect.arrayContaining([{ name: "INSTANCE_STORAGE_BYTES", value: "50000000000" }, { name: "SMTP_PORT", value: "465" }, { name: "ALLOW_SIGNUP", value: "false" }]));
+  });
+
+  it.each(["fresh", "migrate"])("runs %s once and no server meanwhile", (task) => {
+    const all = rendered(...set(`task=${task}`), ...set("replicaCount=2"));
+    expect(the(all, "Deployment").spec.replicas).toBe(0);
+    const job = the(all, "Job");
+    expect(job.spec.backoffLimit).toBe(0);
+    expect(job.spec.template.spec.containers[0]).toMatchObject({ command: ["node", "instance.cjs"], args: [task] });
+  });
+
+  it("changes a key and names an admin while the server runs", () => {
+    const all = rendered("--set-string", "task=admin 0f1e-2d3c");
+    expect(the(all, "Job").spec.template.spec.containers[0].args).toEqual(["admin", "0f1e-2d3c"]);
+    expect(the(all, "Deployment").spec.replicas).toBe(1);
+    expect(the(rendered(...set("task=rewrap")), "Deployment").spec.replicas).toBe(1);
+    expect(rendered().filter((k) => k.kind === "Job")).toEqual([]);
+  });
+
+  it("lets only the server and the task reach the bundled database, and leaves it out on request", () => {
+    const { ingress, egress } = the(rendered(), "NetworkPolicy").spec;
+    expect(ingress[0].from[0].podSelector.matchExpressions[0].values).toEqual(["web", "task"]);
+    expect(egress).toEqual([]);
+    const own = rendered(...set("database.bundled=false"));
+    expect(own.filter((k) => ["StatefulSet", "NetworkPolicy"].includes(k.kind))).toEqual([]);
+    expect(JSON.stringify(own)).not.toContain("PGPASSWORD");
   });
 });

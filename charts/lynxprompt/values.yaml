@@ -1,22 +1,56 @@
-nameOverride: ""
-fullnameOverride: ""
+# LynxPrompt 5. docs/kubernetes.md has the whole way. A value that this chart
+# does not know stops the install, and so does one of chart 0.x.
+
+# --- Needed --------------------------------------------------------------------
+
+# The address that people open, such as https://prompts.example.com
+url: ""
+# How many reverse proxies stand in front, the ingress included: a number, 0 for
+# none, or cloudflare
+trustedProxy: ""
+# A Secret that you made. Its keys are names of settings: DATA_ENCRYPTION_KEY and
+# NEXTAUTH_SECRET always, DB_PASSWORD for the bundled database or DATABASE_URL
+# for your own, and SMTP_PASSWORD and the like when you use them
+existingSecret: ""
+
+# --- The rest --------------------------------------------------------------------
+
+# Settings that are no secret, by the names in docs/configuration.md
+settings: {}
+#  SMTP_HOST: smtp.example.com
+#  SMTP_USER: lynxprompt
+#  SMTP_FROM: lynxprompt@example.com
+
+# One command as a Job: fresh, migrate, rewrap, or admin and an account id. While
+# fresh or migrate stand here, no server runs. Set it for one `helm upgrade`, and
+# leave it out of the next
+task: ""
 
 image:
   repository: drumsergio/lynxprompt
   pullPolicy: IfNotPresent
-  tag: "4.0.0"
+  tag: "5.0.0"
 
 imagePullSecrets: []
 
 replicaCount: 1
 
-# Recreate stops the old pod before the new one starts. The default uploads
-# volume is ReadWriteOnce, so a rolling update leaves the new pod Pending on a
-# Multi-Attach error whenever it lands on another node, and two pods would run
-# the startup schema sync at once. With a ReadWriteMany volume and more than
-# one replica, RollingUpdate is safe.
-strategy:
-  type: Recreate
+database:
+  # One PostgreSQL in the cluster. With false, DATABASE_URL comes from the Secret
+  bundled: true
+  image: postgres:18.6-alpine3.23
+  size: 8Gi
+  storageClass: ""
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+
+# Room for temporary files, on the disk of the node. A large export needs 3 GB,
+# and three can run at once
+tmpSize: 10Gi
 
 service:
   type: ClusterIP
@@ -27,115 +61,12 @@ ingress:
   enabled: false
   className: ""
   annotations: {}
-  hosts:
-    - host: lynxprompt.local
-      paths:
-        - path: /
-          pathType: Prefix
+  hosts: []
+  #  - host: prompts.example.com
+  #    paths:
+  #      - path: /
+  #        pathType: Prefix
   tls: []
-
-auth:
-  existingSecret: ""
-  nextauthSecret: ""
-  superadminEmail: ""
-
-app:
-  url: "http://localhost:3000"
-  name: "LynxPrompt"
-  logoUrl: ""
-  contactEmail: ""
-  statusPageUrl: ""
-  enableUserRegistration: "true"
-  enableEmailAuth: "true"
-  enablePasskeys: "true"
-  enableGithubOauth: "false"
-  enableGoogleOauth: "false"
-  enableTurnstile: "false"
-  enableSso: "false"
-  enableBlog: "false"
-  enableSupportForum: "false"
-  enableFederation: "false"
-  federationRegistryUrl: "https://lynxprompt.com"
-
-oauth:
-  github:
-    clientId: ""
-    clientSecret: ""
-  google:
-    clientId: ""
-    clientSecret: ""
-
-turnstile:
-  siteKey: ""
-  secretKey: ""
-
-analytics:
-  umamiScriptUrl: ""
-  websiteId: ""
-
-smtp:
-  host: ""
-  port: "587"
-  user: ""
-  password: ""
-  from: "noreply@localhost"
-
-postgresql:
-  enabled: true
-  image:
-    repository: postgres
-    tag: "17-alpine"
-  auth:
-    username: lynxprompt
-    password: ""
-    # The app's database. The users, blog and support schemas get their own
-    # databases next to it (lynxprompt_users, lynxprompt_blog, lynxprompt_support),
-    # created on the first start.
-    database: lynxprompt
-  persistence:
-    enabled: true
-    size: 8Gi
-    storageClass: ""
-  resources:
-    requests:
-      cpu: 100m
-      memory: 256Mi
-    limits:
-      memory: 1Gi
-  podAnnotations: {}
-  podLabels: {}
-  podSecurityContext: {}
-  securityContext: {}
-  nodeSelector: {}
-  tolerations: []
-  affinity: {}
-
-externalDatabase:
-  host: ""
-  port: 5432
-  user: ""
-  password: ""
-  # The app's database. The app also uses <database>_users, <database>_blog and
-  # <database>_support; it creates them on the first start if `user` may create
-  # databases, otherwise create all four beforehand.
-  database: ""
-  ssl:
-    enabled: false
-    rejectUnauthorized: true
-
-waitForDatabase:
-  enabled: true
-  image: busybox:1.36.1
-  timeoutSeconds: 300
-
-persistence:
-  uploads:
-    enabled: true
-    existingClaim: ""
-    size: 5Gi
-    accessModes:
-      - ReadWriteOnce
-    storageClass: ""
 
 resources:
   requests:
@@ -144,67 +75,25 @@ resources:
   limits:
     memory: 2Gi
 
-startupProbe:
-  enabled: true
-  httpGet:
-    path: /api/health
-    port: http
-  periodSeconds: 10
-  timeoutSeconds: 5
-  failureThreshold: 30
-
-# Liveness answers without the database, so a database outage takes the pod
-# out of the Service (readiness) instead of restarting it.
-livenessProbe:
-  enabled: true
-  httpGet:
-    path: /api/health/live
-    port: http
-  initialDelaySeconds: 30
-  periodSeconds: 10
-  timeoutSeconds: 5
-  failureThreshold: 3
-
-readinessProbe:
-  enabled: true
-  httpGet:
-    path: /api/health
-    port: http
-  initialDelaySeconds: 10
-  periodSeconds: 10
-  timeoutSeconds: 5
-  failureThreshold: 3
-
-podSecurityContext:
-  fsGroup: 1001
-  runAsNonRoot: true
-  runAsUser: 1001
-
-securityContext:
-  allowPrivilegeEscalation: false
-  capabilities:
-    drop:
-      - ALL
-  readOnlyRootFilesystem: false
+podDisruptionBudget:
+  enabled: false
+  minAvailable: 1
 
 serviceAccount:
   create: true
   annotations: {}
   name: ""
 
-podDisruptionBudget:
-  enabled: false
-  minAvailable: 1
-  # maxUnavailable: 1
-
 podAnnotations: {}
 podLabels: {}
 
-extraEnv: []
-extraEnvFrom: []
+# For the server and the task, such as your terms or the copy of an import
 extraVolumes: []
 extraVolumeMounts: []
 
 nodeSelector: {}
 tolerations: []
 affinity: {}
+
+nameOverride: ""
+fullnameOverride: ""

@@ -1,0 +1,35 @@
+{{- if .Values.task }}
+{{- $words := splitList " " (toString .Values.task) }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  # A Job cannot change, so each run of Helm has its own
+  name: {{ include "lynxprompt.fullname" . | trunc 40 | trimSuffix "-" }}-{{ first $words }}-{{ .Release.Revision }}
+  labels:
+    {{- include "lynxprompt.labels" . | nindent 4 }}
+    app.kubernetes.io/component: task
+spec:
+  # A command that stopped says why, and a person decides
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        {{- include "lynxprompt.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: task
+    spec:
+      restartPolicy: Never
+      {{- include "lynxprompt.podSettings" . | trim | nindent 6 }}
+      {{- if .Values.database.bundled }}
+      initContainers:
+        - name: wait-for-database
+          image: {{ .Values.database.image }}
+          command: ["sh", "-c", "until pg_isready -q -h {{ include "lynxprompt.fullname" . }}-postgresql -U lynxprompt -d lynxprompt; do sleep 2; done"]
+          securityContext:
+            {{- include "lynxprompt.lockedDown" . | nindent 12 }}
+      {{- end }}
+      containers:
+        - name: task
+          command: ["node", "instance.cjs"]
+          args: {{ toJson $words }}
+          {{- include "lynxprompt.containerSettings" . | nindent 10 }}
+{{- end }}
