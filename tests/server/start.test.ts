@@ -38,13 +38,29 @@ describe("the start of the server", () => {
     expect(await refused({ ...good, [name]: "" })).toContain(name);
   });
 
+  it.each(["DATABASE_URL_USERS", "DB_USERS_HOST"])("points to the upgrade guide when %s says that the settings are of 4.x", async (name) => {
+    expect(await refused({ ...good, DATA_ENCRYPTION_KEY: "" })).not.toContain("4.x");
+    vi.stubEnv(name, "postgres");
+    expect(await refused({ ...good, DATA_ENCRYPTION_KEY: "" })).toMatch(/4\.x.*changed nothing.*UPGRADING\.md/);
+  });
+
+  it.each(["sslmode=disable", "sslmode=no-verify", "ssl=0", "ssl=", "sslrootcert=/a-place", "sslnegotiation=direct"])("ends with DB_SSL=true and an address that says %s, and names the setting only", async (parameter) => {
+    const settings = { ...good, DATABASE_URL: `${url}?schema=public&${parameter}` };
+    expect(await refused(settings)).not.toContain("DB_SSL");
+    vi.stubEnv("DB_SSL", "true");
+    const said = await refused(settings);
+    expect(said).toMatch(/With DB_SSL=true, DATABASE_URL may not have/);
+    for (const value of [parameter, "a-password", "someone"]) expect(said).not.toContain(value);
+    expect(await refused(good)).not.toContain("DB_SSL");
+  });
+
   it.each(["oops", "-1", "0", "65536", "25.5"])("ends with SMTP_PORT=%s, and names it", async (port) => {
     vi.stubEnv("SMTP_PORT", port);
     expect(await refused(good)).toContain("SMTP_PORT");
   });
 
   it.runIf(base)("says once that it counts by the connection, unless it knows the proxies", async () => {
-    const rt = await world("proxies");
+    const rt = await world("proxies", { SMTP_HOST: "localhost" });
     vi.useFakeTimers({ toFake: ["setInterval"] });
     try {
       const said: string[] = [];
@@ -55,6 +71,28 @@ describe("the start of the server", () => {
         await start();
         expect(said.length, setting).toBe(lines);
         if (lines) expect(said[0]).toMatch(/TRUSTED_PROXY.*connection.*proxy/);
+      }
+    } finally {
+      vi.useRealTimers();
+      await endWorld(rt);
+    }
+  }, 60_000);
+
+  it.runIf(base)("says that nobody can sign in while no way is set up", async () => {
+    const rt = await world("nobody", { SMTP_HOST: "localhost" });
+    vi.useFakeTimers({ toFake: ["setInterval"] });
+    try {
+      const said: string[] = [];
+      vi.spyOn(console, "warn").mockImplementation((line) => void said.push(line));
+      vi.stubEnv("TRUSTED_PROXY", "0");
+      const { secret } = rt.signIn;
+      const way = { clientId: "a", clientSecret: "b" };
+      for (const [ways, lines] of [[{}, 1], [{ github: way }, 0], [{ google: way }, 0], [{ mail: rt.signIn.mail }, 0]] as const) {
+        said.length = 0;
+        useRuntime({ ...rt, signIn: { secret, ...ways } });
+        await start();
+        expect(said.length, Object.keys(ways).join()).toBe(lines);
+        if (lines) expect(said[0]).toMatch(/Nobody can sign in.*SMTP_HOST/);
       }
     } finally {
       vi.useRealTimers();
@@ -93,7 +131,7 @@ describe.runIf(base)("npm run instance -- admin <user id>", () => {
   beforeAll(async () => void (rt = await world("admin")), 60_000);
   afterAll(() => endWorld(rt));
   const command = (...args: string[]) =>
-    spawnSync(resolve("node_modules/.bin/tsx"), ["src/server/command.ts", "admin", ...args], { encoding: "utf8", env: { PATH: process.env.PATH, DATABASE_URL: urlOf("admin") } as unknown as NodeJS.ProcessEnv });
+    spawnSync(resolve("node_modules/.bin/tsx"), ["src/server/command.ts", "admin", ...args], { encoding: "utf8", env: { PATH: process.env.PATH, DATABASE_OWNER_URL: urlOf("admin") } as unknown as NodeJS.ProcessEnv });
 
   it("gives the role to that account alone, while the server runs", async () => {
     const [chosen, other] = [await person(rt), await person(rt)];

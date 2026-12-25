@@ -3,12 +3,11 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { request as open } from "node:http";
-import { resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import v1 from "../../spec/v1.json";
 import { LIMITS, openZip, writeZip } from "../../packages/core/src";
 import { Browser, formOf } from "../server/browser";
-import { dropDatabases, migrated } from "../server/databases";
+import { database, dropDatabases, logins } from "../server/databases";
 import { mailbox } from "../server/mailbox";
 import { checked, file, ORIGIN, request, skill, type Answer, type As, type Ask } from "../server/world";
 
@@ -18,11 +17,14 @@ const SERVER = "http://127.0.0.1:3000";
 const EMAIL = "someone@example.com";
 const NUMBERS = "https://numbers.example.com";
 
+// As the compose file and the Helm chart run it
+const LOCKED = ["--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--tmpfs", "/data/tmp:uid=1001,gid=1001"];
+
 type Run = { name: string; child: ChildProcess; log: () => string; ended: Promise<number | null> };
 /** Starts the image on the network of this machine. The values go in by name, so none is on the command line. */
-function start(name: string, env: Record<string, string>): Run {
+function start(name: string, env: Record<string, string>, ...command: string[]): Run {
   const names = Object.keys(env).flatMap((key) => ["-e", key]);
-  const child = spawn("docker", ["run", "--rm", "--network", "host", "--name", name, ...names, process.env.IMAGE!], { env: { ...process.env, ...env } });
+  const child = spawn("docker", ["run", "--rm", "--network", "host", ...LOCKED, "--name", name, ...names, process.env.IMAGE!, ...command], { env: { ...process.env, ...env } });
   let text = "";
   for (const stream of [child.stdout, child.stderr]) stream.on("data", (data) => (text += data));
   return { name, child, log: () => text, ended: new Promise((done) => child.on("close", done)) };
@@ -51,13 +53,18 @@ describe.runIf(process.env.IMAGE)("the image", () => {
 
   beforeAll(async () => {
     box = await mailbox();
+    const { DATABASE_URL, DATABASE_OWNER_URL } = logins(await database("image"));
     env = {
-      DATABASE_URL: await migrated("image"), DATA_ENCRYPTION_KEY: key, NEXTAUTH_SECRET: secret, NEXTAUTH_URL: ORIGIN,
+      DATABASE_URL, DATA_ENCRYPTION_KEY: key, NEXTAUTH_SECRET: secret, NEXTAUTH_URL: ORIGIN,
       SMTP_HOST: "127.0.0.1", SMTP_PORT: `${box.port}`, SMTP_FROM: "noreply@example.com",
       UMAMI_SCRIPT_URL: `${NUMBERS}/script.js`, NEXT_PUBLIC_UMAMI_WEBSITE_ID: "site",
     };
-    const fresh = spawnSync(resolve("node_modules/.bin/tsx"), ["src/server/command.ts", "fresh"], { encoding: "utf8", env: { ...process.env, ...env } });
-    expect(fresh).toMatchObject({ status: 0, stderr: "" });
+    // Before anything else: the server says what is missing, and makes no table itself
+    const early = start("lynxprompt-test-early", env);
+    expect(await early.ended, early.log()).toBe(1);
+    expect(early.log()).toMatch(/fresh.*import.*migrate/);
+    const fresh = start("lynxprompt-test-fresh", { ...env, DATABASE_OWNER_URL }, "node", "instance.cjs", "fresh");
+    expect(await fresh.ended, fresh.log()).toBe(0);
     server = start("lynxprompt-test", env);
     for (let tries = 0; ; tries++) {
       if (await fetch(`${SERVER}/api/health`).then((r) => r.ok, () => false)) return;
@@ -80,6 +87,18 @@ describe.runIf(process.env.IMAGE)("the image", () => {
       for (const value of [secret, key, new URL(env.DATABASE_URL).pathname]) expect(run.log()).not.toContain(value);
     }
   }, 60_000);
+
+  it("holds no package manager, and no file of its own that the server could change", async () => {
+    const look = start("lynxprompt-test-look", {}, "sh", "-c", "for p in npm npx yarn corepack apk openssl; do command -v $p; done; find /app ! -type l \\( ! -user root -o -perm -o=w \\)");
+    await look.ended;
+    expect(look.log()).toBe("");
+  });
+
+  it("trusts the certificate authorities of the system", async () => {
+    const look = start("lynxprompt-test-tls", {}, "node", "-e", "fetch('https://registry-1.docker.io/v2/').then((r) => console.log(r.status), (e) => console.log(e.cause?.code))");
+    await look.ended;
+    expect(look.log()).toBe("401\n");
+  });
 
   it("signs in by a mail link", async () => {
     expect((await browser.start("email", { email: EMAIL })).to).toBe(`${ORIGIN}/signin?sent=1`);

@@ -39,7 +39,7 @@ export function readKeys(env: Record<string, string | undefined> = process.env):
   };
   const current = read(spec.environment.current);
   const previous = read(spec.environment.previous);
-  if (!current) throw new KeyError(`${spec.environment.current} is not set`);
+  if (!current) throw new KeyError(`${spec.environment.current} is not set (openssl rand -hex 32)`);
   if (previous?.equals(current)) throw new KeyError(`${spec.environment.previous} is the same key as ${spec.environment.current}`);
   return { current, previous };
 }

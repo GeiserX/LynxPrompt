@@ -99,11 +99,12 @@ const NOT_FOR_OPERATORS = new Set([
   "NEXT_PHASE", // Next.js sets it
   "APP_REVISION", // baked in by the image build
   "AUTH_SECRET", // fallback name for NEXTAUTH_SECRET
+  "DB_USERS_HOST", // 4.x: the start only points at the upgrade guide then
   "MOCK", // development switch that serves sample templates
 ]);
 
 // Read by version 5 only. The pages still describe 4.x, so src/server/README.md has them.
-const VERSION_5 = ["ALLOW_SIGNUP", "DATABASE_URL"];
+const VERSION_5 = ["ALLOW_SIGNUP", "DATABASE_OWNER_URL", "DATABASE_URL"];
 
 // Every variable the server reads that an operator may set.
 function operatorVariables(): string[] {

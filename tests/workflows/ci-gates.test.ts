@@ -24,7 +24,7 @@ describe("CI gates can fail", () => {
     const ci = read("ci.yml");
     expect(ci).not.toMatch(/run: npm install\b/);
     expect(ci.match(/run: npm ci\n/g)?.length).toBeGreaterThanOrEqual(2);
-    const image = readFileSync(resolve(process.cwd(), "Dockerfile"), "utf8").match(/^FROM node:(\d+)-/m)![1];
+    const image = readFileSync(resolve(process.cwd(), "Dockerfile"), "utf8").match(/^FROM node:(\d+)\.[\d.]+-/m)![1];
     expect(ci).toMatch(new RegExp(`NODE_VERSION: "${image}"`));
   });
 

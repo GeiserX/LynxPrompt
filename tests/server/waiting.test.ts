@@ -11,7 +11,7 @@ import { exportMe } from "@/server/export";
 import { downloadItem, downloadVersion, getItem, getVersion, listItems, listVersions, restoreVersion, reviewItem, saveVersion } from "@/server/items";
 import { listTokens } from "@/server/tokens";
 import type { Runtime } from "@/server/runtime";
-import { base, dropDatabases } from "./databases";
+import { base, dropDatabases, urlOf, withClient } from "./databases";
 import { call, collection, endWorld, file, item, person, request, signIn, skill, token, world, type Answer, type As, type Person } from "./world";
 
 // What a request finds when it had to wait for another one, or when another one
@@ -325,11 +325,12 @@ describe.runIf(base)("a request that waits", () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     await rt.db.instance.updateMany({ data: { signupOpen: true } });
     // The answer counts the stored bytes
-    await rt.pool.query(`ALTER TABLE "Version" RENAME TO "Version_away"`);
+    const rename = (from: string, to: string) => withClient(urlOf("waiting"), (db) => db.query(`ALTER TABLE "${from}" RENAME TO "${to}"`));
+    await rename("Version", "Version_away");
     try {
       expect((await call(owner.session, method, path, { json })).error).toBe("internal");
     } finally {
-      await rt.pool.query(`ALTER TABLE "Version_away" RENAME TO "Version"`);
+      await rename("Version_away", "Version");
       log.mockRestore();
     }
     expect(await read()).toBe(before);

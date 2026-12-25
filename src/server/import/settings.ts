@@ -1,3 +1,5 @@
+import type { ClientConfig } from "pg";
+import { tlsOf } from "../schema";
 import type { SignInConfig } from "./rules";
 
 export const STORES = ["users", "app", "blog", "support"] as const;
@@ -7,6 +9,8 @@ export type ImportSettings = {
   /** An address per store, `absent`, or undefined when nobody said anything. */
   sources: Record<Store, string | undefined>;
   target: string;
+  /** For the target alone. The address of a source says it itself. */
+  tls?: Pick<ClientConfig, "ssl">;
   /** Folders with uploaded files, by the name they get in the export. */
   uploads: { root: string; folder: string }[];
   cutoverAt: string;
@@ -47,7 +51,8 @@ export function readSettings(env: Env = process.env): ImportSettings {
   return {
     // The import itself judges these four: a store that nobody named has its own reason to stop
     sources: { users: env.IMPORT_USERS_URL, app: env.IMPORT_APP_URL, blog: env.IMPORT_BLOG_URL, support: env.IMPORT_SUPPORT_URL },
-    target: need("DATABASE_URL", "the address of the new database", (v) => URL.canParse(v)),
+    target: need("DATABASE_OWNER_URL", "the address of the new database, with the login of its owner", (v) => URL.canParse(v)),
+    tls: tlsOf(env, "DATABASE_OWNER_URL"),
     uploads: roots,
     cutoverAt: new Date(time).toISOString(),
     signIn: {

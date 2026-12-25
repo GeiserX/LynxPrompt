@@ -1,6 +1,7 @@
-import { escapeIdentifier, type ClientBase } from "pg";
+import { escapeIdentifier, type ClientBase, type ClientConfig } from "pg";
 import database from "../../spec/database.json";
 import sealing from "../../spec/sealing.json";
+import { SettingError } from "./settings";
 
 type Queryable = Pick<ClientBase, "query">;
 export type Column = { table: string; column: string; type: string; udt: string };
@@ -15,6 +16,8 @@ export type Schema = {
 
 /** The migrations of version 5, by the names of their folders. Every new one goes here too. */
 export const MIGRATIONS = ["0_init"];
+/** How many foreign keys the tables have after all of them. A restore makes these last, so a database that lacks one is not whole. */
+const FOREIGN_KEYS = 9;
 
 /** The neutral types of database.json in PostgreSQL. A sealed column holds bytes, whatever it seals. */
 const TYPES: Record<string, string> = { string: "text", integer: "integer", boolean: "boolean", timestamp: "timestamp with time zone", json: "jsonb", bytes: "bytea" };
@@ -39,9 +42,45 @@ export function readAddress(address: string): { connectionString: string; schema
   url.searchParams.delete("schema");
   return { connectionString: url.toString(), schema };
 }
+/** TLS to the one database, for the server and for its commands. The driver prefers what the address says, so with `DB_SSL=true` the address may say nothing about it. */
+export function tlsOf(env: Record<string, string | undefined>, name: "DATABASE_URL" | "DATABASE_OWNER_URL"): Pick<ClientConfig, "ssl"> {
+  if (env.DB_SSL !== "true") return {};
+  // ssl, sslmode, sslcert, sslkey, sslrootcert and sslnegotiation
+  if ([...new URL(env[name]!).searchParams.keys()].some((key) => key.startsWith("ssl"))) throw new SettingError(`With DB_SSL=true, ${name} may not have sslmode or another parameter that begins with ssl`);
+  return { ssl: { rejectUnauthorized: env.DB_SSL_REJECT_UNAUTHORIZED !== "false" } };
+}
 /** Every name without a schema means this one, for as long as the connection lives. */
 export async function selectSchema(db: Queryable, schema: string): Promise<void> {
   await db.query(`SET search_path TO ${escapeIdentifier(schema)}`);
+}
+
+/** The finished migrations by name, or null when there are none to trust. */
+async function readMigrations(db: Queryable): Promise<string[] | null> {
+  const { rows } = await db.query(`SELECT "migration_name" AS name, "finished_at" IS NOT NULL AS finished FROM "${TOOL}" WHERE "rolled_back_at" IS NULL`);
+  return rows.every((r) => r.finished) ? rows.map((r) => r.name) : null;
+}
+
+/**
+ * Whether this version can use the schema of this connection:
+ * - `ready`: every migration of this version has run, and the tables are all there.
+ * - `lacks`: empty, or made by an older version.
+ * - `newer`: made by a newer version.
+ * - `other`: of another program or of 4.x, or not whole, as after a restore that stopped.
+ */
+export async function stateOf(db: Queryable): Promise<"ready" | "lacks" | "newer" | "other"> {
+  const { rows: [{ history, names, keys }] } = await db.query(
+    `SELECT to_regclass('"${TOOL}"') IS NOT NULL AS history, COALESCE(json_agg(c.relname), '[]') AS names,
+       COALESCE(sum((SELECT count(*) FROM pg_constraint f WHERE f.conrelid = c.oid AND f.contype = 'f')), 0)::int AS keys
+     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = current_schema() AND c.relkind = 'r' AND c.relname = ANY($1)`,
+    [Object.keys(database.tables)]
+  );
+  const migrations = history ? await readMigrations(db) : [];
+  if (!migrations?.length) return migrations && !names.length ? "lacks" : "other";
+  if (!names.includes("Instance")) return "other";
+  const lacks = MIGRATIONS.filter((m) => !migrations.includes(m));
+  if (lacks.length) return migrations.length + lacks.length === MIGRATIONS.length ? "lacks" : "other";
+  if (migrations.length > MIGRATIONS.length) return "newer";
+  return names.length === Object.keys(database.tables).length && keys === FOREIGN_KEYS ? "ready" : "other";
 }
 
 /** What the schema of this connection holds. */
@@ -61,11 +100,7 @@ export async function readSchema(db: Queryable): Promise<Schema> {
   const enums: Schema["enums"] = {};
   for (const { name, value } of labels) (enums[name] ??= []).push(value);
 
-  let migrations: string[] | null = null;
-  if (tables.some((t) => t.name === TOOL)) {
-    const { rows } = await db.query(`SELECT "migration_name" AS name, "finished_at" IS NOT NULL AS finished FROM "${TOOL}" WHERE "rolled_back_at" IS NULL`);
-    if (rows.every((r) => r.finished)) migrations = rows.map((r) => r.name);
-  }
+  const migrations = tables.some((t) => t.name === TOOL) ? await readMigrations(db) : null;
   return { tables: tables.map((t) => t.name as string).filter((t) => t !== TOOL), columns, enums, migrations };
 }
 

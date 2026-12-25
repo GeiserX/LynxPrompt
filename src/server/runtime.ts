@@ -1,9 +1,10 @@
 import pg from "pg";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Prisma, PrismaClient } from "@/generated/prisma/client";
-import { checkInstance, MAKE_ADMIN } from "./instance";
+import { checkInstance, InstanceError, MAKE_ADMIN } from "./instance";
 import { logError } from "./log";
-import { readAddress, selectSchema } from "./schema";
+import { checkServerLogin, turnedAway } from "./login";
+import { readAddress, selectSchema, tlsOf } from "./schema";
 import { readKeys, type Keys } from "./sealing";
 import { readSettings, SettingError, type Settings } from "./settings";
 
@@ -16,21 +17,23 @@ export type Runtime = Settings & {
 /** The database, or one transaction on it. */
 export type Db = Prisma.TransactionClient;
 
+const NOT_LET_IN = "The database does not let the login in DATABASE_URL in. For a new installation run the command `fresh` or `import` once. After an update, a restore or a new password run `migrate`.";
+
 export async function makeRuntime(env: Record<string, string | undefined> = process.env): Promise<Runtime> {
   const keys = readKeys(env);
   const settings = readSettings(env);
   if (!URL.canParse(env.DATABASE_URL ?? "")) throw new SettingError("DATABASE_URL has to be the address of the database");
-  const ssl = env.DB_SSL === "true" ? { ssl: { rejectUnauthorized: env.DB_SSL_REJECT_UNAUTHORIZED !== "false" } } : {};
   const { connectionString, schema } = readAddress(env.DATABASE_URL!);
-  const pool = new pg.Pool({ connectionString, max: 10, ...ssl, onConnect: (client) => selectSchema(client, schema) });
+  const pool = new pg.Pool({ connectionString, max: 10, ...tlsOf(env, "DATABASE_URL"), onConnect: (client) => selectSchema(client, schema) });
   // Without a listener, one lost idle connection would end the process
   pool.on("error", (error) => logError("database connection", error));
   try {
     await checkInstance(pool, keys);
+    await checkServerLogin(pool);
     await grantFirstAdmin(pool, env.SUPERADMIN_EMAIL);
   } catch (error) {
     await pool.end();
-    throw error;
+    throw turnedAway(error) ? new InstanceError("server_login", NOT_LET_IN) : error;
   }
   // A change waits for the lock of its account, and behind it for the one before
   const transactionOptions = { maxWait: 10_000, timeout: 30_000 };

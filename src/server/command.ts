@@ -1,18 +1,34 @@
+import type { Client } from "pg";
 import { freshStart, InstanceError, MAKE_ADMIN, rewrap } from "./instance";
+import type { Login } from "./login";
+import { migrate } from "./migrate";
+import { readAddress, tlsOf } from "./schema";
 import { ImportStop } from "./import/rules";
 import { runImport } from "./import/run";
 import { readSettings, SettingsError } from "./import/settings";
-import { connect } from "./import/source";
+import { connectOwner } from "./import/source";
 import { KeyError, readKeys, SealError } from "./sealing";
+import { SettingError } from "./settings";
 
-// npm run instance -- fresh | import | rewrap | admin <user id>
+// node instance.cjs fresh | import | migrate | rewrap | admin <user id>
 //
-// The commands of the operator. They print counts and ids, never what is in a
+// The commands of the operator, one file in the image next to the server. In a
+// checkout they are `npm run instance -- <command>`. They print counts and ids, never what is in a
 // row, an address of a person or a key.
 
-async function withTarget<T>(work: (db: Awaited<ReturnType<typeof connect>>) => Promise<T>): Promise<T> {
-  if (!URL.canParse(process.env.DATABASE_URL ?? "")) throw new SettingsError("DATABASE_URL has to be the address of the database");
-  const db = await connect(process.env.DATABASE_URL!);
+/** The login that the server uses, for `migrate`, which makes it. */
+function readLogin(env: Record<string, string | undefined>): Login {
+  const url = URL.canParse(env.DATABASE_URL ?? "") ? new URL(env.DATABASE_URL!) : null;
+  if (!url?.username) throw new SettingsError("DATABASE_URL has to be the address of the database, with the login of the server");
+  const password = decodeURIComponent(url.password) || env.DB_PASSWORD || "";
+  // PostgreSQL and its clients prepare every other character in ways of their own
+  if (/[^ -~]/.test(password)) throw new SettingsError("The password in DATABASE_URL or DB_PASSWORD may have the letters, digits and signs of ASCII only. Make one with: openssl rand -hex 32");
+  return { name: decodeURIComponent(url.username), password };
+}
+
+async function withTarget<T>(work: (db: Client) => Promise<T>): Promise<T> {
+  if (!URL.canParse(process.env.DATABASE_OWNER_URL ?? "")) throw new SettingsError("DATABASE_OWNER_URL has to be the address of the database, with the login of its owner");
+  const db = await connectOwner(process.env.DATABASE_OWNER_URL!, tlsOf(process.env, "DATABASE_OWNER_URL"));
   try {
     return await work(db);
   } finally {
@@ -20,16 +36,22 @@ async function withTarget<T>(work: (db: Awaited<ReturnType<typeof connect>>) => 
   }
 }
 
+const makeTables = (login: Login, db: Client, first?: () => Promise<void>) => migrate(db, readAddress(process.env.DATABASE_OWNER_URL!).schema, login, first);
+
 const COMMANDS: Record<string, (id?: string) => Promise<unknown>> = {
   // Sign-up starts open, unless the operator closed it
   fresh: async () => {
-    const keys = readKeys();
-    await withTarget((db) => freshStart(db, keys, process.env.ALLOW_SIGNUP !== "false"));
+    const [keys, login] = [readKeys(), readLogin(process.env)];
+    await withTarget((db) => makeTables(login, db, () => freshStart(db, keys, process.env.ALLOW_SIGNUP !== "false")));
     return { ready: true };
   },
   import: async () => {
-    const keys = readKeys();
-    return { ready: true, report: await runImport(readSettings(), keys) };
+    const [keys, settings, login] = [readKeys(), readSettings(), readLogin(process.env)];
+    return { ready: true, report: await runImport(settings, keys, undefined, (db, checks) => makeTables(login, db, checks)) };
+  },
+  migrate: async () => {
+    const login = readLogin(process.env);
+    return { migrated: await withTarget((db) => makeTables(login, db)) };
   },
   rewrap: async () => {
     const keys = readKeys();
@@ -51,7 +73,7 @@ const COMMANDS: Record<string, (id?: string) => Promise<unknown>> = {
 function explain(error: unknown): string {
   if (error instanceof ImportStop) return [`${error.code}: ${error.message}`, ...error.ids].join("\n");
   if (error instanceof InstanceError) return `${error.code}: ${error.message}`;
-  if (error instanceof SettingsError || error instanceof KeyError || error instanceof SealError) return error.message;
+  if (error instanceof SettingsError || error instanceof SettingError || error instanceof KeyError || error instanceof SealError) return error.message;
   const { name, code, table, constraint } = error as Error & { code?: string; table?: string; constraint?: string };
   return ["failed", name, code, table, constraint].filter(Boolean).join(" ");
 }

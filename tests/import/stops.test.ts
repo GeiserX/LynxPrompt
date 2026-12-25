@@ -337,22 +337,27 @@ describe.runIf(base)("the import", () => {
 
 describe("the settings of the import", () => {
   const good = {
-    DATABASE_URL: "postgresql://localhost/new", IMPORT_USERS_URL: "postgresql://localhost/old", IMPORT_APP_URL: "absent", IMPORT_UPLOADS: "images=/data/uploads,blog=/data/blog=1",
+    DATABASE_OWNER_URL: "postgresql://localhost/new", IMPORT_USERS_URL: "postgresql://localhost/old", IMPORT_APP_URL: "absent", IMPORT_UPLOADS: "images=/data/uploads,blog=/data/blog=1",
     IMPORT_CUTOVER_AT: "2026-02-01T00:00:00Z", IMPORT_OLD_SIGN_IN: "mail,google,sso", IMPORT_NEW_SIGN_IN: "github", IMPORT_OLD_SIGN_UP: "open", IMPORT_EXPORT_FOLDER: "/tmp/x",
   };
 
   it("reads all of them", () => {
     expect(readSettings(good)).toEqual({
+      tls: {},
       sources: { users: "postgresql://localhost/old", app: "absent", blog: undefined, support: undefined }, target: "postgresql://localhost/new",
       uploads: [{ root: "images", folder: "/data/uploads" }, { root: "blog", folder: "/data/blog=1" }], cutoverAt: "2026-02-01T00:00:00.000Z",
       signIn: { source: { mail: true, sso: true, providers: ["google"] }, target: { mail: false, sso: false, providers: ["github"] } },
       signupOpen: true, acceptedLost: null, exportFolder: "/tmp/x",
     });
     expect(readSettings({ ...good, IMPORT_UPLOADS: "absent", IMPORT_ACCEPT_LOST: "0", IMPORT_NEW_SIGN_IN: "none" })).toMatchObject({ uploads: [], acceptedLost: 0, signIn: { target: { mail: false, providers: [] } } });
+    expect(readSettings({ ...good, DB_SSL: "true" }).tls).toEqual({ ssl: { rejectUnauthorized: true } });
+    expect(() => readSettings({ ...good, DATABASE_OWNER_URL: `${good.DATABASE_OWNER_URL}?sslmode=disable`, DB_SSL: "true" })).toThrow(/^With DB_SSL=true, DATABASE_OWNER_URL may not have/);
+    // The address of a source says it itself
+    expect(readSettings({ ...good, IMPORT_USERS_URL: `${good.DATABASE_OWNER_URL}?sslmode=disable`, DB_SSL: "true" }).tls).toEqual({ ssl: { rejectUnauthorized: true } });
   });
 
   it.each([
-    ["DATABASE_URL", undefined], ["IMPORT_UPLOADS", undefined], ["IMPORT_UPLOADS", "/data/uploads"], ["IMPORT_UPLOADS", "a=/x,a=/y"], ["IMPORT_CUTOVER_AT", undefined],
+    ["DATABASE_OWNER_URL", undefined], ["IMPORT_UPLOADS", undefined], ["IMPORT_UPLOADS", "/data/uploads"], ["IMPORT_UPLOADS", "a=/x,a=/y"], ["IMPORT_CUTOVER_AT", undefined],
     ["IMPORT_CUTOVER_AT", "2026-02-01T00:00:00"], ["IMPORT_CUTOVER_AT", "2026-02-01"], ["IMPORT_CUTOVER_AT", "2026-13-01T00:00:00Z"], ["IMPORT_CUTOVER_AT", "2026-02-31T00:00:00Z"], ["IMPORT_CUTOVER_AT", "2026-02-01T24:00:00Z"], ["IMPORT_OLD_SIGN_IN", undefined], ["IMPORT_OLD_SIGN_IN", "email"],
     ["IMPORT_NEW_SIGN_IN", "sso"], ["IMPORT_NEW_SIGN_IN", ""], ["IMPORT_OLD_SIGN_UP", "yes"], ["IMPORT_ACCEPT_LOST", "all"], ["IMPORT_ACCEPT_LOST", "-1"], ["IMPORT_EXPORT_FOLDER", undefined],
   ])("stops when %s is %s", (name, value) => {
