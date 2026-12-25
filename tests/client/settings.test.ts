@@ -1,0 +1,109 @@
+// @vitest-environment node
+import { execFile, type spawn } from "node:child_process";
+import * as fs from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { openBrowser } from "../../packages/client/src/login";
+import { Settings, settingsFolder } from "../../packages/client/src/settings";
+import { json, line } from "../../packages/client/src/text";
+import { get, put } from "./serve";
+
+const windows = process.platform === "win32";
+let home: string, env: Record<string, string>;
+beforeEach(() => {
+  home = fs.realpathSync.native(fs.mkdtempSync(join(tmpdir(), "lynxp-home-")));
+  env = { HOME: home, USERPROFILE: home, APPDATA: join(home, "Roaming") };
+});
+afterEach(() => fs.rmSync(home, { recursive: true, force: true, maxRetries: 5 }));
+const oldFile = () => (windows ? "Roaming/lynxprompt-nodejs/Config/config.json" : process.platform === "darwin" ? "Library/Preferences/lynxprompt-nodejs/config.json" : ".config/lynxprompt-nodejs/config.json");
+
+describe("the settings of a person", () => {
+  it("lie in the settings folder of the system, or in the one that is named", () => {
+    const named = resolve(home, "own");
+    expect(settingsFolder({ ...env, LYNXPROMPT_CONFIG_DIR: named })).toBe(named);
+    expect(() => settingsFolder({ ...env, LYNXPROMPT_CONFIG_DIR: "own" })).toThrow(/absolute/);
+    expect(settingsFolder({ ...env, XDG_CONFIG_HOME: named }, "linux")).toBe(join(named, "lynxprompt"));
+    expect(settingsFolder({ ...env, APPDATA: named }, "win32")).toBe(join(named, "lynxprompt"));
+    expect(settingsFolder(env, "linux")).toBe(join(home, ".config", "lynxprompt"));
+  });
+
+  it("are for nobody else to read", () => {
+    if (windows) return;
+    const settings = new Settings(env);
+    settings.changeLogins((v) => { v.server = "https://lynxprompt.example"; });
+    const folder = join(home, ".config", "lynxprompt");
+    expect([fs.statSync(folder).mode & 0o777, fs.statSync(join(folder, "logins.json")).mode & 0o777]).toEqual([0o700, 0o600]);
+    expect(fs.readdirSync(folder)).toEqual(["logins.json"]);
+  });
+
+  it("stay as they are when they cannot be read", () => {
+    const settings = new Settings(env);
+    settings.changeLogins(() => {});
+    const path = join(settingsFolder(env), "logins.json");
+    for (const text of ["{", '{"format":2}', '{"format":1,"server":null,"confirmed":[],"logins":{"https://a.example":{}}}']) {
+      fs.writeFileSync(path, text);
+      expect(() => settings.changeLogins((v) => { v.server = "https://b.example"; })).toThrow(/Nothing was changed/);
+      expect(fs.readFileSync(path, "utf8")).toBe(text);
+    }
+  });
+
+  it("lose nothing when several commands write at once", async () => {
+    const script = `import(${JSON.stringify(pathToFileURL(resolve("cli/dist/client.js")).href)}).then(({ Settings }) => { const s = new Settings(); for (let i = 0; i < 5; i++) s.changeApprovals((v) => { (v.places[process.argv[1]] ??= {})["i" + i] = {}; }); })`;
+    await Promise.all(["a", "b", "c", "d"].map((name) => promisify(execFile)(process.execPath, ["-e", script, name], { env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, ...env } as NodeJS.ProcessEnv })));
+    const { places } = new Settings(env).approvals();
+    expect(Object.fromEntries(Object.entries(places).map(([k, v]) => [k, Object.keys(v).length]))).toEqual({ a: 5, b: 5, c: 5, d: 5 });
+  }, 30_000);
+});
+
+describe("the logins of 4.x", () => {
+  const token = (n: number) => `lp_${String(n).repeat(64)}`;
+  it("are found, one per server, and the official server has one name", () => {
+    put(home, { [oldFile()]: JSON.stringify({
+      apiUrl: "https://lynxprompt.geiser.cloud/",
+      tokens: { "https://lynxprompt.geiser.cloud": { token: token(1) }, "https://lynxprompt.com": { token: token(2) }, "http://192.168.0.10:3000": { token: token(3) }, "ftp://x": { token: token(4) } },
+    }) });
+    const { server, logins } = new Settings(env).old();
+    expect(server).toBe("https://lynxprompt.com");
+    expect([...logins]).toEqual([["https://lynxprompt.com", token(2)], ["http://192.168.0.10:3000", token(3)]]);
+  });
+
+  it("are forgotten one by one, and everything else in the file stays", () => {
+    put(home, { [oldFile()]: JSON.stringify({ apiUrl: "https://a.example", token: token(1), user: { id: "u" }, tokens: { "https://a.example": { token: token(1) }, "https://b.example": { token: token(2) } }, approvedFiles: ["x"] }) });
+    new Settings(env).forget("https://a.example");
+    expect(JSON.parse(get(home, oldFile()))).toEqual({ apiUrl: "https://a.example", tokens: { "https://b.example": { token: token(2) } }, approvedFiles: ["x"] });
+  });
+});
+
+describe("the browser", () => {
+  const address = "https://lynxprompt.example/signin?cli=a&b=$(x)";
+  const started = (platform: NodeJS.Platform, more: Record<string, string> = {}) => {
+    const start = vi.fn(() => ({ on: () => {}, unref: () => {} }));
+    openBrowser(address, more, platform, start as unknown as typeof spawn);
+    return start.mock.calls as unknown as [string, string[], { shell: boolean }][];
+  };
+  it("starts from the program of the system, with the address as one argument and no shell", () => {
+    expect(started("darwin")).toEqual([["/usr/bin/open", [address], expect.objectContaining({ shell: false })]]);
+    expect(started("linux", { DISPLAY: ":0" })).toEqual([["xdg-open", [address], expect.objectContaining({ shell: false })]]);
+    const [[program, args, options]] = started("win32", { SystemRoot: "/Windows" });
+    expect([program.replaceAll("\\", "/"), args, options.shell]).toEqual(["/Windows/System32/rundll32.exe", ["url.dll,FileProtocolHandler", address], false]);
+  });
+  it("does not start without a screen", () => expect(started("linux")).toEqual([]));
+});
+
+describe("text of others", () => {
+  it("cannot reach the terminal unchanged", () => {
+    expect(line`Item ${"a\u001b]0;x\u0007\nb"}`).toBe("Item a\\u{1b}]0;x\\u{7}\\u{a}b");
+  });
+  it("stays the same value in JSON, with nothing hidden and nothing that a CI log obeys", () => {
+    const value = { name: "::error::x\u202e\u{e0041}##[group]\u001b", list: ["a b", "ü"] };
+    for (const ci of [true, false]) {
+      const text = json(value, ci);
+      expect(JSON.parse(text)).toEqual(value);
+      expect(text).toMatch(/^[\n\x20-\x7eü]+$/);
+      if (ci) expect(text).not.toMatch(/::|##\[/);
+    }
+  });
+});

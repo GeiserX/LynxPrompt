@@ -58,10 +58,13 @@ export class Workspace {
         return dirname(path) === path ? path : join(real(dirname(path)), last(path));
       }
     };
-    // Only the way to the folder may go over a link. A link at the end is refused when it is read
-    const full = resolve(this.cwd, typed);
-    const inside = relative(this.root.folder, join(real(dirname(full)), last(full)));
-    if (inside === "" || inside.startsWith("..") || resolve(inside) === inside) return null;
+    const { folder } = this.root;
+    const isInside = (path: string) => path !== "" && !path.startsWith("..") && resolve(path) !== path;
+    // A link below the folder stays in the path, so it is refused when the path is used. A link on the way to the folder is fine
+    const full = resolve(real(this.cwd), typed);
+    let inside = relative(folder, full);
+    if (!isInside(inside)) inside = relative(folder, join(real(dirname(full)), last(full)));
+    if (!isInside(inside)) return null;
     return (this.place === "project" ? "" : "~/") + inside.split(sep).join("/");
   }
 

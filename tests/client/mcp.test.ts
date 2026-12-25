@@ -1,0 +1,117 @@
+// @vitest-environment node
+import { spawn } from "node:child_process";
+import { Client as ModernClient } from "@modelcontextprotocol/client";
+import { StdioClientTransport as ModernStdio } from "@modelcontextprotocol/client/stdio";
+import { Client as OlderClient } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport as OlderStdio } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { Runtime } from "@/server/runtime";
+import { base, dropDatabases } from "../server/databases";
+import { call, collection, endWorld, file, item, person, publicNow, skill, token, world, type Person } from "../server/world";
+import { CLI, Machine, serve, type Served } from "./serve";
+
+// `lynxp mcp` with the official clients, of the newest revision and of the ones before.
+
+type Tools = { listTools(): Promise<{ tools: { name: string }[] }>; callTool(ask: { name: string; arguments: Record<string, unknown> }): Promise<any>; close(): Promise<void> };
+
+describe.skipIf(!base)("lynxp mcp", () => {
+  let rt: Runtime, server: Served, me: Person, m: Machine, id: string, open: string;
+  const signedIn: Record<string, string> = {};
+  const params = (args: string[], env: Record<string, string>) => ({ command: process.execPath, args: [CLI, "mcp", ...args], env: { ...m.env, ...env }, cwd: m.home });
+  const ways: Record<string, (args: string[], env?: Record<string, string>) => Promise<Tools>> = {
+    "2026-07-28": async (args, env = signedIn) => {
+      const client = new ModernClient({ name: "test", version: "1" }, { versionNegotiation: { mode: "auto" } } as never);
+      await client.connect(new ModernStdio(params(args, env)));
+      expect(client.getNegotiatedProtocolVersion()).toBe("2026-07-28");
+      return client as unknown as Tools;
+    },
+    "2025-11-25": async (args, env = signedIn) => {
+      const client = new OlderClient({ name: "test", version: "1" });
+      await client.connect(new OlderStdio(params(args, env)));
+      expect(client.getServerVersion()?.name).toBe("lynxprompt");
+      return client as unknown as Tools;
+    },
+  };
+  const read = (result: any) => ({ failed: result.isError === true, value: JSON.parse(result.content[0].text) });
+
+  beforeAll(async () => {
+    rt = await world("mcp");
+    server = await serve();
+    me = await person(rt, { canPublish: true });
+    m = new Machine(server.url);
+    signedIn.LYNXPROMPT_TOKEN = (await token(rt, me.id, "write")).bearer!;
+    ({ id } = await item(me.session, me.personal, skill("tidy", file("logo.bin", Buffer.from([0, 255])), file("a.md", "a\u202eb\n"))));
+    open = await collection(rt, me.id, { name: "Open" });
+    await item(me.session, open, skill("everyone"));
+    await publicNow(rt, open);
+  }, 120_000);
+  afterAll(async () => {
+    m?.remove();
+    await server?.close();
+    await endWorld(rt);
+    await dropDatabases();
+  });
+
+  describe.each(Object.keys(ways))("over %s", (version) => {
+    const connect = ways[version];
+    it("offers to read, and to save only with --write", async () => {
+      const client = await connect([]);
+      expect((await client.listTools()).tools.map((t) => t.name)).toEqual(["search", "get_item"]);
+      const refused = await client.callTool({ name: "save_item", arguments: { kind: "skill" } }).then((r) => r.isError === true, () => true);
+      expect(refused).toBe(true);
+      const found = read(await client.callTool({ name: "search", arguments: { query: "tidy", kind: "skill" } }));
+      expect(found).toMatchObject({ failed: false, value: { where: "mine", items: [{ id, name: "tidy" }] } });
+      const got = await client.callTool({ name: "get_item", arguments: { id } });
+      expect(read(got).value).toMatchObject({ mine: true, version: 1, files: [{ path: "SKILL.md", text: expect.stringContaining("name: tidy") }, { path: "a.md", text: "a\u202eb\n" }, { path: "logo.bin", note: "Not text" }] });
+      expect(got.content[0].text).toContain("a\\u202eb");
+      expect(read(await client.callTool({ name: "get_item", arguments: { id: "../me/export" } }))).toMatchObject({ failed: true, value: { error: "usage" } });
+      await client.close();
+    }, 30_000);
+
+    it("saves on top of the version that was read, and nothing public", async () => {
+      const client = await connect(["--write"]);
+      const made = read(await client.callTool({ name: "save_item", arguments: { kind: "instructions", files: [{ path: "AGENTS.md", text: "One\n" }] } })).value;
+      expect(made).toMatchObject({ version: 1, created: true });
+      const change = (more: object) => client.callTool({ name: "save_item", arguments: { id: made.id, files: [{ path: "AGENTS.md", text: "Two\n" }], ...more } }).then(read);
+      expect(await change({})).toMatchObject({ failed: true, value: { error: "usage" } });
+      expect(await change({ baseVersion: 1 })).toMatchObject({ failed: false, value: { version: 2 } });
+      expect(await change({ baseVersion: 1, files: [{ path: "AGENTS.md", text: "Three\n" }] })).toMatchObject({ failed: true, value: { error: "version_conflict", details: { currentVersion: 2 } } });
+      expect(await change({ baseVersion: 2, files: [{ path: "AGENTS.md", text: `ghp_${"a".repeat(36)}\n` }] })).toMatchObject({ failed: true, value: { error: "secret_like_text" } });
+      expect(read(await client.callTool({ name: "save_item", arguments: { kind: "instructions", collectionId: open, files: [{ path: "AGENTS.md", text: "x" }] } }))).toMatchObject({ failed: true, value: { error: "not_found" } });
+      expect((await call(me.session, "GET", `/items/${made.id}`)).body.version).toBe(2);
+      await client.close();
+    }, 30_000);
+  });
+
+  it("shows public items without a login, and does not start to write without one", async () => {
+    const client = await ways["2026-07-28"]([], {});
+    expect(read(await client.callTool({ name: "search", arguments: {} })).value).toMatchObject({ where: "public", items: [{ name: "everyone" }] });
+    expect(read(await client.callTool({ name: "search", arguments: { where: "mine" } }))).toMatchObject({ failed: true, value: { error: "sign_in_required" } });
+    await client.close();
+    expect(await m.run(m.home, ["mcp", "--write"])).toMatchObject({ status: 2, out: "" });
+  }, 30_000);
+
+  it("answers every line of the protocol, and ends when the input ends", async () => {
+    const meta = { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {} };
+    const lines = [
+      "{", '["a"]', { id: 1, method: "tools/list" }, { id: 2, method: "tools/list", params: { _meta: { ...meta, "io.modelcontextprotocol/protocolVersion": "1999-01-01" } } },
+      { id: 3, method: "server/discover", params: { _meta: meta } }, { id: 4, method: "nope", params: { _meta: meta } }, { id: 5, method: "tools/list", params: { _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28" } } },
+      { id: 6, method: "tools/call", params: { _meta: meta, name: "search", arguments: { where: "public" } } }, { method: "notifications/cancelled", params: { requestId: 6 } },
+      { id: 7, method: "initialize", params: { protocolVersion: "2020-01-01" } }, { id: 8, method: "ping" },
+    ];
+    const child = spawn(process.execPath, [CLI, "mcp"], { env: m.env, stdio: ["pipe", "pipe", "inherit"] });
+    let out = "";
+    child.stdout.on("data", (d) => (out += d));
+    child.stdin.end(lines.map((l) => (typeof l === "string" ? l : JSON.stringify({ jsonrpc: "2.0", ...l }))).join("\n") + "\n");
+    expect(await new Promise((done) => child.on("close", done))).toBe(0);
+    const answers = out.trim().split("\n").map((l) => JSON.parse(l));
+    const by = (n: number) => answers.find((a) => a.id === n);
+    expect(answers.filter((a) => a.id === null).map((a) => a.error.code)).toEqual([-32700, -32600]);
+    expect([1, 2, 4, 5].map((n) => by(n).error.code)).toEqual([-32602, -32022, -32601, -32602]);
+    expect(by(2).error.data).toEqual({ supported: ["2026-07-28"], requested: "1999-01-01" });
+    expect(by(3).result).toMatchObject({ resultType: "complete", supportedVersions: ["2026-07-28"], capabilities: { tools: {} }, cacheScope: "private" });
+    expect(by(6)).toBeUndefined();
+    expect(by(7).result.protocolVersion).toBe("2025-11-25");
+    expect(by(8).result).toEqual({});
+  }, 30_000);
+});
