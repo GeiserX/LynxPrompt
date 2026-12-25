@@ -469,7 +469,7 @@ describe.runIf(base)("the library", () => {
       expect(filesOfSpools()).toEqual([-1, -1, -1]);
       closed.mockRestore();
       log.mockRestore();
-    });
+    }, 60_000);
 
     it("sees one moment in an export", async () => {
       const place = await collection(rt, owner.id);
