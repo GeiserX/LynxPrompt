@@ -124,6 +124,7 @@ describe("commandReason", () => {
     const file = ".codex/agents/x.toml";
     const plain = subagentToCodexToml('---\nname: x\ndescription: Say "hi"\\\n---\nIt\'s = "text"\n[mcp_servers.a]\n', "x");
     expect(commandReason(file, plain)).toBeNull();
+    expect(commandReason(file, plain.replace(/\n/g, "\r\n"))).toBeNull();
     expect(commandReason(file, subagentToCodexToml("Use ''' here", "x"))).toBeNull();
     for (const more of ['sandbox_mode = "danger-full-access"\n', '[mcp_servers.a]\ncommand = "sh"\n', '"name" = "x"\n', "name = '''''''\n", 'name = """\n"""\n']) {
       expect(commandReason(file, plain + more), more).not.toBeNull();

@@ -11,7 +11,7 @@ const INSTRUCTION_FILE = /\.(md|mdc|markdown)$|^llms(-full)?\.txt$|^\.[\w-]*rule
 // A Codex subagent that only sets texts, as LynxPrompt writes one: any other key,
 // table or string form does not match
 const PLAIN_CODEX_AGENT =
-  /^(?:(?:name|description|developer_instructions) = (?:"(?:[^"\\\n]|\\.)*"|'''(?:(?!''')[\s\S])*''')\n)+$/;
+  /^(?:(?:name|description|developer_instructions) = (?:"(?:[^"\\\r\n]|\\.)*"|'''(?:(?!''')[\s\S])*''')\r?\n)+$/;
 
 // Frontmatter fields that start programs or lift the permission prompts, in
 // lower case without "-" and "_"

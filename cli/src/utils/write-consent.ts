@@ -10,7 +10,7 @@ import chalk from "chalk";
 import prompts from "prompts";
 import { approveFile, isFileApproved } from "../config.js";
 import { isProtectedPath } from "../../../packages/shared/src/repository-path.js";
-import { matchConfigFile, resolveInRoot, type PlannedFile, type ProjectFile } from "./blueprint-files.js";
+import { matchConfigFile, mcpPart, resolveInRoot, type PlannedFile, type ProjectFile } from "./blueprint-files.js";
 import { toTrackedPath } from "./blueprint-tracker.js";
 import { commandReason } from "./command-reason.js";
 import { describeHiddenUnicode, findHiddenUnicode } from "./hidden-unicode.js";
@@ -86,12 +86,26 @@ export async function mayReplaceBlueprint(
 export async function mayReadLink(cwd: string, file: string): Promise<boolean> {
   const root = fs.realpathSync(cwd);
   const real = fs.realpathSync(path.resolve(cwd, file));
-  if (real === path.join(root, path.relative(cwd, path.resolve(cwd, file)))) return true;
+  const name = path.relative(cwd, path.resolve(cwd, file));
+  if (real === path.join(root, name)) return true;
   const inside = path.relative(root, real);
   const outside = inside === ".." || inside.startsWith(`..${path.sep}`) || path.isAbsolute(inside);
-  if (!outside && !isProtectedPath(inside) && (/\.(md|mdc|markdown)$/i.test(inside) || matchConfigFile(inside))) return true;
+  if (!outside && !isProtectedPath(inside) && (isPlainText(inside) || isSameConfig(name, inside))) return true;
   console.log(chalk.yellow(`⚠ ${safeText(file)} is a link to ${safeText(outside ? real : inside)}.`));
   return askYesNo("Push the content of that file?", "the real file's path");
+}
+
+/** Whether a file name stands for plain instructions, not for a tool's settings. */
+const isPlainText = (file: string) => commandReason(file, "") === null;
+
+/**
+ * Whether a link and its target are the same kind of config. A file is read by
+ * the link's name, so a settings file behind a name that takes the whole file
+ * would be sent with every other setting it holds.
+ */
+function isSameConfig(link: string, target: string): boolean {
+  const type = matchConfigFile(target)?.type;
+  return type !== undefined && type === matchConfigFile(link)?.type && (mcpPart(target) === null || mcpPart(link) !== null);
 }
 
 /** Remember that the user linked this file to this blueprint on this computer. */

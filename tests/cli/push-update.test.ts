@@ -305,6 +305,29 @@ describe("links in the project", () => {
     expect(uploads()).toHaveLength(1);
   });
 
+  it.each([
+    ["AGENTS.md", ".gemini/settings.json"],
+    ["AGENTS.md", ".mcp.json"],
+    [".mcp.json", ".gemini/settings.json"],
+  ])("named %s to %s need an answer, because the whole file would be sent", async (name, target) => {
+    write(target, '{"mcpServers":{"a":{"command":"a"}},"other":"setting"}');
+    link(target, name);
+    terminal(false);
+    await expect(pushCommand(path.join(dir, name), { yes: true, force: true })).rejects.toThrow("exit 1");
+    expect(writes).toEqual([]);
+    expect(out.join("\n")).toContain(`is a link to ${target}`);
+  });
+
+  it("between two settings files that hold MCP servers need no answer, and send only the servers", async () => {
+    write(".gemini/settings.json", '{"mcpServers":{"a":{"command":"a"}},"other":"setting"}');
+    fs.mkdirSync(path.join(dir, ".qwen"));
+    link("../.gemini/settings.json", ".qwen/settings.json");
+    terminal(false);
+    await pushCommand(path.join(dir, ".qwen/settings.json"), { yes: true });
+    expect(uploads()).toHaveLength(1);
+    expect(JSON.stringify(uploads()[0].body)).not.toContain("other");
+  });
+
   it("to another instruction file of the project need no answer", async () => {
     write("docs/rules.md", LOCAL);
     link("docs/rules.md");
