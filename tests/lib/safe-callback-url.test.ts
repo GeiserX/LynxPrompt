@@ -17,18 +17,18 @@ describe("safeCallbackUrl", () => {
     "evil.com",
     "",
   ])("rejects %j", (raw) => {
-    expect(safeCallbackUrl(raw)).toBe("/dashboard");
+    expect(safeCallbackUrl(raw)).toBe("/library");
   });
 
   it("falls back when missing", () => {
-    expect(safeCallbackUrl(null)).toBe("/dashboard");
+    expect(safeCallbackUrl(null)).toBe("/library");
     expect(safeCallbackUrl(undefined, "/home")).toBe("/home");
   });
 
   it.each([
-    ["/dashboard", "/dashboard"],
-    ["/settings?tab=security#passkeys", "/settings?tab=security#passkeys"],
-    ["/auth/signin?cli_session=abc123", "/auth/signin?cli_session=abc123"],
+    ["/library", "/library"],
+    ["/c/abc/def?view=history#v3", "/c/abc/def?view=history#v3"],
+    ["/signin?cli=abc123", "/signin?cli=abc123"],
   ])("keeps the same-origin path %j", (raw, expected) => {
     expect(safeCallbackUrl(raw)).toBe(expected);
   });

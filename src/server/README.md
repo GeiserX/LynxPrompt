@@ -15,11 +15,16 @@ The server reads these at its start. It ends with a message when one is wrong or
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | for mail links | Without `SMTP_HOST` there is no sign-in by mail |
 | `ENABLE_EMAIL_AUTH` | no | `false` turns the sign-in by mail off |
 | `ENABLE_GITHUB_OAUTH`, `ENABLE_GOOGLE_OAUTH` | no | `true` needs `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`, or `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` |
-| `ENABLE_TURNSTILE` | no | `true` needs `TURNSTILE_SECRET_KEY`, and checks every request for a mail link |
+| `ENABLE_TURNSTILE` | no | `true` needs `NEXT_PUBLIC_TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`, and checks every request for a mail link |
 | `ALLOW_SIGNUP` | no | `false` closes sign-up, and no admin can open it. Otherwise an admin decides |
 | `SUPERADMIN_EMAIL` | no | The account with this verified address becomes admin at the next start |
 | `INSTANCE_STORAGE_BYTES` | no | How much all accounts may store together. The usual number is in [limits.json](../../spec/limits.json) |
-| `TERMS_VERSION`, `PRIVACY_VERSION` | no | What a new sign-in agrees to, noted with the account |
+| `TERMS_FILE`, `PRIVACY_FILE` | no | Markdown files with your texts. Only with them the server has the pages `/terms` and `/privacy` |
+| `TERMS_VERSION`, `PRIVACY_VERSION` | no | What a new sign-in agrees to, noted with the account. Each one needs its file |
+| `APP_NAME` | no | The name on the pages. Without it: LynxPrompt |
+| `CONTACT_EMAIL` | no | The address that the pages show, such as to people who ask to publish |
+| `UMAMI_SCRIPT_URL`, `NEXT_PUBLIC_UMAMI_WEBSITE_ID` | no | Counts visits with your own Umami, on the pages that are the same for everyone and only for people without an account |
+| `UMAMI_WEBSITE_IDS_BY_HOST` | no | A JSON object from host names to ids, for a server with several names |
 | `TRUSTED_PROXY` | behind a proxy | The number of proxies in front, or `cloudflare`. Rate limits count by the address that the outermost one wrote. Without it they count by the connection, so behind a proxy all people would share one count |
 
 `GET /api/health` answers 200 when the server is ready. The image holds the server only, so the commands below run from a checkout of the same version.

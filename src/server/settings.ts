@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { LIMITS } from "../../packages/core/src";
 
 // The settings of the server, read once at the start.
@@ -26,6 +27,16 @@ export type Settings = {
     termsVersion?: string;
     privacyVersion?: string;
   };
+  /** What the pages say about this server. */
+  site: {
+    name: string;
+    /** Whom to ask for permission to publish. */
+    contact?: string;
+    turnstileSiteKey?: string;
+    /** The texts of the operator, as Markdown. Without one there is no such page. */
+    terms?: string;
+    privacy?: string;
+  };
 };
 
 const on = (value: string | undefined, usually: boolean) => (value ? value === "true" || value === "1" : usually);
@@ -40,6 +51,20 @@ function instanceBytes(text: string | undefined): number {
   if (!text) return LIMITS.storedBytesPerInstance;
   if (!/^\d+$/.test(text) || !Number.isSafeInteger(Number(text))) throw new SettingError("INSTANCE_STORAGE_BYTES has to be a whole number of bytes");
   return Number(text);
+}
+
+/** The Markdown text of `TERMS_FILE` or `PRIVACY_FILE`. Nobody agrees to a text that no page shows. */
+function legalText(env: Env, name: "TERMS" | "PRIVACY"): string | undefined {
+  const [file, version] = [env[`${name}_FILE`], env[`${name}_VERSION`]];
+  if (!file) {
+    if (version) throw new SettingError(`${name}_FILE is not set: ${name}_VERSION needs it`);
+    return undefined;
+  }
+  try {
+    return readFileSync(/*turbopackIgnore: true*/ file, "utf8");
+  } catch {
+    throw new SettingError(`${name}_FILE has to be a file that this server can read`);
+  }
 }
 
 export function readSettings(env: Env): Settings {
@@ -71,6 +96,13 @@ export function readSettings(env: Env): Settings {
       turnstileSecret: on(env.ENABLE_TURNSTILE, false) ? need("TURNSTILE_SECRET_KEY", "ENABLE_TURNSTILE needs it") : undefined,
       termsVersion: env.TERMS_VERSION || undefined,
       privacyVersion: env.PRIVACY_VERSION || undefined,
+    },
+    site: {
+      name: env.APP_NAME || "LynxPrompt",
+      contact: env.CONTACT_EMAIL || undefined,
+      turnstileSiteKey: on(env.ENABLE_TURNSTILE, false) ? need("NEXT_PUBLIC_TURNSTILE_SITE_KEY", "ENABLE_TURNSTILE needs it") : undefined,
+      terms: legalText(env, "TERMS"),
+      privacy: legalText(env, "PRIVACY"),
     },
   };
 }

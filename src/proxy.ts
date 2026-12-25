@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-import { runtimeEnv } from "@/lib/feature-flags";
+import { analytics } from "@/lib/env";
 import errors from "../spec/errors.json";
 import v1 from "../spec/v1.json";
 
@@ -8,9 +8,10 @@ const pattern = (path: string) => new RegExp(`^${path.replace(/\/\*$/, "/.*")}$`
 const GONE = v1.gone.paths.map(pattern);
 
 // Every address that version 5 serves, besides /api/v2, which answers for
-// itself. All others answer 404, so no page or route of 4.x that is still in the
-// tree can be reached. A new page comes into this list with its first commit.
+// itself. All others answer 404. A new page comes into this list with its first commit.
 const SERVED = [
+  /^\/(library|new|public|share|signin|settings|admin|security|privacy|terms)?$/,
+  /^\/c\/[\w-]+(\/[\w-]+(\/edit)?)?$/,
   /^\/api\/auth\/(signin|callback)(\/[a-z]+)?$/,
   /^\/api\/auth\/(signout|csrf|session|providers|error|verify-request|_log)$/,
   /^\/api\/cli-auth\/revoke$/,
@@ -18,95 +19,61 @@ const SERVED = [
   // Old addresses of items. `create` was a page of its own
   /^\/blueprints\/(?!create$)[\w-]+$/,
   // Files of `public`
-  /^\/(robots\.txt|site\.webmanifest|\.well-known\/security\.txt)$/,
-  /^\/(logos\/(brand|agents)\/)?[\w-]+\.(png|svg|ico)$/,
+  /^\/(robots\.txt|sitemap\.xml|site\.webmanifest|llms\.txt|\.well-known\/security\.txt)$/,
+  /^\/[\w-]+\.(png|svg|ico)$/,
 ];
 
-// Content Security Policy - built per request around a fresh nonce.
-// script-src carries no 'unsafe-inline': an inline script runs only when it
-// carries this request's nonce, which Next.js reads from the request's CSP
-// header and puts on its own scripts. That also stops javascript: URLs.
-export function buildCSP(nonce: string): string {
-  const scriptSrc = ["'self'", `'nonce-${nonce}'`];
-  // React's dev build uses eval for stack traces; never in production.
-  if (process.env.NODE_ENV === "development") scriptSrc.push("'unsafe-eval'");
-  const connectSrc = ["'self'"];
-  const frameSrc = ["'self'"];
-
-  // Umami analytics
-  const umamiUrl = process.env.UMAMI_SCRIPT_URL || "";
-  let umamiOrigin = "";
-  try { if (umamiUrl) umamiOrigin = new URL(umamiUrl).origin; } catch { /* ignore malformed URL */ }
-  if (umamiOrigin) {
-    scriptSrc.push(umamiOrigin);
-    connectSrc.push(umamiOrigin);
+/**
+ * Script and styles run only from this server or with the nonce of this
+ * response, which Next.js reads from the CSP header of the request. No page
+ * has an inline script or a style attribute of its own.
+ */
+export function buildCSP(nonce: string, { pathname, host }: { pathname: string; host: string | null }): string {
+  const development = process.env.NODE_ENV === "development";
+  const others: string[] = [];
+  const frames: string[] = [];
+  const counted = analytics(host, pathname);
+  if (counted) others.push(new URL(counted.script).origin);
+  if (pathname === "/signin" && /^(true|1)$/.test(process.env.ENABLE_TURNSTILE ?? "")) {
+    others.push("https://challenges.cloudflare.com");
+    frames.push("https://challenges.cloudflare.com");
   }
-
-  // Cloudflare Turnstile
-  if (process.env.ENABLE_TURNSTILE === "true" || runtimeEnv("NEXT_PUBLIC_TURNSTILE_SITE_KEY")) {
-    scriptSrc.push("https://challenges.cloudflare.com");
-    connectSrc.push("https://challenges.cloudflare.com");
-    frameSrc.push("https://challenges.cloudflare.com");
-  }
-
-  // Cloudflare Insights (always include if in production)
-  if (process.env.NODE_ENV === "production") {
-    scriptSrc.push("https://static.cloudflareinsights.com");
-    connectSrc.push("https://cloudflareinsights.com");
-  }
-
   return [
     "default-src 'self'",
-    `script-src ${scriptSrc.join(" ")}`,
-    // Inline style attributes (React style={{}}, Radix, Sonner) cannot carry a nonce.
-    "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: https://avatars.githubusercontent.com https://lh3.googleusercontent.com https://*.gravatar.com https://gravatar.com",
-    "font-src 'self' data:",
-    `connect-src ${connectSrc.join(" ")}`,
-    `frame-src ${frameSrc.join(" ")}`,
+    // React's dev build uses eval for stack traces, and its overlay writes styles
+    `script-src ${["'self'", `'nonce-${nonce}'`, ...others, ...(development ? ["'unsafe-eval'"] : [])].join(" ")}`,
+    `style-src 'self' ${development ? "'unsafe-inline'" : `'nonce-${nonce}'`}`,
+    "img-src 'self'",
+    "font-src 'self'",
+    `connect-src ${["'self'", ...others].join(" ")}`,
+    `frame-src ${frames.join(" ") || "'none'"}`,
+    "object-src 'none'",
     "frame-ancestors 'none'",
-    "base-uri 'self'",
+    "base-uri 'none'",
     "form-action 'self'",
   ].join("; ");
 }
 
-// Security headers
 function addSecurityHeaders(response: NextResponse, csp: string): NextResponse {
-  // Prevent clickjacking
   response.headers.set("X-Frame-Options", "DENY");
-
-  // Prevent MIME type sniffing
   response.headers.set("X-Content-Type-Options", "nosniff");
-
-  // Referrer policy
-  response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
-
-  // Permissions policy
-  response.headers.set(
-    "Permissions-Policy",
-    "camera=(), microphone=(), geolocation=(), payment=()"
-  );
-
-  // Content Security Policy
+  // Other sites do not learn the address of an item. `no-referrer` would also
+  // take the `Origin` from the forms that the server checks.
+  response.headers.set("Referrer-Policy", "same-origin");
+  response.headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()");
   response.headers.set("Content-Security-Policy", csp);
-
-  // HSTS (only in production with HTTPS)
   if (process.env.NODE_ENV === "production") {
-    response.headers.set(
-      "Strict-Transport-Security",
-      "max-age=31536000; includeSubDomains; preload"
-    );
+    response.headers.set("Strict-Transport-Security", "max-age=31536000; includeSubDomains; preload");
   }
-
   return response;
 }
 
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   // The nonce goes to the render on the request headers: Next.js takes it from
-  // the CSP header for its own scripts, and the root layout reads x-nonce.
+  // the CSP header for its own scripts, and the pages read x-nonce.
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
-  const csp = buildCSP(nonce);
+  const csp = buildCSP(nonce, { pathname, host: request.headers.get("host") });
 
   // Clients of 4.x, before any credential is read
   if (GONE.some((path) => path.test(pathname))) {

@@ -1,8 +1,10 @@
 import spec from "../../spec/findings.json";
-import { asText, byBytes, frontmatter, type FileContent, type Kind } from "../../packages/core/src";
+import { asText, frontmatter, type Kind } from "../../packages/core/src/kinds";
+import { byBytes, type FileContent } from "../../packages/core/src/paths";
 
 // The facts that a review shows, as spec/findings.json defines them. A fact is
-// no verdict, and the text that matched is never repeated.
+// no verdict, and the text that matched is never repeated. Pages run this in the
+// browser too, before an upload.
 
 export type Finding = { path: string; line: number | null; fact: string };
 export type Review = {

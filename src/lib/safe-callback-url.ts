@@ -1,13 +1,13 @@
 const BASE = "http://callback.invalid";
 
 /**
- * Turn an untrusted callbackUrl into a same-origin path, or the fallback.
+ * Turn an untrusted address, such as `?to=`, into a same-origin path, or the fallback.
  * A plain startsWith("/") check lets "/\evil.com" through: URL parsing treats
  * the backslash as a slash, so the browser goes to evil.com.
  * The returned path is checked too: dot-segment removal turns "/.//evil.com"
  * into "//evil.com", which a browser reads as another host.
  */
-export function safeCallbackUrl(raw: string | null | undefined, fallback = "/dashboard"): string {
+export function safeCallbackUrl(raw: string | null | undefined, fallback = "/library"): string {
   if (!raw || !raw.startsWith("/")) return fallback;
   try {
     const url = new URL(raw, BASE);
