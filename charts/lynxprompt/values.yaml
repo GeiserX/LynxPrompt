@@ -87,7 +87,7 @@ serviceAccount:
 podAnnotations: {}
 podLabels: {}
 
-# For the server and the task, such as your terms or the copy of an import
+# For the server and the task, such as a file with your terms
 extraVolumes: []
 extraVolumeMounts: []
 
