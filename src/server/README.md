@@ -6,7 +6,7 @@ The server reads these at its start. It ends with a message when one is wrong or
 
 | Variable | Needed | What it does |
 |---|---|---|
-| `DATABASE_URL` | yes | The one database |
+| `DATABASE_URL` | yes | The one database. With `?schema=name` the server and the commands use that schema of it |
 | `DB_SSL`, `DB_SSL_REJECT_UNAUTHORIZED` | no | `DB_SSL=true` uses TLS to the database. With `DB_SSL_REJECT_UNAUTHORIZED=false` any certificate is taken |
 | `DATA_ENCRYPTION_KEY` | yes | Seals the contents. Keep a copy apart from the backups of the database |
 | `DATA_ENCRYPTION_KEY_PREVIOUS` | no | The old key, only while the key changes |

@@ -3,6 +3,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { checkInstance, MAKE_ADMIN } from "./instance";
 import { logError } from "./log";
+import { readAddress, useSchema } from "./schema";
 import { readKeys, type Keys } from "./sealing";
 import { readSettings, SettingError, type Settings } from "./settings";
 
@@ -20,7 +21,8 @@ export async function makeRuntime(env: Record<string, string | undefined> = proc
   const settings = readSettings(env);
   if (!URL.canParse(env.DATABASE_URL ?? "")) throw new SettingError("DATABASE_URL has to be the address of the database");
   const ssl = env.DB_SSL === "true" ? { ssl: { rejectUnauthorized: env.DB_SSL_REJECT_UNAUTHORIZED !== "false" } } : {};
-  const pool = new pg.Pool({ connectionString: env.DATABASE_URL, max: 10, ...ssl });
+  const { connectionString, schema } = readAddress(env.DATABASE_URL!);
+  const pool = new pg.Pool({ connectionString, max: 10, ...ssl, onConnect: (client) => useSchema(client, schema) });
   // Without a listener, one lost idle connection would end the process
   pool.on("error", (error) => logError("database connection", error));
   try {
@@ -32,7 +34,7 @@ export async function makeRuntime(env: Record<string, string | undefined> = proc
   }
   // A change waits for the lock of its account, and behind it for the one before
   const transactionOptions = { maxWait: 10_000, timeout: 30_000 };
-  const db = new PrismaClient({ adapter: new PrismaPg(pool), errorFormat: "minimal", log: [], transactionOptions });
+  const db = new PrismaClient({ adapter: new PrismaPg(pool, { schema }), errorFormat: "minimal", log: [], transactionOptions });
   return { ...settings, db, pool, keys };
 }
 

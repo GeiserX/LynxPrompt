@@ -66,6 +66,22 @@ describe("the start of the server", () => {
     expect(await refused({ ...good, DATABASE_URL: await migrated("start") })).toContain("InstanceError");
   }, 60_000);
 
+  it.runIf(base)("serves from the schema that the address names", async () => {
+    const rt = await world("schema", {}, "Lynx 5");
+    try {
+      const { rows } = await rt.pool.query("SELECT schemaname FROM pg_tables WHERE tablename = 'User'");
+      expect(rows).toEqual([{ schemaname: "Lynx 5" }]);
+      const who = await person(rt);
+      const { body: made } = await call(who.session, "POST", "/collections", { json: { name: "Mine" } });
+      const { body: listed } = await call(who.session, "GET", "/collections");
+      expect(listed.data.map((c: { id: string }) => c.id)).toContain(made.id);
+      expect((await call(who.session, "GET", "/items?q=x")).status).toBe(200);
+      expect((await call(who.session, "POST", "/tokens", { json: { name: "t", role: "read", scope: "all", expiresInDays: 1 } })).status).toBe(201);
+    } finally {
+      await endWorld(rt);
+    }
+  }, 60_000);
+
   it("writes no value of a setting to the log", async () => {
     const log = await refused(good) + (await refused({ ...good, DATA_ENCRYPTION_KEY: "too-short-a-key" }));
     for (const value of ["a-password", "a-secret", "too-short-a-key", good.DATA_ENCRYPTION_KEY]) expect(log).not.toContain(value);

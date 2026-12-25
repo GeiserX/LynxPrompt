@@ -1,4 +1,4 @@
-import type { ClientBase } from "pg";
+import { escapeIdentifier, type ClientBase } from "pg";
 import database from "../../spec/database.json";
 
 type Queryable = Pick<ClientBase, "query">;
@@ -17,6 +17,18 @@ export const MIGRATIONS = ["0_init"];
 
 const TOOL = "_prisma_migrations";
 export const sameNames = (a: string[], b: string[]) => a.length === b.length && new Set([...a, ...b]).size === a.length;
+
+/** A database address as Prisma takes it. The driver does not know its `schema`, so that comes apart. */
+export function readAddress(address: string): { connectionString: string; schema: string } {
+  const url = new URL(address);
+  const schema = url.searchParams.get("schema") || "public";
+  url.searchParams.delete("schema");
+  return { connectionString: url.toString(), schema };
+}
+/** Every name without a schema means this one, for as long as the connection lives. */
+export async function useSchema(db: Queryable, schema: string): Promise<void> {
+  await db.query(`SET search_path TO ${escapeIdentifier(schema)}`);
+}
 
 /** What the schema of this connection holds. */
 export async function readSchema(db: Queryable): Promise<Schema> {
