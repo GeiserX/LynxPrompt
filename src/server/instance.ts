@@ -1,16 +1,15 @@
 import type { ClientBase } from "pg";
 import sealing from "../../spec/sealing.json";
-import database from "../../spec/database.json";
+import { targetProblem } from "./schema";
 import { open, seal, sealedPrefix, SEALED_COLUMNS, type Keys, type SealedColumn } from "./sealing";
 
 type Queryable = Pick<ClientBase, "query">;
 
 const CHECK = sealing.keyCheck;
-const TABLES = Object.keys(database.tables);
 
 /** Why this server may not serve, or why a command stopped. */
 export class InstanceError extends Error {
-  constructor(readonly code: "not_started" | "import_unfinished" | "wrong_key" | "not_empty" | "busy" | "old_key_left", message: string) {
+  constructor(readonly code: "not_started" | "import_unfinished" | "wrong_key" | "unknown_schema" | "not_empty" | "busy" | "old_key_left", message: string) {
     super(message);
     this.name = "InstanceError";
   }
@@ -34,25 +33,28 @@ async function openInstance(db: Queryable, keys: Keys): Promise<{ keyCheck: Buff
 
 /** Every start of the server runs this first, and serves nothing when it throws. */
 export async function checkInstance(db: Queryable, keys: Keys): Promise<void> {
-  const { readyAt } = await openInstance(db, keys);
-  if (!readyAt) throw new InstanceError("import_unfinished", "The import did not finish. Throw this database away and import again.");
+  await openReady(db, keys);
 }
 
-/** One fresh start or import at a time. The lock ends with the connection. */
+async function openReady(db: Queryable, keys: Keys): Promise<{ keyCheck: Buffer }> {
+  const { keyCheck, readyAt } = await openInstance(db, keys);
+  if (!readyAt) throw new InstanceError("import_unfinished", "The import did not finish. Throw this database away and import again.");
+  return { keyCheck };
+}
+
+/** One fresh start, import or rewrap at a time. The lock ends with the connection. */
 export async function lockTarget(db: Queryable): Promise<boolean> {
   return (await db.query("SELECT pg_try_advisory_lock(hashtext('lynxprompt'), 5) AS locked")).rows[0].locked;
 }
 
-/** The first table of version 5 that has a row, or null. */
-export async function tableWithRows(db: Queryable): Promise<string | null> {
-  for (const table of TABLES) if ((await db.query(`SELECT 1 FROM "${table}" LIMIT 1`)).rowCount) return table;
-  return null;
-}
+const busy = () => new InstanceError("busy", "Another start, import or rewrap is running on this database.");
 
 /** Makes an empty database ready for a new installation. */
 export async function freshStart(db: Queryable, keys: Keys, signupOpen: boolean): Promise<void> {
-  if (!(await lockTarget(db))) throw new InstanceError("busy", "Another start or import is running on this database.");
-  if (await tableWithRows(db)) throw new InstanceError("not_empty", "This database has rows. A fresh start needs an empty one.");
+  if (!(await lockTarget(db))) throw busy();
+  const problem = await targetProblem(db);
+  if (problem === "unknown_schema") throw new InstanceError(problem, "This database does not have the schema of version 5. Run db:migrate on an empty one.");
+  if (problem) throw new InstanceError(problem, "This database has rows. A fresh start needs an empty one.");
   await db.query(
     `INSERT INTO "Instance" ("id", "keyCheck", "signupOpen", "startedAs", "readyAt") VALUES ($1, $2, $3, 'fresh', now())`,
     [CHECK.rowId, sealKeyCheck(keys), signupOpen]
@@ -61,7 +63,17 @@ export async function freshStart(db: Queryable, keys: Keys, signupOpen: boolean)
 
 /** Seals every value again that another key sealed. The server can run meanwhile, when it has both keys. */
 export async function rewrap(db: Queryable, keys: Keys): Promise<Record<SealedColumn, number>> {
-  const { keyCheck } = await openInstance(db, keys);
+  // Two runs with different keys would leave values of three
+  if (!(await lockTarget(db))) throw busy();
+  try {
+    return await sealAgain(db, keys);
+  } finally {
+    await db.query("SELECT pg_advisory_unlock(hashtext('lynxprompt'), 5)").catch(() => {});
+  }
+}
+
+async function sealAgain(db: Queryable, keys: Keys): Promise<Record<SealedColumn, number>> {
+  const { keyCheck } = await openReady(db, keys);
   const prefix = sealedPrefix(keys.current);
   const columns = SEALED_COLUMNS.filter((c) => c !== "Instance.keyCheck");
   const done = {} as Record<SealedColumn, number>;
@@ -86,6 +98,9 @@ export async function rewrap(db: Queryable, keys: Keys): Promise<Record<SealedCo
     const { rows: [{ left }] } = await db.query(`SELECT count(*)::int AS left FROM "${table}" WHERE ${old(column)}`, [prefix]);
     if (left) throw new InstanceError("old_key_left", `${left} values of ${name} still have another key. Stop every process that has only the old key, and run rewrap again.`);
   }
-  if (!keyCheck.subarray(0, 9).equals(prefix)) await db.query(`UPDATE "Instance" SET "keyCheck" = $1`, [sealKeyCheck(keys)]);
+  if (!keyCheck.subarray(0, 9).equals(prefix)) {
+    const { rowCount } = await db.query(`UPDATE "Instance" SET "keyCheck" = $1 WHERE "id" = $2 AND "keyCheck" = $3`, [sealKeyCheck(keys), CHECK.rowId, keyCheck]);
+    if (rowCount !== 1) throw new InstanceError("busy", "The stored test value changed meanwhile. Run rewrap again.");
+  }
   return done;
 }

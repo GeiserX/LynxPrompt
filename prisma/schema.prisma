@@ -194,7 +194,7 @@ model Item {
   collection Collection @relation(fields: [collectionId], references: [id], onDelete: Restrict)
   versions   Version[]
 
-  @@index([collectionId])
+  @@index([collectionId, updatedAt(sort: Desc), id])
 }
 
 model Version {

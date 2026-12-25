@@ -1,0 +1,64 @@
+import type { ClientBase } from "pg";
+import database from "../../spec/database.json";
+
+type Queryable = Pick<ClientBase, "query">;
+export type Column = { table: string; column: string; type: string; udt: string };
+export type Schema = {
+  /** Also the ones without a column. The table of the migration tool is not one of them. */
+  tables: string[];
+  columns: Column[];
+  enums: Record<string, string[]>;
+  /** The finished migrations by name, or null when there are none to trust: no table, or one that failed. */
+  migrations: string[] | null;
+};
+
+/** The migrations of version 5, by the names of their folders. Every new one goes here too. */
+export const MIGRATIONS = ["0_init"];
+
+const TOOL = "_prisma_migrations";
+export const sameNames = (a: string[], b: string[]) => a.length === b.length && new Set([...a, ...b]).size === a.length;
+
+/** What the schema of this connection holds. */
+export async function readSchema(db: Queryable): Promise<Schema> {
+  const { rows: tables } = await db.query(
+    `SELECT relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = current_schema() AND relkind IN ('r', 'p', 'f')`
+  );
+  const { rows: columns } = await db.query(
+    // Not from information_schema: that one leaves out what this role may not read, and then a missing right looks like a missing column
+    `SELECT c.relname AS "table", a.attname AS "column", CASE WHEN t.typcategory = 'A' THEN 'ARRAY' ELSE format_type(a.atttypid, NULL) END AS type, t.typname AS udt
+     FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_type t ON t.oid = a.atttypid
+     WHERE n.nspname = current_schema() AND c.relkind IN ('r', 'p', 'f') AND a.attnum > 0 AND NOT a.attisdropped AND c.relname <> '${TOOL}'`
+  );
+  const { rows: labels } = await db.query(
+    `SELECT t.typname AS name, e.enumlabel AS value FROM pg_type t JOIN pg_enum e ON e.enumtypid = t.oid JOIN pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname = current_schema()`
+  );
+  const enums: Schema["enums"] = {};
+  for (const { name, value } of labels) (enums[name] ??= []).push(value);
+
+  let migrations: string[] | null = null;
+  if (tables.some((t) => t.name === TOOL)) {
+    const { rows } = await db.query(`SELECT "migration_name" AS name, "finished_at" IS NOT NULL AS finished FROM "${TOOL}" WHERE "rolled_back_at" IS NULL`);
+    if (rows.every((r) => r.finished)) migrations = rows.map((r) => r.name);
+  }
+  return { tables: tables.map((t) => t.name as string).filter((t) => t !== TOOL), columns, enums, migrations };
+}
+
+/** Why this is no empty database of version 5, or null when it is one. A fresh start and an import both need one. */
+export async function targetProblem(db: Queryable): Promise<"unknown_schema" | "not_empty" | null> {
+  const { tables, columns, enums, migrations } = await readSchema(db);
+  const want = Object.entries(database.tables).flatMap(([table, t]) => Object.entries(t.columns).map(([column, { type }]) => ({ name: `${table}.${column}`, type })));
+  // The values of an enum are the ones of all its columns together
+  const values: Schema["enums"] = {};
+  for (const { name, type } of want.filter((c) => c.type.includes(" | "))) {
+    const udt = columns.find((c) => `${c.table}.${c.column}` === name)?.udt ?? name;
+    values[udt] = [...new Set([...(values[udt] ?? []), ...type.split(" | ")])];
+  }
+  const right =
+    sameNames(tables, Object.keys(database.tables)) &&
+    sameNames(columns.map((c) => `${c.table}.${c.column}`), want.map((c) => c.name)) &&
+    sameNames(Object.keys(enums), Object.keys(values)) && Object.entries(values).every(([udt, list]) => sameNames(enums[udt], list)) &&
+    migrations !== null && sameNames(migrations, MIGRATIONS);
+  if (!right) return "unknown_schema";
+  for (const table of tables) if ((await db.query(`SELECT 1 FROM "${table}" LIMIT 1`)).rowCount) return "not_empty";
+  return null;
+}
