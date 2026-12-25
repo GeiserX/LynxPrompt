@@ -135,19 +135,21 @@ export async function collectCliLogin(rt: Runtime, who: Who, id: string, verifie
     throw closed(reason);
   }
   if (login.status === "pending") return { pending: { status: "pending", expiresAt: login.expiresAt } };
-  const { count } = await rt.db.$transaction(async (db) => {
+  const secret = await rt.db.$transaction(async (db) => {
     await lockLogin(db, id);
-    return db.cliSession.updateMany({
+    const { count } = await db.cliSession.updateMany({
       where: { id, status: "approved", token: { not: null }, expiresAt: { gt: new Date() } },
       data: { status: "collected", token: null },
     });
+    // Opened before the commit: when it fails, the login stays approved, and time ends it with its token
+    return count ? open(rt.keys, "CliSession.token", id, login.token!).toString("utf8") : null;
   });
-  if (!count) {
+  if (secret === null) {
     const now = await rt.db.cliSession.findUnique({ where: { id } });
     if (!now) throw new ApiError("not_found");
     throw closed(closedBecause(now) ?? "expired");
   }
-  return { token: showToken(login.apiToken!), secret: open(rt.keys, "CliSession.token", id, login.token!).toString("utf8") };
+  return { token: showToken(login.apiToken!), secret };
 }
 
 /** Rows that time has ended: logins, sessions and mail links. */
