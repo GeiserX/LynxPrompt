@@ -93,7 +93,7 @@ export async function Shell({ title, current, open, size, children }: Props) {
           )}
         </div>
       </header>
-      <main id="main" tabIndex={-1} className={`frame ${size ?? ""}`}>{children}</main>
+      <main id="main" tabIndex={-1} className={`frame ${size ?? ""}`} data-account={me?.id}>{children}</main>
       <footer className="bottom">
         <div className="frame">
           <a href={MANUAL}>Manual</a>

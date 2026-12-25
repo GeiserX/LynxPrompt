@@ -32,7 +32,7 @@ export default async function NewPage({ searchParams }: { searchParams: Promise<
           ? "This is the skill that the text would become. Change the name and the description, then save it as a new item. The old one stays as it is."
           : "Files are read in your browser first. Nothing is sent before you save."}
       </p>
-      <NewItems origin={rt.origin} signedIn={me !== null} places={places} place={places.some((p) => p.id === wanted) ? wanted : undefined} ready={ready || undefined} title="Drop a folder, a zip or a file" />
+      <NewItems accountId={me?.id ?? null} places={places} place={places.some((p) => p.id === wanted) ? wanted : undefined} ready={ready || undefined} title="Drop a folder, a zip or a file" />
     </Shell>
   );
 }

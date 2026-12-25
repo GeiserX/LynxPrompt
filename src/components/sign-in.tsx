@@ -43,13 +43,13 @@ function useTurnstile(siteKey: string | undefined) {
 
 type Ways = { mail: boolean; github: boolean; google: boolean };
 
-export function SignInForm({ ways, to, siteKey }: { ways: Ways; to: string; siteKey?: string }) {
+export function SignInForm({ ways, to, again: retry, siteKey }: { ways: Ways; to: string; /** It goes on from a try that did not work. */ again: boolean; siteKey?: string }) {
   const id = useId();
   const [email, setEmail] = useState("");
   const { busy, error, run } = useWork();
   const { box, token, failed, again } = useTurnstile(ways.mail ? siteKey : undefined);
   const start = (provider: "email" | "github" | "google", more?: Record<string, string>) => run(async () => {
-    await startSignIn(provider, to, more);
+    await startSignIn(provider, to, retry, more);
     // The page stays when only the part after # or nothing changed
     again();
   });

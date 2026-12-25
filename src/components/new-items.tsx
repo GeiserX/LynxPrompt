@@ -3,38 +3,51 @@
 import { memo, useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
 import { asText } from "../../packages/core/src/kinds";
 import { LIMITS } from "../../packages/core/src/limits";
-import { api, Refusal, textOf } from "@/lib/api";
-import { hasPlace, pull } from "@/lib/commands";
-import { keepForSignIn, NEW_MINUTES, takeAfterSignIn } from "@/lib/drafts";
+import type { FileContent } from "../../packages/core/src/paths";
+import { api, apiAll, Refusal, textOf } from "@/lib/api";
+import { keepForSignIn, NEW, NEW_MINUTES, Session, WAITING, type OtherDraft, type Sent, type Waiting as WaitingItems } from "@/lib/drafts";
 import type { Dropped } from "@/lib/drop";
 import { once, problemsOf, sortFiles, textsOf, type Found } from "@/lib/files";
-import { count } from "@/lib/format";
+import { ago, count } from "@/lib/format";
 import { visible } from "@/lib/hidden";
 import { KIND, KINDS, starter, type Kind } from "@/lib/kinds";
-import type { CollectionDetail, CollectionSummary, ItemDetail, Listed } from "@/lib/types";
-import { holdsSecret, reviewOf } from "../../packages/core/src/findings";
-import { Command, Confirm, Waiting, usePatience, useStarted } from "./controls";
+import { fits } from "@/lib/room";
+import type { Sending } from "@/lib/secrets";
+import { useSecrets } from "@/lib/use-secrets";
+import type { CollectionDetail, CollectionSummary, ItemDetail } from "@/lib/types";
+import { DRAFT_TEXT, useDraft } from "@/lib/use-draft";
+import { reviewOf } from "../../packages/core/src/findings";
+import { NotAllShown } from "./changes";
+import { Confirm, Waiting, useFocusBack, usePatience, useStarted } from "./controls";
 import { DropZone } from "./drop-zone";
 import { Fold, Lines } from "./lines";
-import { Findings, looksSecret } from "./review";
+import { MoreDrafts } from "./more-drafts";
+import { Findings, SecretTexts } from "./review";
 import { SecretsAsk } from "./secrets";
 import { KindMark, Name, Notice, Outside, Shown, Size } from "./text";
 
-type Place = { id: string; name: string; public: boolean };
-type Entry = Found & {
-  key: number;
+type Place = { id: string; name: string; public: boolean; items?: number };
+/** What a person typed for a name or a description. The other ones follow the files. */
+type Typed = { name?: string; description?: string };
+/** One item on the way to the library, as a draft keeps it. */
+type Kept = {
+  key: number; kind: Kind; files: FileContent[]; repositoryPath?: string; typed: Typed;
   /** It was written here, so its text stays open to be written. */
   open?: boolean;
-  error?: string;
   /** The collection that may hold it already: the answer to its save got lost. */
   unclear?: string;
   /** Left out by the person, who can bring it back. */
   out?: boolean;
-  saved?: ItemDetail;
+  /** Left out because the person found it in the collection. */
+  there?: boolean;
 };
+type Entry = Kept & { name: string; description: string; error?: string; saved?: ItemDetail };
+/** A collection that may have been made: the answer got lost. `known` are the ids that there were before. */
+type Lost = { name: string; known: string[] };
+type NewDraft = { entries: Kept[]; to: string; newPlace: string; lostPlace: Lost | null };
 type Props = {
-  origin: string;
-  signedIn: boolean;
+  /** Whose page this is. Nobody can save without an account. */
+  accountId: string | null;
   places: Place[];
   place?: string;
   /** An item that a page has made ready, such as a command that becomes a skill. */
@@ -44,66 +57,114 @@ type Props = {
   title: string;
 };
 const NEW_PLACE = "+";
+const NO_FILES: FileContent[] = [];
 /** Once per list of files, not once per key. */
-const findingsOf = once((kind, files) => reviewOf(kind, files, { itemId: null, version: null }).findings);
-const secretsIn = (e: Entry) => findingsOf(e.kind, e.files).filter(looksSecret);
-const secretTexts = (e: Entry) => [...(holdsSecret(e.name) ? ["A name"] : []), ...(holdsSecret(e.description) ? ["A description"] : [])];
-const sameContent = (a: Entry | undefined, b: Entry) => a?.files === b.files && a.name === b.name && a.description === b.description;
+const findingsOf = once((kind, files) => reviewOf(kind, files, {}).findings);
 const problemsIn = (e: Entry) => [...problemsOf(e.kind, e.files), ...(e.kind !== "skill" && !e.name.trim() ? [{ text: "The name is missing." }] : [])];
 
+/** A name or a description follows the files until the person types another one. A skill always has those of its SKILL.md. */
+function filled(kept: Kept): Entry {
+  const texts = textsOf(kept.kind, kept.files);
+  return { ...kept, ...texts, ...(kept.kind === "skill" ? {} : kept.typed) };
+}
+const keptOf = ({ key, kind, files, repositoryPath, typed, open, unclear, out, there }: Entry): Kept => ({ key, kind, files, repositoryPath, typed, open, unclear, out, there });
+/** What is sent for one item. */
+const sendingOf = (e: Entry): Sending => ({ kind: e.kind, files: e.files, texts: { "A name": e.kind === "skill" ? "" : e.name, "A description": e.description } });
+
 /** From a drop to saved items: sorted, named, checked, and only then sent. */
-export function NewItems({ origin, signedIn, places: first, place, ready, home, title }: Props) {
+export function NewItems({ accountId, places: first, place, ready, home, title }: Props) {
   const next = useRef(1);
+  const signedIn = accountId !== null;
   const [places, setPlaces] = useState(first);
-  const [entries, setEntries] = useState<Entry[]>(ready ? [{ ...ready, key: 0, open: true }] : []);
+  // What a page made ready is no work of a person, so it is no draft until something changes
+  const [untouched] = useState<Entry[]>(() => (ready ? [filled({ key: 0, kind: ready.kind, files: ready.files, typed: {}, open: true })] : []));
+  const [entries, setEntries] = useState(untouched);
   const [left, setLeft] = useState<{ junk: string[]; rest: string[] }>({ junk: [], rest: [] });
   const [to, setTo] = useState(place ?? first[0]?.id ?? "");
   const [newPlace, setNewPlace] = useState("");
+  const [lostPlace, setLostPlace] = useState<Lost | null>(null);
   /** What the person agreed to show to everyone: this list of entries, in this collection. Any change makes another list. */
   const [agreed, setAgreed] = useState<{ entries: Entry[]; to: string } | null>(null);
-  /** What the person was asked about because it looks like a password, and what they said is none. */
-  const [asked, setAsked] = useState<Entry[] | null>(null);
-  const noSecret = useRef(new Map<number, Entry>());
   const [state, setState] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [over, setOver] = useState(false);
+  const [back, setBack] = useState<{ title: string; text: string } | null>(null);
+  const [others, setOthers] = useState<OtherDraft[]>([]);
+  const [today, setToday] = useState(0);
   const { wait, patiently } = usePatience();
   const started = useStarted();
   const running = useRef(false);
-  const leaving = useRef(false);
   const ids = useId();
+  const busy = state !== null;
+  const remember = useFocusBack(busy, () => document.getElementById(`${ids}go`));
 
-  const add = (found: (Found & { open?: boolean })[], open = false) => setEntries((old) => [...old, ...found.map((f) => ({ open, ...f, key: next.current++ }))]);
-  const change = useCallback((key: number, more: Partial<Entry>) => setEntries((old) => old.map((e) => (e.key === key ? { ...e, ...more } : e))), []);
-
-  useEffect(() => {
-    const address = new URL(location.href);
-    const name = address.searchParams.get("draft");
-    if (!name) return;
-    // They are there once, and so is their name
-    address.searchParams.delete("draft");
-    history.replaceState(history.state, "", address.pathname + address.search);
-    void takeAfterSignIn(name).then((draft) => (draft ? setEntries((old) => [...old, ...draft.items.map((f) => ({ ...f, key: next.current++ }))]) : setOver(true)));
-  }, []);
+  const add = (found: Omit<Kept, "key">[]) => setEntries((old) => [...old, ...found.map((f) => filled({ ...f, key: next.current++ }))]);
+  const change = useCallback((key: number, more: Partial<Entry>) => setEntries((old) => old.map((e) => (e.key === key ? { ...filled({ ...e, ...more }), error: more.error, saved: more.saved } : e))), []);
 
   const waiting = entries.filter((e) => !e.saved && !e.out);
   const saved = entries.filter((e) => e.saved);
   const out = entries.filter((e) => e.out);
+
+  // ---- the draft
+
+  // On the first page nobody is signed in, and nothing is kept before somebody signs in
+  const [session, setSession] = useState<Session<NewDraft> | null>(null);
+  const [read, setRead] = useState(!signedIn);
+  const now = useMemo<NewDraft | null>(() => {
+    const open = entries.filter((e) => !e.saved && !e.there);
+    // What was left out goes with the save of the others
+    if (entries === untouched || !open.length || (open.every((e) => e.out) && entries.some((e) => e.saved))) return null;
+    return { entries: open.map(keptOf), to, newPlace, lostPlace };
+  }, [entries, untouched, to, newPlace, lostPlace]);
+  const draft = useDraft(session, now, { active: read && !busy, busy });
+
+  const loading = useRef(false);
   useEffect(() => {
-    const ask = (event: BeforeUnloadEvent) => { if (!leaving.current) event.preventDefault(); };
-    // Back to a page that was left after a save: it would offer the same items again
-    const back = (event: PageTransitionEvent) => { if (event.persisted && leaving.current) location.reload(); };
-    if (waiting.length || state) window.addEventListener("beforeunload", ask);
-    window.addEventListener("pageshow", back);
-    return () => { window.removeEventListener("beforeunload", ask); window.removeEventListener("pageshow", back); };
-  }, [waiting.length, state]);
+    if (loading.current) return;
+    loading.current = true;
+    const address = new URL(location.href);
+    const came = address.searchParams.has("draft");
+    if (came) {
+      // The files are there once, and so is their name
+      address.searchParams.delete("draft");
+      history.replaceState(history.state, "", address.pathname + address.search);
+    }
+    void (async () => {
+      if (accountId === null) return setOver(came);
+      const mine = new Session<NewDraft>(accountId, NEW, NEW + address.search);
+      const taken = await mine.adopt((items) => ({ entries: items.map((item, key) => ({ ...item, key: key + 1, typed: item.typed ?? {} })), to: "", newPlace: "", lostPlace: null }));
+      const found = await mine.read();
+      setOthers(await mine.others());
+      setToday(Date.now());
+      if (came && !taken) setOver(true);
+      if (found) {
+        const { sent } = found;
+        // A part that was on its way when the page went is not sent again by itself
+        const all = found.draft.entries.filter((e) => sent[e.key]?.is !== "saved").map((e) => filled({ ...e, unclear: sent[e.key]?.place ?? e.unclear, key: next.current++ }));
+        const made = sent[NEW_PLACE];
+        const wanted = made?.is === "saved" ? made.place : found.draft.to;
+        const known = wanted === NEW_PLACE || first.some((p) => p.id === wanted);
+        const lost = made?.is === "sent" ? { name: found.draft.newPlace, known: made.place.split(" ") } : found.draft.lostPlace;
+        const target = lost ? "" : known ? wanted : wanted ? "" : (place ?? first[0]?.id ?? "");
+        // Somebody can have been faster than the browser
+        setEntries((old) => (old === untouched ? all : [...all, ...old]));
+        setTo(target);
+        setNewPlace(found.draft.newPlace);
+        setLostPlace(lost);
+        const gone = found.draft.entries.length - all.length;
+        if (!taken) setBack({ title: "Your draft is back", text: `It is what you had not saved ${ago(new Date(found.draft.savedAt), Date.now())}.${gone ? ` ${count(gone, "item")} of it ${gone === 1 ? "was" : "were"} saved already.` : ""}` });
+      }
+      setSession(mine);
+      setRead(true);
+    })();
+  }, [accountId, first, place, untouched]);
 
   const take = ({ files, skipped }: Dropped) => {
     const { items, junk, rest } = sortFiles(files);
     setError(null);
     setOver(false);
     setLeft({ junk: [...skipped, ...junk], rest });
-    if (items.length) add(items);
+    if (items.length) add(items.map(({ kind, files: some, repositoryPath }) => ({ kind, files: some, repositoryPath, typed: {} })));
     else setError(files.length ? "No item was found. A skill is a folder with a file SKILL.md in it. A single file, such as AGENTS.md, can be dropped alone." : "There was no file in it.");
   };
 
@@ -115,66 +176,73 @@ export function NewItems({ origin, signedIn, places: first, place, ready, home, 
   const settled = useDeferredValue(entries);
   const checked = useMemo(() => new Map(settled.map((e) => [e.key, e])), [settled]);
   const seen = toPublic && agreed?.entries === entries && agreed.to === to;
-  const busy = state !== null;
+  const hiddenHere = useMemo(() => (toPublic ? settled.filter((e) => !e.saved && !e.out).flatMap((e) => e.files.filter((f) => { const text = asText(f.data); return text === null || !fits([text]); }).map((f) => f.path)) : []), [toPublic, settled]);
 
   /** One at a time, and the page stays closed for changes when it goes on to another one. */
   const alone = async (work: () => Promise<void>) => {
     if (running.current) return;
     running.current = true;
+    remember();
     setError(null);
+    setBack(null);
     try {
       await work();
     } catch (problem) {
       setError(textOf(problem));
     }
-    if (leaving.current) return;
+    if (draft.isLeaving()) return;
     running.current = false;
     setState(null);
   };
 
+  const secrets = useSecrets();
+  const sending: Sending[] = [...waiting.map(sendingOf), ...(to === NEW_PLACE ? [{ kind: "instructions" as const, files: NO_FILES, texts: { "The name of the collection": newPlace } }] : [])];
+  const question = busy ? null : secrets.question(sending);
   /** Asks first about what looks like a password. In a public collection the person has just looked at the same list. */
-  function trySave() {
-    const open = seen ? [] : waiting.filter((e) => !sameContent(noSecret.current.get(e.key), e) && (secretsIn(e).length > 0 || secretTexts(e).length > 0));
-    if (open.length) return setAsked(entries);
-    setAsked(null);
-    void alone(save);
-  }
-  const question = asked === entries && !busy ? waiting : null;
+  const trySave = () => { if (seen || secrets.pass(sending)) void alone(save); };
 
   async function toSignIn() {
     setState("Keeping your files in this browser…");
-    const name = await keepForSignIn(waiting.map(({ kind, name, description, files, repositoryPath, open }) => ({ kind, name, description, files, repositoryPath, open })));
-    if (!name) return setError("This browser keeps no data for the page, so the files would be lost. Sign in first, then add them again.");
-    leaving.current = true;
-    location.assign(`/signin?to=${encodeURIComponent(`/new?draft=${name}`)}`);
+    const items: WaitingItems = waiting.map(({ kind, name, description, files, repositoryPath, open, typed }) => ({ kind, name, description, files, repositoryPath, open, typed }));
+    if (!(await keepForSignIn(items))) return setError("This browser keeps no data for the page, so the files would be lost. Sign in first, then add them again.");
+    draft.goes(() => location.assign(`/signin?to=${encodeURIComponent(WAITING)}`));
   }
 
-  /** Makes the collection that was asked for. When the answer gets lost, it looks whether it is there. */
-  async function makePlace(): Promise<string> {
+  /** Makes the collection that was asked for. Null when nobody knows whether it was made. A name is no proof, so then the person says where to go on. */
+  async function makePlace(sent: Sent): Promise<string | null> {
     setState("Making the collection…");
-    const known = new Set(places.map((p) => p.id));
-    const found = await api<CollectionDetail>("POST", "/collections", { json: { name: newPlace } }).catch(async (problem) => {
-      if (!(problem instanceof Refusal) || problem.code !== "unclear") throw problem;
-      const lost = new Refusal("unclear", { text: "The answer of the server got lost, so it is not clear whether the collection was made. Look into your library before you try again. Your files are still here." });
-      const all: CollectionSummary[] = [];
-      for (let cursor: string | null = ""; cursor !== null; ) {
-        const page: Listed<CollectionSummary> = await api<Listed<CollectionSummary>>("GET", "/collections", { query: { limit: "100", ...(cursor ? { cursor } : {}) } }).catch(() => { throw lost; });
-        all.push(...page.data);
-        cursor = page.nextCursor;
+    const known = places.map((p) => p.id);
+    await session?.mark({ ...sent, [NEW_PLACE]: { is: "sent", place: known.join(" ") } });
+    try {
+      const made = await api<CollectionDetail>("POST", "/collections", { json: { name: newPlace } });
+      sent[NEW_PLACE] = { is: "saved", place: made.id };
+      await session?.mark(sent);
+      setPlaces((old) => [...old, { id: made.id, name: made.name, public: false }]);
+      setTo(made.id);
+      setNewPlace("");
+      return made.id;
+    } catch (problem) {
+      if (!(problem instanceof Refusal) || problem.code !== "unclear") {
+        await session?.mark(sent);
+        throw problem;
       }
-      const made = all.find((c) => !known.has(c.id) && c.name === newPlace.trim());
-      if (!made) throw lost;
-      return made;
-    });
-    setPlaces((old) => [...old, { id: found.id, name: found.name, public: false }]);
-    setTo(found.id);
-    return found.id;
+      setLostPlace({ name: newPlace, known });
+      setTo("");
+      const all = await apiAll<CollectionSummary>("/collections").catch(() => null);
+      if (all) setPlaces(all.map((c) => ({ id: c.id, name: c.name, public: c.visibility === "public", items: c.itemCount })));
+      return null;
+    }
   }
 
   async function save() {
     // What the person sees now is what goes out. Nothing can change until it is done
     const [batch, publicReviewed] = [waiting, seen];
-    const collectionId = to === NEW_PLACE ? await makePlace() : to;
+    setState("Keeping your files in this browser…");
+    // First of all it is kept. The save goes on when the browser cannot: then the page asks before it goes
+    await draft.keep(now ?? { entries: entries.map(keptOf), to, newPlace, lostPlace });
+    const sent: Sent = {};
+    const collectionId = to === NEW_PLACE ? await makePlace(sent) : to;
+    if (collectionId === null) return;
     let last: ItemDetail | undefined;
     let failed = 0;
     for (const [i, entry] of batch.entries()) {
@@ -184,44 +252,57 @@ export function NewItems({ origin, signedIn, places: first, place, ready, home, 
         collectionId, kind, description: entry.description.trim() || null, publicReviewed,
         ...(kind === "skill" ? {} : { name: entry.name.trim() }), ...(kind !== "skill" && repositoryPath ? { repositoryPath } : {}),
       };
+      sent[entry.key] = { is: "sent", place: collectionId };
+      await session?.mark(sent);
       try {
         last = await patiently(() => api<ItemDetail>("POST", "/items", { meta, files }));
-        change(entry.key, { saved: last, error: undefined });
+        sent[entry.key] = { is: "saved", place: collectionId };
+        change(entry.key, { saved: last });
       } catch (problem) {
         failed++;
         const code = problem instanceof Refusal ? problem.code : "";
+        if (code === "unclear") {
+          change(entry.key, { unclear: collectionId });
+          break;
+        }
+        // The server has said no, so it is not there
+        delete sent[entry.key];
+        await session?.mark(sent);
         if (code === "review_required") {
           // Somebody published the collection meanwhile
           setPlaces((old) => old.map((p) => (p.id === collectionId ? { ...p, public: true } : p)));
           setError("This collection has become public in the meantime. Look at the files once more below, or choose another collection.");
           break;
         }
-        if (code === "unclear") {
-          change(entry.key, { unclear: collectionId, error: undefined });
-          break;
-        }
-        if (code === "stopped") {
+        // The others would fail in the same way, and it says nothing about this one
+        if (["stopped", "offline", "sign_in_required", "invalid_credential", "other_account"].includes(code)) {
           setError(textOf(problem));
           break;
         }
         change(entry.key, { error: textOf(problem) });
-        // The others would fail in the same way
-        if (["offline", "sign_in_required", "invalid_credential"].includes(code)) break;
       }
     }
     // One item: its page starts with how to install it
     if (last && !failed && !saved.length && batch.length === 1) {
-      leaving.current = true;
-      location.assign(`/c/${last.collectionId}/${last.id}?saved=${last.version}`);
+      const { collectionId: where, id, version } = last;
+      await draft.leave(() => location.assign(`/c/${where}/${id}?saved=${version}`), true);
     }
   }
-  const whole = new Set(saved.map((e) => e.saved!.collectionId));
+  /** Opens the draft of another tab here. The one of this tab stays too. */
+  const goOn = (other: OtherDraft) => alone(async () => {
+    setState("Opening the draft…");
+    if (now && !(await draft.keep(now))) throw new Refusal("draft_not_kept");
+    session!.use(other.id);
+    draft.goes(() => location.reload());
+  });
   return (
     <div className="new">
       {!waiting.length && !saved.length && <DropZone title={title} onFiles={take} />}
       {error && <Notice tone="error">{error}</Notice>}
       <Waiting wait={wait} />
-      {over && <Notice title="The files are not here any more"><p>They wait for a sign-in for {NEW_MINUTES} minutes, and are there once. Add them again. Now you can save them right away.</p></Notice>}
+      {session && <MoreDrafts session={session} others={others} setOthers={setOthers} what="of new items" now={today} busy={busy} open={goOn} />}
+      {back && <Notice title={back.title}><p>{back.text}</p></Notice>}
+      {over && <Notice title="The files are not here any more"><p>They wait for the sign-in that was started for them, for {NEW_MINUTES} minutes, and are there once. Add them again.</p></Notice>}
       {!home && !entries.length && (
         <section className="panel">
           <h2>Or start from an example</h2>
@@ -229,7 +310,7 @@ export function NewItems({ origin, signedIn, places: first, place, ready, home, 
             {KINDS.map((kind) => (
               <div key={kind} className="row">
                 <div className="grow"><strong>{KIND[kind].name}</strong><p className="hint">{KIND[kind].what}</p></div>
-                <button type="button" onClick={() => { const files = starter(kind); setError(null); setOver(false); add([{ kind, files, ...textsOf(kind, files) }], true); }}>Start with {kind === "instructions" || kind === "agent" ? "an" : "a"} {kind === "mcp" ? "config" : kind === "instructions" ? "instructions file" : kind}</button>
+                <button type="button" onClick={() => { const files = starter(kind); setError(null); setOver(false); add([{ kind, files, typed: {}, open: true }]); }}>Start with {kind === "instructions" || kind === "agent" ? "an" : "a"} {kind === "mcp" ? "config" : kind === "instructions" ? "instructions file" : kind}</button>
               </div>
             ))}
           </div>
@@ -249,13 +330,7 @@ export function NewItems({ origin, signedIn, places: first, place, ready, home, 
           </ul>
           {!waiting.length && (
             <>
-              {whole.size === 1 && saved.every((e) => hasPlace({ kind: e.kind, file: e.files[0].path, repositoryPath: e.repositoryPath })) && (
-                <>
-                  <h2>Install the whole collection</h2>
-                  <p>In the folder of your project:</p>
-                  <Command>{pull(origin, saved[0].saved!.collectionId)}</Command>
-                </>
-              )}
+              <p>The page of the collection says how to install all of it.</p>
               <div className="actions">
                 <a className="button primary" href={`/c/${saved[0].saved!.collectionId}`}>Open the collection</a>
                 <button type="button" onClick={() => { setEntries([]); setLeft({ junk: [], rest: [] }); }}>Add more</button>
@@ -283,10 +358,12 @@ export function NewItems({ origin, signedIn, places: first, place, ready, home, 
             {waiting.map((entry) => <Card key={entry.key} entry={entry} checked={checked.get(entry.key) ?? entry} asPublic={toPublic} disabled={busy} change={change} />)}
             {signedIn ? (
               <div className="stack">
+                {lostPlace && !busy && <LostPlace name={lostPlace.name} fresh={places.filter((p) => !lostPlace.known.includes(p.id))} chosen={to !== ""} />}
                 <div className="row">
                   <div className="grow">
                     <label htmlFor={`${ids}to`}>Save in</label>
-                    <select id={`${ids}to`} value={to} disabled={busy} onChange={(e) => { setTo(e.target.value); setAgreed(null); }}>
+                    <select id={`${ids}to`} value={to} disabled={busy} required onChange={(e) => { setTo(e.target.value); setAgreed(null); }}>
+                      {to === "" && <option value="">Choose a collection</option>}
                       {places.map((p) => <option key={p.id} value={p.id}>{visible(p.name)}{p.public ? " (public)" : ""}</option>)}
                       <option value={NEW_PLACE}>A new collection…</option>
                     </select>
@@ -298,9 +375,10 @@ export function NewItems({ origin, signedIn, places: first, place, ready, home, 
                     </div>
                   )}
                 </div>
+                {hiddenHere.length > 0 && <NotAllShown paths={hiddenHere} />}
                 {toPublic && (
                   <Notice title="This collection is public">
-                    <p>Everyone will be able to read these files. Look at each one above, above all for passwords and private names. After a change you are asked again.</p>
+                    <p>Everyone will be able to read these files, names and descriptions. Look at each one above, first of all for passwords and private names. After a change you are asked again.</p>
                     <label className="check"><input type="checkbox" checked={seen} disabled={busy || settled !== entries} onChange={(e) => setAgreed(e.target.checked ? { entries, to } : null)} /> I looked at the files, and everyone may read them</label>
                   </Notice>
                 )}
@@ -309,28 +387,34 @@ export function NewItems({ origin, signedIn, places: first, place, ready, home, 
               <p className="muted">Sign in to save. The files wait in this browser for {NEW_MINUTES} minutes until you are back.</p>
             )}
           </form>
-          {question && (
-            <SecretsAsk
-              findings={question.flatMap(secretsIn)} texts={[...new Set(question.flatMap(secretTexts))]} disabled={busy}
-              save={() => { for (const e of question) noSecret.current.set(e.key, e); setAsked(null); void alone(save); }}
-            />
-          )}
+          {question && <SecretsAsk found={question} disabled={busy} save={() => { secrets.clear(); void alone(save); }} />}
           {/* Outside of the form, because one of these asks with a form of its own */}
           <div className="actions">
-            <button type="submit" form={`${ids}save`} className="primary" disabled={busy || !started || blocked > 0 || unclear > 0 || (signedIn && toPublic && !seen)}>
+            <button type="submit" id={`${ids}go`} form={`${ids}save`} className="primary" disabled={busy || !started || !read || blocked > 0 || unclear > 0 || (signedIn && (to === "" || (toPublic && !seen)))}>
               {signedIn ? (waiting.length === 1 ? "Save" : `Save ${waiting.length} items`) : "Sign in and save"}
             </button>
-            <Confirm title="Start over?" open="Start over" disabled={busy} action="Throw them away" act={async () => { setEntries(saved); setLeft({ junk: [], rest: [] }); }}>
+            <Confirm title="Start over?" open="Start over" disabled={busy} action="Throw them away" act={async () => { await draft.discard(); setEntries(saved); setLeft({ junk: [], rest: [] }); setNewPlace(""); setLostPlace(null); }}>
               <p>{count(waiting.length, "item")} below {waiting.length === 1 ? "is" : "are"} not saved, and what you wrote here goes away. Your own files on this computer stay as they are.</p>
             </Confirm>
-            <span role="status" className="muted">{state ?? (blocked ? `${count(blocked, "item")} ${blocked === 1 ? "needs" : "need"} a change first.` : unclear ? "Say first what happened to the item above." : "")}</span>
+            <span role="status" className="muted">{state ?? (blocked ? `${count(blocked, "item")} ${blocked === 1 ? "needs" : "need"} a change first.` : unclear ? "Say first what happened to the item above." : signedIn && to === "" ? "Choose first where to save." : DRAFT_TEXT[draft.state])}</span>
           </div>
         </>
       )}
       {out.length > 0 && !busy && (
-        <p className="muted">Left out: {out.map((e) => <span key={e.key}><Name>{e.name || KIND[e.kind].name}</Name> <button type="button" className="link" onClick={() => change(e.key, { out: false })}>Bring back<span className="sr"> {visible(e.name)}</span></button> </span>)}</p>
+        <p className="muted">Left out: {out.map((e) => <span key={e.key}><Name>{e.name || KIND[e.kind].name}</Name> <button type="button" className="link" onClick={() => change(e.key, { out: false, there: false })}>Bring back<span className="sr"> {visible(e.name)}</span></button> </span>)}</p>
       )}
     </div>
+  );
+}
+
+/** After a collection whose answer got lost. The person says where to go on, because another one can have the same name. */
+function LostPlace({ name, fresh, chosen }: { name: string; fresh: Place[]; chosen: boolean }) {
+  return (
+    <Notice tone="error" title="It is not clear whether the collection was made">
+      <p>The answer of the server got lost. No file was sent. {fresh.length ? "These collections are new since you opened this page:" : `No new collection was found. It can be that “${visible(name)}” was not made.`}</p>
+      {fresh.length > 0 && <ul>{fresh.map((p) => <li key={p.id}><Outside href={`/c/${p.id}`}><Name>{p.name}</Name></Outside>{p.items !== undefined && `, ${count(p.items, "item")}`}{p.public && ", public"}</li>)}</ul>}
+      {!chosen && <p>Choose below where to save{fresh.length > 0 && ". Look into it first when you are not sure that it is yours from here"}.</p>}
+    </Notice>
   );
 }
 
@@ -340,16 +424,13 @@ const Card = memo(function Card({ entry, checked, asPublic, disabled, change }: 
   const id = useId();
   const { kind, files } = entry;
   const problems = problemsIn(entry);
-  const onChange = (more: Partial<Entry>) => change(entry.key, { error: undefined, ...more });
+  const onChange = (more: Partial<Entry>) => change(entry.key, more);
   const only = files.length === 1 ? files[0] : undefined;
   // The field stays, whatever is typed or pasted into it: only there it can be mended
   const text = only && entry.open ? (asText(only.data) ?? new TextDecoder().decode(only.data)) : null;
   const size = files.reduce((sum, f) => sum + f.data.length, 0);
-  const write = (value: string) => {
-    const changed = [{ ...only!, data: new TextEncoder().encode(value) }];
-    const texts = textsOf(kind, changed);
-    onChange({ files: changed, ...(kind === "skill" ? texts : { description: texts.description || entry.description }) });
-  };
+  const write = (value: string) => onChange({ files: [{ ...only!, data: new TextEncoder().encode(value) }] });
+  const type = (more: Typed) => onChange({ typed: { ...entry.typed, ...more } });
   const called = entry.name ? visible(entry.name) : KIND[kind].name;
   return (
     <fieldset className="panel" disabled={disabled}>
@@ -365,7 +446,7 @@ const Card = memo(function Card({ entry, checked, asPublic, disabled, change }: 
         <Notice tone="error" title="It is not clear whether this was saved.">
           <p>The answer of the server got lost. <Outside href={`/c/${entry.unclear}`}>Look into the collection</Outside>, then say what you found.</p>
           <div className="actions">
-            <button type="button" className="small" onClick={() => onChange({ unclear: undefined, out: true })}>It is there, so leave it out here</button>
+            <button type="button" className="small" onClick={() => onChange({ unclear: undefined, out: true, there: true })}>It is there, so leave it out here</button>
             <button type="button" className="small" onClick={() => onChange({ unclear: undefined })}>It is not there, so save it again</button>
           </div>
         </Notice>
@@ -376,12 +457,13 @@ const Card = memo(function Card({ entry, checked, asPublic, disabled, change }: 
           <ul>{problems.slice(0, 20).map((p, i) => <li key={i}>{p.path !== undefined && <><code><Name>{p.path}</Name></code>: </>}{p.text}</li>)}</ul>
         </Notice>
       )}
+      {asPublic && <SecretTexts texts={sendingOf(entry).texts} />}
       <div className="stack">
         {only && (
           <div className="row">
             <div>
               <label htmlFor={`${id}kind`}>Kind</label>
-              <select id={`${id}kind`} value={kind} onChange={(e) => { const to = e.target.value as Kind; onChange({ kind: to, ...textsOf(to, files) }); }}>
+              <select id={`${id}kind`} value={kind} onChange={(e) => onChange({ kind: e.target.value as Kind })}>
                 {KINDS.map((k) => <option key={k} value={k}>{KIND[k].name}</option>)}
               </select>
             </div>
@@ -389,11 +471,11 @@ const Card = memo(function Card({ entry, checked, asPublic, disabled, change }: 
               <>
                 <div className="grow">
                   <label htmlFor={`${id}file`}>File name</label>
-                  <input id={`${id}file`} className="mono" value={only.path} onChange={(e) => onChange({ files: [{ ...only, path: e.target.value }], ...(entry.name === only.path ? { name: e.target.value } : {}) })} spellCheck={false} />
+                  <input id={`${id}file`} className="mono" value={only.path} onChange={(e) => onChange({ files: [{ ...only, path: e.target.value }] })} spellCheck={false} />
                 </div>
                 <div className="grow">
                   <label htmlFor={`${id}name`}>Name in the library</label>
-                  <input id={`${id}name`} value={entry.name} maxLength={LIMITS.nameCharacters} onChange={(e) => onChange({ name: e.target.value })} />
+                  <input id={`${id}name`} value={entry.name} maxLength={LIMITS.nameCharacters} onChange={(e) => type({ name: e.target.value })} />
                 </div>
               </>
             )}
@@ -404,7 +486,7 @@ const Card = memo(function Card({ entry, checked, asPublic, disabled, change }: 
         ) : (
           <div>
             <label htmlFor={`${id}about`}>Description <span className="hint">optional</span></label>
-            <input id={`${id}about`} value={entry.description} maxLength={LIMITS.descriptionCharacters} onChange={(e) => onChange({ description: e.target.value })} />
+            <input id={`${id}about`} value={entry.description} maxLength={LIMITS.descriptionCharacters} onChange={(e) => type({ description: e.target.value })} />
           </div>
         )}
         {text !== null && (
@@ -421,7 +503,7 @@ const Card = memo(function Card({ entry, checked, asPublic, disabled, change }: 
                 <Findings findings={findingsOf(checked.kind, checked.files)} />
                 {files.map((f) => (
                   <Fold key={f.path} summary={<span className="mono small"><Name>{f.path}</Name> <span className="muted"><Size>{f.data.length}</Size>{f.executable && ", executable"}</span></span>}>
-                    {() => { const shown = asText(f.data); return shown === null ? <p className="muted">Not text.</p> : <Lines text={shown} label={visible(f.path)} />; }}
+                    {() => { const shown = asText(f.data); return shown === null ? <p className="muted">Not text.</p> : <Lines text={shown} label={visible(f.path)} rest="Open your own file to see the rest." />; }}
                   </Fold>
                 ))}
               </>

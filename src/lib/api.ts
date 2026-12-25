@@ -1,6 +1,7 @@
 import type { FileContent } from "../../packages/core/src/paths";
 import { Refused } from "../../packages/core/src/refused";
 import { explain, type Details } from "./problems";
+import type { Listed } from "./types";
 import { makeZip, openZip } from "./zip";
 
 /** An answer that is not a success, with a text for the person. */
@@ -19,11 +20,21 @@ export function textOf(error: unknown): string {
   return explain("");
 }
 
+/** The account that this page was made for. Another tab can have changed who is signed in since. */
+export const pageAccount = () => (typeof document === "undefined" ? undefined : document.querySelector<HTMLElement>("[data-account]")?.dataset.account);
+
+/** Says who is signed in now, so the person knows why nothing was sent. */
+export async function otherAccount(): Promise<Refusal> {
+  const now = await fetch("/api/v2/me", { cache: "no-store" }).then((answer) => answer.json()).catch(() => null);
+  return new Refusal("other_account", { who: now?.account?.email ?? now?.account?.name });
+}
+
 type Ask = { json?: unknown; meta?: unknown; files?: FileContent[]; query?: Record<string, string>; /** A read link. It is judged alone, without the session of this browser. */ bearer?: string; /** What to do when a write may have worked although no answer came. */ unclear?: string };
 
 export async function ask(method: "GET" | "POST" | "PATCH" | "DELETE", path: string, { json, meta, files, query, bearer, unclear }: Ask = {}): Promise<Response> {
   let body: BodyInit | undefined;
-  const headers: Record<string, string> = bearer ? { Authorization: `Bearer ${bearer}` } : {};
+  const account = pageAccount();
+  const headers: Record<string, string> = bearer ? { Authorization: `Bearer ${bearer}` } : account ? { "X-For-Account": account } : {};
   if (json !== undefined) {
     body = JSON.stringify(json);
     headers["Content-Type"] = "application/json";
@@ -49,6 +60,7 @@ export async function ask(method: "GET" | "POST" | "PATCH" | "DELETE", path: str
   if (response.status === 413 && typeof problem?.error !== "string") throw new Refusal("request_too_large", {});
   // A page of a proxy in front, which gave up waiting
   if (typeof problem?.error !== "string") throw response.status >= 500 ? lost() : new Refusal("");
+  if (problem.error === "other_account") throw await otherAccount();
   // For a guest there is nothing to sign in to again
   if (bearer && problem.error === "invalid_credential") throw new Refusal("link_gone");
   throw new Refusal(problem.error, problem.details);
@@ -59,6 +71,18 @@ export async function api<T = void>(method: "GET" | "POST" | "PATCH" | "DELETE",
   const response = await ask(method, path, more);
   if (response.status === 204) return undefined as T;
   return response.json().catch(() => { throw new Refusal(method === "GET" ? "offline" : "unclear", { text: more?.unclear }); });
+}
+
+/** Every row of a list, page after page. `each` gets them as they come. */
+export async function apiAll<T>(path: string, query: Record<string, string> = {}, more: { bearer?: string; each?: (rows: T[]) => void | Promise<void> } = {}): Promise<T[]> {
+  const rows: T[] = [];
+  for (let cursor: string | null = ""; cursor !== null; ) {
+    const page: Listed<T> = await api("GET", path, { bearer: more.bearer, query: { ...query, limit: "100", ...(cursor ? { cursor } : {}) } });
+    rows.push(...page.data);
+    await more.each?.(page.data);
+    cursor = page.nextCursor;
+  }
+  return rows;
 }
 
 /** The files of an item as they are now, and the version that they are. */

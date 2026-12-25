@@ -70,7 +70,7 @@ export default async function SignIn({ searchParams }: { searchParams: Promise<R
       <Shell title="Look into your mail" current="signin" size="narrow">
         <h1>Look into your mail</h1>
         <p>A link is on its way. It opens a page with a button, and the button signs you in on the device where you press it. It works once, for {LIMITS.mailLinkMinutes} minutes.</p>
-        <p className="muted">Nothing there after a minute? Look into the spam folder, or <a href="/signin">ask again</a>.</p>
+        <p className="muted">Nothing there after a minute? Look into the spam folder, or <a href="/signin?again=1">ask again</a>.</p>
       </Shell>
     );
   }
@@ -80,7 +80,7 @@ export default async function SignIn({ searchParams }: { searchParams: Promise<R
       {error && <Notice tone="error">{ERRORS[error] ?? FAILED}</Notice>}
       {login && <Notice title="A terminal waits for you"><p>Sign in first. Then you see what it asks for.</p></Notice>}
       <p className="muted">{(await signupIsOpen(rt, rt.db)) ? "There is no password. The first sign-in makes your account." : "There is no password. This server takes no new accounts at the moment."}</p>
-      {Object.values(ways).some(Boolean) ? <SignInForm ways={ways} to={to} siteKey={site.turnstileSiteKey} /> : <Notice tone="error">This server has no way to sign in yet. Its admin has to set one up.</Notice>}
+      {Object.values(ways).some(Boolean) ? <SignInForm ways={ways} to={to} again={!!error || one(query, "again") !== undefined} siteKey={site.turnstileSiteKey} /> : <Notice tone="error">This server has no way to sign in yet. Its admin has to set one up.</Notice>}
       {agreed.length > 0 && <p className="muted small">By signing in you agree to the {agreed[0]}{agreed[1] && <> and the {agreed[1]}</>}.</p>}
     </Shell>
   );

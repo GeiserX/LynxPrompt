@@ -17,7 +17,7 @@ export default async function Home() {
         <h1>One place for the files that steer your coding agents</h1>
         <p>{name} keeps your skills, AGENTS.md files, agents and MCP configs with every version, and puts them into any project with one command.</p>
       </div>
-      <NewItems home origin={rt.origin} signedIn={me !== null} places={places} title="Drop a skill here" />
+      <NewItems home accountId={me?.id ?? null} places={places} title="Drop a skill here" />
       <div className="halves">
         <section>
           <h2>A saved skill looks like this</h2>

@@ -4,38 +4,41 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { flushSync } from "react-dom";
 import { asText } from "../../packages/core/src/kinds";
 import { LIMITS } from "../../packages/core/src/limits";
-import { holdsSecret } from "../../packages/core/src/findings";
 import { byBytes, isJunk, pathRule, type FileContent } from "../../packages/core/src/paths";
 import { api, filesOf, filesOfVersion, Refusal } from "@/lib/api";
-import { Session, type OtherDraft } from "@/lib/drafts";
-import { newFacts } from "@/lib/compare";
+import { Session, type EditDraft, type OtherDraft } from "@/lib/drafts";
 import { readUpload } from "@/lib/drop";
 import { byPath, editOf, join, mainFile, problemsOf, sameFile, textsOf, type Clash, type Joined } from "@/lib/files";
 import { ago, count } from "@/lib/format";
 import { visible } from "@/lib/hidden";
 import { pathText } from "@/lib/problems";
+import type { Sending } from "@/lib/secrets";
+import { useSecrets } from "@/lib/use-secrets";
 import { treeOf } from "@/lib/tree";
 import type { ItemDetail, Review } from "@/lib/types";
+import { DRAFT_TEXT, useDraft } from "@/lib/use-draft";
 import { Changes } from "./changes";
 import { CodeEditor } from "./code-editor";
-import { Confirm, Dialog, Waiting, usePatience, useWork } from "./controls";
+import { Confirm, Dialog, Waiting, useFocusBack, usePatience, useWork } from "./controls";
 import { Tree } from "./file-view";
 import { Markdown } from "./markdown";
-import { looksSecret } from "./review";
+import { SecretTexts } from "./review";
 import { Reviewed } from "./reviewed";
 import { SecretsAsk } from "./secrets";
-import { Name, Notice, Size } from "./text";
+import { MoreDrafts } from "./more-drafts";
+import { Name, Notice, Shown, Size } from "./text";
 
 type Base = { version: number; collectionId: string; files: FileContent[] };
 type Props = { item: ItemDetail; accountId: string };
 
 const encode = (text: string) => new TextEncoder().encode(text);
 const byName = (files: FileContent[]) => [...files].sort((a, b) => byBytes(a.path, b.path));
+const same = (a: FileContent[], b: FileContent[]) => { const { changed, deleted } = editOf(a, b); return !changed.length && !deleted.length; };
 const isMarkdown = (path: string) => /\.(md|mdc|markdown)$/i.test(path);
 
 /** The files of one item as they are being changed. Nothing is saved before the button, and a draft stays in the browser. */
 export function Editor({ item, accountId }: Props) {
-  const [session] = useState(() => new Session(accountId, item.id));
+  const [session] = useState(() => new Session<EditDraft>(accountId, item.id));
   const [base, setBase] = useState<Base | null>(null);
   const [files, setFiles] = useState<FileContent[]>([]);
   /** The files after the last change. A save can come before the page shows them. */
@@ -44,19 +47,18 @@ export function Editor({ item, accountId }: Props) {
   const [view, setView] = useState<"edit" | "preview" | "changes">("edit");
   const [note, setNote] = useState("");
   const [clashes, setClashes] = useState<Clash[]>([]);
+  /** What the person had before the choice that is open now, on its own base. Until they have chosen, this is the draft. */
+  const [before, setBefore] = useState<{ baseVersion: number; files: FileContent[] } | null>(null);
   const [joined, setJoined] = useState<Joined | null>(null);
   const [news, setNews] = useState<{ title: string; text: React.ReactNode } | null>(null);
   const [others, setOthers] = useState<OtherDraft[]>([]);
-  const [now, setNow] = useState(0);
-  /** The last state that the browser was asked to keep, and whether it did. */
-  const [kept, setKept] = useState<{ files: FileContent[]; note: string; ok: boolean } | null>(null);
+  const [today, setToday] = useState(0);
   /** The files that the person looks at before everyone can read them. Exactly these are sent. */
   const [review, setReview] = useState<{ files: FileContent[]; list: Review[] } | null>(null);
   /** While a save runs nothing can change, so nothing can be missing in it. The page stays like that when it goes on. */
   const [frozen, setFrozen] = useState(false);
   const lock = useRef(false);
-  const leaving = useRef(false);
-  const { busy, error, setError, run } = useWork();
+  const { busy, error, run } = useWork();
   const upload = useRef<HTMLInputElement>(null);
   const id = useId();
   const one = item.kind !== "skill";
@@ -67,43 +69,47 @@ export function Editor({ item, accountId }: Props) {
   const showOneOf = useCallback((all: FileContent[]) => setOpen((path) => (all.some((f) => f.path === path) ? path : (mainFile(item.kind, all)?.path ?? ""))), [item.kind]);
 
   /** Puts an edit of an older version on top of the version that is current now. */
-  const onTop = useCallback((old: FileContent[] | null, mine: FileContent[], next: { files: FileContent[]; version: number }) => {
-    const both = join(item.kind, old, mine, next.files);
+  const onTop = useCallback(async (from: { files: FileContent[] | null; version: number }, mine: FileContent[], why: string, next: { files: FileContent[]; version: number }) => {
+    const both = join(item.kind, from.files, mine, next.files);
     const left = editOf(next.files, both.files);
     const nothing = !both.clashes.length && !left.changed.length && !left.deleted.length;
+    const touched = !from.files || !same(from.files, mine);
+    // The answer to a save can have been lost. Then the version has the note as well, and nothing is left of it here
+    const saved = nothing && touched && why.trim() !== "" && (await api<{ note: string | null }>("GET", `/items/${item.id}/versions/${next.version}`).catch(() => null))?.note === why.trim();
+    setNote(saved ? "" : why);
+    setBefore(both.clashes.length ? { baseVersion: from.version, files: mine } : null);
     setBase((b) => ({ collectionId: b?.collectionId ?? item.collectionId, ...next }));
     put(both.files);
     showOneOf(both.files);
     setClashes(both.clashes);
     setJoined(nothing ? null : both);
     setView(both.clashes.length || nothing ? "edit" : "changes");
-    if (nothing) setNote("");
+    const noteStays = !saved && why.trim() !== "" ? " Your note is still here, for your next change." : "";
     setNews(
-      nothing ? { title: `Version ${next.version} has the same files as yours`, text: "So there is nothing left to save." }
+      nothing && !touched ? { title: `Version ${next.version} was saved in the meantime`, text: `You had changed no file yet.${noteStays}` }
+      : nothing ? { title: `Version ${next.version} has the same files as yours`, text: `So there is nothing left to save.${noteStays}` }
       : both.clashes.length ? null
       : { title: `Version ${next.version} was saved in the meantime`, text: "It changed other files than you did, so both changes fit together. Look at them below, then save." }
     );
-  }, [item.collectionId, item.kind, put, showOneOf]);
+  }, [item.collectionId, item.id, item.kind, put, showOneOf]);
 
   const load = async () => {
-    const [current, mine] = [await filesOf(item.id), await session.read()];
+    const [current, mine] = [await filesOf(item.id), (await session.read())?.draft];
     setOthers(await session.others());
-    setNow(Date.now());
+    setToday(Date.now());
     if (mine && mine.baseVersion !== current.version) {
       const old = await filesOfVersion(item.id, mine.baseVersion).catch((problem) => {
         // Somebody deleted that version. Any other problem says nothing about it
         if (problem instanceof Refusal && problem.code === "not_found") return null;
         throw problem;
       });
-      setNote(mine.note);
-      return onTop(old, mine.files, current);
+      return onTop({ files: old, version: mine.baseVersion }, mine.files, mine.note, current);
     }
     setBase({ collectionId: item.collectionId, ...current });
     put(mine?.files ?? current.files);
     showOneOf(mine?.files ?? current.files);
     if (!mine) return;
     setNote(mine.note);
-    setKept({ files: mine.files, note: mine.note, ok: true });
     setNews({ title: "Your draft is back", text: `It is what you had not saved ${ago(new Date(mine.savedAt), Date.now())}.` });
   };
   useEffect(() => {
@@ -111,42 +117,18 @@ export function Editor({ item, accountId }: Props) {
     // Once for this page
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  useEffect(() => {
-    // Back to a page that was left after a save: it would start from the old version
-    const back = (event: PageTransitionEvent) => { if (event.persisted && leaving.current) location.reload(); };
-    window.addEventListener("pageshow", back);
-    return () => window.removeEventListener("pageshow", back);
-  }, []);
-
   const edit = useMemo(() => editOf(base?.files ?? [], files), [base, files]);
   const problems = problemsOf(item.kind, files);
   const old = useMemo(() => byPath(base?.files ?? []), [base]);
   const branches = useMemo(() => treeOf(files), [files]);
   const changed = edit.changed.length + edit.deleted.length;
   const dirty = changed > 0 || note.trim() !== "";
-  const inBrowser = !dirty || (kept?.files === files && kept.note === note && kept.ok);
-
-  useEffect(() => {
-    // While a choice is open, the draft before it stays
-    if (!base || clashes.length || leaving.current) return;
-    if (!dirty) return void session.drop();
-    if (inBrowser) return;
-    const keep = () => {
-      if (!leaving.current) void session.keep({ savedAt: Date.now(), baseVersion: base.version, files, note }).then((ok) => setKept({ files, note, ok }));
-    };
-    const timer = setTimeout(keep, 700);
-    // A phone may end the page while it is hidden
-    const hidden = () => { if (document.visibilityState === "hidden") keep(); };
-    document.addEventListener("visibilitychange", hidden);
-    return () => { clearTimeout(timer); document.removeEventListener("visibilitychange", hidden); };
-  }, [base, files, note, dirty, inBrowser, clashes, session]);
-
-  useEffect(() => {
-    if (inBrowser && !frozen) return;
-    const ask = (event: BeforeUnloadEvent) => { if (!leaving.current) event.preventDefault(); };
-    window.addEventListener("beforeunload", ask);
-    return () => window.removeEventListener("beforeunload", ask);
-  }, [inBrowser, frozen]);
+  // While a choice is open, what is kept is what the person had before it
+  const now = useMemo<EditDraft | null>(() => {
+    if (before) return { ...before, note };
+    return base && dirty ? { baseVersion: base.version, files, note } : null;
+  }, [base, before, dirty, files, note]);
+  const draft = useDraft(session, now, { active: base !== null && !frozen, busy: frozen });
 
   const set = (path: string, more: Partial<FileContent>) => change((all) => all.map((f) => (f.path === path ? { ...f, ...more } : f)));
   const show = (path: string) => { setOpen(path); if (view === "changes") setView("edit"); };
@@ -188,20 +170,16 @@ export function Editor({ item, accountId }: Props) {
     });
   }
 
-  /** Goes to another page without a draft and without a question. */
-  async function leave(go: () => void) {
-    leaving.current = true;
-    await session.drop();
-    go();
-  }
   /** Nothing changes until `work` is done, and not after it when the page goes on. */
+  const remember = useFocusBack(busy, () => document.querySelector<HTMLElement>(".savebar [type=submit]:enabled, .savebar input"));
   async function alone<T>(work: () => Promise<T>): Promise<T> {
+    remember();
     lock.current = true;
     flushSync(() => setFrozen(true));
     try {
       return await work();
     } finally {
-      if (!leaving.current) {
+      if (!draft.isLeaving()) {
         lock.current = false;
         setFrozen(false);
       }
@@ -212,6 +190,8 @@ export function Editor({ item, accountId }: Props) {
   const save = (mine: FileContent[], publicReviewed: boolean) => alone(async () => {
     if (!base) return;
     const { changed: files, deleted } = editOf(base.files, mine);
+    // First of all it is kept, on the base that it was written on. The save goes on when the browser cannot: then the page asks before it goes
+    await draft.keep({ baseVersion: base.version, files: mine, note });
     try {
       const { created, item: saved } = await patiently(() => api<{ created: boolean; item: ItemDetail }>("POST", `/items/${item.id}/versions`, {
         meta: { baseVersion: base.version, baseCollectionId: base.collectionId, deleted, publicReviewed, ...(note.trim() ? { note: note.trim() } : {}) },
@@ -219,13 +199,13 @@ export function Editor({ item, accountId }: Props) {
         unclear: "The answer of the server got lost, so it is not clear whether your version was saved. Your changes are still here. Save again: the page finds out, and saves nothing twice.",
       }));
       if (created) await rename(saved, base.files, mine);
-      await leave(() => location.assign(`/c/${saved.collectionId}/${saved.id}?${created ? "saved" : "same"}=${saved.version}`));
+      await draft.leave(() => location.assign(`/c/${saved.collectionId}/${saved.id}?${created ? "saved" : "same"}=${saved.version}`), true);
     } catch (problem) {
       if (!(problem instanceof Refusal)) throw problem;
       if (problem.code === "version_conflict") {
         const current = await filesOf(item.id);
         setReview(null);
-        return onTop(base.files, mine, current);
+        return onTop(base, mine, note, current);
       }
       if (problem.code === "changed_since_read") {
         const { collectionId } = await api<ItemDetail>("GET", `/items/${item.id}`);
@@ -249,25 +229,21 @@ export function Editor({ item, accountId }: Props) {
     if (Object.keys(texts).length) await api("PATCH", `/items/${item.id}`, { json: { baseUpdatedAt: saved.updatedAt, ...texts } }).catch(() => undefined);
   }
 
-  /** What the person was asked about because it looks like a password. A change asks again. */
-  const [asked, setAsked] = useState<{ files: FileContent[]; note: string; findings: ReturnType<typeof newFacts> } | null>(null);
-  const question = asked && asked.files === files && asked.note === note && !frozen ? asked : null;
+  const secrets = useSecrets();
+  /** What really goes up, and not what the version has already. */
+  const sending = (changed: FileContent[]): Sending[] => [{ kind: item.kind, files: changed, texts: { "The note": note } }];
+  const question = base && !frozen ? secrets.question(sending(edit.changed)) : null;
   const ready = base !== null && changed > 0 && !problems.length && !clashes.length && !busy && !frozen;
   const trySave = () => {
     const mine = latest.current;
     if (!ready || review || problemsOf(item.kind, mine).length) return;
-    const findings = newFacts(item.kind, base.files, mine).filter(looksSecret);
-    if (findings.length || holdsSecret(note)) return setAsked({ files: mine, note, findings });
-    void run(() => save(mine, false));
+    if (secrets.pass(sending(editOf(base.files, mine).changed))) void run(() => save(mine, false));
   };
   /** Opens the draft of another tab here. The one of this tab stays too. */
   const goOn = (other: OtherDraft) => run(async () => {
-    if (base && dirty && !clashes.length && !(await session.keep({ savedAt: Date.now(), baseVersion: base.version, files: latest.current, note }))) {
-      return setError("This browser cannot keep what you have here, so save or discard it first.");
-    }
-    leaving.current = true;
+    if (now && !(await draft.keep(now))) throw new Refusal("draft_not_kept");
     session.use(other.id);
-    location.reload();
+    draft.goes(() => location.reload());
   });
 
   if (!base) return error ? <Notice tone="error"><p>{error}</p><p><button type="button" onClick={() => run(load)}>Try again</button></p></Notice> : <p role="status">Loading the files…</p>;
@@ -281,33 +257,19 @@ export function Editor({ item, accountId }: Props) {
       <>
         <section className="panel" aria-label="Save in a public collection">
           <h2>This collection is public</h2>
-          <Reviewed given={review.list} action={`Save version ${base.version + 1} for everyone`} close={() => setReview(null)} act={(publicReviewed) => save(review.files, publicReviewed)}>
-            <p>These files become visible as soon as they are saved. Cancel to change them.</p>
+          <Reviewed given={review.list} action={`Save version ${base.version + 1} for everyone`} close={() => setReview(null)} act={(seen) => save(review.files, seen !== null)}>
+            <p>It becomes visible as soon as it is saved. Cancel to change it. The changes are below, line by line.</p>
+            {note.trim() && <><p>Your note, which only you can read: <Shown>{note.trim()}</Shown></p><SecretTexts texts={{ "The note": note }} /></>}
           </Reviewed>
           <Waiting wait={wait} />
         </section>
-        <Changes kind={item.kind} before={base.files} after={review.files} />
+        <Changes kind={item.kind} before={base.files} after={review.files} publicly />
       </>
     );
   }
   return (
     <>
-      {others.length > 0 && (
-        <Notice title={`${count(others.length, "more draft")} of this item`}>
-          <p>You wrote {others.length === 1 ? "it" : "them"} in another tab, which may still be open.</p>
-          <ul className="plain">
-            {others.map((other) => (
-              <li key={other.id} className="actions">
-                <span>From {ago(new Date(other.savedAt), now)}</span>
-                <button type="button" className="small" disabled={busy} onClick={() => goOn(other)}>Open this draft<span className="sr"> from {ago(new Date(other.savedAt), now)}</span></button>
-                <Confirm title="Throw this draft away?" open={<>Throw it away<span className="sr">, the draft from {ago(new Date(other.savedAt), now)}</span></>} openClass="quiet small" action="Throw it away" act={async () => { await session.dropOther(other); setOthers(await session.others()); }}>
-                  <p>Its changes were never saved, and nobody can bring them back.</p>
-                </Confirm>
-              </li>
-            ))}
-          </ul>
-        </Notice>
-      )}
+      <MoreDrafts session={session} others={others} setOthers={setOthers} what="of this item" now={today} busy={busy} open={goOn} />
       {news && <Notice title={news.title}>{typeof news.text === "string" ? <p>{news.text}</p> : news.text}{!clashes.length && together}</Notice>}
       {clashes.length > 0 && (
         <Choices clashes={clashes} version={base.version} together={together} done={(chosen) => {
@@ -315,6 +277,7 @@ export function Editor({ item, accountId }: Props) {
           change(() => all);
           showOneOf(all);
           setClashes([]);
+          setBefore(null);
           setView("changes");
           setNews({ title: `Your changes are on top of version ${base.version} now`, text: "Nothing is saved yet. Look at the changes below, then save." });
         }} />
@@ -386,7 +349,7 @@ export function Editor({ item, accountId }: Props) {
       <div className="savebar">
         <Waiting wait={wait} />
         {error && <Notice tone="error"><p>{error}</p></Notice>}
-        {question && <SecretsAsk findings={question.findings} texts={holdsSecret(note) ? ["The note"] : []} disabled={!ready} save={() => { setAsked(null); void run(() => save(question.files, false)); }} />}
+        {question && <SecretsAsk found={question} disabled={!ready} save={() => { secrets.clear(); void run(() => save(latest.current, false)); }} />}
         <div className="row">
           {/* The other button of the bar asks with a form of its own, so this one stands beside it and not around it */}
           <form id={`${id}save`} className="grow" onSubmit={(event) => { event.preventDefault(); trySave(); }}>
@@ -394,17 +357,17 @@ export function Editor({ item, accountId }: Props) {
             <input id={`${id}note`} value={note} readOnly={frozen} onChange={(e) => setNote(e.target.value)} maxLength={LIMITS.noteCharacters} />
           </form>
           <button type="submit" form={`${id}save`} className="primary" disabled={!ready}>{frozen ? "Saving…" : `Save as version ${base.version + 1}`}</button>
-          {dirty && (
-            <Confirm title="Throw your changes away?" open="Discard" openClass="quiet" disabled={frozen} action="Throw them away" act={() => leave(() => location.assign(`/c/${base.collectionId}/${item.id}`))}>
-              <p>{changed ? `${count(changed, "changed file")} ${changed === 1 ? "goes" : "go"} back to version ${base.version}.` : "Your note goes away."} The draft in this browser goes too.</p>
+          {now && (
+            <Confirm title="Throw your changes away?" open="Discard" openClass="quiet" disabled={frozen} action="Throw them away" act={() => draft.leave(() => location.assign(`/c/${base.collectionId}/${item.id}`), false)}>
+              <p>{before ? "What you had before the choice above goes away." : changed ? `${count(changed, "changed file")} ${changed === 1 ? "goes" : "go"} back to version ${base.version}.` : "Your note goes away."} The draft in this browser goes too.</p>
             </Confirm>
           )}
         </div>
         <p role="status" className="hint">
           {frozen ? "Saving. Nothing can be changed until it is done." : (
             <>
-              {!changed ? "No changes yet." : `${count(changed, "file")} changed. `}
-              {dirty && (inBrowser ? " A draft is kept in this browser." : kept?.ok === false ? " This browser cannot keep a draft, so save before you leave." : "")}
+              {before ? "Choose above first." : !changed ? "No changes yet." : `${count(changed, "file")} changed. `}
+              {now && ` ${DRAFT_TEXT[draft.state]}`}
             </>
           )}
         </p>
