@@ -52,8 +52,12 @@ describe("Dockerfile", () => {
       "COPY --from=builder /app/.next/instance.cjs ./",
       "COPY --from=builder /app/prisma/migrations ./prisma/migrations",
     ]);
-    expect(image).not.toMatch(/npm|npx|ENTRYPOINT/);
+    expect(image.replace(/^RUN rm -rf .*$/m, "")).not.toMatch(/npm|npx|apk|ENTRYPOINT|--chown/);
     expect(image).toMatch(/^CMD \["node", "server\.js"\]$/m);
+  });
+
+  it("starts from one exact base image", () => {
+    expect(dockerfile.match(/^FROM (?!base|tools|deps|builder)\S+/gm)).toEqual([expect.stringMatching(/^FROM node:\d+\.\d+\.\d+-alpine\d+\.\d+@sha256:[0-9a-f]{64}$/)]);
   });
 
   it("gives temporary files and exports a place that the user of the server may write", () => {

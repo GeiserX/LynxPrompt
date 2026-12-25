@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import v1 from "../../spec/v1.json";
 import { LIMITS, openZip, writeZip } from "../../packages/core/src";
 import { Browser, formOf } from "../server/browser";
-import { database, dropDatabases } from "../server/databases";
+import { database, dropDatabases, logins } from "../server/databases";
 import { mailbox } from "../server/mailbox";
 import { checked, file, ORIGIN, request, skill, type Answer, type As, type Ask } from "../server/world";
 
@@ -51,15 +51,16 @@ describe.runIf(process.env.IMAGE)("the image", () => {
 
   beforeAll(async () => {
     box = await mailbox();
+    const { DATABASE_URL, DATABASE_OWNER_URL } = logins(await database("image"));
     env = {
-      DATABASE_URL: await database("image"), DATA_ENCRYPTION_KEY: key, NEXTAUTH_SECRET: secret, NEXTAUTH_URL: ORIGIN,
+      DATABASE_URL, DATA_ENCRYPTION_KEY: key, NEXTAUTH_SECRET: secret, NEXTAUTH_URL: ORIGIN,
       SMTP_HOST: "127.0.0.1", SMTP_PORT: `${box.port}`, SMTP_FROM: "noreply@example.com",
     };
     // Before anything else: the server says what is missing, and makes no table itself
     const early = start("lynxprompt-test-early", env);
     expect(await early.ended, early.log()).toBe(1);
     expect(early.log()).toMatch(/fresh.*import.*migrate/);
-    const fresh = start("lynxprompt-test-fresh", env, "node", "instance.cjs", "fresh");
+    const fresh = start("lynxprompt-test-fresh", { ...env, DATABASE_OWNER_URL }, "node", "instance.cjs", "fresh");
     expect(await fresh.ended, fresh.log()).toBe(0);
     server = start("lynxprompt-test", env);
     for (let tries = 0; ; tries++) {
@@ -83,6 +84,18 @@ describe.runIf(process.env.IMAGE)("the image", () => {
       for (const value of [secret, key, new URL(env.DATABASE_URL).pathname]) expect(run.log()).not.toContain(value);
     }
   }, 60_000);
+
+  it("holds no package manager, and no file of its own that the server could change", async () => {
+    const look = start("lynxprompt-test-look", {}, "sh", "-c", "for p in npm npx yarn corepack apk openssl; do command -v $p; done; find /app ! -type l \\( ! -user root -o -perm -o=w \\)");
+    await look.ended;
+    expect(look.log()).toBe("");
+  });
+
+  it("trusts the certificate authorities of the system", async () => {
+    const look = start("lynxprompt-test-tls", {}, "node", "-e", "fetch('https://registry-1.docker.io/v2/').then((r) => console.log(r.status), (e) => console.log(e.cause?.code))");
+    await look.ended;
+    expect(look.log()).toBe("401\n");
+  });
 
   it("signs in by a mail link", async () => {
     expect((await browser.start("email", { email: EMAIL })).to).toBe(`${ORIGIN}/signin?sent=1`);
