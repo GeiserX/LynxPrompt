@@ -25,7 +25,7 @@ The server reads these at its start. It ends with a message when one is wrong or
 | `TERMS_VERSION`, `PRIVACY_VERSION` | no | What a new sign-in agrees to, noted with the account. Each one needs its file |
 | `APP_NAME` | no | The name on the pages. Without it: LynxPrompt |
 | `CONTACT_EMAIL` | no | The address that the pages show, such as to people who ask to publish |
-| `UMAMI_SCRIPT_URL`, `NEXT_PUBLIC_UMAMI_WEBSITE_ID` | no | Counts visits with your own Umami, on the pages that are the same for everyone and only for people without an account |
+| `UMAMI_SCRIPT_URL`, `NEXT_PUBLIC_UMAMI_WEBSITE_ID` | no | Counts visits with your own Umami, on the pages that are the same for everyone and only for people without an account. The website does not load the script. It sends one request for each visit to `api/send` in the folder of the script, and none when the browser asks not to be tracked |
 | `UMAMI_WEBSITE_IDS_BY_HOST` | no | A JSON object from host names to ids, for a server with several names |
 | `TMPDIR` | no | The folder for temporary files, `/tmp` without it. The image sets `/data/tmp`, so a container with a read-only file system needs a writable `/data/tmp`, or a `TMPDIR` of its own. An export writes there what does not fit in memory: nothing for most accounts, and up to about 3 GB for the largest one that the limits allow. Use a disk, not a file system in memory. The files are sealed, have no name, and are gone when the export or the server ends |
 | `TRUSTED_PROXY` | behind a proxy | The number of proxies in front, or `cloudflare`. Rate limits count by the address that the outermost one wrote. Without it they count by the connection, so behind a proxy all people would share one count, and the start writes a warning. `0` says that there is no proxy, without the warning |
@@ -60,7 +60,7 @@ What a new version of the page has to keep:
 - It is a plain form that the browser sends itself, so that the browser follows the 302 and sends `Origin`. The page may not have `Referrer-Policy: no-referrer`, because the browser then sends `Origin: null`.
 - It shows `email` as text, so that a person sees whose account this is. A link can come from someone else.
 - It never sends the form by itself.
-- It loads nothing from another server, because its address holds the token. For exactly this path the proxy sets a content policy that stops every script from elsewhere, also one with the nonce. It also sets the request header `x-own-only: 1`, and the root layout leaves out the analytics then.
+- It loads nothing from another server, because its address holds the token. For exactly this path the proxy sets a content policy that stops every script from elsewhere, also one with the nonce, and `Referrer-Policy: strict-origin`, so no request names the token as the page that it came from. It also sets the request header `x-own-only: 1`, and the frame of the pages does not count the visit then.
 
 ## Export
 
