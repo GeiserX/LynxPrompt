@@ -15,7 +15,8 @@
     "not_markdown": "The file name does not end in `.md`.",
     "not_mcp_json": "The file name does not end in `.json`, or the content is not a JSON object whose only top-level key is `mcpServers` with an object as its value."
   },
-  "frontmatter": "The first line of the file is exactly `---` and a later line is exactly `---`. Lines end in LF or CRLF. What is between is one YAML 1.2 document with the core schema, read by a YAML parser. A key that stands twice in one mapping is an error.",
+  "frontmatter": "The first line of the file is exactly `---` and a later line is exactly `---`. Lines end in LF or CRLF. What is between has at most `frontmatterBytes` UTF-8 bytes, line ends included. It is one YAML 1.2 document with the core schema, read by a YAML parser. Every key of every mapping in it is text for YAML and stands there once, however it is quoted. An alias (`*name`) is an error, as a key and as a value.",
+  "frontmatterBytes": 65536,
   "skillName": "^[a-z0-9]+(-[a-z0-9]+)*$",
   "skillNameCharacters": 64,
   "skillNameSource": "https://agentskills.io/specification.md",
@@ -115,6 +116,58 @@
         "SKILL.md": "---\nname: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\ndescription: Too long.\n---\n"
       },
       "rule": "skill_frontmatter_invalid"
+    },
+    {
+      "kind": "skill",
+      "files": { "SKILL.md": "---\nk: &k name\nname: other\n*k : tidy-notes\ndescription: An alias as a key.\n---\n" },
+      "rule": "skill_frontmatter_invalid"
+    },
+    {
+      "kind": "skill",
+      "files": { "SKILL.md": "---\ndescription: &text An alias as a value.\nname: tidy-notes\nsummary: *text\n---\n" },
+      "rule": "skill_frontmatter_invalid"
+    },
+    {
+      "kind": "skill",
+      "files": { "SKILL.md": "---\nname: tidy-notes\ndescription: A list that holds itself.\na: &a [*a]\n---\n" },
+      "rule": "skill_frontmatter_invalid"
+    },
+    {
+      "kind": "skill",
+      "files": { "SKILL.md": "---\nname: tidy-notes\ndescription: One key as text and as a number.\n1: a\n\"1\": b\n---\n" },
+      "rule": "skill_frontmatter_invalid"
+    },
+    {
+      "kind": "skill",
+      "files": { "SKILL.md": "---\nname: tidy-notes\ndescription: A number as a key.\nmetadata:\n  1: a\n---\n" },
+      "rule": "skill_frontmatter_invalid"
+    },
+    {
+      "kind": "skill",
+      "files": { "SKILL.md": "---\nname: tidy-notes\n\"name\": other\ndescription: One key with and without quotes.\n---\n" },
+      "rule": "skill_frontmatter_invalid"
+    },
+    {
+      "kind": "skill",
+      "files": { "SKILL.md": "---\nname: tidy-notes\ndescription: The same key further down.\nmetadata:\n  a: 1\n  a: 2\n---\n" },
+      "rule": "skill_frontmatter_invalid"
+    },
+    {
+      "kind": "skill",
+      "files": { "SKILL.md": "---\nname: tidy-notes\ndescription: The same key in two mappings.\nmetadata:\n  name: other\n  list: [{ name: a }, { name: b }]\n---\n" },
+      "rule": null
+    },
+    {
+      "kind": "skill",
+      "files": { "SKILL.md": "---\nname: tidy-notes\ndescription: An anchor that nothing uses.\nmetadata: &unused\n  a: 1\n---\n" },
+      "rule": null
     }
-  ]
+  ],
+  "generated": {
+    "about": "`SKILL.md` is `before`, then `repeat` so many `times`, then `after`.",
+    "examples": [
+      { "before": "---\nname: tidy-notes\ndescription: As much as it may be.\n#", "repeat": "a", "times": 65482, "after": "\n---\n", "rule": null },
+      { "before": "---\nname: tidy-notes\ndescription: As much as it may be.\n#", "repeat": "a", "times": 65483, "after": "\n---\n", "rule": "skill_frontmatter_invalid" }
+    ]
+  }
 }

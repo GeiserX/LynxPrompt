@@ -438,6 +438,26 @@
       "file": "build.yml",
       "folder": ".github/workflows",
       "fits": true
+    },
+    {
+      "type": "AGENT_SKILL",
+      "text": "---\nname: tidy-notes\ndescription: &text Tidies notes.\nsummary: *text\n---\nSteps.\n",
+      "oldPath": "notes/tidy.md",
+      "kind": "instructions",
+      "file": "tidy.md",
+      "folder": "notes",
+      "fits": false,
+      "why": "`frontmatter` of kinds.json takes no alias."
+    },
+    {
+      "type": "AGENT_DEFINITION",
+      "text": "---\nname: reviewer\n1: a\n---\nReview.\n",
+      "oldPath": null,
+      "kind": "instructions",
+      "file": "tpl0000000000000000000001.txt",
+      "folder": null,
+      "fits": false,
+      "why": "A key that is no text."
     }
   ],
   "fitExamplesItemId": "tpl0000000000000000000001"

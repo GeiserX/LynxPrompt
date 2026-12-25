@@ -102,6 +102,7 @@ describe("kinds.json", () => {
   it("judges every example as it says", () => {
     const judge = (c: any) => kindRule(c.kind, new Map(Object.entries(c.files as Record<string, string>).map(([p, t]) => [p, Buffer.from(t)])));
     expect(spec.examples.map((c: any) => [c.files, judge(c)])).toEqual(spec.examples.map((c: any) => [c.files, c.rule]));
+    for (const c of spec.generated.examples) expect(judge({ kind: "skill", files: { "SKILL.md": c.before + c.repeat.repeat(c.times) + c.after } }), c.times).toBe(c.rule);
   });
 
   it("explains every rule and shows each one", () => {

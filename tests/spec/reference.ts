@@ -53,7 +53,7 @@ export function pathRule(path: string): string | null {
   return checks.find(([, broken]) => broken)?.[0] ?? null;
 }
 
-export const pathKey = (p: string) => p.normalize("NFD").toUpperCase().toLowerCase().normalize("NFC");
+export const pathKey = (p: string) => p.normalize("NFD").toUpperCase().toLowerCase().toUpperCase().toLowerCase().normalize("NFC");
 const foldersOf = (p: string) => p.split("/").slice(0, -1).map((_, i, all) => all.slice(0, i + 1).join("/"));
 const JUNK_KEYS = new Set(JUNK.map(pathKey));
 export const isJunk = (path: string) => path.split("/").some((s) => JUNK_KEYS.has(pathKey(s)));
@@ -105,8 +105,21 @@ function text(data: Buffer): string | null {
 
 /** The YAML between the first two `---` lines, or null when there is none. Throws when it is not YAML. */
 function frontmatter(value: string): any {
-  const match = /^---\r?\n([\s\S]*?)\r?\n---(\r?\n|$)/.exec(value);
-  return match && YAML.parse(match[1]);
+  const match = /^---\r?\n([\s\S]*?\r?\n)---(\r?\n|$)/.exec(value);
+  if (!match) return null;
+  if (bytes(match[1]) > KINDS.frontmatterBytes) throw new Error("too long");
+  const doc = YAML.parseDocument(match[1], { uniqueKeys: false });
+  if (doc.errors.length) throw doc.errors[0];
+  (function check(node: any): void {
+    if (YAML.isAlias(node)) throw new Error("an alias");
+    if (YAML.isMap(node)) {
+      const keys = node.items.map((pair: any) => pair.key?.value);
+      if (keys.some((key: unknown) => typeof key !== "string") || new Set(keys).size !== keys.length) throw new Error("a key that is no text, or stands twice");
+      node.items.forEach((pair: any) => check(pair.value));
+    }
+    if (YAML.isSeq(node)) node.items.forEach(check);
+  })(doc.contents);
+  return doc.toJS();
 }
 
 export function kindRule(kind: string, files: Map<string, Buffer>): string | null {
@@ -173,7 +186,8 @@ function extraFields(extra: Buffer): { id: number; data: Buffer }[] | null {
     out.push({ id: extra.readUInt16LE(at), data: extra.subarray(at + 4, end) });
     at = end;
   }
-  return out;
+  const whole = out.reduce((n, f) => n + 4 + f.data.length, 0) === extra.length;
+  return whole && out.filter((f) => f.id === 1).length < 2 ? out : null;
 }
 
 /** Replaces each value that is all ones by the next one of the ZIP64 field, when there is such a field. */
@@ -188,16 +202,22 @@ export type ReadFile = { path: string; data: Buffer; executable: boolean };
 
 export function readZip(zip: Buffer, use: "create" | "edit", kind?: string): ReadFile[] {
   const refuse = (rule: string, path?: string) => new Refused("archive_refused", path === undefined ? { rule } : { rule, path });
-  const end = zip.lastIndexOf(Buffer.from("504b0506", "hex"));
-  if (end < 0 || end + 22 > zip.length || end + 22 + zip.readUInt16LE(end + 20) !== zip.length) throw refuse("not_a_zip");
+  const mark = Buffer.from("504b0506", "hex");
+  const closes = (at: number) => at + 22 <= zip.length && at + 22 + zip.readUInt16LE(at + 20) === zip.length;
+  let end = zip.lastIndexOf(mark);
+  while (end > 0 && !closes(end)) end = zip.lastIndexOf(mark, end - 1);
+  if (end < 0 || !closes(end)) throw refuse("not_a_zip");
   let [disk, startDisk, here, count] = [4, 6, 8, 10].map((at) => zip.readUInt16LE(end + at));
   let [length, start] = [12, 16].map((at) => zip.readUInt32LE(end + at));
   let directoryEnd = end;
   if (end >= 76 && zip.readUInt32LE(end - 20) === 0x07064b50) {
     directoryEnd = Number(zip.readBigUInt64LE(end - 12));
-    if (directoryEnd !== end - 76 || zip.readUInt32LE(directoryEnd) !== 0x06064b50 || zip.readUInt32LE(end - 16) !== 0 || zip.readUInt32LE(end - 4) > 1) throw refuse("not_a_zip");
+    const ordinary = [disk, startDisk, here, count, length, start];
+    if (directoryEnd !== end - 76 || zip.readBigUInt64LE(directoryEnd + 4) !== 44n || zip.readUInt32LE(directoryEnd) !== 0x06064b50 || zip.readUInt32LE(end - 16) !== 0 || zip.readUInt32LE(end - 4) > 1) throw refuse("not_a_zip");
     [disk, startDisk] = [16, 20].map((at) => zip.readUInt32LE(directoryEnd + at));
     [here, count, length, start] = [24, 32, 40, 48].map((at) => Number(zip.readBigUInt64LE(directoryEnd + at)));
+    const real = [disk, startDisk, here, count, length, start];
+    if (ordinary.some((v, i) => v !== real[i] && v !== [0xffff, 0xffff, 0xffff, 0xffff, ONES, ONES][i])) throw refuse("not_a_zip");
   }
   if (disk !== 0 || startDisk !== 0 || here !== count) throw refuse("not_a_zip");
   if (count > limit("rawZipEntries")) {
@@ -247,7 +267,7 @@ export function readZip(zip: Buffer, use: "create" | "edit", kind?: string): Rea
     const says = (value: number, real: number) => value === real || (streamed && (value === 0 || value === ONES));
     if (!says(crc, e.crc) || !says(packed, e.packed) || !says(size, e.size)) throw wrong;
     data.set(e, zip.subarray(from, to));
-    if (e.name.endsWith("/") && (e.size > 0 || holdsContent(e.method, data.get(e)!))) throw wrong;
+    if (e.name.endsWith("/") && (e.size > 0 || e.crc !== 0 || holdsContent(e.method, data.get(e)!))) throw wrong;
     next = to;
     if (streamed) {
       const tail = zip.subarray(to, inPlace[i + 1]?.at ?? start);
@@ -370,6 +390,7 @@ export const GROUPS: InstallGroup[] = Object.values(readJson("install-paths.json
 
 export function mayInstall(where: "project" | "user", kind: string, path: string, skill?: string, windows = false): boolean {
   const relative = path.replace(/^(~|%APPDATA%)\//, "");
+  if (where === "project" && relative !== path) return false;
   if (pathRule(relative) !== null || isJunk(relative)) return false;
   if (where === "user" && relative === path) return false;
   if (skill !== undefined && !(new RegExp(KINDS.skillName).test(skill) && skill.length <= KINDS.skillNameCharacters)) return false;
@@ -647,17 +668,20 @@ export function handoffs(logins: OldLogin[], tokens: { id: string; userId: strin
 }
 
 export function newAddresses(old: (string | null)[]): (string | null)[] {
-  const tidy = old.map((a) => a && a.trim().toLowerCase());
-  return tidy.map((a) => (tidy.filter((b) => b === a).length === 1 ? a : null));
+  const tidy = old.map((a) => (a && a.trim().toLowerCase()) || null);
+  return tidy.map((a) => (a !== null && tidy.filter((b) => b === a).length === 1 ? a : null));
 }
 
 type SignInConfig = { mail: boolean; providers: string[]; sso?: boolean };
-export function signInResult(account: { mail: "unique" | "shared" | null; providers: string[] }, source: SignInConfig, target: SignInConfig) {
+export function signInResult(account: { mail: "unique" | "shared" | "blank" | null; providers: string[] }, source: SignInConfig, target: SignInConfig) {
   const linked = (c: SignInConfig) => account.providers.some((p) => c.providers.includes(p));
   if (!linked(source) && !(account.mail !== null && (source.mail || source.sso === true))) return "unreachable_before";
   return linked(target) || (account.mail === "unique" && target.mail) ? "ok" : "lost";
 }
 export const mayGoOn = (lost: number, accepted: number | null) => lost === 0 ? accepted === null || accepted === 0 : accepted === lost;
+
+/** Whether a date, as PostgreSQL writes it, has a form in version 5. */
+export const dateFits = (value: string) => /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(\.\d+)?$/.test(value) && !value.startsWith("0000");
 
 type OldStore = { migrations: { name: string; finished: boolean }[]; tables: string[] };
 type Sources = Record<string, OldStore | "absent" | "unreachable" | null>;

@@ -16,7 +16,7 @@ The import is one offline run from a frozen copy of the last 4.x release into a 
 1. The operator stops all writers and makes the copy, together with the uploads folder and the sign-in configuration of 4.x.
 2. The job gets one setting per source store, the target, the cutover time and the number of lost sign-ins that the operator accepts. It takes the lock, then checks the sources and the target by `source` in rules.json.
 3. It works out the whole result and stops for any reason in `stops` before it writes a row.
-4. It writes the private exports, then the new database.
+4. It writes the private exports into a new folder outside the uploads folders, then the new database.
 5. It reads both back and compares them with what the rules give. `Instance.readyAt` comes last. The app serves nothing without it and never starts an import by itself.
 
 The report holds counts, listed under `report` in rules.json. It names rows by id only, in a list that stays with the operator. It never holds content, names, addresses or digests.
@@ -29,6 +29,8 @@ It compares records by their keys:
 - Every file with its path, size, mode and exact bytes, and every note
 - Every sealed value after opening it
 - Every export record and every uploaded file
+
+The expected side comes from the frozen copy, which is read a second time for this. It shares no code with the part that wrote, apart from file rules, hashes and the zip reader that have tests of their own.
 
 A missing, extra, repeated or misplaced record is `comparison_failed`. Equal totals are not enough. Zip bytes, nonces, sealed bytes and `Instance.readyAt` are never compared, because they differ in every run.
 
