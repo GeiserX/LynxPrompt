@@ -45,11 +45,19 @@ function adapter(rt: Runtime, comesBack: boolean): Adapter {
       // Both kinds of sign-in come here only with an address that was verified
       const now = new Date();
       const id = newId();
-      return db.$transaction(async (tx) => {
+      const made = db.$transaction(async (tx) => {
         if (!(await signupIsOpen(rt, tx))) throw new Error("sign-up is closed");
         const personal = { id: newId(), name: "Personal", isPersonal: true, createdAt: now, updatedAt: now };
-        return shown(await tx.user.create({ data: { id, name: cleanName(name), email, emailVerified: now, createdAt: now, updatedAt: now, collections: { create: personal } } }));
+        return tx.user.create({ data: { id, name: cleanName(name), email, emailVerified: now, createdAt: now, updatedAt: now, collections: { create: personal } } });
       });
+      return shown(
+        await made.catch(async (error) => {
+          // Another sign-in of this address made the account a moment before, so this one is for the same account
+          const same = error?.code === "P2002" ? await db.user.findUnique({ where: { email } }) : null;
+          if (!same?.emailVerified) throw error;
+          return same;
+        })
+      );
     },
     getUser: async (id) => mapped(await db.user.findUnique({ where: { id } })),
     getUserByEmail: async (email) => mapped(await db.user.findUnique({ where: { email } })),
