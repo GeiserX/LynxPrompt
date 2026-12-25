@@ -1,10 +1,10 @@
 import { getClientIP } from "@/lib/client-ip";
-import { clearedCookie, whoAsks, type Who } from "../access";
+import { clearedCookie, whoAsks, type Token, type Session, type Who } from "../access";
 import { logError } from "../log";
 import { limitRate } from "../rate";
 import { runtime, type Runtime } from "../runtime";
 import { ApiError, errorResponse } from "./errors";
-import { read, readJson, readQuery, readUpload } from "./input";
+import { read, readJson, readNoBody, readQuery, readUpload } from "./input";
 import { OPERATIONS, type Operation } from "./operations";
 
 const BASE = "/api/v2";
@@ -38,6 +38,18 @@ function checkOrigin(rt: Runtime, request: Request, operation: Operation, who: W
   throw new ApiError("origin_refused");
 }
 
+/**
+ * What one account may ask is counted apart for its browsers, its tokens and
+ * each read link. So nobody with a token or a link can use up what the owner
+ * needs to revoke it.
+ */
+const counted = (who: Session | Token) =>
+  ({ owner: who.kind === "read_link" ? `read link ${who.id}` : `${who.kind === "session" ? "browsers" : "tokens"} ${who.userId}` });
+
+/** Uploads that are read or worked on now. Each one holds its whole body in memory. */
+let uploads = 0;
+const MOST_UPLOADS = 10;
+
 /** Credential, `Origin`, the shape of the request, and then the service with access and all the rest. */
 async function answer(request: Request): Promise<Response> {
   const url = new URL(request.url);
@@ -47,7 +59,7 @@ async function answer(request: Request): Promise<Response> {
     throw new ApiError("unavailable");
   });
 
-  const byAddress = () => limitRate("requestsPerMinute", `address ${getClientIP(request)}`);
+  const byAddress = () => limitRate("requestsPerMinute", { address: getClientIP(request) });
   let who: Who;
   try {
     who = await whoAsks(rt.db, request);
@@ -56,15 +68,24 @@ async function answer(request: Request): Promise<Response> {
     throw error;
   }
   if (who.kind === "nobody") byAddress();
-  else limitRate("requestsPerMinute", `account ${who.userId}`);
+  else limitRate("requestsPerMinute", counted(who));
   if (who.kind === "nobody" && !operation.anonymous) throw new ApiError("sign_in_required");
   checkOrigin(rt, request, operation, who);
 
   const ask = { rt, who, request, params: read(operation.params, params), query: readQuery(operation.query, url.searchParams) };
-  if (!operation.body) return operation.run({ ...ask, body: undefined });
+  if (!operation.body) {
+    await readNoBody(request);
+    return operation.run({ ...ask, body: undefined });
+  }
   if (!operation.upload) return operation.run({ ...ask, body: await readJson(request, operation.body) });
-  const { meta, archive } = await readUpload(request, operation.body);
-  return operation.run({ ...ask, body: meta, archive });
+  if (uploads >= MOST_UPLOADS) throw new ApiError("rate_limited", { retryAfterSeconds: 5 });
+  uploads++;
+  try {
+    const { meta, archive } = await readUpload(request, operation.body, operation.upload);
+    return await operation.run({ ...ask, body: meta, archive });
+  } finally {
+    uploads--;
+  }
 }
 
 function refused(error: unknown): Response {

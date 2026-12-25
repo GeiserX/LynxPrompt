@@ -38,6 +38,30 @@ describe("the start of the server", () => {
     expect(await refused({ ...good, [name]: "" })).toContain(name);
   });
 
+  it.each(["oops", "-1", "0", "65536", "25.5"])("ends with SMTP_PORT=%s, and names it", async (port) => {
+    vi.stubEnv("SMTP_PORT", port);
+    expect(await refused(good)).toContain("SMTP_PORT");
+  });
+
+  it.runIf(base)("says once that it counts by the connection, unless it knows the proxies", async () => {
+    const rt = await world("proxies");
+    vi.useFakeTimers({ toFake: ["setInterval"] });
+    try {
+      const said: string[] = [];
+      vi.spyOn(console, "warn").mockImplementation((line) => void said.push(line));
+      for (const [setting, lines] of [["", 1], ["yes", 1], ["0", 0], ["1", 0], ["cloudflare", 0]] as const) {
+        said.length = 0;
+        vi.stubEnv("TRUSTED_PROXY", setting);
+        await start();
+        expect(said.length, setting).toBe(lines);
+        if (lines) expect(said[0]).toMatch(/TRUSTED_PROXY.*connection.*proxy/);
+      }
+    } finally {
+      vi.useRealTimers();
+      await endWorld(rt);
+    }
+  }, 60_000);
+
   it.runIf(base)("ends on a database that was never made ready", async () => {
     expect(await refused({ ...good, DATABASE_URL: await migrated("start") })).toContain("InstanceError");
   }, 60_000);

@@ -235,7 +235,7 @@ describe.runIf(base)("the library", () => {
       const { id } = await item(as, place);
       const { updatedAt } = (await call(as, "GET", `/collections/${place}`)).body;
       const drop = (baseUpdatedAt: string) => call(as, "DELETE", `/collections/${place}`, { query: { baseUpdatedAt } });
-      expect((await drop("2020-01-01T00:00:00Z")).body.details).toEqual({ currentUpdatedAt: updatedAt });
+      expect((await drop("2020-01-01T00:00:00.000Z")).body.details).toEqual({ currentUpdatedAt: updatedAt });
       expect((await drop(updatedAt)).body.details).toEqual({ itemCount: 1 });
       await call(as, "DELETE", `/items/${id}`, { query: { baseVersion: "1", baseCollectionId: place } });
       expect((await drop(updatedAt)).status).toBe(204);

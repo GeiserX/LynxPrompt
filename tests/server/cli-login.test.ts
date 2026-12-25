@@ -188,6 +188,13 @@ describe.runIf(base)("the CLI login", () => {
     expect(JSON.stringify([body, await row(login)])).not.toContain(login.code);
   });
 
+  it("shows the whole address, also of IPv6", async () => {
+    const address = "2001:db8:1:2:3:4:5:6";
+    const json = { codeChallenge, machine: "m", role: "read", scope: "all" };
+    const { body: login } = await call({}, "POST", "/cli/logins", { json, headers: { "x-forwarded-for": address } });
+    expect((await call(owner.session, "GET", `/cli/logins/${login.loginId}`)).body.address).toBe(address);
+  });
+
   it("writes only from its own pages, or from a terminal", async () => {
     const json = { codeChallenge, machine: "m", role: "read", scope: "all" };
     const from = (origin: string | null) => call(NONE, "POST", "/cli/logins", { json, headers: { origin } });

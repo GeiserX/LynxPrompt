@@ -170,7 +170,7 @@ type Step = { user: { email?: string | null }; account: { type: string; provider
 /** Why this step may not go on, or null. Runs before anything is written. */
 async function refusal(rt: Runtime, { user, account, email }: Step): Promise<string | null> {
   if (email?.verificationRequest) {
-    return takeOne("mailLinksPerAddress", user.email!, LIMITS.mailLinkMinutes * 60) === null ? null : "EmailThrottled";
+    return takeOne("mailLinksPerAddress", { owner: user.email! }, LIMITS.mailLinkMinutes * 60) === null ? null : "EmailThrottled";
   }
   if (account?.type === "oauth") {
     const { provider, providerAccountId } = account;
@@ -230,7 +230,7 @@ export async function takeStep(rt: Runtime, request: NextRequest): Promise<Respo
   if (comesBack || asks) {
     const back = (error: string, status: number) =>
       asks ? Response.json({ url: signInPage(rt, error) }, { status }) : new Response(null, { status: 302, headers: { Location: signInPage(rt, error) } });
-    if (takeOne("signInsPerMinute", getClientIP(request)) !== null) return back("TooManyTries", 429);
+    if (takeOne("signInsPerMinute", { address: getClientIP(request) }) !== null) return back("TooManyTries", 429);
     // Here and not on an address of its own: whoever asks for the mail has to pass it
     const secret = rt.signIn.turnstileSecret;
     if (asks && secret && provider === "email" && !(await isPerson(secret, request))) return back("TurnstileFailed", 403);

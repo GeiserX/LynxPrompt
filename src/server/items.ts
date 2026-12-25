@@ -40,6 +40,14 @@ async function itemFor(db: Db, who: Who, action: Action, itemId: string): Promis
   return row;
 }
 
+/** Where an item is, for whoever may read it. Reads and opens nothing that is sealed. */
+export async function findItem(rt: Runtime, who: Who, itemId: string): Promise<{ id: string; collectionId: string }> {
+  const [row] = await rt.db.$queryRaw<Row[]>`SELECT ${COLUMNS} FROM ${FROM} WHERE i."id" = ${itemId}`;
+  if (!row) throw new ApiError("not_found");
+  need(who, "item.read", placeOf(row));
+  return row;
+}
+
 export async function collectionPlace(db: Db, collectionId: string): Promise<Place> {
   const row = await db.collection.findUnique({ where: { id: collectionId }, include: { user: { select: { canPublish: true } } } });
   if (!row) throw new ApiError("not_found");
