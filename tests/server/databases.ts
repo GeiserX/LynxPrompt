@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
 import pg from "pg";
 
@@ -7,7 +8,8 @@ export const base = process.env.MIGRATE_TEST_DATABASE_URL;
 const PRISMA = resolve(process.cwd(), "node_modules/.bin/prisma");
 const made = new Set<string>();
 
-const nameOf = (label: string) => `lp5_${process.pid}_${label}`;
+const run = randomBytes(4).toString("hex");
+const nameOf = (label: string) => `lp5_${run}_${label}`;
 export function urlOf(label: string): string {
   const url = new URL(base!);
   url.pathname = `/${nameOf(label)}`;
@@ -34,7 +36,16 @@ export async function database(label: string, copyOf?: string): Promise<string> 
   made.add(label);
   await withClient(base!, async (c) => {
     await c.query(`DROP DATABASE IF EXISTS "${nameOf(label)}" WITH (FORCE)`);
-    await c.query(`CREATE DATABASE "${nameOf(label)}"${copyOf ? ` TEMPLATE "${nameOf(copyOf)}"` : ""}`);
+    for (let tries = 0; ; tries++) {
+      try {
+        await c.query(`CREATE DATABASE "${nameOf(label)}"${copyOf ? ` TEMPLATE "${nameOf(copyOf)}"` : ""}`);
+        return;
+      } catch (error) {
+        // A connection to the original that was just closed takes a moment to go
+        if ((error as { code?: string }).code !== "55006" || tries === 50) throw error;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+    }
   });
   return urlOf(label);
 }
@@ -54,10 +65,11 @@ export function prisma(args: string[], env: Record<string, string>): Promise<{ s
   });
 }
 
-/** A database with the schema of version 5, made by its migrations. */
-export async function migrated(label: string): Promise<string> {
-  const url = await database(label);
-  const { status, output } = await prisma(["migrate", "deploy", "--config=prisma/prisma.config.ts"], { DATABASE_URL: url });
+/** A database that the migrations made: of version 5, or of one store of 4.x. */
+export async function migrated(label: string, store?: string, schema?: string): Promise<string> {
+  const url = `${await database(label)}${schema ? `?schema=${schema}` : ""}`;
+  const [config, variable] = store ? [`-${store}`, `DATABASE_URL_${store.toUpperCase()}`] : ["", "DATABASE_URL"];
+  const { status, output } = await prisma(["migrate", "deploy", `--config=prisma/prisma.config${config}.ts`], { [variable]: url });
   if (status !== 0) throw new Error(output);
   return url;
 }

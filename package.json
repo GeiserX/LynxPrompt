@@ -34,6 +34,7 @@
     "db:studio:app": "prisma studio --config=prisma/prisma.config-app.ts",
     "db:studio:users": "prisma studio --config=prisma/prisma.config-users.ts",
     "db:studio:support": "prisma studio --config=prisma/prisma.config-support.ts",
+    "instance": "tsx src/server/command.ts",
     "test": "vitest",
     "test:ui": "vitest --ui",
     "test:coverage": "vitest --coverage",
