@@ -44,6 +44,12 @@ describe("the difference of two texts", () => {
     expect(diffLines(text(), text())).toEqual([]);
   });
 
+  it("shows that only the end of the last line changed", () => {
+    expect(diffLines("a\nb\n", "a\nb")).toEqual([{ from: 1, to: 1, lines: [{ sign: " ", text: "a" }, { sign: "-", text: "b" }, { sign: "+", text: "b", noNewline: true }] }]);
+    expect(diffLines("", "\n")).toEqual([{ from: 1, to: 1, lines: [{ sign: "+", text: "" }] }]);
+    expect(diffLines("a", "a")).toEqual([]);
+  });
+
   it("gives up on texts that have nothing in common, quickly", () => {
     const text = (sign: string) => Array.from({ length: 20_000 }, (_, i) => `${sign}${i}`).join("\n");
     const start = performance.now();
