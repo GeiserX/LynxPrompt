@@ -40,7 +40,7 @@ The rest of this file describes 4.x, whose pages the rebuild replaces step by st
 Version 5 has one PostgreSQL database: `prisma/schema.prisma` and `prisma/migrations/`. The command `migrate` applies the migrations and writes the same history as `prisma migrate deploy`.
 
 - A schema change is a new timestamped folder, written with `prisma migrate diff` (recipe in [`docs/development.md`](docs/development.md)), together with `spec/database.json`.
-- Never edit a migration that was released. `migrate` refuses a database whose migration was changed after it ran.
+- Never edit a migration that was released. A database that has run it never runs it again.
 - A migration that drops columns makes rollback by image tag impossible. Say so in the release's "Upgrade notes".
 
 The four schemas of 4.x (`prisma/schema-app.prisma`, `prisma/schema-users.prisma`, `prisma/schema-blog.prisma`, `prisma/schema-support.prisma`) and their `prisma/migrations-*` are frozen. The tests of the import build 4.x databases with them, and the image does not hold them.

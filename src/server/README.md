@@ -9,7 +9,7 @@ The server reads the settings at its start. It ends with a message when one is w
 `command.ts` holds the commands. `npm run build:instance` bundles it into one file, which the image runs as `node instance.cjs <command>`. From a checkout it is `npm run instance -- <command>`. A command prints counts and ids as JSON, never content, an address of a person or a key. A command that stops exits with 1, and the reason goes to standard error.
 
 - `fresh`, `import`, `migrate` and `rewrap` hold one lock on the database, so two of them cannot run at once. The lock does not work through a pooler that shares connections between transactions.
-- `migrate.ts` applies `prisma/migrations` in one transaction, and writes the same history as Prisma. So `prisma migrate deploy` finds nothing left to do. It refuses a database with other tables, with a migration that this version does not know, or with one that was changed after it ran.
+- `migrate.ts` applies `prisma/migrations` in one transaction, and writes the same history as Prisma. So `prisma migrate deploy` finds nothing left to do. It refuses a database with other tables, or with a migration that this version does not know or that did not finish. It does not notice that a file of an old migration was changed.
 - `fresh` and `import` begin with `migrate`.
 - `rewrap` works while servers run that have both keys. The steps are in [spec/sealing.md](../../spec/sealing.md).
 
