@@ -21,7 +21,7 @@ export const AGENTS = new Map<string, Agent>(Object.entries(spec.agents).map(([k
 const literal = (text: string) => text.replace(/[.+?^${}()|[\]\\]/g, "\\$&");
 
 /** The patterns of install-paths.json as one expression. `<name>` never matches without a skill name. */
-function matches(pattern: string, path: string, skill?: string): boolean {
+export function matches(pattern: string, path: string, skill?: string): boolean {
   if (pattern.includes("<name>") && skill === undefined) return false;
   if (pattern.includes("**/") && path.split("/").slice(0, -1).some((s) => pathKey(s) === "node_modules")) return false;
   const source = pattern

@@ -64,7 +64,7 @@ export class Machine {
     return folder;
   }
   start(cwd: string, args: string[], env: Record<string, string> = {}) {
-    return spawn(process.execPath, [CLI, ...args], { cwd, env: { ...this.env, ...env }, stdio: ["pipe", "pipe", "pipe"] });
+    return spawn(process.execPath, [CLI, ...args], { cwd, env: { ...this.env, ...env } as unknown as NodeJS.ProcessEnv, stdio: ["pipe", "pipe", "pipe"] });
   }
   run(cwd: string, args: string[], env: Record<string, string> = {}): Promise<Ran> {
     return new Promise((done, fail) => {

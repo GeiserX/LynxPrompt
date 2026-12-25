@@ -41,7 +41,7 @@ describe.skipIf(process.platform === "win32")("a question in a terminal", () => 
     await server.close();
   });
   const answer = (typed: string, folder: string) => new Promise<{ status: number; out: string }>((done) =>
-    execFile("python3", ["-c", PTY, typed, process.execPath, CLI, "pull", ID], { cwd: folder, env: m.env }, (error, out) => done({ status: error ? Number(error.code) : 0, out })));
+    execFile("python3", ["-c", PTY, typed, process.execPath, CLI, "pull", ID], { cwd: folder, env: m.env as unknown as NodeJS.ProcessEnv }, (error, out) => done({ status: error ? Number(error.code) : 0, out })));
 
   it.each([["n\r", 2], ["\r", 2], ["\u0003", 2], ["\u0004", 2], ["y\r", 0]] as const)("takes %j", async (typed, status) => {
     const folder = m.project(`p${status}-${typed.charCodeAt(0)}`);

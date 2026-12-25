@@ -1,12 +1,14 @@
 // @vitest-environment node
+import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
 import client from "../../spec/client.json";
 import installPaths from "../../spec/install-paths.json";
 import tracking from "../../spec/tracking.json";
-import { manifestOf, type FileContent } from "../../packages/core/src";
+import { AGENTS, manifestOf, whatOf, type FileContent } from "../../packages/core/src";
 import { isId, type Item } from "../../packages/client/src/api";
 import { moveOf, oldChecksum, readOldTracking } from "../../packages/client/src/old";
-import { proposePlace } from "../../packages/client/src/places";
+import { proposePlace, Workspace } from "../../packages/client/src/places";
+import { Problem } from "../../packages/client/src/problem";
 import { judgeServer } from "../../packages/client/src/server";
 import { forCi, visible } from "../../packages/client/src/text";
 import { changeOf, clashes, consentFor, decide, planUpdate, readTracking, trackingText, type Entry } from "../../packages/client/src/tracking";
@@ -68,4 +70,25 @@ describe("tracking.json", () => {
 describe("install-paths.json", () => {
   it.each(installPaths.plans)("plan of $items.length items", ({ items, clash }) => expect(clashes(items).ids).toEqual(clash));
   it.each(installPaths.defaults.unknownInstructions.examples)("proposes a place for $file", ({ file: name, proposes }) => expect(proposePlace("instructions", name)).toBe(proposes));
+
+  // `--for`: the place is one that this agent reads, and one that the rules allow
+  const names = { skill: "SKILL.md", instructions: "AGENTS.md", agent: "reviewer.md", mcp: ".mcp.json" } as const;
+  const places = Object.fromEntries([...AGENTS.keys()].map((agent) => [agent, Object.fromEntries((Object.keys(names) as (keyof typeof names)[]).map((kind) => {
+    const files = [file(names[kind], kind === "skill" ? "---\nname: tidy\ndescription: d\n---\n" : "x")];
+    try {
+      return [kind, Workspace.open(tmpdir(), false).defaults({ kind, name: "x", repositoryPath: null } as Item, files, agent).targets[0]];
+    } catch (error) {
+      if (!(error instanceof Problem)) throw error;
+      return [kind, null];
+    }
+  }))]));
+  it("finds the place of each agent", () => {
+    for (const [agent, found] of Object.entries(places)) for (const [kind, target] of Object.entries(found)) {
+      if (target === null) continue;
+      const path = kind === "skill" ? `${target}/SKILL.md` : (target as string);
+      expect(whatOf("project", kind as Item["kind"], path, "tidy"), `${agent} ${kind} ${path}`).not.toBeNull();
+    }
+    expect(places["claude-code"]).toEqual({ skill: ".claude/skills/tidy", instructions: ".claude/rules/AGENTS.md", agent: ".claude/agents/reviewer.md", mcp: ".mcp.json" });
+    expect(places.codex).toMatchObject({ skill: ".agents/skills/tidy", instructions: "AGENTS.md" });
+  });
 });

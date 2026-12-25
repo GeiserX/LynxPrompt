@@ -99,7 +99,7 @@ describe.skipIf(!base)("lynxp mcp", () => {
       { id: 6, method: "tools/call", params: { _meta: meta, name: "search", arguments: { where: "public" } } }, { method: "notifications/cancelled", params: { requestId: 6 } },
       { id: 7, method: "initialize", params: { protocolVersion: "2020-01-01" } }, { id: 8, method: "ping" },
     ];
-    const child = spawn(process.execPath, [CLI, "mcp"], { env: m.env, stdio: ["pipe", "pipe", "inherit"] });
+    const child = spawn(process.execPath, [CLI, "mcp"], { env: m.env as unknown as NodeJS.ProcessEnv, stdio: ["pipe", "pipe", "inherit"] });
     let out = "";
     child.stdout.on("data", (d) => (out += d));
     child.stdin.end(lines.map((l) => (typeof l === "string" ? l : JSON.stringify({ jsonrpc: "2.0", ...l }))).join("\n") + "\n");

@@ -5,6 +5,8 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { manifestOf, writeZip, type FileContent } from "../../packages/core/src";
+import { Api } from "../../packages/client/src/api";
+import { Connection } from "../../packages/client/src/http";
 import { Machine, put, serve, tree, type Served } from "./serve";
 
 // One server per command, and a network that does not do what it should. The
@@ -38,6 +40,8 @@ function machine(url: string, more: Record<string, string> = { LYNXPROMPT_TOKEN:
   return { m, folder: m.project("p") };
 }
 const settingsOf = (m: Machine) => join(process.platform === "win32" ? "AppData/Roaming" : ".config", "lynxprompt", "logins.json").replaceAll("\\", "/");
+
+const oldSettings = { win32: "AppData/Roaming/lynxprompt-nodejs/Config/config.json", darwin: "Library/Preferences/lynxprompt-nodejs/config.json" }[process.platform as string] ?? ".config/lynxprompt-nodejs/config.json";
 
 describe("one server per command", () => {
   it("sends nothing to the address that a redirect names", async () => {
@@ -74,6 +78,30 @@ describe("one server per command", () => {
     expect(second.seen).toEqual([]);
   });
 
+  it("keeps the login of each server for that server", async () => {
+    const files = [text("AGENTS.md", "x")];
+    const [first, second] = [await server(library(files)), await server(library(files))];
+    const { m, folder } = machine(second.url, {});
+    // One that this version saved, and one that version 4 saved
+    put(m.home, { [oldSettings]: JSON.stringify({ apiUrl: first.url, token: TOKEN, tokenApiUrl: first.url }) });
+    put(m.home, { [settingsOf(m)]: JSON.stringify({ format: 1, server: first.url, confirmed: [], logins: { [first.url]: { token: TOKEN } } }) });
+    expect(await m.run(folder, ["pull", ID])).toMatchObject({ status: 0 });
+    expect(second.seen.length).toBeGreaterThan(0);
+    expect(second.seen.map((s) => s.authorization)).toEqual(second.seen.map(() => undefined));
+    expect(first.seen).toEqual([]);
+  });
+
+  it("does not follow the address of an item to another server", async () => {
+    const files = [text("AGENTS.md", "x")];
+    const [first, second] = [await server(library(files)), await server(library(files))];
+    const { m, folder } = machine(first.url);
+    for (const what of [`${second.url}/c/${ID}/${ID}`, `${second.url}/c/${ID}`]) {
+      expect(await m.run(folder, ["pull", what, "--json"])).toMatchObject({ status: 2, json: { error: { code: "other_server" } } });
+    }
+    expect([first.seen, second.seen, tree(folder)]).toEqual([[], [], {}]);
+    expect(await m.run(folder, ["pull", `${first.url}/c/${ID}/${ID}`])).toMatchObject({ status: 0 });
+  });
+
   it("takes a token from the environment only together with its server", async () => {
     const s = await server(library([]));
     const { m, folder } = machine(s.url);
@@ -105,6 +133,20 @@ describe("downloads", () => {
       expect(tree(m.base)).toEqual({});
     }
   });
+  it("stops reading an answer that does not end", async () => {
+    const { m, folder } = machine((await server(library([text("AGENTS.md", "x")], { more: "x".repeat(9_000_000) }))).url);
+    expect(await m.run(folder, ["pull", ID, "--json"])).toMatchObject({ status: 2, json: { error: { code: "answer_refused" } } });
+  });
+
+  it("puts nothing but an id into an address", async () => {
+    const s = await server(library([]));
+    const api = new Api(new Connection(s.url, TOKEN, "test"));
+    for (const id of ["../me/export", "a/b", "a?b", "", "a b"]) {
+      for (const ask of [() => api.item(id), () => api.version(id), () => api.collection(id), () => api.items({ collection: id })]) await expect((async () => ask())()).rejects.toMatchObject({ code: "bad_id" });
+    }
+    expect(s.seen).toEqual([]);
+  });
+
   it("shows a name from the server without its control characters", async () => {
     const s = await server(library([text("AGENTS.md", "x")], { name: "a\u001b[2Jb\n::error::c" }));
     const { m, folder } = machine(s.url);

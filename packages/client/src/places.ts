@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import { dirname, join, posix, relative, resolve, sep } from "node:path";
 import spec from "../../../spec/install-paths.json";
-import { AGENTS, mayInstall, pathKey, whatOf, type FileContent, type Kind, type Place, type What } from "../../core/src";
+import { AGENTS, matches, mayInstall, pathKey, whatOf, type FileContent, type Kind, type Place, type What } from "../../core/src";
 import type { Item } from "./api";
 import { Root } from "./files";
 import { skillName } from "./old";
@@ -114,16 +114,11 @@ export class Workspace {
     const known = item.repositoryPath ? this.prefix(posix.join(item.repositoryPath, file)) : null;
     const direct = patterns.map(({ what, pattern }) => ({ what, path: pattern.replace("**/", "").replace(/\*(\.[a-z.]+)?$/, (_, end: string | undefined) => (!end || file.endsWith(end) ? file : "")) }));
     const options = [...direct].sort((a, b) => Number(a.what !== "instructions") - Number(b.what !== "instructions")).map((d) => d.path);
-    const fits = [known, ...options].find((path): path is string => path !== null && path.split("/").at(-1) === file && agentReads(patterns, path) && mayInstall(this.place, item.kind, path));
+    const fits = [known, ...options].find((path): path is string => path !== null && path.split("/").at(-1) === file && patterns.some(({ pattern }) => matches(pattern, path)) && mayInstall(this.place, item.kind, path));
     if (fits) return fits;
     throw new Problem("no_place", line`${agent.name} has no place for ${file} of the kind ${item.kind} ${this.place === "project" ? "in a project" : "in the home folder"}. Name the file with --to.`);
   }
 }
-
-const agentReads = (patterns: { pattern: string }[], path: string) => patterns.some(({ pattern }) => {
-  const [before, after] = [pattern.split("*")[0], pattern.split("*").at(-1)!];
-  return path.startsWith(before) && path.endsWith(after);
-});
 
 /** The place that a client proposes when the server does not know one. */
 export function proposePlace(kind: Kind, file: string): string | null {

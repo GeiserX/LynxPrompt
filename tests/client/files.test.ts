@@ -8,10 +8,11 @@ import { get, put, tree } from "./serve";
 
 // The one place that writes files. It runs on Linux, macOS and Windows.
 
-const hook = vi.hoisted(() => ({ rename: null as null | ((to: string) => void) }));
+const hook = vi.hoisted(() => ({ rename: null as null | ((to: string) => void), real: null as null | ((path: string) => string | undefined) }));
 vi.mock("node:fs", async (original) => {
   const real = await original<typeof import("node:fs")>();
-  return { ...real, renameSync: (from: string, to: string) => { hook.rename?.(to); real.renameSync(from, to); } };
+  const realpathSync = Object.assign((path: string) => real.realpathSync(path), { native: (path: string) => hook.real?.(path) ?? real.realpathSync.native(path) });
+  return { ...real, realpathSync, renameSync: (from: string, to: string) => { hook.rename?.(to); real.renameSync(from, to); } };
 });
 
 const windows = process.platform === "win32";
@@ -35,7 +36,7 @@ beforeEach(() => {
   root = Root.project(project);
 });
 afterEach(() => {
-  hook.rename = null;
+  hook.rename = hook.real = null;
   fs.rmSync(base, { recursive: true, force: true });
 });
 
@@ -114,6 +115,20 @@ describe("the file writer", () => {
     if (!fs.existsSync(join(project, "AGENTS.md"))) return;
     expect(code(() => root.write([write("AGENTS.md", "x")]))).toBe("changed_meanwhile");
     expect(get(project, "agents.md")).toBe("mine");
+  });
+
+  it("takes no short name that Windows gives to a folder", () => {
+    // LONGFO~1 and longfolder are one folder there, and the rules know only one of the names
+    put(project, { "LONGFO~1/AGENTS.md": "mine" });
+    hook.real = (path) => (path.endsWith("LONGFO~1") ? join(project, "longfolder") : undefined);
+    expect([code(() => root.read("LONGFO~1/AGENTS.md")), code(() => root.write([write("LONGFO~1/new.md", "x")]))]).toEqual(["link_refused", "link_refused"]);
+  });
+
+  it.skipIf(windows)("lets nobody else read a file before it is in place", () => {
+    const modes: number[] = [];
+    const slow = { ...write("AGENTS.md", "x"), get data() { modes.push(fs.statSync(join(project, fs.readdirSync(project)[0])).mode & 0o777); return Buffer.from("x"); } };
+    root.write([slow]);
+    expect(modes).toEqual([0o600]);
   });
 
   it("writes a path that is longer than old Windows programs take", () => {

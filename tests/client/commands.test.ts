@@ -109,6 +109,33 @@ describe.skipIf(!base)("the commands of the shared client", () => {
       }
     });
 
+    it("does not take a yes for sending as one for receiving", async () => {
+      const { id } = await make([file("AGENTS.md", "One\n")], "instructions");
+      await pull(context(), { ...here(), what: [id], to: ["AGENTS.md"] });
+      const second = new Machine(server.url);
+      try {
+        const cloned = second.project("clone");
+        put(cloned, { ".lynxprompt/items.json": get(folder, ".lynxprompt/items.json"), "AGENTS.md": "Two\n" });
+        answers = [true];
+        expect((await push(context(mine, second), { cwd: cloned })).pushed[0].version).toBe(2);
+        await save(me, id, 2, [file("AGENTS.md", "Three\n")]);
+        expect((await refusal(pull(context(mine, second), { cwd: cloned }))).line).toContain("never agreed that it writes");
+        expect(get(cloned, "AGENTS.md")).toBe("Two\n");
+      } finally {
+        second.remove();
+      }
+    });
+
+    it("cannot change the kind of an item", async () => {
+      const { id } = await make([file("reviewer.md", "One\n")], "instructions", me, me.personal, { repositoryPath: ".claude/commands" });
+      await pull(context(), { ...here(), what: [id] });
+      const items = get(folder, ".lynxprompt/items.json");
+      put(folder, { ".lynxprompt/items.json": items.replace('"instructions"', '"agent"').replaceAll(".claude/commands", ".claude/agents") });
+      await save(me, id, 1, [file("reviewer.md", "Two\n")]);
+      expect((await refusal(pull(context(), { ...here(), what: [".claude/agents/reviewer.md"] }))).line).toContain("is of the kind instructions");
+      expect(tree(join(folder, ".claude"))).toEqual({ "commands/reviewer.md": "One\n" });
+    });
+
     it("counts without a terminal when the command names the item and the place", async () => {
       const { id } = await make([file("SKILL.md", head("tidy"))]);
       await pull(context(), { ...here(), what: [id] });

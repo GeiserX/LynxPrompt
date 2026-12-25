@@ -191,4 +191,25 @@ describe.skipIf(!base)("lynxp against the server of version 5", () => {
     expect(tree(folder)).toEqual({ ...before, "AGENTS.md": "Two\n" });
     expect((await m.run(folder, ["logout"])).err).toContain("LYNXPROMPT_TOKEN");
   }, 60_000);
+
+  it("gives a machine only what the person chose for it", async () => {
+    const [reader, one] = [machine(), machine()];
+    const shared = await collection(rt, me.id, { name: "Shared" });
+    const mine = await item(me.session, me.personal, skill("only-mine"));
+    const theirs = await item(me.session, shared, skill("only-shared"));
+    expect((await signIn(reader, ["--read-only"])).out).toContain("may read all collections");
+    const folder = reader.project("p");
+    expect(await reader.run(folder, ["pull", mine.id])).toMatchObject({ status: 0 });
+    put(folder, { "GEMINI.md": "x\n" });
+    expect(await reader.run(folder, ["push", "GEMINI.md", "--json"])).toMatchObject({ status: 2, json: { error: { code: "read_only" } } });
+
+    expect((await signIn(one, ["--collection", shared])).out).toContain(`may read and write the collection ${shared}`);
+    const place = one.project("p");
+    expect(await one.run(place, ["pull", theirs.id])).toMatchObject({ status: 0 });
+    expect(await one.run(place, ["pull", mine.id])).toMatchObject({ status: 2 });
+    put(place, { "AGENTS.md": "x\n" });
+    // Something new goes to the one collection that this login has
+    expect(await one.run(place, ["push", "AGENTS.md", "--json"])).toMatchObject({ status: 0, json: { items: [{ result: "created" }] } });
+    expect((await call(me.session, "GET", `/items?collection=${shared}`)).body.data.map((i: { name: string }) => i.name).sort()).toEqual(["AGENTS.md", "only-shared"]);
+  }, 60_000);
 });

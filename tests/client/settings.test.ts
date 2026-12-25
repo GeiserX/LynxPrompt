@@ -51,10 +51,12 @@ describe("the settings of a person", () => {
   });
 
   it("lose nothing when several commands write at once", async () => {
-    const script = `import(${JSON.stringify(pathToFileURL(join(dirname(CLI), "client.js")).href)}).then(({ Settings }) => { const s = new Settings(); for (let i = 0; i < 5; i++) s.changeApprovals((v) => { (v.places[process.argv[1]] ??= {})["i" + i] = {}; }); })`;
-    await Promise.all(["a", "b", "c", "d"].map((name) => promisify(execFile)(process.execPath, ["-e", script, name], { env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, ...env } as NodeJS.ProcessEnv })));
+    const script = `import(${JSON.stringify(pathToFileURL(join(dirname(CLI), "client.js")).href)}).then(({ Settings }) => { const s = new Settings(); while (Date.now() < process.argv[2]); for (let i = 0; i < 25; i++) s.changeApprovals((v) => { (v.places[process.argv[1]] ??= {})["i" + i] = {}; }); })`;
+    // All of them are up by then, so they write at the same moment
+    const start = String(Date.now() + 1500);
+    await Promise.all(["a", "b", "c", "d"].map((name) => promisify(execFile)(process.execPath, ["-e", script, name, start], { env: { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, ...env } as unknown as NodeJS.ProcessEnv })));
     const { places } = new Settings(env).approvals();
-    expect(Object.fromEntries(Object.entries(places).map(([k, v]) => [k, Object.keys(v).length]))).toEqual({ a: 5, b: 5, c: 5, d: 5 });
+    expect(Object.fromEntries(Object.entries(places).map(([k, v]) => [k, Object.keys(v).length]))).toEqual({ a: 25, b: 25, c: 25, d: 25 });
   }, 30_000);
 });
 
