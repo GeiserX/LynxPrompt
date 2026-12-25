@@ -78,7 +78,9 @@ describe("the logins of 4.x", () => {
 
   it("are forgotten one by one, and everything else in the file stays", () => {
     put(home, { [oldFile()]: JSON.stringify({ apiUrl: "https://a.example", token: token(1), user: { id: "u" }, tokens: { "https://a.example": { token: token(1) }, "https://b.example": { token: token(2) } }, approvedFiles: ["x"] }) });
-    new Settings(env).forget("https://a.example");
+    new Settings(env).forget("https://a.example", new Set([token(3)]));
+    expect(JSON.parse(get(home, oldFile())).token, "a login that is not the revoked one").toBe(token(1));
+    new Settings(env).forget("https://a.example", new Set([token(1)]));
     expect(JSON.parse(get(home, oldFile()))).toEqual({ apiUrl: "https://a.example", tokens: { "https://b.example": { token: token(2) } }, approvedFiles: ["x"] });
   });
 });
