@@ -2,10 +2,10 @@
 
 const HOSTED = "https://lynxprompt.com";
 
-/** Another server than the hosted one is named in front of the command. */
-const run = (origin: string, rest: string, front = "") => `${origin === HOSTED ? "" : `LYNXPROMPT_API_URL=${origin} `}${front}npx lynxprompt ${rest}`;
+/** Another server than the hosted one is named: a login keeps it, and before that it stands in front of the command. */
+const named = (origin: string) => (origin === HOSTED ? "" : `LYNXPROMPT_API_URL=${origin} `);
 
-export const login = (origin: string) => run(origin, "login");
-export const pull = (origin: string, id: string, everywhere = false) => run(origin, `pull ${id}${everywhere ? " -g" : ""}`);
-/** For somebody without an account. `$LYNXPROMPT_TOKEN` holds the part of the read link after #. */
-export const pullWithLink = (origin: string, id: string, secret: string) => run(origin, `pull ${id}`, `LYNXPROMPT_TOKEN=${secret} `);
+export const login = (origin: string) => `npx lynxprompt login${origin === HOSTED ? "" : ` --server ${origin}`}`;
+export const pull = (origin: string, id: string, everywhere = false) => `${named(origin)}npx lynxprompt pull ${id}${everywhere ? " -g" : ""}`;
+/** For somebody without an account. The client takes a token only together with the address of its server. */
+export const pullWithLink = (origin: string, id: string, secret: string) => `LYNXPROMPT_API_URL=${origin} LYNXPROMPT_TOKEN=${secret} npx lynxprompt pull ${id}`;

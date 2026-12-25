@@ -358,4 +358,10 @@ test("text from a file is text", async ({ person }) => {
   await expect(page.locator(".markdown")).toContainText("<script>");
   expect(await page.evaluate(() => (window as { hit?: number }).hit)).toBeUndefined();
   expect(outside).toEqual([]);
+  // A text that is made to go deep takes no page down
+  for (const text of [">".repeat(5_000), "- ".repeat(5_000), "[".repeat(5_000)]) {
+    const deep = await item(place.id, [file("AGENTS.md", text)], "instructions", { name: "deep" });
+    expect((await page.goto(`/c/${place.id}/${deep.id}`))!.status()).toBe(200);
+    await expect(page.getByRole("heading", { level: 1, name: "deep" })).toBeVisible();
+  }
 });
