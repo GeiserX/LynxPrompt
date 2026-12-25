@@ -44,6 +44,8 @@ const on = (value: string | undefined, usually: boolean) => (value ? value === "
 function address(env: Env): URL {
   const text = env.NEXTAUTH_URL || env.APP_URL || "";
   if (!URL.canParse(text) || !/^https?:$/.test(new URL(text).protocol)) throw new SettingError("NEXTAUTH_URL has to be the address of this server");
+  // Pages put it into commands for a terminal
+  if (!/^([a-z0-9.-]+|\[[0-9a-f:.]+\])$/.test(new URL(text).hostname)) throw new SettingError("NEXTAUTH_URL has a host name with characters that no host has");
   return new URL(text);
 }
 

@@ -6,22 +6,17 @@ import { DeleteItem, DeleteVersion, EditItem, MoveItem, Restore } from "@/compon
 import { Findings } from "@/components/review";
 import { Shell } from "@/components/shell";
 import { KindMark, Name, Notice, Shown, Size, When } from "@/components/text";
-import { login, pull } from "@/lib/commands";
+import { everywhere, hasPlace, login, pull } from "@/lib/commands";
 import { mainFile } from "@/lib/files";
 import { count } from "@/lib/format";
+import { ApiError } from "@/server/api/errors";
 import { getCollection } from "@/server/collections";
 import { reviewOf } from "@/server/findings";
 import { downloadItem, downloadVersion, getItem, getVersion, listVersions } from "@/server/items";
 import { allCollections } from "@/server/lists";
-import { address, filesIn, one, page, shown, visitor } from "@/server/web";
+import { address, filesIn, one, page, shown, versionIn, visitor, type Query } from "@/server/web";
 
-type Query = Record<string, string | string[] | undefined>;
 type Item = Awaited<ReturnType<typeof getItem>>;
-
-const versionIn = (query: Query, key: string): number | undefined => {
-  const text = one(query, key);
-  return text && /^[1-9]\d{0,8}$/.test(text) ? Number(text) : undefined;
-};
 
 /** The files of one version. Another version than the current one is for the owner only, and the service says so. */
 async function filesAt(item: Item, number: number) {
@@ -42,7 +37,9 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
   const view = item.mine ? one(query, "view") : undefined;
   const places = item.mine ? (await allCollections(rt, who)).map((c) => ({ id: c.id, name: c.name, public: c.visibility === "public" })) : [];
   const isPublic = place.visibility === "public";
-  const [restored, same] = [versionIn(query, "restored"), versionIn(query, "same")];
+  // The address of a success stays in the history of the browser. Later it says nothing about the version that is current then
+  const done = (key: string) => (versionIn(query, key) === item.version && query.view === undefined ? item.version : undefined);
+  const [saved, restored, same] = [done("saved"), done("as") && versionIn(query, "restored"), done("same")];
   const now = Date.now();
 
   return (
@@ -58,7 +55,7 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
             <li>{count(item.fileCount, "file")}, <Size>{item.size}</Size></li>
             <li>Changed <When at={item.updatedAt} now={now} /></li>
             {item.mine && <li>{isPublic ? "Public" : "Private"}</li>}
-            {item.repositoryPath && <li>Goes to <span className="mono"><Name>{item.repositoryPath}</Name></span></li>}
+            {typeof item.repositoryPath === "string" && <li>Goes to {item.repositoryPath ? <span className="mono"><Name>{item.repositoryPath}</Name></span> : "the top folder"}</li>}
           </ul>
         </div>
         {item.mine && (
@@ -66,13 +63,13 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
             <a className="button primary" href={`${here}/edit`}>Edit files</a>
             <EditItem item={item} />
             <MoveItem item={item} places={places} />
-            <DeleteItem item={item} versions={item.version === 1 ? "its one version" : "every version of the item"} />
+            <DeleteItem item={item} versions={item.version === 1 ? "its one version" : "every version of the item"} accountId={me!.id} />
           </div>
         )}
       </div>
-      {one(query, "saved") && <Notice tone="good" title={item.version === 1 ? "Saved" : `Saved as version ${item.version}`} />}
+      {saved && <Notice tone="good" title={saved === 1 ? "Saved" : `Saved as version ${saved}`} />}
       {restored && <Notice tone="good" title={`Version ${restored} is back, as version ${item.version}`} />}
-      {same && <Notice title="Nothing changed"><p>Version {same} has the same files as the current one, so no new version was made.</p></Notice>}
+      {same && <Notice title="Nothing changed"><p>Version {same}, the current one, has these files already, so no new version was made.</p></Notice>}
 
       {view !== "history" && view !== "compare" && !versionIn(query, "v") && <Install item={item} isPublic={isPublic} signedIn={me !== null} />}
 
@@ -91,21 +88,27 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
 async function Install({ item, isPublic, signedIn }: { item: Item; isPublic: boolean; signedIn: boolean }) {
   const { rt } = await visitor();
   const { findings } = reviewOf(item.kind, await filesAt(item, item.version), { itemId: item.id, version: item.version });
+  const kind = { kind: item.kind, file: item.manifest.files[0].path, repositoryPath: item.repositoryPath };
+  const [placed, user] = [hasPlace(kind), everywhere(kind)];
   return (
     <section className="panel" aria-labelledby="install">
       <div className="head">
         <h2 id="install">Install</h2>
         <a className="button small" href={`/api/v2/items/${item.id}/archive`} download>Download the zip</a>
       </div>
-      <p>In the folder of your project:</p>
-      <Command>{pull(rt.origin, item.id)}</Command>
-      {(item.kind === "skill" || item.kind === "agent") && (
+      {placed ? (
         <>
-          <p>Or for yourself, in every project:</p>
-          <Command what="the command for every project">{pull(rt.origin, item.id, true)}</Command>
+          <p>In the folder of your project:</p>
+          <Command>{pull(rt.origin, item.collectionId, item.id)}</Command>
+          {user !== null && (
+            <>
+              <p>Or for yourself, in every project{user.includes("--for") && <>, for <span className="mono">{user.split(" ").at(-1)}</span></>}:</p>
+              <Command what="the command for every project">{pull(rt.origin, item.collectionId, item.id, user)}</Command>
+            </>
+          )}
+          {!isPublic && <p className="hint">A computer that is new to this account needs <code>{login(rt.origin)}</code> once before.</p>}
         </>
-      )}
-      {!isPublic && <p className="hint">A computer that is new to this account needs <code>{login(rt.origin)}</code> once before.</p>}
+      ) : <p>No agent reads a file with this name by itself, so there is no command for it. Download it, and put it where your agent looks.{item.mine && " Or give it another name in the editor, or a folder under Edit details."}</p>}
       <details open={!item.mine && findings.length > 0}>
         <summary>{findings.length ? "What these files can do" : "Nothing special was found in these files"}</summary>
         <Findings findings={findings} />
@@ -131,6 +134,9 @@ async function Files({ item, here, query }: { item: Item; here: string; query: Q
 async function History({ item, here, query, now }: { item: Item; here: string; query: Query; now: number }) {
   const { rt, who } = await visitor();
   const { data, nextCursor } = await shown(listVersions(rt, who, item.id, { limit: 25, cursor: page(query).cursor }));
+  // The version before the last one here stands on the next page
+  const before = nextCursor ? (await shown(listVersions(rt, who, item.id, { limit: 1, cursor: nextCursor }))).data[0] : undefined;
+  const older = (i: number) => (data[i + 1] ?? before)?.number;
   const notes = new Map<number, string | null>();
   for (const v of data) if (v.hasNote) notes.set(v.number, (await shown(getVersion(rt, who, item.id, v.number))).note);
   return (
@@ -141,9 +147,9 @@ async function History({ item, here, query, now }: { item: Item; here: string; q
             <div><a className="title" href={v.current ? here : address(here, { v: v.number })}>Version {v.number}</a>{v.current && <span className="kind">Current</span>}</div>
             <div className="side">{count(v.fileCount, "file")} · <Size>{v.size}</Size> · <When at={v.createdAt} now={now} /></div>
             {notes.get(v.number) && <p className="about"><Shown>{notes.get(v.number)!}</Shown></p>}
-            {(data[i + 1] || !v.current) && (
+            {(older(i) || !v.current) && (
               <div className="actions">
-                {data[i + 1] && <a className="button quiet small" href={address(here, { view: "compare", from: data[i + 1].number, to: v.number })}>What changed</a>}
+                {older(i) && <a className="button quiet small" href={address(here, { view: "compare", from: older(i), to: v.number })}>What changed<span className="sr"> in version {v.number}</span></a>}
                 {!v.current && <><Restore item={item} number={v.number} /><DeleteVersion item={item} number={v.number} /></>}
               </div>
             )}
@@ -157,21 +163,34 @@ async function History({ item, here, query, now }: { item: Item; here: string; q
 
 async function Compare({ item, here, query }: { item: Item; here: string; query: Query }) {
   const { rt, who } = await visitor();
-  const { data } = await shown(listVersions(rt, who, item.id, { limit: 100 }));
+  const { data, nextCursor } = await shown(listVersions(rt, who, item.id, { limit: 100 }));
+  const numbers = data.map((v) => v.number);
   const to = versionIn(query, "to") ?? item.version;
-  const from = versionIn(query, "from") ?? data.find((v) => v.number < to)?.number ?? to;
-  const numbers = [...new Set([...data.map((v) => v.number), from, to])].sort((a, b) => b - a);
-  const [before, after] = [await filesAt(item, from), await filesAt(item, to)];
-  const options = numbers.map((n) => <option key={n} value={n}>Version {n}{n === item.version && " (current)"}</option>);
+  const from = versionIn(query, "from") ?? numbers.find((n) => n < to) ?? Math.max(to - 1, 1);
+  const isGone = async (n: number) => !numbers.includes(n) && (nextCursor === null || (await getVersion(rt, who, item.id, n).then(() => false, (error) => {
+    if (error instanceof ApiError && error.code === "not_found") return true;
+    throw error;
+  })));
+  const gone = (await isGone(from)) ? from : (await isGone(to)) ? to : undefined;
+  // A long history is no list to choose from, so there the number is typed
+  const choice = (name: string, label: string, value: number) => (
+    <div>
+      <label htmlFor={name}>{label}</label>
+      {nextCursor === null ? (
+        <select id={name} name={name} defaultValue={numbers.includes(value) ? value : undefined}>{numbers.map((n) => <option key={n} value={n}>Version {n}{n === item.version && " (current)"}</option>)}</select>
+      ) : <input id={name} name={name} type="number" min={1} max={item.version} defaultValue={value} required />}
+    </div>
+  );
   return (
     <>
       <form className="row" action={here}>
         <input type="hidden" name="view" value="compare" />
-        <div><label htmlFor="from">Earlier</label><select id="from" name="from" defaultValue={from}>{options}</select></div>
-        <div><label htmlFor="to">Later</label><select id="to" name="to" defaultValue={to}>{options}</select></div>
+        {choice("from", "Earlier version", from)}
+        {choice("to", "Later version", to)}
         <button type="submit">Compare</button>
       </form>
-      <Changes kind={item.kind} before={before} after={after} />
+      {gone ? <Notice title={`There is no version ${gone}`}><p>It was deleted, or never saved. Choose two that are here.</p></Notice>
+        : <Changes kind={item.kind} before={await filesAt(item, from)} after={await filesAt(item, to)} />}
     </>
   );
 }

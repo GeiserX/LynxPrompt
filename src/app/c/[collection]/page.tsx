@@ -6,12 +6,13 @@ import { LibraryList } from "@/components/library-list";
 import { ItemRow } from "@/components/list";
 import { Shell } from "@/components/shell";
 import { Email, Empty, Name, Notice, Shown, When } from "@/components/text";
-import { pull } from "@/lib/commands";
+import { login, pull } from "@/lib/commands";
 import { count } from "@/lib/format";
 import { isKind } from "@/lib/kinds";
 import { getCollection } from "@/server/collections";
 import { listItems } from "@/server/items";
 import { all, allCollections } from "@/server/lists";
+import { withoutPlace } from "@/server/placement";
 import { listTokens } from "@/server/tokens";
 import { address, one, page, shown, visitor } from "@/server/web";
 
@@ -27,6 +28,8 @@ export default async function CollectionPage({ params, searchParams }: { params:
   const first = await shown(listItems(rt, who, { collection: id, q, kind, sort }, { limit: 50, cursor: mine ? undefined : cursor }));
   const [places, tokens] = mine ? await Promise.all([allCollections(rt, who), all((paging) => listTokens(rt, who, true, paging))]) : [[], []];
   const own = tokens.filter((t) => t.collectionId === id);
+  const readLinks = own.filter((t) => t.role === "read_link");
+  const homeless = await shown(withoutPlace(rt, who, id));
   const isPublic = collection.visibility === "public";
   const here = `/c/${id}`;
   const now = Date.now();
@@ -49,7 +52,7 @@ export default async function CollectionPage({ params, searchParams }: { params:
           <div className="actions">
             <a className="button primary" href={`/new?collection=${id}`}>Add files</a>
             <EditCollection collection={collection} />
-            {!collection.personal && (isPublic ? <Unpublish collection={collection} /> : me?.canPublish && <Publish collection={collection} />)}
+            {!collection.personal && (isPublic ? <Unpublish collection={collection} links={readLinks.length} /> : me?.canPublish && <Publish collection={collection} />)}
             {!collection.personal && <DeleteCollection collection={collection} links={own.length} />}
           </div>
         )}
@@ -60,7 +63,18 @@ export default async function CollectionPage({ params, searchParams }: { params:
       {collection.itemCount > 0 && (
         <section className="panel" aria-labelledby="install">
           <h2 id="install">Install everything in it</h2>
-          <Command>{pull(rt.origin, id)}</Command>
+          {homeless.length ? (
+            <>
+              <p>One command cannot do it, because no agent reads {homeless.length === 1 ? "this file" : "these files"} by {homeless.length === 1 ? "its name" : "their names"}. Open an item for its own command or its download.</p>
+              <ul className="plain">{homeless.slice(0, 20).map((item) => <li key={item.id}><a href={`${here}/${item.id}`}><Name>{item.name}</Name></a></li>)}</ul>
+              {homeless.length > 20 && <p className="hint">And {homeless.length - 20} more.</p>}
+            </>
+          ) : (
+            <>
+              <Command>{pull(rt.origin, id)}</Command>
+              {!isPublic && <p className="hint">A computer that is new to this account needs <code>{login(rt.origin)}</code> once before.</p>}
+            </>
+          )}
         </section>
       )}
       <section aria-label="Items">
@@ -74,7 +88,7 @@ export default async function CollectionPage({ params, searchParams }: { params:
         {!mine && first.nextCursor && <p className="more"><a className="button" href={address(here, { q, kind, sort, cursor: first.nextCursor })}>Next page</a></p>}
       </section>
 
-      {mine && !collection.personal && <ReadLinks collection={collection} first={own.filter((t) => t.role === "read_link")} />}
+      {mine && !collection.personal && <ReadLinks collection={collection} first={readLinks} />}
       {mine && !collection.personal && !isPublic && !me?.canPublish && (
         <section className="panel" aria-labelledby="publish">
           <h2 id="publish">Publishing is off for your account</h2>

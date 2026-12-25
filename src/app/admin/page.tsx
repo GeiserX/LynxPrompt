@@ -2,6 +2,7 @@ import { MayPublish, SignupOpen } from "@/components/admin";
 import { Shell } from "@/components/shell";
 import { Email, Name, When } from "@/components/text";
 import { bytes, number } from "@/lib/format";
+import { visible } from "@/lib/hidden";
 import { getSettings, listUsers } from "@/server/admin";
 import { address, page, shown, signedIn } from "@/server/web";
 import { LIMITS } from "../../../packages/core/src";
@@ -40,7 +41,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
                     <td className="nowrap">{bytes(u.storedBytes)}</td>
                     <td className="nowrap"><When at={u.createdAt} now={now} /></td>
                     <td className="nowrap">{u.lastLoginAt ? <When at={u.lastLoginAt} now={now} /> : "never"}</td>
-                    <td className="nowrap"><MayPublish key={`${u.id}${u.canPublish}`} id={u.id} on={u.canPublish} /></td>
+                    <td className="nowrap"><MayPublish key={`${u.id}${u.canPublish}`} id={u.id} on={u.canPublish} whom={visible(u.name ?? u.email ?? u.id)} /></td>
                   </tr>
                 ))}
               </tbody>

@@ -76,9 +76,9 @@ img { display: block; }
 .brand { display: flex; align-items: center; gap: 0.55rem; color: var(--text); font-weight: 600; text-decoration: none; }
 :root:not([data-theme="light"]) .brand img { filter: invert(1); }
 .top nav { display: flex; gap: 1.3rem; flex: 1; }
-.top nav a, .top .account a, .menu > summary { color: var(--muted); text-decoration: none; padding-block: 0.35rem; }
+.top nav a, .top .account a, .menu > summary { color: var(--muted); text-decoration: none; padding-block: 0.35rem; border-block: 2px solid transparent; }
 .top nav a:hover, .top .account a:hover, .menu > summary:hover { color: var(--text); }
-.top a[aria-current="page"] { color: var(--text); box-shadow: 0 2px 0 var(--accent); }
+.top a[aria-current="page"] { color: var(--text); border-bottom-color: var(--accent); }
 .menu { position: relative; }
 .menu > summary { cursor: pointer; list-style: none; }
 .menu > summary::-webkit-details-marker { display: none; }
@@ -164,7 +164,7 @@ dialog::backdrop { background: var(--shade); }
 .panel > :first-child { margin-top: 0; }
 .panel > :last-child { margin-bottom: 0; }
 .command { display: flex; align-items: center; gap: 0.6rem; margin-block: 0.45rem; padding: 0.35rem 0.4rem 0.35rem 0.8rem; background: var(--bg); border: 1px solid var(--line); border-radius: 5px; }
-.command code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; padding-block: 0.2rem; }
+.command code { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; padding-block: 0.2rem; }
 .command code::before { content: "$ "; color: var(--muted); }
 .steps { list-style: none; padding: 0; counter-reset: step; }
 .steps > li { counter-increment: step; padding-left: 2rem; position: relative; margin-block: 0.8rem; }
@@ -199,7 +199,7 @@ dialog::backdrop { background: var(--shade); }
 .bar .grow { flex: 1; }
 .more { margin-top: 1rem; }
 table { width: 100%; border-collapse: collapse; font-size: 0.93rem; }
-.table { overflow-x: auto; margin-block: 0.8rem; }
+.table { position: relative; overflow-x: auto; margin-block: 0.8rem; }
 th { text-align: left; font-weight: 500; color: var(--muted); font-size: 0.87rem; white-space: nowrap; }
 th, td { padding: 0.55rem 0.9rem 0.55rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }
 td:last-child, th:last-child { padding-right: 0; }
@@ -270,10 +270,13 @@ meter::-moz-meter-bar { background: var(--accent); }
 ul.plain { list-style: none; padding: 0; margin: 0.4rem 0; }
 
 /* ---- editor */
-.editor { height: 34rem; border: 0; }
+/* 24 whole lines, and the space above and below them */
+.editor { height: calc(24 * 0.87 * 1.6 * 1rem + 8px); border: 0; }
 .cm-editor { height: 100%; font-size: 0.87rem; }
 .cm-editor .cm-scroller { font-family: var(--mono), monospace; line-height: 1.6; font-variant-ligatures: none; }
-.cm-editor.cm-focused { outline: 2px solid var(--accent); outline-offset: -2px; }
+.cm-editor.cm-focused { outline: none; }
+/* On top of the numbers and the lines, which have a background of their own */
+.cm-editor.cm-focused::after { content: ""; position: absolute; inset: 0; z-index: 250; border: 2px solid var(--accent); border-radius: 0 0 5px 5px; pointer-events: none; }
 .cm-editor .cm-gutters { background: var(--surface); color: var(--muted); border-right: 1px solid var(--line); }
 .cm-editor .cm-activeLine, .cm-editor .cm-activeLineGutter { background: color-mix(in srgb, var(--raised) 60%, transparent); }
 .cm-editor .cm-cursor { border-left-color: var(--text); }
@@ -283,7 +286,7 @@ ul.plain { list-style: none; padding: 0; margin: 0.4rem 0; }
 .cm-editor .cm-panel button { min-height: 0; padding: 0.1rem 0.6rem; background: none; }
 .cm-editor .cm-specialChar { color: #fff; background: var(--danger-fill); border-radius: 3px; padding: 0 0.25em; font-size: 0.8em; }
 .cm-editor .cm-selectionBackground, .cm-editor.cm-focused .cm-selectionBackground { background: color-mix(in srgb, var(--accent) 32%, transparent) !important; }
-.savebar { position: sticky; bottom: 0; background: var(--bg); border-top: 1px solid var(--line); padding-block: 0.8rem; margin-top: 1.2rem; z-index: 3; }
+.savebar { position: sticky; bottom: 0; background: var(--bg); border-top: 1px solid var(--line); padding: 0.8rem 3px; margin: 1.2rem -3px 0; z-index: 3; }
 
 @media (max-width: 60rem) {
   .with-side { grid-template-columns: minmax(0, 1fr); gap: 1rem; }
@@ -291,8 +294,8 @@ ul.plain { list-style: none; padding: 0; margin: 0.4rem 0; }
   .places li { flex: none; max-width: 14rem; }
   .files { grid-template-columns: minmax(0, 1fr); }
   .tree { max-height: 16rem; }
-  .editor { height: 26rem; }
-  .savebar { position: static; }
+  .editor { height: calc(18 * 0.87 * 1.6 * 1rem + 8px); }
+  .savebar { position: static; margin-inline: 0; padding-inline: 0; }
 }
 @media (max-width: 40rem) {
   .frame { padding-inline: 1rem; }

@@ -1,4 +1,3 @@
-import { Command } from "@/components/controls";
 import { Lines } from "@/components/lines";
 import { NewItems } from "@/components/new-items";
 import { Shell } from "@/components/shell";
@@ -6,8 +5,6 @@ import { pull } from "@/lib/commands";
 import { starter } from "@/lib/kinds";
 import { allCollections } from "@/server/lists";
 import { visitor } from "@/server/web";
-
-const EXAMPLE = "4fJr0cXbTq";
 
 export default async function Home() {
   const { rt, who, me } = await visitor();
@@ -32,7 +29,8 @@ export default async function Home() {
         <section>
           <h2>And this puts it into a project</h2>
           <p>The command shows what it will write, and where. The files land where your agents look for them.</p>
-          <Command>{pull(rt.origin, EXAMPLE)}</Command>
+          {/* No button to copy it: these names lead nowhere */}
+          <div className="command"><code>{pull(rt.origin, "your-collection", "your-skill")}</code></div>
           <h2>What you get</h2>
           <ul>
             <li>A new version with every save. Compare any two, and restore the old one.</li>

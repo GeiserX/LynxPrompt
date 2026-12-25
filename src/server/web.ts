@@ -72,11 +72,17 @@ export async function signedIn(here: string): Promise<Visitor & { who: Session; 
 export const filesIn = (zip: Uint8Array, size: number): FileContent[] =>
   openZip(zip, Infinity).map((entry) => ({ path: entry.shown, executable: entry.executable, data: entry.unpack(size)! }));
 
-type Query = Record<string, string | string[] | undefined>;
+export type Query = Record<string, string | string[] | undefined>;
 /** One value of the address, or nothing. */
 export const one = (query: Query, key: string): string | undefined => {
   const value = query[key];
   return typeof value === "string" && value !== "" ? value : undefined;
+};
+
+/** The number of a version in an address. */
+export const versionIn = (query: Query, key: string): number | undefined => {
+  const text = one(query, key);
+  return text && /^[1-9]\d{0,8}$/.test(text) ? Number(text) : undefined;
 };
 
 /** The search words and the place in a list, as an address has them. A broken cursor starts again. */
