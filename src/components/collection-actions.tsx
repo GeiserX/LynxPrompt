@@ -63,7 +63,7 @@ function PublishForm({ collection: { id, itemCount }, close }: { collection: Col
         }
       });
     }}>
-      <BeforePublic />
+      <BeforePublic links />
       <p>Everyone reads the name and description of the collection and of every item, and the current version of all files. Old versions, notes and repository folders stay private. What others copy stays with them, also when you make it private again.</p>
       {now && (
         <div className="panel">

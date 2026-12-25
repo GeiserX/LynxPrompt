@@ -20,7 +20,7 @@ export const factText = (fact: string) => FACTS.find(([key]) => key === fact)?.[
 
 export function Findings({ findings }: { findings: Review["findings"] }) {
   const groups = FACTS.map(([fact, text]) => ({ fact, text, at: findings.filter((f) => f.fact === fact) })).filter((g) => g.at.length);
-  if (!groups.length) return <p className="muted">No script, hook, command, hidden character or secret-like text was found. Read the files all the same: this list knows only what it looks for.</p>;
+  if (!groups.length) return <p className="muted">No script, hook, command, hidden character or secret-like text was found in the files. Read them all the same: this list knows only what it looks for.</p>;
   return (
     <ul className="findings">
       {groups.map(({ fact, text, at }) => (
@@ -45,9 +45,10 @@ export function SecretTexts({ texts }: { texts: Record<string, string | null | u
   return found && <p><strong>Text that looks like a password or key:</strong> {found.map((what) => what.toLowerCase()).join(", ")}</p>;
 }
 
-export const BeforePublic = () => (
+/** `links` when the names below lead to the items. */
+export const BeforePublic = ({ links }: { links: boolean }) => (
   <Notice title="Everyone will be able to read this">
-    <p>Look at it first, above all for passwords and private names. The list has the names of the files and what was found in them, not their text. Open an item to read it.</p>
+    <p>Look at it first, above all for passwords and private names. The list has the names of the files and what was found in them, not their text.{links && " Open an item to read it."}</p>
   </Notice>
 );
 

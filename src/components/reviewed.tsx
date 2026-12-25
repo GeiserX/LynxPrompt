@@ -62,7 +62,7 @@ export function Reviewed({ act, action, disabled, close, href, about = "", given
       {children}
       {list && (
         <section ref={top} tabIndex={-1} aria-label="What becomes public">
-          <BeforePublic />
+          <BeforePublic links={href !== undefined} />
           {list.map((r, i) => <ReviewItem key={r.itemId ?? i} review={r} href={href?.(r.itemId)} />)}
           <label className="check"><input type="checkbox" checked={seen} onChange={(e) => setSeen(e.target.checked)} /> I looked at the files, and everyone may read them</label>
         </section>

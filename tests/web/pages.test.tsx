@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { fireEvent } from "@testing-library/dom";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Changes } from "@/components/changes";
 import { Markdown, realPlace, webAddress } from "@/components/markdown";
@@ -376,10 +377,9 @@ describe("the room of a view", () => {
   it.each(big)("ends the file, the preview and the changes with a note about %s", (_, text) => {
     const views = [<Lines key="l" text={text} label="a.md" />, <Markdown key="m">{text}</Markdown>, <Markdown key="h">{`---\nname: ${text.replaceAll("\n", "\n#")}\n---\n`}</Markdown>, <Changes key="c" kind="skill" publicly before={[]} after={[file("a.md", text)]} />];
     for (const view of views) {
-      const { container, unmount } = render(view);
-      expect(container.querySelectorAll("*").length).toBeLessThan(45_000);
-      expect(container.textContent).toMatch(/a part of the file|not shown here|Download it|not show everything/i);
-      unmount();
+      const html = renderToStaticMarkup(view);
+      expect(html.match(/<\w/g)!.length).toBeLessThan(45_000);
+      expect(html).toMatch(/a part of the file|not shown here|Download it|not show everything/i);
     }
   });
 });
