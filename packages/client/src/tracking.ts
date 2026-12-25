@@ -142,8 +142,8 @@ export function planUpdate(tracked: Tracked[], disk: Seen[], next: Tracked[], bi
   for (const file of next) {
     const at = now.get(file.path);
     if (at) taken.add(at);
-    // A file that only gets other capitals has its base under the old name
-    const before = base.get(file.path) ?? (at && base.get(at.path));
+    // A file that only gets other capitals has its base under the old name, also when the disk has the new one already
+    const before = base.get(file.path) ?? [at?.path, ...(at?.also ?? [])].map((name) => base.get(name ?? "")).find(Boolean);
     if (at && equalFile(file, at, bits)) {
       if (at.path !== file.path && !base.has(file.path)) plan.write.push(file.path);
       continue;

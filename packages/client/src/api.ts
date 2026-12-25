@@ -1,7 +1,7 @@
 import { checkKind, LIMITS, manifestOf, manifestText, readManifest, readZip, writeZip, type FileContent, type FileEntry, type Kind, type Manifest } from "../../core/src";
 import kinds from "../../../spec/kinds.json";
-import { DOWNLOAD_BYTES, type Connection } from "./http";
-import { isProblem, Problem, ruled } from "./problem";
+import { DOWNLOAD_BYTES, noSecretIn, type Connection } from "./http";
+import { Problem, ruled } from "./problem";
 import { line } from "./text";
 
 // The calls of API v2 that a client needs. Every answer is read field by
@@ -55,8 +55,8 @@ const item = (account: boolean) => (v: any): Item => {
   // Only the owner sees the place. From anybody else it would be the server that chooses where files go
   return { ...about, files: manifest.files, repositoryPath: about.mine ? must(v.repositoryPath ?? null, textOrNull) : null };
 };
-const collection = (v: any): Collection => ({
-  id: must(v.id, isId), name: named(v.name), personal: must(v.personal, flag), public: must(v.visibility, text) === "public", mine: v.mine === undefined || must(v.mine, flag),
+const collection = (account: boolean) => (v: any): Collection => ({
+  id: must(v.id, isId), name: named(v.name), personal: must(v.personal, flag), public: must(v.visibility, text) === "public", mine: (v.mine === undefined || must(v.mine, flag)) && account,
 });
 
 const PAGES = 30;
@@ -77,6 +77,7 @@ export class Api {
     return this.read((await this.connection.ask(`/api/v2${path}`)).body, reader);
   }
   private async all<T>(path: string, query: Record<string, string | undefined>, reader: (v: any) => T, most = PAGES * 100): Promise<T[]> {
+    Object.values(query).forEach((text) => noSecretIn(text ?? ""));
     const out: T[] = [];
     let cursor: string | null = null;
     for (let pages = 0; pages < PAGES && out.length < most; pages++) {
@@ -110,8 +111,8 @@ export class Api {
   publicItems(filter: { q?: string; kind?: Kind }, most: number): Promise<PublicSummary[]> {
     return this.all("/public/items", filter, (v) => ({ ...common(v), collectionName: named(v.collectionName) }), most);
   }
-  collections(): Promise<Collection[]> { return this.all("/collections", {}, collection); }
-  collection(id: string): Promise<Collection> { return this.get(`/collections/${this.id(id)}`, collection); }
+  collections(): Promise<Collection[]> { return this.all("/collections", {}, collection(this.connection.isAccount)); }
+  collection(id: string): Promise<Collection> { return this.get(`/collections/${this.id(id)}`, collection(this.connection.isAccount)); }
 
   /** The current version: what the server says about it, and the files. Nobody gets files that were not checked against the manifest and the rules of the kind. */
   async version(id: string): Promise<{ item: Item; files: FileContent[] }> {
@@ -141,24 +142,31 @@ export class Api {
   }
   /**
    * Saves files on top of a version. `wanted` is the whole version that has to
-   * result. An answer that got lost is asked for again, and a version that is
-   * there already counts as saved.
+   * result. An answer that got lost is asked for again. When no later answer
+   * tells what became of it, the item does: with these files it is saved, and
+   * else nobody knows.
    */
   async save(id: string, base: { baseVersion: number; baseCollectionId: string }, edit: { files: FileContent[]; deleted: string[]; note?: string }, wanted: FileEntry[]): Promise<{ item: Item; created: boolean }> {
     const same = (got: Item) => manifestText({ format: 1, files: got.files }) === manifestText({ format: 1, files: wanted });
     const { files, ...rest } = edit;
     let saved: { item: Item; created: boolean };
+    let isLost = false;
     for (let tries = 0; ; tries++) {
       try {
         saved = await this.write(`/items/${this.id(id)}/versions`, { method: "POST", form: this.form({ ...base, ...rest }, files) }, (v) => ({ item: this.item_(v.item), created: must(v.created, flag) }));
         break;
       } catch (error) {
-        if (isProblem(error, "network") && tries < 2) continue;
-        if (!isProblem(error, "version_conflict")) throw error;
-        const now = await this.item(id);
-        if (!same(now)) throw error;
-        saved = { item: now, created: false };
-        break;
+        if (!(error instanceof Problem)) throw error;
+        isLost ||= error.code === "network" && error.details.sent !== false;
+        if (error.code === "network" && tries < 2) continue;
+        if (!isLost && error.code !== "version_conflict") throw error;
+        const now = await this.item(id).catch((e) => { if (isLost) return null; throw e; });
+        if (now && same(now)) {
+          saved = { item: now, created: isLost };
+          break;
+        }
+        if (!isLost) throw error;
+        throw new Problem("network", line`${error.line} An earlier answer of ${this.connection.origin} got lost, so nobody knows whether the item ${id} got a new version. Run the same command again later: it looks there first, and saves nothing twice.`, { ...error.details, id, unknown: true });
       }
     }
     if (!same(saved.item)) throw new Problem("answer_refused", line`${this.connection.origin} saved other files than the ones that were sent. Compare them with lynxp diff before you go on.`);

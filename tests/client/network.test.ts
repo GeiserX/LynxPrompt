@@ -120,8 +120,15 @@ describe("one server per command", () => {
   it("refuses addresses on two servers before it sends anything", async () => {
     const { first, second, m, folder } = await two();
     const [here, there] = [`${first.url}/c/c1/${ID}`, `${second.url}/c/c1/${ID}`];
-    for (const what of [[here, there], [there, here], [there, "AGENTS.md", here], ["AGENTS.md", there]]) {
+    for (const what of [[here, there], [there, here], [there, "AGENTS.md", here], ["AGENTS.md", there, here]]) {
       expect(await m.run(folder, ["pull", ...what, "--json"]), what.join(" ")).toMatchObject({ status: 2, json: { error: { code: "other_server" } } });
+    }
+    // A share link and the environment name a server too
+    const link = `${second.url}/share#lpr_${"c".repeat(64)}`;
+    for (const [what, env] of [[[link, there], { LYNXPROMPT_API_URL: first.url }], [[link], { LYNXPROMPT_API_URL: first.url }], [[link, here], {}], [[there], { LYNXPROMPT_API_URL: first.url }]] as const) {
+      const got = await m.run(folder, ["pull", ...what, "--json"], env);
+      expect(got, what.join(" ")).toMatchObject({ status: 2, json: { error: { code: "other_server" } } });
+      expect(got.out).not.toContain("cccc");
     }
     expect([first.seen, second.seen, tree(folder)]).toEqual([[], [], {}]);
   });
@@ -207,6 +214,16 @@ describe("an answer of a server", () => {
       for (const got of [await api.item(ID), (await api.version(ID)).item]) expect([got.mine, got.repositoryPath]).toEqual([mine, mine ? ".claude/rules" : null]);
       expect((await api.items({}))[0].mine).toBe(mine);
     }
+  });
+
+  it("gets no secret in a search, however it would be written in the address", async () => {
+    const s = await server(library([text("AGENTS.md", "x")]));
+    const api = new Api(new Connection(s.url, TOKEN, "test"));
+    for (const before of ["", "=", "\t", "%", "a"]) {
+      const error = await api.items({ q: `${before}lp_${"d".repeat(64)}` }).then(() => null, (e) => e);
+      expect([error?.code, String(error?.message).includes("dddd")], before).toEqual(["usage", false]);
+    }
+    expect(s.seen).toEqual([]);
   });
 
   it("asks before it installs without the login of an account, whatever the answer says", async () => {
