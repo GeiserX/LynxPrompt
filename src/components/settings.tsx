@@ -22,7 +22,7 @@ export function NameForm({ name }: { name: string }) {
   const [saved, setSaved] = useState(false);
   const { busy, error, run } = useWork();
   return (
-    <Form busy={busy} onSubmit={() => run(async () => { await api("PATCH", "/me", { json: { name: value } }); setSaved(true); })}>
+    <Form busy={busy} texts={{ "The name": value }} onSubmit={() => run(async () => { await api("PATCH", "/me", { json: { name: value } }); setSaved(true); })}>
       <div className="row">
         <div className="grow"><label htmlFor={id}>Your name</label><input id={id} value={value} onChange={(e) => { setValue(e.target.value); setSaved(false); }} maxLength={LIMITS.nameCharacters} autoComplete="name" required /></div>
         <button type="submit" disabled={value === name}>Save</button>
@@ -93,7 +93,7 @@ function NewToken({ places, close, onMade }: { places: Place[]; close: () => voi
   const [days, setDays] = useState(LIMITS.tokenDaysDefault);
   const { busy, error, run } = useWork();
   return (
-    <Form busy={busy} onSubmit={() => {
+    <Form busy={busy} texts={{ "The name": name }} onSubmit={() => {
       void run(async () => {
         const made = await api<{ token: Token; secret: string }>("POST", "/tokens", { json: { name, role, scope: place ? "collection" : "all", ...(place ? { collectionId: place } : {}), expiresInDays: days }, unclear: UNCLEAR_TOKEN });
         onMade(made.token, made.secret);

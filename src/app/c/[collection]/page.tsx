@@ -27,8 +27,7 @@ export default async function CollectionPage({ params, searchParams }: { params:
   const sort = one(query, "sort") === "name" ? "name" : "updated";
   const first = await shown(listItems(rt, who, { collection: id, q, kind, sort }, { limit: 50, cursor: mine ? undefined : cursor }));
   const [places, tokens] = mine ? await Promise.all([allCollections(rt, who), all((paging) => listTokens(rt, who, true, paging))]) : [[], []];
-  const own = tokens.filter((t) => t.collectionId === id);
-  const readLinks = own.filter((t) => t.role === "read_link");
+  const readLinks = tokens.filter((t) => t.collectionId === id && t.role === "read_link");
   const homeless = await shown(withoutPlace(rt, who, id));
   const isPublic = collection.visibility === "public";
   const here = `/c/${id}`;
@@ -52,12 +51,12 @@ export default async function CollectionPage({ params, searchParams }: { params:
           <div className="actions">
             <a className="button primary" href={`/new?collection=${id}`}>Add files</a>
             <EditCollection collection={collection} />
-            {!collection.personal && (isPublic ? <Unpublish collection={collection} links={readLinks.length} /> : me?.canPublish && <Publish collection={collection} />)}
-            {!collection.personal && <DeleteCollection collection={collection} links={own.length} />}
+            {!collection.personal && (isPublic ? <Unpublish collection={collection} /> : me?.canPublish && <Publish collection={collection} />)}
+            {!collection.personal && <DeleteCollection collection={collection} />}
           </div>
         )}
       </div>
-      {one(query, "published") && isPublic && <Notice tone="good" title="This collection is public"><p>Everyone with this address can read it, and it is listed under <a href="/public">Public</a>.</p></Notice>}
+      {one(query, "published") && isPublic && me?.canPublish && <Notice tone="good" title="This collection is public"><p>Everyone with this address can read it, and it is listed under <a href="/public">Public</a>.</p></Notice>}
       {one(query, "private") && !isPublic && <Notice tone="good" title="This collection is private again" />}
 
       {collection.itemCount > 0 && (

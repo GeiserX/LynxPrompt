@@ -33,7 +33,7 @@ function Fields({ item, close }: { item: ItemDetail; close: () => void }) {
   const place = where === "unknown" ? null : where === "top" ? "" : folder.trim();
   const { busy, error, run } = useWork();
   return (
-    <Form busy={busy} onSubmit={() => {
+    <Form busy={busy} texts={{ "The name": name, "The description": about, "The folder": place }} onSubmit={() => {
       void run(async () => {
         await api("PATCH", `/items/${item.id}`, { json: { baseUpdatedAt: item.updatedAt, name, description: about.trim() || null, ...(item.kind === "skill" || place === was ? {} : { repositoryPath: place }) } });
         location.assign(page(item));
@@ -81,8 +81,8 @@ export const DeleteItem = ({ item, versions, accountId }: { item: ItemDetail; ve
 export const Restore = ({ item, number }: { item: ItemDetail; number: number }) => (
   <Dialog title={`Restore version ${number}`} open={<>Restore<span className="sr"> version {number}</span></>} openClass="quiet small" wide>
     {(close) => (
-      <Reviewed close={close} action={`Restore version ${number}`} act={async (publicReviewed) => {
-        const { created, item: now } = await api<{ created: boolean; item: ItemDetail }>("POST", `/items/${item.id}/versions/${number}/restore`, { json: { ...base(item), note: `Restored from version ${number}`, publicReviewed } });
+      <Reviewed close={close} action={`Restore version ${number}`} act={async (seen) => {
+        const { created, item: now } = await api<{ created: boolean; item: ItemDetail }>("POST", `/items/${item.id}/versions/${number}/restore`, { json: { ...base(item), note: `Restored from version ${number}`, publicReviewed: seen !== null } });
         location.assign(`${page(item)}?${created ? `restored=${number}&as` : "same"}=${now.version}`);
       }}>
         <p>The files of version {number} become version {item.version + 1}. Version {item.version} and all others stay in the history.</p>

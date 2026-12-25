@@ -5,6 +5,9 @@ import { Refusal, textOf } from "@/lib/api";
 import { signOut } from "@/lib/auth-client";
 import { countDrafts, tidyDrafts } from "@/lib/drafts";
 import { count } from "@/lib/format";
+import type { Sending } from "@/lib/secrets";
+import { useSecrets } from "@/lib/use-secrets";
+import { SecretsAsk } from "./secrets";
 import { Notice, Shown } from "./text";
 
 // Small controls that need the browser.
@@ -80,23 +83,45 @@ const never = () => () => {};
 /** False in the HTML of the server. A form that is sent before the script runs would go out as an address, with all that was typed in it. */
 export const useStarted = () => useSyncExternalStore(never, () => true, () => false);
 
-/** A form with one action. While it runs, nothing in it can change, and a dialog around it stays open. */
-export function Form({ busy, className, onSubmit, children }: { busy: boolean; className?: string; onSubmit: () => void; children: React.ReactNode }) {
-  const box = useRef<HTMLFieldSetElement>(null);
+/**
+ * What is switched off during an action loses the focus. Afterwards it goes back
+ * to where it was, or to `other` when that is gone. Call the answer when the action starts.
+ */
+export function useFocusBack(busy: boolean, other: () => HTMLElement | null | undefined): () => void {
   const last = useRef<Element | null>(null);
-  const started = useStarted();
-  // What is switched off loses the focus. It comes back when the page stays
   useLayoutEffect(() => {
-    if (!busy && last.current instanceof HTMLElement && document.activeElement === document.body) last.current.focus();
+    if (busy) return;
+    const at = last.current;
     last.current = null;
-  }, [busy]);
+    if (!at || (document.activeElement && document.activeElement !== document.body)) return;
+    (at instanceof HTMLElement && at.isConnected && !at.matches(":disabled") ? at : other())?.focus();
+  });
+  return () => { last.current = document.activeElement === document.body ? null : document.activeElement; };
+}
+
+const NO_FILES: Sending["files"] = [];
+type FormProps = {
+  busy: boolean; className?: string; onSubmit: () => void; children: React.ReactNode;
+  /** What a person typed into it and it sends. It is asked about first when it looks like a password or a key. */
+  texts?: Sending["texts"];
+};
+
+/** A form with one action. While it runs, nothing in it can change, and a dialog around it stays open. */
+export function Form({ busy, className, onSubmit, texts, children }: FormProps) {
+  const box = useRef<HTMLFieldSetElement>(null);
+  const started = useStarted();
+  const secrets = useSecrets();
+  const sent: Sending[] = texts ? [{ kind: "instructions", files: NO_FILES, texts }] : [];
+  const question = secrets.question(sent);
+  const remember = useFocusBack(busy, () => box.current?.querySelector<HTMLElement>("[type=submit]:enabled"));
+  const go = () => { remember(); onSubmit(); };
   return (
     <form data-busy={busy || undefined} data-starting={!started || undefined} onSubmit={(event) => {
       event.preventDefault();
-      last.current = box.current?.contains(document.activeElement) ? document.activeElement : null;
-      onSubmit();
+      if (secrets.pass(sent)) go();
     }}>
       <fieldset ref={box} role="presentation" className={className} disabled={busy || !started}>{children}</fieldset>
+      {question && !busy && <SecretsAsk found={question} save={() => { secrets.clear(); go(); }} />}
     </form>
   );
 }
@@ -168,8 +193,10 @@ export function Dialog({ title, open, openClass = "quiet", wide, disabled, ask, 
   const [shown, setShown] = useState(false);
   const id = useId();
   const works = () => box.current?.querySelector("[data-busy]") != null;
-  const close = () => { if (!works()) box.current?.close(); };
-  const show = () => { setShown(true); box.current?.showModal(); };
+  // The page closes it when its action is done, which can be a moment before the form knows
+  const done = useRef(false);
+  const close = () => { done.current = true; box.current?.close(); };
+  const show = () => { done.current = false; setShown(true); box.current?.showModal(); };
   return (
     <>
       <button type="button" className={openClass} disabled={disabled} onClick={() => (ask ? void ask().then((yes) => { if (yes) show(); }) : show())}>{open}</button>
@@ -177,12 +204,12 @@ export function Dialog({ title, open, openClass = "quiet", wide, disabled, ask, 
         ref={box} className={wide ? "wide" : undefined} aria-labelledby={id} onCancel={(event) => { if (works()) event.preventDefault(); }}
         onClose={() => {
           // A browser closes it on the second Escape, whatever the page says
-          if (works()) box.current?.showModal();
+          if (works() && !done.current) box.current?.showModal();
           else setShown(false);
         }}
       >
         <h2 id={id}><Shown>{title}</Shown></h2>
-        {/* `close` reads the ref only when it is called */}
+        {/* `close` uses the refs only when it is called */}
         {/* eslint-disable-next-line react-hooks/refs */}
         {shown && children(close)}
       </dialog>
@@ -237,14 +264,14 @@ export function Confirm({ action, act, danger = true, children, ...dialog }: Omi
   return <Dialog {...dialog}>{(close) => <ConfirmBody {...{ close, action, act, danger }}>{children}</ConfirmBody>}</Dialog>;
 }
 
-function ConfirmBody({ close, action, act, danger, children }: { close: () => void; action: string; act: () => Promise<unknown>; danger: boolean; children: React.ReactNode }) {
+export function ConfirmBody({ close, action, act, danger, ready = true, children }: { close: () => void; action: string; act: () => Promise<unknown>; danger: boolean; ready?: boolean; children: React.ReactNode }) {
   const { busy, error, run } = useWork();
   return (
     <Form busy={busy} onSubmit={() => run(act)}>
       {children}
       {error && <Notice tone="error">{error}</Notice>}
       <div className="actions">
-        <button type="submit" className={danger ? "danger" : "primary"}>{action}</button>
+        <button type="submit" className={danger ? "danger" : "primary"} disabled={!ready}>{action}</button>
         <button type="button" className="quiet" onClick={close}>Cancel</button>
       </div>
     </Form>

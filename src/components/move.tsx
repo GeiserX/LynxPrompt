@@ -5,8 +5,8 @@ import { api } from "@/lib/api";
 import { count } from "@/lib/format";
 import { visible } from "@/lib/hidden";
 import type { ItemSummary } from "@/lib/types";
+import { stateOf } from "./review";
 import { Reviewed } from "./reviewed";
-import { Name, Outside } from "./text";
 
 export type MoveTarget = { id: string; name: string; public: boolean };
 
@@ -21,9 +21,9 @@ export function Move({ items, places, close }: { items: ItemSummary[]; places: M
   return (
     <Reviewed
       close={close} about={to} action={`Move to ${visible(open.find((p) => p.id === to)?.name ?? "")}`}
-      heading={(itemId) => { const item = items.find((i) => i.id === itemId); return item && <Outside href={`/c/${item.collectionId}/${item.id}`}><Name>{item.name}</Name></Outside>; }}
-      act={async (publicReviewed) => {
-        await api("POST", "/items/move", { json: { items: going.map((i) => ({ itemId: i.id, baseVersion: i.version, baseCollectionId: i.collectionId })), toCollectionId: to, publicReviewed } });
+      href={(itemId) => { const item = items.find((i) => i.id === itemId); return item && `/c/${item.collectionId}/${item.id}`; }}
+      act={async (seen) => {
+        await api("POST", "/items/move", { json: { items: going.map((i) => ({ itemId: i.id, baseVersion: i.version, baseCollectionId: i.collectionId })), toCollectionId: to, ...(seen ? { reviewed: seen.map(stateOf) } : {}) } });
         location.assign(items.length === 1 ? `/c/${to}/${items[0].id}` : `/c/${to}`);
       }}
     >

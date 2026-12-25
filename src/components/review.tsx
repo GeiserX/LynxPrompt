@@ -1,6 +1,7 @@
 import { count } from "@/lib/format";
+import { secretsIn } from "@/lib/secrets";
 import type { Review } from "@/lib/types";
-import { Name, Size } from "./text";
+import { Name, Notice, Outside, Shown, Size } from "./text";
 
 // Facts about files, as spec/findings.json names them. The most important ones stand first.
 const FACTS: [string, string][] = [
@@ -15,8 +16,6 @@ const FACTS: [string, string][] = [
   ["executable", "Files marked as executable"],
   ["binary", "Files that are not text"],
 ];
-/** What a client asks about before it sends it. */
-export const looksSecret = ({ fact }: { fact: string }) => fact === "secret_like_text" || fact === "secret_file_name";
 export const factText = (fact: string) => FACTS.find(([key]) => key === fact)?.[1] ?? fact;
 
 export function Findings({ findings }: { findings: Review["findings"] }) {
@@ -37,10 +36,28 @@ export function Findings({ findings }: { findings: Review["findings"] }) {
   );
 }
 
-/** Everything that would become public in one item. */
-export function ReviewFiles({ review }: { review: Review }) {
+/** What the person has seen, for the server to compare. */
+export const stateOf = ({ itemId, version, updatedAt }: Review) => ({ itemId, version, updatedAt });
+
+/** Names and descriptions become public too, and no finding covers them. */
+export function SecretTexts({ texts }: { texts: Record<string, string | null | undefined> }) {
+  const found = secretsIn([{ kind: "instructions", files: [], texts }])?.texts;
+  return found && <p><strong>Text that looks like a password or key:</strong> {found.map((what) => what.toLowerCase()).join(", ")}</p>;
+}
+
+export const BeforePublic = () => (
+  <Notice title="Everyone will be able to read this">
+    <p>Look at it first, above all for passwords and private names. The list has the names of the files and what was found in them, not their text. Open an item to read it.</p>
+  </Notice>
+);
+
+/** Everything that strangers would see of one item. */
+export function ReviewItem({ review, href }: { review: Review; href?: string }) {
   return (
-    <>
+    <div className="panel">
+      <h3>{href ? <Outside href={href}><Name>{review.name}</Name></Outside> : <Name>{review.name}</Name>}</h3>
+      {review.description ? <p className="plain-text"><Shown>{review.description}</Shown></p> : <p className="muted">No description.</p>}
+      <SecretTexts texts={{ "The name": review.name, "The description": review.description }} />
       <Findings findings={review.findings} />
       <details>
         <summary>{count(review.files.length, "file")}</summary>
@@ -48,6 +65,6 @@ export function ReviewFiles({ review }: { review: Review }) {
           {review.files.map((f) => <li key={f.path}><Name>{f.path}</Name> <span className="muted"><Size>{f.size}</Size>{f.executable && ", executable"}</span></li>)}
         </ul>
       </details>
-    </>
+    </div>
   );
 }

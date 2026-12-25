@@ -2,59 +2,78 @@
 
 import { useEffect, useId, useState } from "react";
 import { LIMITS } from "../../packages/core/src/limits";
-import { api, textOf } from "@/lib/api";
+import { api, apiAll, Refusal, textOf } from "@/lib/api";
 import { count, day } from "@/lib/format";
 import { visible } from "@/lib/hidden";
-import type { CollectionDetail, ItemSummary, Listed, Review, Token } from "@/lib/types";
-import { Confirm, Dialog, Form, useFocusAfter, useWork } from "./controls";
-import { ReviewFiles } from "./review";
+import type { CollectionDetail, ItemSummary, Review, Token } from "@/lib/types";
+import { Confirm, ConfirmBody, Dialog, Form, useFocusAfter, useWork } from "./controls";
+import { BeforePublic, ReviewItem, SecretTexts, stateOf } from "./review";
 import { Secret, UNCLEAR_TOKEN } from "./settings";
-import { BACKUPS, Name, Notice, Outside } from "./text";
+import { BACKUPS, Name, Notice, Shown } from "./text";
 
 export const Publish = ({ collection }: { collection: CollectionDetail }) => (
   <Dialog title={`Publish ${collection.name}`} open="Publish…" wide>{(close) => <PublishForm collection={collection} close={close} />}</Dialog>
 );
 
-function PublishForm({ collection, close }: { collection: CollectionDetail; close: () => void }) {
-  const [found, setFound] = useState<{ item: ItemSummary; review: Review }[]>([]);
+/** The collection as it is now. The page can be older than what somebody did in another tab, or further down on it. */
+const present = (id: string) => api<CollectionDetail>("GET", `/collections/${id}`);
+const OUTDATED = ["review_outdated", "changed_since_read"];
+
+function PublishForm({ collection: { id, itemCount }, close }: { collection: CollectionDetail; close: () => void }) {
+  const [now, setNow] = useState<CollectionDetail | null>(null);
+  const [found, setFound] = useState<Review[]>([]);
   const [state, setState] = useState<"reading" | "ready" | "failed">("reading");
+  /** Which reading this is. A new one starts when something changed meanwhile. */
+  const [round, setRound] = useState(0);
   const [seen, setSeen] = useState(false);
   const { busy, error, setError, run } = useWork();
   useEffect(() => {
     let stopped = false;
     const read = async () => {
-      let cursor: string | null = "";
-      while (cursor !== null) {
-        const list: Listed<ItemSummary> = await api("GET", "/items", { query: { collection: collection.id, sort: "name", limit: "100", ...(cursor ? { cursor } : {}) } });
-        for (const item of list.data) {
-          const review = await api<Review>("GET", `/items/${item.id}/review`);
-          if (stopped) return;
-          setFound((old) => [...old.filter((o) => o.item.id !== item.id), { item, review }]);
-        }
-        cursor = list.nextCursor;
-      }
-      setState("ready");
+      const collection = await present(id);
+      if (stopped) return;
+      setNow(collection);
+      await apiAll<ItemSummary>("/items", { collection: id, sort: "name" }, {
+        each: async (items) => {
+          for (const item of items) {
+            if (stopped) return;
+            const review = await api<Review>("GET", `/items/${item.id}/review`);
+            if (!stopped) setFound((old) => [...old.filter((o) => o.itemId !== item.id), review]);
+          }
+        },
+      });
+      if (!stopped) setState("ready");
     };
     read().catch((problem) => { if (!stopped) { setState("failed"); setError(textOf(problem)); } });
     return () => { stopped = true; };
-  }, [collection.id, setError]);
+  }, [id, round, setError]);
   return (
     <Form busy={busy} onSubmit={() => {
       void run(async () => {
-        await api("POST", `/collections/${collection.id}/publish`, { json: { baseUpdatedAt: collection.updatedAt, reviewed: found.map(({ review }) => ({ itemId: review.itemId, version: review.version })) } });
-        location.assign(`/c/${collection.id}?published=1`);
+        try {
+          await api("POST", `/collections/${id}/publish`, { json: { baseUpdatedAt: now!.updatedAt, reviewed: found.map(stateOf) } });
+          location.assign(`/c/${id}?published=1`);
+        } catch (problem) {
+          if (!(problem instanceof Refusal) || !OUTDATED.includes(problem.code)) throw problem;
+          setSeen(false);
+          setFound([]);
+          setState("reading");
+          setRound((n) => n + 1);
+          throw new Refusal("review_outdated");
+        }
       });
     }}>
-      <Notice title="Everyone will be able to read this collection">
-        <p>Its name and description, every item, and the current version of all files. Old versions, notes and repository folders stay private. What others copy stays with them, also when you make it private again.</p>
-      </Notice>
-      <p role="status" className="muted">{state === "reading" ? `Reading the files… ${found.length} of ${collection.itemCount}` : `${count(found.length, "item")}. Look at each one, above all for passwords and private names.`}</p>
-      {found.map(({ item, review }) => (
-        <div className="panel" key={item.id}>
-          <h3><Outside href={`/c/${item.collectionId}/${item.id}`}><Name>{item.name}</Name></Outside></h3>
-          <ReviewFiles review={review} />
+      <BeforePublic />
+      <p>Everyone reads the name and description of the collection and of every item, and the current version of all files. Old versions, notes and repository folders stay private. What others copy stays with them, also when you make it private again.</p>
+      {now && (
+        <div className="panel">
+          <h3>The collection: <Name>{now.name}</Name></h3>
+          {now.description ? <p className="plain-text"><Shown>{now.description}</Shown></p> : <p className="muted">No description.</p>}
+          <SecretTexts texts={{ "The name": now.name, "The description": now.description }} />
         </div>
-      ))}
+      )}
+      <p role="status" className="muted">{state === "reading" ? `Reading the files… ${found.length} of ${now?.itemCount ?? itemCount}` : `${count(found.length, "item")}. Look at each one, above all for passwords and private names.`}</p>
+      {found.map((review) => <ReviewItem key={review.itemId} review={review} href={`/c/${id}/${review.itemId}`} />)}
       <label className="check"><input type="checkbox" checked={seen} disabled={state !== "ready"} onChange={(e) => setSeen(e.target.checked)} /> I looked at the files, and everyone may read them</label>
       {error && <Notice tone="error">{error}</Notice>}
       <div className="actions">
@@ -65,26 +84,58 @@ function PublishForm({ collection, close }: { collection: CollectionDetail; clos
   );
 }
 
-export const Unpublish = ({ collection, links }: { collection: CollectionDetail; links: number }) => (
-  <Confirm title={`Make ${collection.name} private?`} open="Make private" action="Make it private" danger={false} act={async () => {
-    await api("POST", `/collections/${collection.id}/unpublish`, { json: { baseUpdatedAt: collection.updatedAt } });
-    location.assign(`/c/${collection.id}?private=1`);
-  }}>
-    <p>Only you can open its page then, and it leaves the public list. Copies that people already made stay with them.</p>
-    {links > 0 && <p>{count(links, "read link")} to this collection {links === 1 ? "goes" : "go"} on working. To close {links === 1 ? "it" : "them"} too, revoke {links === 1 ? "it" : "them"} under Read links on this page.</p>}
-  </Confirm>
-);
+type Present = { collection: CollectionDetail; tokens: Token[] };
+/** Reads who can open the collection at the moment when the question opens. */
+function usePresent(id: string) {
+  const [now, setNow] = useState<Present | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    Promise.all([present(id), apiAll<Token>("/tokens", { live: "true" })]).then(
+      ([collection, tokens]) => setNow({ collection, tokens: tokens.filter((t) => t.collectionId === id) }),
+      (problem) => setError(textOf(problem))
+    );
+  }, [id]);
+  return { now, wait: error ? <Notice tone="error">{error}</Notice> : <p role="status">Reading who can open it now…</p> };
+}
 
-export const DeleteCollection = ({ collection, links }: { collection: CollectionDetail; links: number }) => (
-  <Confirm title={`Delete ${collection.name}?`} open="Delete" openClass="danger" action="Delete the collection" act={async () => {
-    await api("DELETE", `/collections/${collection.id}`, { query: { baseUpdatedAt: new Date(collection.updatedAt).toISOString() } });
-    location.assign("/library");
-  }}>
-    {collection.itemCount
-      ? <p>It still holds {count(collection.itemCount, "item")}. Move or delete them first.</p>
-      : <p>The collection is empty.{links > 0 && ` Its ${count(links, "token or read link", "tokens and read links")} stop working.`} This cannot be undone. {BACKUPS}</p>}
-  </Confirm>
+export const Unpublish = ({ collection }: { collection: CollectionDetail }) => (
+  <Dialog title={`Make ${collection.name} private?`} open="Make private">{(close) => <UnpublishForm id={collection.id} close={close} />}</Dialog>
 );
+function UnpublishForm({ id, close }: { id: string; close: () => void }) {
+  const { now, wait } = usePresent(id);
+  const links = now?.tokens.filter((t) => t.role === "read_link").length ?? 0;
+  return (
+    <ConfirmBody close={close} action="Make it private" danger={false} ready={now !== null} act={async () => {
+      await api("POST", `/collections/${id}/unpublish`, { json: { baseUpdatedAt: now!.collection.updatedAt } });
+      location.assign(`/c/${id}?private=1`);
+    }}>
+      {!now ? wait : (
+        <>
+          <p>{now.collection.visibility === "public" ? "Without a link only you can open its page then, and it leaves the public list." : "It is private already."} Copies that people already made stay with them.</p>
+          {links > 0 && <p>{count(links, "read link")} to this collection {links === 1 ? "goes" : "go"} on working. To close {links === 1 ? "it" : "them"} too, revoke {links === 1 ? "it" : "them"} under Read links on this page.</p>}
+        </>
+      )}
+    </ConfirmBody>
+  );
+}
+
+export const DeleteCollection = ({ collection }: { collection: CollectionDetail }) => (
+  <Dialog title={`Delete ${collection.name}?`} open="Delete" openClass="danger">{(close) => <DeleteForm id={collection.id} close={close} />}</Dialog>
+);
+function DeleteForm({ id, close }: { id: string; close: () => void }) {
+  const { now, wait } = usePresent(id);
+  const [items, links] = [now?.collection.itemCount ?? 0, now?.tokens.length ?? 0];
+  return (
+    <ConfirmBody close={close} action="Delete the collection" danger ready={now !== null && !items} act={async () => {
+      await api("DELETE", `/collections/${id}`, { query: { baseUpdatedAt: new Date(now!.collection.updatedAt).toISOString() } });
+      location.assign("/library");
+    }}>
+      {!now ? wait : items
+        ? <p>It still holds {count(items, "item")}. Move or delete them first.</p>
+        : <p>The collection is empty.{links > 0 && ` Its ${count(links, "token or read link", "tokens and read links")} stop working.`} This cannot be undone. {BACKUPS}</p>}
+    </ConfirmBody>
+  );
+}
 
 /** Lets somebody without an account read one collection. */
 export function ReadLinks({ collection, first }: { collection: CollectionDetail; first: Token[] }) {
@@ -100,7 +151,7 @@ export function ReadLinks({ collection, first }: { collection: CollectionDetail;
       <h2 id={`${id}h`} ref={title} tabIndex={-1}>Read links</h2>
       <p className="muted">Whoever has the link can read and install the current files of this collection, without an account. They never see old versions.</p>
       {made && <Secret secret={made.address} label="Read link"><p>Send it only to the people who may read the collection.</p></Secret>}
-      <Form busy={busy} className="row" onSubmit={() => {
+      <Form busy={busy} className="row" texts={{ "The name": name }} onSubmit={() => {
         void run(async () => {
           const answer = await api<{ token: Token; secret: string }>("POST", "/tokens", { json: { name, role: "read_link", scope: "collection", collectionId: collection.id, expiresInDays: days }, unclear: UNCLEAR_TOKEN });
           // The part after # stays in the browser, so no server log has it

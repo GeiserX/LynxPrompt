@@ -16,7 +16,7 @@ function Fields({ from, close, action, save }: { from?: CollectionDetail; close:
   const { busy, error, run } = useWork();
   const texts = { ...(from?.personal ? {} : { name }), description: about.trim() || null, repositoryRoot: root.trim() || null };
   return (
-    <Form busy={busy} onSubmit={() => run(() => save(texts))}>
+    <Form busy={busy} texts={{ "The name": from?.personal ? "" : name, "The description": about, "The repository": root }} onSubmit={() => run(() => save(texts))}>
       <div className="stack">
         {!from?.personal && <div><label htmlFor={`${id}n`}>Name</label><input id={`${id}n`} value={name} onChange={(e) => setName(e.target.value)} maxLength={LIMITS.nameCharacters} required /></div>}
         <div><label htmlFor={`${id}a`}>Description <span className="hint">optional</span></label><textarea id={`${id}a`} rows={3} value={about} onChange={(e) => setAbout(e.target.value)} maxLength={LIMITS.descriptionCharacters} /></div>
