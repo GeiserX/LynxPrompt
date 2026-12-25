@@ -9,9 +9,10 @@ Every command needs `DATABASE_URL`, and all but `admin` need `DATA_ENCRYPTION_KE
 | `fresh` | Makes an empty database ready for a new installation. Sign-up starts open, or closed with `ALLOW_SIGNUP=false` |
 | `import` | Moves a 4.x installation into an empty database, as [spec/migration.md](../../spec/migration.md) says |
 | `rewrap` | Seals every value with a new key. The steps are in [spec/sealing.md](../../spec/sealing.md) |
-| `admin <user id>` | Makes this account an admin. The server may run meanwhile. `GET /api/v2/me` gives the id of the own account |
 
 `DATABASE_URL=... npm run db:migrate` makes the tables first.
+
+`npm run instance -- admin <user id>` makes an account an admin, and may run while the server does. `GET /api/v2/me` gives the id of the own account. Without the command, the account whose verified address is `SUPERADMIN_EMAIL` becomes admin at the next start of the server.
 
 ## Import from 4.x
 
