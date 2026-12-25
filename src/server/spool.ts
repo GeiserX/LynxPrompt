@@ -36,8 +36,9 @@ export class Spool {
   async *read(): AsyncGenerator<Uint8Array> {
     if (this.file) {
       const unseal = createDecipheriv("aes-256-ctr", ...this.secret);
+      const buffer = Buffer.allocUnsafe(PIECE);
       for (let at = 0; ; ) {
-        const { bytesRead, buffer } = await this.file.read(Buffer.allocUnsafe(PIECE), 0, PIECE, at);
+        const { bytesRead } = await this.file.read(buffer, 0, PIECE, at);
         if (!bytesRead) break;
         at += bytesRead;
         yield unseal.update(buffer.subarray(0, bytesRead));
