@@ -21,7 +21,7 @@ vi.mock("next/script", () => ({ default: ({ src }: { src: string }) => createEle
 async function scripts(path: string, sent = {}): Promise<string[]> {
   const answer = proxy(new NextRequest(`http://localhost:3000${path}`, { headers: sent }));
   const forwarded = "x-middleware-request-";
-  seen.headers = new Headers([...answer.headers].filter(([name]) => name.startsWith(forwarded)).map(([name, value]) => [name.slice(forwarded.length), value]));
+  seen.headers = new Headers([...answer.headers].filter(([name]) => name.startsWith(forwarded)).map(([name, value]): [string, string] => [name.slice(forwarded.length), value]));
   const html = renderToStaticMarkup(await RootLayout({ children: "the page" }));
   expect(html).toContain("the page");
   return [...html.matchAll(/<script[^>]* src="([^"]+)"/g)].map((m) => m[1]);
