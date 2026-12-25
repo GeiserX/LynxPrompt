@@ -216,7 +216,11 @@ describe.runIf(base)("the sign-in", () => {
     const old = browser.session;
     expect((await browser.go(`${ORIGIN}/api/auth/session`)).body.user).not.toHaveProperty("role");
     const { body } = await browser.go(`${ORIGIN}/api/auth/csrf`);
-    await browser.go(`${ORIGIN}/api/auth/signout`, { csrfToken: body.csrfToken, json: "true" });
+    const out = (account: string) => browser.go(`${ORIGIN}/api/auth/signout`, { csrfToken: body.csrfToken, json: "true" }, ORIGIN, { "x-for-account": account });
+    // The page of somebody who used this browser before
+    expect((await out("another")).body.error).toBe("other_account");
+    const { account } = (await call(old, "GET", "/me")).body;
+    await out(account.id);
     expect(browser.session.cookie).toBeUndefined();
     expect((await call(old, "GET", "/me")).error).toBe("invalid_credential");
   });

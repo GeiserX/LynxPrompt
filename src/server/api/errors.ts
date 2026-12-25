@@ -10,6 +10,7 @@ const number = (value: unknown) => Number(value).toLocaleString("en-US");
 const MESSAGES: Record<ErrorCode, string | ((details: Record<string, any>) => string)> = {
   sign_in_required: "Sign in first.",
   invalid_credential: "This sign-in or token is not valid any more. Sign in again.",
+  other_account: "This request is meant for another account than the one that is signed in.",
   origin_refused: "This request does not come from the pages of this server.",
   publishing_off: "This account may not publish. An admin of this server can allow it.",
   not_found: spec.errors.not_found.body.message,

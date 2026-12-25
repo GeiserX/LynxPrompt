@@ -25,6 +25,7 @@ paths:
       x-access: [ account.read, account.read_email ]
       x-errors: [ sign_in_required ]
       security: [ { session: [] }, { token: [] }, { readLink: [] } ]
+      parameters: [ { $ref: "#/components/parameters/ForAccount" } ]
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Me" } } } }
         "401":
@@ -38,6 +39,7 @@ paths:
       x-access: [ account.update ]
       x-errors: [ sign_in_required, origin_refused, request_too_large, unsupported_media_type ]
       security: [ { session: [] } ]
+      parameters: [ { $ref: "#/components/parameters/ForAccount" } ]
       requestBody:
         required: true
         content:
@@ -73,6 +75,7 @@ paths:
       x-access: [ account.delete ]
       x-errors: [ sign_in_required, origin_refused, request_too_large, unsupported_media_type ]
       security: [ { session: [] } ]
+      parameters: [ { $ref: "#/components/parameters/ForAccount" } ]
       requestBody:
         required: true
         content:
@@ -109,7 +112,7 @@ paths:
       x-access: [ account.export ]
       x-errors: [ sign_in_required ]
       security: [ { session: [] } ]
-      parameters: [ { name: versions, in: query, schema: { enum: [ all, current ], default: all } } ]
+      parameters: [ { $ref: "#/components/parameters/ForAccount" }, { name: versions, in: query, schema: { enum: [ all, current ], default: all } } ]
       responses:
         "200":
           description: The export.
@@ -131,6 +134,7 @@ paths:
       x-access: [ account.sign_out ]
       x-errors: [ sign_in_required, origin_refused ]
       security: [ { session: [] } ]
+      parameters: [ { $ref: "#/components/parameters/ForAccount" } ]
       responses:
         "204": { description: Done. The session cookie is cleared. }
         "401":
@@ -150,6 +154,7 @@ paths:
       x-errors: [ sign_in_required ]
       security: [ { session: [] } ]
       parameters:
+        - { $ref: "#/components/parameters/ForAccount" }
         - name: live
           in: query
           description: "`true` leaves out expired and revoked ones."
@@ -192,6 +197,7 @@ paths:
         - limit_exceeded
         - personal_collection
       security: [ { session: [] } ]
+      parameters: [ { $ref: "#/components/parameters/ForAccount" } ]
       requestBody:
         required: true
         content:
@@ -235,7 +241,7 @@ paths:
       x-access: [ token.revoke ]
       x-errors: [ sign_in_required, origin_refused ]
       security: [ { session: [] } ]
-      parameters: [ { name: tokenId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
+      parameters: [ { $ref: "#/components/parameters/ForAccount" }, { name: tokenId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
       responses:
         "204": { description: Revoked. }
         "401":
@@ -271,6 +277,7 @@ paths:
       x-access: [ cli.start ]
       x-errors: [ origin_refused, request_too_large, unsupported_media_type ]
       security: [ { session: [] }, { token: [] }, { readLink: [] }, {} ]
+      parameters: [ { $ref: "#/components/parameters/ForAccount" } ]
       requestBody:
         required: true
         content:
@@ -327,7 +334,7 @@ paths:
       x-access: [ cli.decide ]
       x-errors: [ sign_in_required, login_closed ]
       security: [ { session: [] } ]
-      parameters: [ { name: loginId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
+      parameters: [ { $ref: "#/components/parameters/ForAccount" }, { name: loginId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
       responses:
         "200":
           description: OK
@@ -361,7 +368,7 @@ paths:
         - scope_widened
         - wrong_code
       security: [ { session: [] } ]
-      parameters: [ { name: loginId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
+      parameters: [ { $ref: "#/components/parameters/ForAccount" }, { name: loginId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
       requestBody:
         required: true
         content:
@@ -406,7 +413,7 @@ paths:
       x-access: [ cli.decide ]
       x-errors: [ sign_in_required, origin_refused, login_closed ]
       security: [ { session: [] } ]
-      parameters: [ { name: loginId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
+      parameters: [ { $ref: "#/components/parameters/ForAccount" }, { name: loginId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
       responses:
         "204": { description: Denied. }
         "401":
@@ -430,7 +437,7 @@ paths:
       x-access: [ cli.collect ]
       x-errors: [ origin_refused, login_closed, request_too_large, unsupported_media_type ]
       security: [ { session: [] }, { token: [] }, { readLink: [] }, {} ]
-      parameters: [ { name: loginId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
+      parameters: [ { $ref: "#/components/parameters/ForAccount" }, { name: loginId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
       requestBody:
         required: true
         content:
@@ -476,6 +483,7 @@ paths:
       x-errors: [ sign_in_required ]
       security: [ { session: [] }, { token: [] }, { readLink: [] } ]
       parameters:
+        - { $ref: "#/components/parameters/ForAccount" }
         - name: limit
           in: query
           schema: { type: integer, minimum: 1, maximum: 100, x-limit: pageSizeMax, default: 50 }
@@ -505,6 +513,7 @@ paths:
       x-access: [ collection.create ]
       x-errors: [ sign_in_required, origin_refused, request_too_large, unsupported_media_type, limit_exceeded ]
       security: [ { session: [] } ]
+      parameters: [ { $ref: "#/components/parameters/ForAccount" } ]
       requestBody:
         required: true
         content:
@@ -545,7 +554,7 @@ paths:
       x-access: [ collection.read, collection.read_root ]
       x-errors: []
       security: [ { session: [] }, { token: [] }, { readLink: [] }, {} ]
-      parameters: [ { name: collectionId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
+      parameters: [ { $ref: "#/components/parameters/ForAccount" }, { name: collectionId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
       responses:
         "200":
           description: OK
@@ -565,7 +574,7 @@ paths:
         - unsupported_media_type
         - personal_collection
       security: [ { session: [] } ]
-      parameters: [ { name: collectionId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
+      parameters: [ { $ref: "#/components/parameters/ForAccount" }, { name: collectionId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
       requestBody:
         required: true
         content:
@@ -611,6 +620,7 @@ paths:
       x-errors: [ sign_in_required, origin_refused, changed_since_read, collection_not_empty, personal_collection ]
       security: [ { session: [] } ]
       parameters:
+        - { $ref: "#/components/parameters/ForAccount" }
         - { name: collectionId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
         - { name: baseUpdatedAt, in: query, required: true, schema: { $ref: "#/components/schemas/Time" } }
       responses:
@@ -649,7 +659,7 @@ paths:
         - unsupported_media_type
         - personal_collection
       security: [ { session: [] } ]
-      parameters: [ { name: collectionId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
+      parameters: [ { $ref: "#/components/parameters/ForAccount" }, { name: collectionId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
       requestBody:
         required: true
         content:
@@ -700,7 +710,7 @@ paths:
       x-access: [ collection.unpublish ]
       x-errors: [ sign_in_required, origin_refused, changed_since_read, request_too_large, unsupported_media_type ]
       security: [ { session: [] } ]
-      parameters: [ { name: collectionId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
+      parameters: [ { $ref: "#/components/parameters/ForAccount" }, { name: collectionId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
       requestBody:
         required: true
         content:
@@ -742,6 +752,7 @@ paths:
       x-errors: [ sign_in_required ]
       security: [ { session: [] }, { token: [] }, { readLink: [] }, {} ]
       parameters:
+        - { $ref: "#/components/parameters/ForAccount" }
         - { name: collection, in: query, schema: { $ref: "#/components/schemas/Id" } }
         - { name: kind, in: query, schema: { $ref: "#/components/schemas/Kind" } }
         - name: q
@@ -793,6 +804,7 @@ paths:
         - kind_refused
         - instance_full
       security: [ { session: [] }, { token: [] } ]
+      parameters: [ { $ref: "#/components/parameters/ForAccount" } ]
       requestBody:
         required: true
         content:
@@ -865,6 +877,7 @@ paths:
         - request_too_large
         - unsupported_media_type
       security: [ { session: [] } ]
+      parameters: [ { $ref: "#/components/parameters/ForAccount" } ]
       requestBody:
         required: true
         content:
@@ -934,7 +947,7 @@ paths:
       x-access: [ item.read, item.read_placement ]
       x-errors: []
       security: [ { session: [] }, { token: [] }, { readLink: [] }, {} ]
-      parameters: [ { name: itemId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
+      parameters: [ { $ref: "#/components/parameters/ForAccount" }, { name: itemId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
       responses:
         "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Item" } } } }
         default: { $ref: "#/components/responses/Common" }
@@ -952,7 +965,7 @@ paths:
         - unsupported_media_type
         - path_refused
       security: [ { session: [] }, { token: [] } ]
-      parameters: [ { name: itemId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
+      parameters: [ { $ref: "#/components/parameters/ForAccount" }, { name: itemId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
       requestBody:
         required: true
         content:
@@ -995,6 +1008,7 @@ paths:
       x-errors: [ sign_in_required, origin_refused, version_conflict, changed_since_read ]
       security: [ { session: [] } ]
       parameters:
+        - { $ref: "#/components/parameters/ForAccount" }
         - { name: itemId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
         - name: baseVersion
           in: query
@@ -1031,7 +1045,7 @@ paths:
       x-access: [ item.download ]
       x-errors: []
       security: [ { session: [] }, { token: [] }, { readLink: [] }, {} ]
-      parameters: [ { name: itemId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
+      parameters: [ { $ref: "#/components/parameters/ForAccount" }, { name: itemId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
       responses:
         "200":
           description: The files of the version at the root of a zip.
@@ -1051,7 +1065,7 @@ paths:
       x-access: [ item.review ]
       x-errors: [ sign_in_required ]
       security: [ { session: [] } ]
-      parameters: [ { name: itemId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
+      parameters: [ { $ref: "#/components/parameters/ForAccount" }, { name: itemId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
       responses:
         "200":
           description: OK
@@ -1086,7 +1100,7 @@ paths:
         - edit_refused
         - instance_full
       security: [ { session: [] }, { token: [] } ]
-      parameters: [ { name: itemId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
+      parameters: [ { $ref: "#/components/parameters/ForAccount" }, { name: itemId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
       requestBody:
         required: true
         content:
@@ -1161,6 +1175,7 @@ paths:
       x-errors: [ sign_in_required ]
       security: [ { session: [] } ]
       parameters:
+        - { $ref: "#/components/parameters/ForAccount" }
         - { name: itemId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
         - name: limit
           in: query
@@ -1193,6 +1208,7 @@ paths:
       x-errors: [ sign_in_required ]
       security: [ { session: [] } ]
       parameters:
+        - { $ref: "#/components/parameters/ForAccount" }
         - { name: itemId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
         - { name: number, in: path, required: true, schema: { type: integer, minimum: 1 } }
       responses:
@@ -1212,6 +1228,7 @@ paths:
       x-errors: [ sign_in_required, origin_refused, version_conflict, current_version ]
       security: [ { session: [] } ]
       parameters:
+        - { $ref: "#/components/parameters/ForAccount" }
         - { name: itemId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
         - { name: number, in: path, required: true, schema: { type: integer, minimum: 1 } }
         - name: baseVersion
@@ -1242,6 +1259,7 @@ paths:
       x-errors: [ sign_in_required ]
       security: [ { session: [] } ]
       parameters:
+        - { $ref: "#/components/parameters/ForAccount" }
         - { name: itemId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
         - { name: number, in: path, required: true, schema: { type: integer, minimum: 1 } }
       responses:
@@ -1279,6 +1297,7 @@ paths:
         - instance_full
       security: [ { session: [] } ]
       parameters:
+        - { $ref: "#/components/parameters/ForAccount" }
         - { name: itemId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
         - { name: number, in: path, required: true, schema: { type: integer, minimum: 1 } }
       requestBody:
@@ -1345,6 +1364,7 @@ paths:
       x-errors: []
       security: [ { session: [] }, { token: [] }, { readLink: [] }, {} ]
       parameters:
+        - { $ref: "#/components/parameters/ForAccount" }
         - name: q
           in: query
           description: Words to find in name and description, without regard to case. Every word must be there.
@@ -1379,6 +1399,7 @@ paths:
       x-errors: [ sign_in_required ]
       security: [ { session: [] } ]
       parameters:
+        - { $ref: "#/components/parameters/ForAccount" }
         - name: q
           in: query
           description: Part of the name or email address.
@@ -1415,7 +1436,7 @@ paths:
       x-access: [ admin.users ]
       x-errors: [ sign_in_required, origin_refused, request_too_large, unsupported_media_type ]
       security: [ { session: [] } ]
-      parameters: [ { name: userId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
+      parameters: [ { $ref: "#/components/parameters/ForAccount" }, { name: userId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
       requestBody:
         required: true
         content:
@@ -1450,6 +1471,7 @@ paths:
       x-access: [ admin.settings ]
       x-errors: [ sign_in_required ]
       security: [ { session: [] } ]
+      parameters: [ { $ref: "#/components/parameters/ForAccount" } ]
       responses:
         "200":
           description: OK
@@ -1465,6 +1487,7 @@ paths:
       x-access: [ admin.settings ]
       x-errors: [ sign_in_required, origin_refused, request_too_large, unsupported_media_type ]
       security: [ { session: [] } ]
+      parameters: [ { $ref: "#/components/parameters/ForAccount" } ]
       requestBody:
         required: true
         content:
@@ -1493,6 +1516,14 @@ paths:
         default: { $ref: "#/components/responses/Common" }
       description: Opening gives `invalid_request` for `signupOpen` while `ALLOW_SIGNUP=false` is set.
 components:
+  parameters:
+    ForAccount:
+      name: X-For-Account
+      in: header
+      required: false
+      description: The id of the account that the page was made for. When the credential belongs to another one, the answer is
+        409 `other_account`, before anything is read or changed. See `api-v2.md`.
+      schema: { $ref: "#/components/schemas/Id" }
   securitySchemes:
     session:
       type: apiKey
@@ -1506,8 +1537,8 @@ components:
       description: "`Authorization: Bearer lpr_…`. The page `/share` takes it from the part of its address after `#`."
   responses:
     Common:
-      description: "`invalid_credential`, `not_found`, `method_not_allowed`, `invalid_request`, `rate_limited`, `internal`,
-        `unavailable`: possible on every operation."
+      description: "`invalid_credential`, `other_account`, `not_found`, `method_not_allowed`, `invalid_request`, `rate_limited`,
+        `internal`, `unavailable`: possible on every operation."
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
   schemas:
     Id:
@@ -1555,6 +1586,7 @@ components:
           enum:
             - sign_in_required
             - invalid_credential
+            - other_account
             - origin_refused
             - publishing_off
             - not_found

@@ -126,6 +126,19 @@ describe.runIf(base)("the form of a request", () => {
     await dropDatabases();
   }, 60_000);
 
+  it.each(named.filter(([, op]) => op.security.some((s: object) => "session" in s)))("%s: is refused when the page was made for another account, before anything else", async (_id, op) => {
+    const [alice, bob] = [await person(rt), await person(rt)];
+    expect(op.parameters).toContainEqual({ $ref: "#/components/parameters/ForAccount" });
+    const ask = (as: As, account: string, more = {}) => call(as, op.method, pathOf(op), { ...good(op), ...more, headers: { "x-for-account": account } });
+    expect((await ask(bob.session, alice.id)).error).toBe("other_account");
+    // Also when the rest is wrong, and for a read link, which stands for nobody
+    if (bodyOf(op)) expect((await ask(bob.session, alice.id, { json: 5, meta: undefined, archive: undefined })).error).toBe("other_account");
+    expect((await ask(await token(rt, alice.id, "read_link", alice.personal), alice.id)).error).toBe("other_account");
+    expect((await ask({}, alice.id)).error).toBe("invalid_credential");
+    expect((await call(bob.session, "GET", "/me", { headers: { "x-for-account": bob.id } })).status).toBe(200);
+    expect((await ask(alice.session, alice.id)).error).not.toBe("other_account");
+  });
+
   // These two would end the session of all others
   const ends = ["deleteMe", "signOutEverywhere"];
 

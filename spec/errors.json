@@ -7,7 +7,11 @@
     },
     "invalid_credential": {
       "status": 401,
-      "when": "A credential was sent and is not live: unknown, malformed, expired or revoked. The answer does not say which."
+      "when": "A credential was sent and is not live: unknown, malformed, expired or revoked. The answer does not say which. Also when `X-For-Account` names an account and no credential was sent."
+    },
+    "other_account": {
+      "status": 409,
+      "when": "The request names in `X-For-Account` the account that its page was made for, and the credential belongs to another one. Nothing was read or changed."
     },
     "origin_refused": {
       "status": 403,
@@ -132,6 +136,7 @@
   },
   "onEveryOperation": [
     "invalid_credential",
+    "other_account",
     "not_found",
     "method_not_allowed",
     "invalid_request",

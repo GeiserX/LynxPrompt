@@ -1,6 +1,6 @@
 import { LIMITS } from "../../../packages/core/src";
 import { getClientIP } from "@/lib/client-ip";
-import { clearedCookie, whoAsks, type Token, type Session, type Who } from "../access";
+import { checkAccount, clearedCookie, whoAsks, type Token, type Session, type Who } from "../access";
 import { logError } from "../log";
 import { limitRate } from "../rate";
 import { runtime, type Runtime } from "../runtime";
@@ -63,7 +63,7 @@ function uploadPlace(who: Session | Token): () => void {
   return () => void uploads.splice(uploads.indexOf(who.userId), 1);
 }
 
-/** Credential, `Origin`, the shape of the request, and then the service with access and all the rest. */
+/** Credential, the account that is meant, `Origin`, the shape of the request, and then the service with access and all the rest. */
 async function answer(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const { operation, params } = find(request.method, url.pathname);
@@ -82,6 +82,7 @@ async function answer(request: Request): Promise<Response> {
   }
   if (who.kind === "nobody") byAddress();
   else limitRate("requestsPerMinute", counted(who));
+  checkAccount(request, who);
   if (who.kind === "nobody" && !operation.anonymous) throw new ApiError("sign_in_required");
   checkOrigin(rt, request, operation, who);
 

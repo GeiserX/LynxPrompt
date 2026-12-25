@@ -10,8 +10,9 @@ import { Prisma, type User } from "@/generated/prisma/client";
 import { SESSION_MAX_AGE_SECONDS } from "@/lib/auth-cookies";
 import { getClientIP } from "@/lib/client-ip";
 import { LIMITS } from "../../packages/core/src";
-import { sha256 } from "./access";
+import { checkAccount, sha256, whoAsks } from "./access";
 import { signupIsOpen } from "./admin";
+import { ApiError, errorResponse } from "./api/errors";
 import { readBody } from "./api/input";
 import { later, laterInSql, newId } from "./change";
 import { logError } from "./log";
@@ -238,6 +239,15 @@ export async function takeStep(rt: Runtime, request: NextRequest): Promise<Respo
       const confirmed = await fromConfirmPage(rt, request);
       if (!confirmed) return back("Verification", 403);
       request = confirmed;
+    }
+  }
+  // The page of one account signs no other one out. A session that has ended already may end once more
+  if (action === "signout") {
+    try {
+      checkAccount(request, await whoAsks(rt.db, request));
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error;
+      if (error.code === "other_account") return errorResponse(error);
     }
   }
   return [request, signInOptions(rt, comesBack)];

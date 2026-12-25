@@ -68,6 +68,17 @@ export async function whoAsks(db: Db, request: { headers: Headers }): Promise<Wh
   return session;
 }
 
+/**
+ * A page says which account it was made for. A browser has one session for all
+ * its tabs, so another person can be signed in by the time the page asks.
+ */
+export function checkAccount(request: { headers: Headers }, who: Who): void {
+  const meant = request.headers.get("x-for-account");
+  if (meant === null) return;
+  if (who.kind === "nobody") throw new ApiError("invalid_credential");
+  if (!isMine(who, meant)) throw new ApiError("other_account");
+}
+
 /** Behind every lock that a change waits for: whether the session or token was ended or ran out meanwhile. */
 export async function stillLive(db: Db, who: Who): Promise<void> {
   if (who.kind === "nobody") return;

@@ -19,6 +19,7 @@ Every answer has `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` an
 - A token is 32 random bytes. The server keeps the SHA-256 of the whole string. Tokens of 4.x keep working, because their stored hash is copied.
 - A read link is the address `/share#lpr_…`. Browsers do not send the part after `#`. The page reads it and sends it in the header. It must not store it or put it in another address.
 - Every write with a session needs an `Origin` header that equals the configured origin exactly. A missing one is refused with 403 `origin_refused`. Requests with a token do not need it. `POST /cli/logins` and its `/token` accept a request without the header, and refuse another origin.
+- A request may name in `X-For-Account` the id of the account that it is meant for. When the credential belongs to another account, the answer is 409 `other_account`. Without a credential it is 401 `invalid_credential`, also where the public may ask: that account is not signed in any more. The website sends the header with every request of a session. A browser has one session for all its tabs, so an open page can outlive the account that it was made for. Without the check, a text of one person would go into the library of the next one. A client with a token does not need it.
 - At start, the server gives the admin role to the account whose verified address is `SUPERADMIN_EMAIL`, if there is one. No sign-in and no request does that, and nobody loses the role by it. The operator also has an offline command that gives the role by user id.
 
 ## Who may do what
@@ -31,7 +32,7 @@ Every answer has `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` an
 - `repositoryPath`, `repositoryRoot`, `email` and storage in use are left out of an answer when the actor may not see them. They are not null then.
 - No token and no read link reaches an old version.
 
-Checks run in this order: credential, `Origin`, shape of the request, access, `publishing_off`, all the rest.
+Checks run in this order: credential, `X-For-Account`, `Origin`, shape of the request, access, `publishing_off`, all the rest.
 
 ## Errors
 
