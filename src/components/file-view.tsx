@@ -40,7 +40,7 @@ export function FileView({ files, open, source, ...go }: Props) {
   const file = files.find((f) => f.path === open);
   if (!file) return <p>This version has no such file.</p>;
   const text = asText(file.data);
-  const markdown = /\.(md|mdc|markdown)$/i.test(open) && text !== null && text.length < 200_000;
+  const markdown = /\.(md|mdc|markdown)$/i.test(open) && text !== null;
   return (
     <div className={files.length > 1 ? "files" : "files single"}>
       {files.length > 1 && <nav className="tree" aria-label="Files"><Tree branches={treeOf(files)} open={open} go={go} /></nav>}

@@ -1,6 +1,9 @@
 import { Fragment } from "react";
-import { Lexer, type Token, type Tokens } from "marked";
+import type { Token, Tokens } from "marked";
 import { frontmatter } from "../../packages/core/src/kinds";
+import { manyHidden } from "@/lib/hidden";
+import { tokensOf } from "@/lib/markdown-tokens";
+import { Lines } from "./lines";
 import { Shown } from "./text";
 
 // A preview of Markdown. `marked` only takes the text apart. Every piece becomes
@@ -23,6 +26,21 @@ export function webAddress(href: string): string | null {
   return ["https:", "http:", "mailto:"].includes(url.protocol) && !url.username && !url.password ? url.href : null;
 }
 
+const ADDRESS = /[\p{L}\p{N}_-]+(?:[.\u3002\uff0e\uff61][\p{L}\p{N}_-]+)+/gu;
+const wordsOf = (tokens: Token[] | undefined): string => (tokens ?? []).map((t) => ("tokens" in t && t.tokens ? wordsOf(t.tokens) : decode("text" in t ? String(t.text) : t.raw))).join("");
+
+/** Where a link really leads, when its words name another place, else null. */
+export function realPlace(words: string, to: string): string | null {
+  const url = new URL(to);
+  const place = url.protocol === "mailto:" ? decodeURIComponent(url.pathname) : url.host;
+  const said = [...words.normalize("NFKC").matchAll(ADDRESS)].map(([name]) => name.toLowerCase());
+  const host = place.slice(place.lastIndexOf("@") + 1).replace(/:\d+$/, "").toLowerCase();
+  if (url.protocol === "mailto:") return !/[@.]/.test(words) || words.trim().replace(/^mailto:/i, "") === place ? null : place;
+  // A path may hold dots as well, so only the whole address may follow the name of the place
+  if (URL.canParse(words.trim()) && new URL(words.trim()).href === url.href) return null;
+  return said.every((name) => name === host || `www.${name}` === host) && !/[@\\]|:\/\//.test(words) ? null : place;
+}
+
 function Inline({ tokens }: { tokens: Token[] | undefined }) {
   return tokens?.map((token, i) => <Fragment key={i}>{inline(token)}</Fragment>);
 }
@@ -42,7 +60,8 @@ function inline(token: Token): React.ReactNode {
       const to = webAddress(token.href);
       // An address in the files of the item, or one that a browser would run
       if (!to) return <><Inline tokens={token.tokens} /> <code className="outside"><Shown>{token.href}</Shown></code></>;
-      return <a href={to} rel="noopener noreferrer nofollow ugc" title={to}><Inline tokens={token.tokens} /></a>;
+      const real = realPlace(wordsOf(token.tokens), to);
+      return <><a href={to} rel="noopener noreferrer nofollow ugc" title={to}><Inline tokens={token.tokens} /></a>{real && <span className="outside"> (leads to <Shown>{real}</Shown>)</span>}</>;
     }
     case "image": return <span className="outside">Image: <Shown>{decode(token.text || token.href)}</Shown></span>;
     default: return <Shown>{token.raw}</Shown>;
@@ -92,11 +111,14 @@ const HEAD = /^---\r?\n([^]*?)\n---(?:\r?\n|$)/;
 export function Markdown({ children }: { children: string }) {
   const head = HEAD.exec(children);
   const values = head && frontmatter(children);
-  let tokens: Token[];
-  try {
-    tokens = new Lexer({ gfm: true }).lex(head ? children.slice(head[0].length) : children);
-  } catch {
-    return <pre tabIndex={0}><Shown>{children}</Shown></pre>;
+  const tokens = manyHidden(children, 5_000) ? null : tokensOf(head ? children.slice(head[0].length) : children);
+  if (!tokens) {
+    return (
+      <div className="plain-source">
+        <p className="muted">This file is too long or too tangled for a formatted view, so here is its source.</p>
+        <Lines text={children} label="Source" />
+      </div>
+    );
   }
   return (
     <div className="markdown">
