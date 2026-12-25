@@ -33,6 +33,7 @@ test("a folder of skills from the first page to the install command, with the si
   await expect(page.getByRole("heading", { name: "2 items to save" })).toBeVisible();
   await page.getByRole("button", { name: "Save 2 items" }).click();
   await expect(page.getByText("2 items saved")).toBeVisible();
+  await page.getByRole("link", { name: "Open the collection" }).click();
   await expect(page.locator(".command code")).toHaveText(new RegExp(`npx lynxprompt pull ${ORIGIN}/c/[0-9a-f]{32}$`));
   await page.getByRole("link", { name: "one", exact: true }).click();
   await page.getByRole("link", { name: "run.sh" }).click();
@@ -71,9 +72,15 @@ test("the page of a mail link signs nobody in by itself", async ({ visitor }) =>
   await program.goto(link.replace("/signin/confirm", "/api/auth/callback/email"));
   await expect(program).toHaveURL("/signin?error=Verification");
   // The link still works for the person, who comes out where they wanted to go
+  const referers: string[] = [];
+  page.on("request", (request) => { void request.allHeaders().then((all) => referers.push(all.referer ?? ""), () => {}); });
   await page.goto(link);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL("/new");
+  // No page and no file that the browser asked for on the way got to know the token
+  await page.waitForLoadState("networkidle");
+  expect(referers.length).toBeGreaterThan(3);
+  expect(referers.filter((referer) => referer.includes("token"))).toEqual([]);
   expect((await page.request.get("/api/v2/me")).status()).toBe(200);
   await program.goto("/signin/confirm?email=reader%40example.com");
   await expect(program).toHaveURL("/signin?error=Verification");
@@ -370,12 +377,17 @@ test("the export, and the ways to delete", async ({ person }) => {
 
 test("a token is shown once, works, and ends", async ({ person }) => {
   const { page, context } = await person();
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: ORIGIN });
   await page.goto("/settings");
   await page.getByRole("button", { name: "New token" }).click();
   await page.getByLabel("Name", { exact: true }).fill("Build server");
   await accessible(page);
   await page.getByRole("button", { name: "Make the token" }).click();
   const secret = await page.locator(".notice .command code").innerText();
+  // The dialog is gone, so the person reaches the secret
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("button", { name: "Copy token" }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(secret);
   const status = async () => (await fetch(`${ORIGIN}/api/v2/me`, { headers: { authorization: `Bearer ${secret}` } })).status;
   expect(await status()).toBe(200);
   await page.reload();

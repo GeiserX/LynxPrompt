@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
 import { AxeBuilder } from "@axe-core/playwright";
-import { expect, test as base, type BrowserContext, type Page } from "@playwright/test";
+import { expect, test as base, type BrowserContext, type Page, type Route } from "@playwright/test";
 import { openZip, writeZip, type FileContent } from "../../packages/core/src";
 import { withClient } from "../server/databases";
 
@@ -131,7 +131,13 @@ export async function write(page: Page, text: string): Promise<void> {
   await page.keyboard.type(text);
 }
 
-/** Every key of the drafts in this browser. */
+/** Somebody else signs in with the browser of `at`. */
+export async function signInAs(at: Person, other: Person): Promise<void> {
+  await at.context.clearCookies();
+  await at.context.addCookies(await other.context.cookies());
+}
+
+/** The drafts and the waiting files in this browser, by their keys. */
 export const draftKeys = (page: Page): Promise<string[]> => page.evaluate(async () => {
   if (!(await indexedDB.databases()).some((d) => d.name === "lynxprompt-drafts")) return [];
   return new Promise<string[]>((done, failed) => {
@@ -139,7 +145,30 @@ export const draftKeys = (page: Page): Promise<string[]> => page.evaluate(async 
     request.onerror = () => failed(request.error);
     request.onsuccess = () => {
       const keys = request.result.transaction("drafts").objectStore("drafts").getAllKeys();
-      keys.onsuccess = () => { request.result.close(); done(keys.result.map(String)); };
+      keys.onsuccess = () => { request.result.close(); done(keys.result.map(String).filter((key) => /^(edit|new) /.test(key))); };
     };
   });
 });
+
+/** What the page says while a draft lies in the browser. */
+export const KEPT = "A draft is kept in this browser.";
+/** Holds the first request that fits until `go`. */
+export async function hold(page: Page, address: string | RegExp, method = "POST") {
+  let go!: () => void;
+  const released = new Promise<void>((done) => (go = done));
+  let came!: () => void;
+  const arrived = new Promise<void>((done) => (came = done));
+  await page.route(address, async (route: Route) => {
+    if (route.request().method() !== method) return route.fallback();
+    came();
+    await released;
+    await route.continue();
+  });
+  return { go, arrived };
+}
+/** The server does what it was asked, and its answer gets lost. */
+export const loseAnswer = (page: Page, address: string | RegExp) => page.route(address, async (route) => {
+  if (route.request().method() !== "POST") return route.fallback();
+  await route.fetch();
+  await route.abort();
+}, { times: 1 });

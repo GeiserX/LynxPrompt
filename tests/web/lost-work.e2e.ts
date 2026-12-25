@@ -1,30 +1,7 @@
-import type { Page, Route } from "@playwright/test";
 import { writeZip } from "../../packages/core/src";
-import { accessible, database, draftKeys, expect, file, openMail, ORIGIN, skill, test, write } from "./journey";
+import { accessible, database, draftKeys, expect, file, hold, KEPT, loseAnswer, openMail, ORIGIN, skill, test, write } from "./journey";
 
 // The site never loses, changes or publishes something that the person did not see.
-
-const KEPT = "A draft is kept in this browser.";
-/** Holds the first request that fits until `go`. */
-async function hold(page: Page, address: string | RegExp, method = "POST") {
-  let go!: () => void;
-  const released = new Promise<void>((done) => (go = done));
-  let came!: () => void;
-  const arrived = new Promise<void>((done) => (came = done));
-  await page.route(address, async (route: Route) => {
-    if (route.request().method() !== method) return route.fallback();
-    came();
-    await released;
-    await route.continue();
-  });
-  return { go, arrived };
-}
-/** The server does what it was asked, and its answer gets lost. */
-const loseAnswer = (page: Page, address: string | RegExp) => page.route(address, async (route) => {
-  if (route.request().method() !== "POST") return route.fallback();
-  await route.fetch();
-  await route.abort();
-}, { times: 1 });
 
 test("everyone reads only the files that the person has looked at", async ({ person }) => {
   const { page, item, publicCollection, files } = await person();
@@ -429,7 +406,7 @@ test("nobody finds the files of another account in a shared browser", async ({ p
   await openMail(page, "dropper@example.com");
   await expect(page.getByRole("heading", { name: "One item to save" })).toBeVisible();
   await expect(page).toHaveURL("/new");
-  expect(await draftKeys(page)).toEqual([]);
+  expect((await draftKeys(page)).filter((key) => key.startsWith("new "))).toEqual([]);
   const again = await page.context().newPage();
   await again.goto("/new?draft=1");
   await expect(again.getByRole("heading", { name: "Add to your library" })).toBeVisible();

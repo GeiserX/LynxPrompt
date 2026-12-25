@@ -1,7 +1,7 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { fireEvent } from "@testing-library/dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Changes } from "@/components/changes";
@@ -17,7 +17,11 @@ import { changesBetween, newFacts } from "@/lib/compare";
 import { readEntries, readPicked } from "@/lib/drop";
 import { analytics } from "@/lib/env";
 import { asSkill, headOf, problemsOf } from "@/lib/files";
+import { fits } from "@/lib/room";
+import { secretsIn, type Sending } from "@/lib/secrets";
+import { useSecrets } from "@/lib/use-secrets";
 import { treeOf } from "@/lib/tree";
+import type { Review } from "@/lib/types";
 import { readSettings } from "@/server/settings";
 import { reviewOf } from "../../packages/core/src/findings";
 import { asText } from "../../packages/core/src/kinds";
@@ -45,6 +49,13 @@ describe("the preview of Markdown", () => {
     expect(html(`[a](<${href}>)`).querySelectorAll("a")).toHaveLength(0);
   });
 
+  it.each(["mailto:a%", "mailto:%ff@example.com", "mailto:%E0%A4%A@x", "https://%", "https://example.com/%zz", "https://[", "https://a:99999999", "http://\ud800", "https://example.com/\ud800%", "tel:%", "#%", "?%", "//%"])("shows a text with the broken address %j", (address) => {
+    for (const text of [`[a](<${address}>)`, `[a](${address})`, `<${address}>`, `![a](${address})`, `[a][b]\n\n[b]: ${address}`, `see ${address} here`, `<a href="${address}">a</a>`, `---\nurl: ${address}\n---\ntext`]) {
+      const { container, unmount } = render(<Markdown>{text}</Markdown>);
+      expect(container.textContent, text).not.toBe("");
+      unmount();
+    }
+  });
   it("leads to the web without a trace of this page", () => {
     const link = html("[a](https://example.com/x)").querySelector("a")!;
     expect([link.href, link.rel]).toEqual(["https://example.com/x", "noopener noreferrer nofollow ugc"]);
@@ -144,7 +155,7 @@ describe("what is new in a version", () => {
     const { container } = render(<Changes kind="skill" before={[file("a.md", text(""))]} after={[file("a.md", text("x"))]} />);
     const seen = container.querySelectorAll(".add, .del").length;
     expect(seen).toBeLessThan(820);
-    expect(container.textContent).toContain(`${820 - seen} more changed lines not shown here.`);
+    expect(container.textContent).toContain(`${820 - seen} changed lines not shown here`);
   });
   it("names a change that no line shows", () => {
     const said = (before: string, after: string) => render(<Changes kind="skill" before={[file("a.md", before)]} after={[file("a.md", after)]} />).container.textContent;
@@ -254,6 +265,20 @@ describe("the settings of the pages", () => {
 });
 
 describe("requests to the API", () => {
+  it("say for which account the page was made, but never beside a read link", async () => {
+    const fetch = vi.fn(async () => Response.json({}));
+    vi.stubGlobal("fetch", fetch);
+    document.body.innerHTML = '<main data-account="u1"></main>';
+    await api("POST", "/collections", { json: {} });
+    await api("GET", "/me", { bearer: "lpr_1" });
+    document.body.innerHTML = "<main></main>";
+    await api("GET", "/me");
+    expect(fetch.mock.calls.map(([, init]: any) => init.headers["X-For-Account"])).toEqual(["u1", undefined, undefined]);
+  });
+  it("say who is signed in now when it is somebody else", async () => {
+    vi.stubGlobal("fetch", async (url: string) => (url.endsWith("/me") ? Response.json({ account: { email: "sam@example.com" } }) : Response.json({ error: "other_account" }, { status: 409 })));
+    await expect(api("POST", "/collections", { json: {} })).rejects.toMatchObject({ code: "other_account", message: expect.stringContaining("sam@example.com") });
+  });
   it("send a read link alone, never beside the session", async () => {
     const fetch = vi.fn(async () => Response.json({}));
     vi.stubGlobal("fetch", fetch);
@@ -272,32 +297,89 @@ describe("requests to the API", () => {
 });
 
 describe("a change that can make files public", () => {
-  it("goes out with the consent only after the person has seen the files and said so", async () => {
-    const sent: boolean[] = [];
-    const reviews = [{ itemId: "1", version: 1, files: [{ path: "key.md", size: 1, executable: false }], findings: [{ path: "key.md", line: 1, fact: "secret_like_text" }] }];
-    const act = async (ok: boolean) => { sent.push(ok); if (!ok) throw new Refusal("review_required", { reviews }); };
-    render(<Reviewed act={act} action="Move" close={() => {}}>text</Reviewed>);
-    fireEvent.click(screen.getByRole("button", { name: "Move" }));
+  const review = (more: Partial<Review> = {}): Review => ({ itemId: "1", version: 1, updatedAt: "2026-01-01T00:00:00.000Z", name: "Notes", description: null, files: [{ path: "a.md", size: 1, executable: false }], findings: [], ...more });
+  const button = () => screen.getByRole("button", { name: "Move" }) as HTMLButtonElement;
+
+  it("goes out with exactly the review that the person has seen, and only after they said so", async () => {
+    const sent: unknown[] = [];
+    const reviews = [review({ description: "Password: hunter2hunter2", findings: [{ path: "key.md", line: 1, fact: "secret_like_text" }] })];
+    const send = async (seen: Review[] | null) => { sent.push(seen); if (!seen) throw new Refusal("review_required", { reviews }); };
+    render(<Reviewed act={send} action="Move" close={() => {}}>text</Reviewed>);
+    fireEvent.click(button());
     await waitFor(() => screen.getByText("Text that looks like a password or key"));
-    expect((screen.getByRole("button", { name: "Move" }) as HTMLButtonElement).disabled).toBe(true);
+    screen.getByText("Password: hunter2hunter2");
+    expect(document.activeElement).toBe(screen.getByRole("region", { name: "What becomes public" }));
+    expect(button().disabled).toBe(true);
     fireEvent.click(screen.getByRole("checkbox"));
-    fireEvent.click(screen.getByRole("button", { name: "Move" }));
-    await waitFor(() => expect(sent).toEqual([false, true]));
+    fireEvent.click(button());
+    await waitFor(() => expect(sent).toEqual([null, reviews]));
   });
   it("asks again for another target, and again for the first one", async () => {
     const sent: [string, boolean][] = [];
-    const reviews = [{ itemId: "1", version: 1, files: [{ path: "a.md", size: 1, executable: false }], findings: [] }];
-    const show = (to: string) => <Reviewed about={to} act={async (ok) => { sent.push([to, ok]); if (!ok) throw new Refusal("review_required", { reviews }); }} action="Move" close={() => {}}>text</Reviewed>;
+    const show = (to: string) => <Reviewed about={to} act={async (seen) => { sent.push([to, seen !== null]); if (!seen) throw new Refusal("review_required", { reviews: [review()] }); }} action="Move" close={() => {}}>text</Reviewed>;
     const { rerender } = render(show("a"));
-    const move = () => fireEvent.click(screen.getByRole("button", { name: "Move" }));
-    move();
+    fireEvent.click(button());
     fireEvent.click(await screen.findByRole("checkbox"));
     for (const to of ["b", "a"]) {
       rerender(show(to));
       expect(screen.queryByRole("checkbox")).toBeNull();
-      move();
+      fireEvent.click(button());
       expect(((await screen.findByRole("checkbox")) as HTMLInputElement).checked).toBe(false);
     }
     expect(sent).toEqual([["a", false], ["b", false], ["a", false]]);
+  });
+  it("shows what is there now when it changed after the look, and asks again", async () => {
+    let there = review();
+    const send = async (seen: Review[] | null) => {
+      if (!seen) throw new Refusal("review_required", { reviews: [there] });
+      if (seen[0].updatedAt !== there.updatedAt) throw new Refusal("review_outdated");
+    };
+    render(<Reviewed act={send} action="Move" close={() => {}}>text</Reviewed>);
+    fireEvent.click(button());
+    fireEvent.click(await screen.findByRole("checkbox"));
+    there = review({ name: "Another name", updatedAt: "2026-01-02T00:00:00.000Z" });
+    fireEvent.click(button());
+    await screen.findByText("Another name");
+    screen.getByText(/Something changed while you looked at it/);
+    expect((screen.getByRole("checkbox") as HTMLInputElement).checked).toBe(false);
+  });
+});
+
+describe("the question about passwords", () => {
+  const secret = `key: ${"AKIA" + "A".repeat(16)}`;
+  const one = (files: FileContent[], texts = {}): Sending[] => [{ kind: "instructions", files, texts }];
+  it("looks at files, their names and every text", () => {
+    expect(secretsIn(one([file("a.md", "text")], { "The note": "fine" }))).toBeNull();
+    expect(secretsIn(one([file("a.md", secret)]))?.findings.map((f) => f.path)).toEqual(["a.md"]);
+    expect(secretsIn(one([file(".env", "A=1")]))?.findings.map((f) => f.fact)).toEqual(["secret_file_name"]);
+    expect(secretsIn(one([], { "The note": secret, "The name": "x" }))?.texts).toEqual(["The note"]);
+  });
+  it("takes the answer for exactly that content", () => {
+    const { result } = renderHook(useSecrets);
+    const pass = (sent: Sending[]) => { let ok = false; act(() => { ok = result.current.pass(sent); }); return ok; };
+    expect(pass(one([file("a.md", secret)]))).toBe(false);
+    act(() => result.current.clear());
+    expect(pass(one([file("a.md", secret)]))).toBe(true);
+    expect(pass(one([file("a.md", `${secret} `)]))).toBe(false);
+    expect(pass(one([file("a.md", secret)], { "The note": secret }))).toBe(false);
+    expect(result.current.question(one([file("a.md", "taken out")]))).toBeNull();
+  });
+});
+
+describe("the room of a view", () => {
+  const big = [["characters", "x".repeat(300_001)], ["lines", "\n".repeat(20_001)], ["hidden characters", "\u200b".repeat(5_001)]] as const;
+  it.each(big)("has an end for %s", (_, text) => {
+    expect(fits([text.slice(1)])).toBe(true);
+    expect(fits([text])).toBe(false);
+    expect(fits([text.slice(0, text.length / 2), text.slice(0, text.length / 2 + 2)])).toBe(false);
+  });
+  it.each(big)("ends the file, the preview and the changes with a note about %s", (_, text) => {
+    const views = [<Lines key="l" text={text} label="a.md" />, <Markdown key="m">{text}</Markdown>, <Markdown key="h">{`---\nname: ${text.replaceAll("\n", "\n#")}\n---\n`}</Markdown>, <Changes key="c" kind="skill" publicly before={[]} after={[file("a.md", text)]} />];
+    for (const view of views) {
+      const { container, unmount } = render(view);
+      expect(container.querySelectorAll("*").length).toBeLessThan(45_000);
+      expect(container.textContent).toMatch(/a part of the file|not shown here|Download it|not show everything/i);
+      unmount();
+    }
   });
 });
