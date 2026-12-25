@@ -99,8 +99,8 @@ else fail "import --json output is not JSON"; fi
 # --- login ---
 fresh
 LYNXPROMPT_API_URL="$API" "$LYNXP" login > out.txt 2>&1
-if [ $? -ne 0 ]; then pass "login exits non-zero when the session expires"
-else fail "login exits 0 on an expired session"; fi
+if [ $? -ne 0 ] && grep -q "session expired" out.txt; then pass "login exits non-zero when the session expires"
+else fail "login does not report an expired session"; cat out.txt; fi
 
 # --- commands that talk to the server ---
 export LYNXPROMPT_API_URL="$API" LYNXPROMPT_TOKEN="lp_ci_mock"

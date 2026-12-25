@@ -20,6 +20,9 @@ describe("sensitive-data scanner runs in linear time", () => {
     ["Connection String", "mongodb+srv://", 10_000],
     ["Discord Token", "M", 60_000],
     ["JWT Token", "eyJ", 90_000],
+    ["Bearer value", "bearer ", 60_000],
+    ["Bearer value without a digit", `bearer ${"a".repeat(30_000)}-`, 60_000],
+    ["quoted name and spaces", `"apiKey"${" ".repeat(30_000)}`, 60_000],
   ];
 
   for (const [label, seed, N] of cases) {

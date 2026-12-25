@@ -11,11 +11,12 @@
  * Storage: .lynxprompt/blueprints.yml
  */
 
-import { readFile, writeFile, mkdir, access } from "fs/promises";
+import { readFile, mkdir, access } from "fs/promises";
 import { join, dirname, isAbsolute, relative, sep } from "path";
 import { createHash } from "crypto";
 import * as yaml from "yaml";
-import { blueprintContentOf, isInsideRoot } from "./blueprint-files.js";
+import { blueprintContentOf, isInsideRoot, resolveInRoot } from "./blueprint-files.js";
+import { replaceFile } from "./replace-file.js";
 
 // Blueprint source types
 export type BlueprintSource = "marketplace" | "team" | "private" | "local";
@@ -49,6 +50,9 @@ export interface BlueprintsConfig {
 }
 
 const BLUEPRINTS_FILE = ".lynxprompt/blueprints.yml";
+
+// Entries loadBlueprints left out, as they stand in the file, for the next save
+const leftOut = new WeakMap<BlueprintsConfig, unknown[]>();
 
 /**
  * Calculate the checksum of blueprint content.
@@ -89,14 +93,18 @@ export async function loadBlueprints(cwd: string): Promise<BlueprintsConfig> {
     await access(filePath);
     const content = await readFile(filePath, "utf-8");
     const config = (yaml.parse(content) as BlueprintsConfig) || { version: "1", blueprints: [] };
-    // The file is committed with the repository, so its paths are untrusted:
-    // an entry outside the project would let sync write there
+    // The file is committed with the repository, so its paths follow the same
+    // rules as a path from the server
     const blueprints = Array.isArray(config.blueprints) ? config.blueprints : [];
-    config.blueprints = blueprints.filter((b) => {
-      const ok = typeof b?.file === "string" && isInsideRoot(cwd, b.file);
-      if (!ok) console.warn(`Ignoring ${BLUEPRINTS_FILE} entry outside the project: ${JSON.stringify(b?.file)}`);
-      return ok;
+    const refused: unknown[] = [];
+    config.blueprints = blueprints.flatMap((b) => {
+      const target = typeof b?.file === "string" ? resolveInRoot(cwd, b.file) : null;
+      if (target) return [{ ...b, file: target.file }];
+      console.warn(`Ignoring ${BLUEPRINTS_FILE} entry outside the project or in a protected folder: ${JSON.stringify(b?.file)}`);
+      refused.push(b);
+      return [];
     });
+    leftOut.set(config, refused);
     return config;
   } catch {
     return { version: "1", blueprints: [] };
@@ -104,20 +112,24 @@ export async function loadBlueprints(cwd: string): Promise<BlueprintsConfig> {
 }
 
 /**
- * Save blueprints configuration
+ * Save blueprints configuration, with the entries loadBlueprints left out unchanged
  */
 export async function saveBlueprints(cwd: string, config: BlueprintsConfig): Promise<void> {
   const filePath = join(cwd, BLUEPRINTS_FILE);
   const dir = dirname(filePath);
+  if (!isInsideRoot(cwd, BLUEPRINTS_FILE)) {
+    throw new Error(`${BLUEPRINTS_FILE} links to a file outside the project`);
+  }
   
   await mkdir(dir, { recursive: true });
   
-  const content = yaml.stringify(config, {
+  const all = { ...config, blueprints: [...config.blueprints, ...(leftOut.get(config) ?? [])] };
+  const content = yaml.stringify(all, {
     lineWidth: 0,
     singleQuote: false,
   });
   
-  await writeFile(filePath, content, "utf-8");
+  await replaceFile(filePath, content);
 }
 
 /**
@@ -210,9 +222,11 @@ export async function hasLocalChanges(cwd: string, tracked: TrackedBlueprint): P
 }
 
 /**
- * Update checksum after a push: the cloud now holds exactly this content.
+ * Update checksum after a push: the cloud now holds exactly this content. A
+ * blueprint tracked as a public one that the push made private or team is the
+ * user's own to edit, so sync may push it too.
  */
-export async function updateChecksum(cwd: string, file: string, content: string): Promise<void> {
+export async function updateChecksum(cwd: string, file: string, content: string, visibility?: string): Promise<void> {
   const config = await loadBlueprints(cwd);
   const blueprint = config.blueprints.find(b => sameFile(cwd, b.file, file));
   
@@ -220,6 +234,10 @@ export async function updateChecksum(cwd: string, file: string, content: string)
     blueprint.checksum = calculateChecksum(content);
     delete blueprint.variables;
     delete blueprint.localChecksum;
+    if (blueprint.source === "marketplace" && (visibility === "PRIVATE" || visibility === "TEAM")) {
+      blueprint.source = visibility === "TEAM" ? "team" : "private";
+      blueprint.editable = true;
+    }
     blueprint.pulledAt = new Date().toISOString();
     await saveBlueprints(cwd, config);
   }

@@ -1,5 +1,8 @@
 import Conf from "conf";
 import { chmodSync } from "node:fs";
+import { DEFAULT_API_URL, LEGACY_DEFAULT_API_URL } from "./utils/server-origin.js";
+
+export { DEFAULT_API_URL };
 
 interface User {
   id: string;
@@ -18,14 +21,14 @@ interface ConfigSchema {
   apiUrl: string;
   // Keyed by the server URL, without a trailing slash.
   tokens?: Record<string, StoredLogin>;
+  // Files this user agreed to fill from a blueprint: "<server> <blueprint id> <file>".
+  // Kept here because a project's own files are not proof of the user's consent.
+  approvedFiles?: string[];
   // Single-login keys written by older versions; moved into `tokens` on load.
   token?: string;
   tokenApiUrl?: string;
   user?: User;
 }
-
-export const DEFAULT_API_URL = "https://lynxprompt.com";
-const LEGACY_DEFAULT_API_URL = "https://lynxprompt.geiser.cloud";
 
 const config = new Conf<ConfigSchema>({
   projectName: "lynxprompt",
@@ -135,23 +138,26 @@ for (const key of ["token", "tokenApiUrl", "user"] as const) {
   }
 }
 
-function currentLogin(): StoredLogin | undefined {
-  return getLogins()[normalizeUrl(getApiUrl())];
+function loginFor(apiUrl: string): StoredLogin | undefined {
+  return getLogins()[normalizeUrl(apiUrl)];
 }
 
-export function getToken(): string | undefined {
+// The saved URL can change while a command runs (another terminal). A caller
+// that uses the URL and the login together reads the URL once and passes it.
+
+export function getToken(apiUrl: string = getApiUrl()): string | undefined {
   // Environment variable takes precedence
   const envToken = process.env.LYNXPROMPT_TOKEN;
   if (envToken) {
     return envToken;
   }
   // Only the token issued by the current server is ever sent to it.
-  return currentLogin()?.token;
+  return loginFor(apiUrl)?.token;
 }
 
-export function setToken(token: string): void {
+export function setToken(token: string, apiUrl: string = getApiUrl()): void {
   const logins = getLogins();
-  logins[normalizeUrl(getApiUrl())] = { token };
+  logins[normalizeUrl(apiUrl)] = { token };
   setLogins(logins);
 }
 
@@ -183,13 +189,27 @@ export function clearToken(): void {
   setLogins(logins);
 }
 
+/** "both": blueprint and file may replace each other. "receive": the blueprint may only replace the file. */
+export type ApprovedUse = "both" | "receive";
+
+function approvalKey(blueprintId: string, file: string, use: ApprovedUse): string {
+  return `${use === "receive" ? "receive " : ""}${normalizeUrl(getApiUrl())} ${blueprintId} ${file}`;
+}
+
+/** Whether the user already linked this blueprint and this file (an absolute path) for `use`. */
+export function isFileApproved(blueprintId: string, file: string, use: ApprovedUse = "both"): boolean {
+  const approved = config.get("approvedFiles") ?? [];
+  return approved.includes(approvalKey(blueprintId, file, "both")) || approved.includes(approvalKey(blueprintId, file, use));
+}
+
+export function approveFile(blueprintId: string, file: string, use: ApprovedUse = "both"): void {
+  if (isFileApproved(blueprintId, file, use)) return;
+  config.set("approvedFiles", [...(config.get("approvedFiles") ?? []), approvalKey(blueprintId, file, use)]);
+}
+
 export function getApiUrl(): string {
   // Allow override via environment variable
-  const envUrl = process.env.LYNXPROMPT_API_URL;
-  if (envUrl) {
-    return envUrl;
-  }
-  return config.get("apiUrl");
+  return normalizeUrl(process.env.LYNXPROMPT_API_URL || config.get("apiUrl"));
 }
 
 export function setApiUrl(url: string): void {
@@ -203,12 +223,12 @@ export function resetApiUrl(): string {
 }
 
 export function getUser(): User | undefined {
-  return currentLogin()?.user;
+  return loginFor(getApiUrl())?.user;
 }
 
-/** Cache the account behind the current server's saved login. */
-export function setUser(user: User): void {
-  const url = normalizeUrl(getApiUrl());
+/** Cache the account behind a server's saved login. */
+export function setUser(user: User, apiUrl: string = getApiUrl()): void {
+  const url = normalizeUrl(apiUrl);
   const logins = getLogins();
   if (!logins[url]) {
     // No saved login here (LYNXPROMPT_TOKEN, say): nothing to attach it to.

@@ -5,7 +5,7 @@
 import fs from "fs";
 import path from "path";
 import { existsSync } from "fs";
-import { mkdir, readFile, writeFile } from "fs/promises";
+import { mkdir, readFile } from "fs/promises";
 import {
   PLATFORMS,
   COMMANDS,
@@ -27,7 +27,9 @@ import {
   mergeMcpConfig,
   type McpConfigTarget,
 } from "../../../packages/shared/src/platforms.js";
+import { cleanRepositoryPath, isProtectedPath } from "../../../packages/shared/src/repository-path.js";
 import { PLATFORM_FILES } from "./generator.js";
+import { replaceFile } from "./replace-file.js";
 
 const FALLBACK_FILE = "ai-config.md";
 
@@ -81,37 +83,57 @@ export function safePath(root: string, untrusted: string, pathImpl: path.Platfor
 }
 
 /**
- * Whether `untrusted` names a file inside `root`: safePath accepts it, and the
- * deepest part of it that exists, followed through any symlink, is still under
- * the real `root`. A path from .lynxprompt/blueprints.yml comes from the
- * repository, so a committed "../../.codex/config.toml" or a committed symlink
- * to one must never be read or written.
+ * Where a path is on disk: its deepest existing part followed through any
+ * symlink, plus the rest. Throws on a symlink whose target does not exist.
  */
+function realPathOf(p: string): string {
+  // lstat, so a dangling symlink counts as there (and realpath refuses it)
+  const there = (q: string) => {
+    try {
+      fs.lstatSync(q);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  let existing = p;
+  while (!there(existing) && path.dirname(existing) !== existing) existing = path.dirname(existing);
+  return path.join(fs.realpathSync(existing), path.relative(existing, p));
+}
+
+export interface ProjectFile {
+  /** Cleaned path relative to the root, with "/" separators */
+  file: string;
+  /** Absolute path to read and write */
+  path: string;
+  /** Absolute path after following symlinks */
+  realPath: string;
+}
+
+/**
+ * The file an untrusted path names under `root`, or null when it must not be
+ * read or written: the path breaks the shared rules (cleanRepositoryPath), or a
+ * symlink takes it out of the real `root`, into .git or .github/workflows. Every
+ * path from a server or from .lynxprompt/blueprints.yml (which comes with the
+ * repository) goes through here.
+ */
+export function resolveInRoot(root: string, untrusted: string): ProjectFile | null {
+  const file = cleanRepositoryPath(untrusted);
+  if (!file) return null;
+  try {
+    const target = safePath(root, file);
+    const realPath = realPathOf(target);
+    const rel = path.relative(realPathOf(path.resolve(root)), realPath);
+    if (rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return null;
+    return isProtectedPath(realPath) ? null : { file, path: target, realPath };
+  } catch {
+    return null;
+  }
+}
+
+/** Whether `untrusted` names a file resolveInRoot allows. */
 export function isInsideRoot(root: string, untrusted: string): boolean {
-  let target: string;
-  try {
-    target = safePath(root, untrusted);
-  } catch {
-    return false;
-  }
-  try {
-    const realRoot = fs.realpathSync(root);
-    // lstat, so a dangling symlink counts as there (and realpath refuses it)
-    const there = (p: string) => {
-      try {
-        fs.lstatSync(p);
-        return true;
-      } catch {
-        return false;
-      }
-    };
-    let existing = target;
-    while (!there(existing) && path.dirname(existing) !== existing) existing = path.dirname(existing);
-    const rel = path.relative(realRoot, fs.realpathSync(existing));
-    return rel === "" || (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
-  } catch {
-    return false;
-  }
+  return resolveInRoot(root, untrusted) !== null;
 }
 
 /**
@@ -329,9 +351,16 @@ export function assetCopies(relativePath: string, content: string, tools: string
     .filter((f) => normPath(f.path) !== self);
 }
 
+/** A file to write and its whole new text. */
+export interface PlannedFile {
+  target: ProjectFile;
+  text: string;
+}
+
 /**
- * Write the copies of a skill or subagent next to the file at `relativePath`
- * under `root`, so every tool sees the same definition. `onlyExisting`
+ * The copies of a skill or subagent to write next to the file at `relativePath`
+ * under `root`, so every tool sees the same definition, and the ones to keep.
+ * Nothing is written here, so the caller can ask about every file first. `onlyExisting`
  * refreshes the copies already there (push, sync) instead of adding new ones
  * (pull). With `overwrite: false` (pull without --yes) a copy that differs is
  * replaced only when it is the copy of `previous`, the file's content before
@@ -340,7 +369,7 @@ export function assetCopies(relativePath: string, content: string, tools: string
  * portable one: the portable copy lacks the full one's tool-only fields
  * (tools, model, hooks).
  */
-export async function writeAssetCopies(
+export async function planAssetCopies(
   root: string,
   relativePath: string,
   content: string,
@@ -350,8 +379,8 @@ export async function writeAssetCopies(
     overwrite = true,
     previous,
   }: { onlyExisting?: boolean; tools?: string[]; overwrite?: boolean; previous?: string } = {}
-): Promise<{ written: string[]; kept: string[] }> {
-  const written: string[] = [];
+): Promise<{ files: PlannedFile[]; kept: string[] }> {
+  const files: PlannedFile[] = [];
   const kept: string[] = [];
   const before = new Map(
     previous === undefined
@@ -359,13 +388,16 @@ export async function writeAssetCopies(
       : assetCopies(relativePath, previous, tools).map((c) => [normPath(c.path), withFinalNewline(c.content)])
   );
   const fromFull = isFullCopy(relativePath);
+  // Folders that link to each other hold one file, written once
+  const seen = new Set([resolveInRoot(root, relativePath)?.realPath]);
   for (const copy of assetCopies(relativePath, content, tools)) {
     // A copy's folder can be a symlink out of the project
-    if (!isInsideRoot(root, copy.path)) continue;
-    const target = path.resolve(root, copy.path);
+    const target = resolveInRoot(root, copy.path);
+    if (!target || seen.has(target.realPath)) continue;
+    seen.add(target.realPath);
     const text = withFinalNewline(copy.content);
-    if (existsSync(target)) {
-      const current = await readFile(target, "utf-8");
+    if (existsSync(target.path)) {
+      const current = await readFile(target.path, "utf-8");
       if (current === text) continue;
       const ours = before.get(normPath(copy.path)) === current;
       if ((!overwrite || (onlyExisting && !fromFull && isFullCopy(copy.path))) && !ours) {
@@ -375,11 +407,26 @@ export async function writeAssetCopies(
     } else if (onlyExisting) {
       continue;
     }
-    await mkdir(path.dirname(target), { recursive: true });
-    await writeFile(target, text, "utf-8");
-    written.push(copy.path);
+    files.push({ target, text });
   }
-  return { written, kept };
+  return { files, kept };
+}
+
+/** Write planned copies. Returns their paths. */
+export async function writePlanned(files: PlannedFile[]): Promise<string[]> {
+  for (const { target, text } of files) {
+    await mkdir(path.dirname(target.path), { recursive: true });
+    await replaceFile(target.path, text);
+  }
+  return files.map((f) => f.target.file);
+}
+
+/** planAssetCopies and writePlanned in one step, for content that is already in the project. */
+export async function writeAssetCopies(
+  ...plan: Parameters<typeof planAssetCopies>
+): Promise<{ written: string[]; kept: string[] }> {
+  const { files, kept } = await planAssetCopies(...plan);
+  return { written: await writePlanned(files), kept };
 }
 
 /** Folders of the copies that hold a skill or subagent whole (.claude/skills, .claude/agents). */
@@ -402,6 +449,52 @@ const ALL_ASSET_TOOLS = [...SKILL_TARGETS, ...SUBAGENT_TARGETS].map((t) => t.id)
 export function isAssetCopyOf(copyPath: string, ofPath: string): boolean {
   const target = normPath(copyPath);
   return assetCopies(ofPath, "", ALL_ASSET_TOOLS).some((c) => normPath(c.path) === target);
+}
+
+/** Not part of a skill, wherever they are in its folder. */
+const NOT_SKILL_FILES = new Set([".git", ".lynxprompt", "node_modules", "__pycache__", ".DS_Store", "Thumbs.db"]);
+
+/**
+ * The files that belong to a skill besides its SKILL.md (scripts, references),
+ * in its folder, in that of a copy or in that of the file it links to, as paths relative to `root`. A blueprint
+ * holds the SKILL.md only. At most `max` files, so a SKILL.md at the root of a
+ * large project does not list all of it.
+ */
+export function otherSkillFiles(root: string, relativePath: string, max = 11): string[] {
+  if (path.posix.basename(normPath(relativePath)).toLowerCase() !== "skill.md") return [];
+  const found: string[] = [];
+  const seen = new Set<string>();
+  const visit = (folder: string, top: boolean) => {
+    let entries: fs.Dirent[];
+    try {
+      // A copy's folder can be a link to the other one
+      const real = fs.realpathSync(path.resolve(root, folder));
+      if (seen.has(real)) return;
+      seen.add(real);
+      entries = fs.readdirSync(real, { withFileTypes: true });
+    } catch {
+      return; // No such copy
+    }
+    for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      if (found.length >= max) return;
+      if (NOT_SKILL_FILES.has(entry.name) || (top && entry.name.toLowerCase() === "skill.md")) continue;
+      const file = path.posix.join(folder, entry.name);
+      if (entry.isDirectory()) visit(file, false);
+      else found.push(file);
+    }
+  };
+  const copies = assetCopies(relativePath, "", ALL_ASSET_TOOLS).map((c) => c.path);
+  for (const copy of [relativePath, ...copies]) {
+    visit(path.posix.dirname(copy), true);
+    // The SKILL.md itself can be a link to one in a folder with scripts
+    try {
+      const real = path.relative(fs.realpathSync(root), fs.realpathSync(path.resolve(root, copy)));
+      if (path.basename(real).toLowerCase() === "skill.md") visit(path.dirname(real).replace(/\\/g, "/"), true);
+    } catch {
+      // No such copy
+    }
+  }
+  return found;
 }
 
 /**

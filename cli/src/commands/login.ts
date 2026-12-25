@@ -1,8 +1,11 @@
 import chalk from "chalk";
 import { createSpinner } from "../utils/spinner.js";
+import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
+import { release } from "node:os";
 import { api, ApiRequestError } from "../api.js";
-import { setToken, setUser, isAuthenticated } from "../config.js";
+import { setToken, setUser, isAuthenticated, getApiUrl } from "../config.js";
+import { isSameServer } from "../utils/server-origin.js";
 
 export async function loginCommand(): Promise<void> {
   if (isAuthenticated()) {
@@ -14,6 +17,8 @@ export async function loginCommand(): Promise<void> {
     return;
   }
 
+  // The whole login is with this server, also when the saved URL changes meanwhile
+  const apiUrl = getApiUrl();
   const spinner = createSpinner("Initializing authentication...").start();
 
   try {
@@ -21,16 +26,23 @@ export async function loginCommand(): Promise<void> {
     // only sees its hash until we poll.
     const verifier = randomBytes(32).toString("base64url");
     const codeChallenge = createHash("sha256").update(verifier).digest("base64url");
-    const session = await api.initCliSession(codeChallenge);
+    const session = await api.initCliSession(codeChallenge, apiUrl);
     spinner.stop();
+    let authUrl: string;
+    try {
+      authUrl = signInUrl(session.auth_url, apiUrl);
+    } catch (error) {
+      console.error(chalk.red(`✗ ${(error as Error).message}`));
+      return process.exit(1);
+    }
 
     console.log();
     console.log(chalk.cyan("🔐 Opening browser to authenticate..."));
-    console.log(chalk.gray(`   ${session.auth_url}`));
+    console.log(chalk.gray(`   ${authUrl}`));
     console.log();
 
     // Try to open the browser
-    const openBrowser = await tryOpenBrowser(session.auth_url);
+    const openBrowser = await tryOpenBrowser(authUrl);
     if (!openBrowser) {
       console.log(
         chalk.yellow("Could not open browser automatically. Please open the URL above manually.")
@@ -48,14 +60,14 @@ export async function loginCommand(): Promise<void> {
       await sleep(pollInterval);
 
       try {
-        const result = await api.pollCliSession(session.session_id, verifier);
+        const result = await api.pollCliSession(session.session_id, verifier, apiUrl);
 
         if (result.status === "completed" && result.token && result.user) {
           pollSpinner.succeed("Authentication successful!");
           
           // Store credentials
-          setToken(result.token);
-          setUser(result.user);
+          setToken(result.token, apiUrl);
+          setUser(result.user, apiUrl);
 
           // Show the welcome message
           displayWelcome(result.user);
@@ -91,36 +103,55 @@ export async function loginCommand(): Promise<void> {
   }
 }
 
-async function tryOpenBrowser(url: string): Promise<boolean> {
-  try {
-    // Dynamic import for open package
-    const { default: open } = await import("open");
-    await open(url);
-    return true;
-  } catch {
-    // If open package is not available or fails, try native commands
-    const { exec } = await import("child_process");
-    const { promisify } = await import("util");
-    const execAsync = promisify(exec);
-
-    const platform = process.platform;
-    let command: string;
-
-    if (platform === "darwin") {
-      command = `open "${url}"`;
-    } else if (platform === "win32") {
-      command = `start "" "${url}"`;
-    } else {
-      command = `xdg-open "${url}"`;
-    }
-
+/**
+ * The sign-in address the server returned, or an error when it is not a page of
+ * the server this login is for. Characters a shell or a terminal could read as
+ * more than text are percent-encoded, which names the same page.
+ */
+export function signInUrl(authUrl: unknown, apiUrl: string): string {
+  if (typeof authUrl !== "string" || !isSameServer(authUrl, apiUrl)) {
+    let origin = "an invalid address";
     try {
-      await execAsync(command);
-      return true;
+      const parsed = new URL(String(authUrl));
+      if (parsed.origin !== "null") origin = parsed.origin;
     } catch {
-      return false;
+      // Not a URL
     }
+    throw new Error(
+      `The server's sign-in page is at ${origin}, but the CLI is set to ${apiUrl}. ` +
+        "If that is your server's address, set it with 'lynxp config set-url <url>' and log in again."
+    );
   }
+  const url = new URL(authUrl);
+  if (url.username || url.password) throw new Error("The server's sign-in address holds a user name or password.");
+  return url.href.replace(/[^\w\-.~:/?#[\]@!&*+,=%]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`);
+}
+
+/**
+ * Start the system's opener for a page. No shell reads the address, and there is
+ * no wait for the browser to close. False when the caller has to print it: the
+ * opener is missing or fails, or this is WSL, where only a Windows shell opens one.
+ */
+export async function tryOpenBrowser(url: string): Promise<boolean> {
+  if (process.platform === "linux" && (process.env.WSL_DISTRO_NAME || /microsoft/i.test(release()))) return false;
+  const [command, ...args] =
+    process.platform === "darwin"
+      ? ["open", url]
+      : process.platform === "win32"
+        ? // The full path, because Windows looks for a bare name in the current folder first
+          [`${process.env.SystemRoot ?? "C:\\Windows"}\\System32\\rundll32.exe`, "url.dll,FileProtocolHandler", url]
+        : ["xdg-open", url];
+  return new Promise((resolve) => {
+    const child = spawn(command, args, { stdio: "ignore", detached: true });
+    const wait = setTimeout(() => done(true), 3000); // Some openers run until the browser closes
+    const done = (opened: boolean) => {
+      clearTimeout(wait);
+      resolve(opened);
+    };
+    child.on("error", () => done(false));
+    child.on("exit", (code) => done(code === 0));
+    child.unref();
+  });
 }
 
 function sleep(ms: number): Promise<void> {

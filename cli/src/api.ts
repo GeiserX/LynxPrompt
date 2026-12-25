@@ -1,4 +1,5 @@
 import { getToken, getApiUrl } from "./config.js";
+import { isSameServer } from "./utils/server-origin.js";
 
 export interface ApiError {
   error: string;
@@ -119,9 +120,41 @@ export interface SearchResponse {
   hasMore: boolean;
 }
 
+const MAX_REDIRECTS = 5;
+
+/**
+ * fetch that follows a redirect only while it stays on the same server, so a
+ * login, a sign-in verifier or file content never reaches another one.
+ */
+async function fetchFromServer(url: string, init: RequestInit): Promise<Response> {
+  let current = url;
+  let options = init;
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    const response = await fetch(current, { ...options, redirect: "manual" });
+    const location = [301, 302, 303, 307, 308].includes(response.status) ? response.headers.get("location") : null;
+    if (!location) return response;
+    await response.body?.cancel().catch(() => {}); // Only the address is used
+    const next = new URL(location, current);
+    if (!isSameServer(url, next.href)) {
+      throw new ApiRequestError(
+        `${new URL(url).origin} redirects to ${next.origin}, and your login is not sent to another server. ` +
+          `If that is your server's address, run 'lynxp config set-url ${next.origin}'`,
+        response.status,
+        { error: "redirect" }
+      );
+    }
+    // As browsers do: 303, and 301 or 302 after a POST, continue as a GET
+    if (response.status === 303 || (response.status < 303 && options.method === "POST")) {
+      options = { ...options, method: "GET", body: undefined };
+    }
+    current = next.href;
+  }
+  throw new ApiRequestError("Too many redirects", 310, { error: "redirect" });
+}
+
 class ApiClient {
-  private getHeaders(): Record<string, string> {
-    const token = getToken();
+  private getHeaders(baseUrl: string): Record<string, string> {
+    const token = getToken(baseUrl);
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
     };
@@ -133,15 +166,16 @@ class ApiClient {
 
   private async request<T>(
     endpoint: string,
-    options: RequestInit = {}
+    options: RequestInit = {},
+    // Read once, so the token below is the one of this server
+    baseUrl: string = getApiUrl()
   ): Promise<T> {
-    const baseUrl = getApiUrl();
     const url = `${baseUrl}${endpoint}`;
 
-    const response = await fetch(url, {
+    const response = await fetchFromServer(url, {
       ...options,
       headers: {
-        ...this.getHeaders(),
+        ...this.getHeaders(baseUrl),
         ...options.headers,
       },
     });
@@ -175,18 +209,20 @@ class ApiClient {
   // Auth endpoints
   // codeChallenge is the SHA-256 of a verifier that never leaves this process;
   // polling sends the verifier, so the session ID in the sign-in URL is not
-  // enough to collect the token.
-  async initCliSession(codeChallenge: string): Promise<CliSessionResponse> {
-    return this.request<CliSessionResponse>("/api/cli-auth/init", {
-      method: "POST",
-      body: JSON.stringify({ code_challenge: codeChallenge }),
-    });
+  // enough to collect the token. Every step of a login names its server.
+  async initCliSession(codeChallenge: string, apiUrl: string): Promise<CliSessionResponse> {
+    return this.request<CliSessionResponse>(
+      "/api/cli-auth/init",
+      { method: "POST", body: JSON.stringify({ code_challenge: codeChallenge }) },
+      apiUrl
+    );
   }
 
-  async pollCliSession(sessionId: string, verifier: string): Promise<CliPollResponse> {
+  async pollCliSession(sessionId: string, verifier: string, apiUrl: string): Promise<CliPollResponse> {
     return this.request<CliPollResponse>(
       `/api/cli-auth/poll?session=${encodeURIComponent(sessionId)}`,
-      { headers: { "X-CLI-Verifier": verifier } }
+      { headers: { "X-CLI-Verifier": verifier } },
+      apiUrl
     );
   }
 
@@ -196,7 +232,7 @@ class ApiClient {
    */
   async revokeToken(apiUrl: string, token: string): Promise<boolean> {
     try {
-      const response = await fetch(`${apiUrl}/api/cli-auth/revoke`, {
+      const response = await fetchFromServer(`${apiUrl}/api/cli-auth/revoke`, {
         method: "POST",
         headers: { Authorization: `Bearer ${token}` },
         signal: AbortSignal.timeout(10_000),
@@ -229,8 +265,8 @@ class ApiClient {
   }
 
   // User endpoints
-  async getUser(): Promise<UserResponse> {
-    return this.request<UserResponse>("/api/v1/user");
+  async getUser(apiUrl?: string): Promise<UserResponse> {
+    return this.request<UserResponse>("/api/v1/user", {}, apiUrl);
   }
 
   // Blueprint endpoints
@@ -272,7 +308,7 @@ class ApiClient {
     if (!id.startsWith("bp_") && !id.startsWith("usr_")) {
       apiId = `bp_${id}`;
     }
-    return this.request<{ blueprint: Blueprint }>(`/api/v1/blueprints/${apiId}`);
+    return this.request<{ blueprint: Blueprint }>(`/api/v1/blueprints/${encodeURIComponent(apiId)}`);
   }
 
   async searchBlueprints(query: string, limit: number = 20): Promise<SearchResponse> {
@@ -321,7 +357,7 @@ class ApiClient {
     const payload = data.content
       ? { ...data, content: undefined, content_base64: Buffer.from(data.content).toString("base64") }
       : data;
-    return this.request<{ blueprint: Blueprint }>(`/api/v1/blueprints/${apiId}`, {
+    return this.request<{ blueprint: Blueprint }>(`/api/v1/blueprints/${encodeURIComponent(apiId)}`, {
       method: "PUT",
       body: JSON.stringify(payload),
     });
@@ -366,7 +402,7 @@ class ApiClient {
       apiId = `ha_${id}`;
     }
     const query = includeContent ? "?include=content" : "";
-    return this.request<{ hierarchy: Hierarchy; blueprints: Blueprint[]; tree: BlueprintTreeNode[]; total_blueprints: number }>(`/api/v1/hierarchies/${apiId}${query}`);
+    return this.request<{ hierarchy: Hierarchy; blueprints: Blueprint[]; tree: BlueprintTreeNode[]; total_blueprints: number }>(`/api/v1/hierarchies/${encodeURIComponent(apiId)}${query}`);
   }
 
   async createHierarchy(data: {
@@ -382,7 +418,7 @@ class ApiClient {
 
   async deleteHierarchy(id: string): Promise<{ success: boolean; message: string }> {
     const apiId = id.startsWith("ha_") ? id : `ha_${id}`;
-    return this.request<{ success: boolean; message: string }>(`/api/v1/hierarchies/${apiId}`, {
+    return this.request<{ success: boolean; message: string }>(`/api/v1/hierarchies/${encodeURIComponent(apiId)}`, {
       method: "DELETE",
     });
   }

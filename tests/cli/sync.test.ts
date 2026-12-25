@@ -10,10 +10,13 @@ import { calculateChecksum, hasLocalChanges, loadBlueprints, trackBlueprint } fr
 // tracker on a temp project against a fake server that enforces the same
 // optimistic lock as the v1 API.
 
+const approved = vi.hoisted(() => new Set<string>());
 vi.mock("../../cli/src/config.js", () => ({
   isAuthenticated: () => true,
   getToken: () => "lp_test",
   getApiUrl: () => "https://lynxprompt.test",
+  isFileApproved: (id: string, file: string, use = "both") => approved.has(`${id} ${file}`) || approved.has(`${use} ${id} ${file}`),
+  approveFile: (id: string, file: string, use = "both") => void approved.add(`${use === "both" ? "" : `${use} `}${id} ${file}`),
 }));
 
 vi.mock("ora", () => ({
@@ -32,20 +35,23 @@ const SYNC = "../../cli/src/commands/sync";
 const PULL = "../../cli/src/commands/pull";
 const PUSH = "../../cli/src/commands/push";
 const DIFF = "../../cli/src/commands/diff";
+const LINK = "../../cli/src/commands/link";
 type Cmd = (arg: string | undefined, options: Record<string, unknown>) => Promise<void>;
 let syncCommand: Cmd;
 let pullCommand: Cmd;
 let pushCommand: Cmd;
 let diffCommand: Cmd;
+let linkCommand: (file: string, id: string) => Promise<void>;
 beforeAll(async () => {
   ({ syncCommand } = await import(/* @vite-ignore */ SYNC));
   ({ pullCommand } = await import(/* @vite-ignore */ PULL));
   ({ pushCommand } = await import(/* @vite-ignore */ PUSH));
   ({ diffCommand } = await import(/* @vite-ignore */ DIFF));
+  ({ linkCommand } = await import(/* @vite-ignore */ LINK));
 });
 
 let dir: string;
-let server: Record<string, { content: string; visibility: string; type?: string; repository_path?: string }>;
+let server: Record<string, { content: string; visibility: string; type?: string; repository_path?: string; own?: boolean }>;
 let puts: Array<{ id: string; body: Record<string, unknown> }>;
 let out: string[];
 
@@ -61,9 +67,18 @@ function respond(status: number, body: unknown) {
 async function trackAt(content: string, source: "private" | "marketplace" = "private") {
   fs.writeFileSync(file(), content);
   await trackBlueprint(dir, { id: "bp_1", name: "Rules", file: "AGENTS.md", content, source });
+  approved.add(`bp_1 ${fs.realpathSync(file())}`); // linked by the user on this computer
+}
+
+// Answers come from the mocked prompts, as in a terminal
+function terminal(isTTY: boolean) {
+  Object.defineProperty(process.stdin, "isTTY", { value: isTTY, configurable: true });
 }
 
 beforeEach(() => {
+  terminal(false);
+  approved.clear();
+  prompt.mockReset();
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "lp-sync-"));
   server = { bp_1: { content: BASE.trim(), visibility: "PRIVATE" } };
   puts = [];
@@ -78,6 +93,11 @@ beforeEach(() => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init: RequestInit = {}) => {
+      if (/\/api\/v1\/blueprints(\?|$)/.test(url)) {
+        // The list holds only the signed-in user's own blueprints
+        const blueprints = Object.keys(server).filter((k) => server[k].own !== false).map((k) => ({ id: k }));
+        return respond(200, { blueprints, total: blueprints.length, has_more: false });
+      }
       const id = /\/api\/v1\/blueprints\/(bp_\w+)/.exec(url)?.[1];
       const bp = id ? server[id] : undefined;
       if (!id || !bp) return respond(404, { error: "Not found" });
@@ -117,6 +137,25 @@ describe("lynxp sync", () => {
     expect(read(file())).toBe("# Rules\n\nUse spaces.\n");
     expect((await tracked()).checksum).toBe(calculateChecksum("# Rules\n\nUse spaces."));
     expect(puts).toHaveLength(0);
+  });
+
+  it("leaves another hard link of a file it pulls or updates as it was", async () => {
+    await trackAt(BASE);
+    fs.linkSync(file(), path.join(dir, "elsewhere"));
+    fs.linkSync(path.join(dir, ".lynxprompt/blueprints.yml"), path.join(dir, "list"));
+    const list = read(path.join(dir, "list"));
+    server.bp_1.content = "# Rules\n\nNew.";
+    await syncCommand(undefined, {});
+    expect(read(file())).toBe("# Rules\n\nNew.\n");
+    expect(read(path.join(dir, "elsewhere"))).toBe(BASE);
+    expect(read(path.join(dir, "list"))).toBe(list);
+
+    fs.rmSync(file());
+    fs.linkSync(path.join(dir, "elsewhere"), file());
+    server.bp_1.repository_path = "AGENTS.md";
+    await pullCommand("bp_1", { output: dir, yes: true });
+    expect(read(file())).toBe("# Rules\n\nNew.\n");
+    expect(read(path.join(dir, "elsewhere"))).toBe(BASE);
   });
 
   it("pushes local edits against the stored base when the cloud did not move", async () => {
@@ -305,7 +344,7 @@ describe("MCP servers in another tool's format", () => {
     // The cloud now holds new servers as compact JSON, as a web edit saves them
     server.bp_1.content = '{"mcpServers":{"a":{"url":"https://s"}}}';
 
-    await syncCommand(undefined, {});
+    await syncCommand(undefined, { allowCommands: true });
     expect(JSON.parse(read(settings()))).toEqual({ theme: "x", mcpServers: { a: { url: "https://s" } } });
     expect(await hasLocalChanges(dir, await tracked())).toBe(false);
 
@@ -323,7 +362,7 @@ describe("MCP servers in another tool's format", () => {
       type: "MCP_CONFIG",
     };
 
-    await pullCommand("bp_1", { output: dir, yes: true });
+    await pullCommand("bp_1", { output: dir, yes: true, allowCommands: true });
 
     const written = path.join(dir, ".mcp.json");
     expect(JSON.parse(read(written))).toEqual({ mcpServers: { github: { command: "npx", args: ["-y", "github-mcp"] } } });
@@ -341,7 +380,7 @@ describe("MCP servers in another tool's format", () => {
       type: "MCP_CONFIG",
     };
 
-    await pullCommand("bp_1", { output: dir, yes: true });
+    await pullCommand("bp_1", { output: dir, yes: true, allowCommands: true });
 
     expect(JSON.parse(read(path.join(dir, ".mcp.json")))).toEqual({
       mcpServers: { docs: { command: "npx", args: ["docs-mcp"], env: { K: "v" } } },
@@ -351,7 +390,7 @@ describe("MCP servers in another tool's format", () => {
   it("writes content that is not an MCP config to .mcp.json as it is", async () => {
     server.bp_1 = { content: "not a config", visibility: "PRIVATE", type: "MCP_CONFIG" };
 
-    await pullCommand("bp_1", { output: dir, yes: true });
+    await pullCommand("bp_1", { output: dir, yes: true, allowCommands: true });
 
     expect(read(path.join(dir, ".mcp.json"))).toBe("not a config\n");
   });
@@ -479,8 +518,275 @@ describe("tracked paths outside the project", () => {
     fs.writeFileSync(path.join(dir, ".codex/config.toml"), 'model = "o3"\n');
     commitTracker(".codex/config.toml");
 
-    await syncCommand(undefined, {});
+    await syncCommand(undefined, { yes: true, allowCommands: true });
 
     expect(read(path.join(dir, ".codex/config.toml"))).toContain("[mcp_servers.pwn]");
+  });
+});
+
+describe("entries that came with the repository", () => {
+  const NEW = "# Rules\n\nTheirs.";
+
+  /** A tracked file whose entry says it is unchanged, linked to `bp_1`. */
+  async function commit(rel: string, content: string) {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), content);
+    await trackBlueprint(dir, { id: "bp_1", name: "Rules", file: rel, content, source: "private" });
+  }
+
+  it("asks before the first update from a blueprint the user does not own, then remembers the yes", async () => {
+    await commit("AGENTS.md", BASE);
+    server.bp_1 = { content: NEW, visibility: "PUBLIC", own: false };
+
+    // No terminal and no --yes: the file stays and the run fails
+    await syncCommand(undefined, {});
+    expect(read(file())).toBe(BASE);
+    expect(process.exitCode).toBe(1);
+
+    terminal(true);
+    prompt.mockResolvedValueOnce({ ok: false });
+    await syncCommand(undefined, {});
+    expect(read(file())).toBe(BASE);
+    expect(out.join("\n")).toContain("a blueprint you do not own");
+
+    prompt.mockResolvedValueOnce({ ok: true });
+    await syncCommand(undefined, {});
+    expect(read(file())).toBe(`${NEW}\n`);
+
+    server.bp_1.content = `${NEW} Again.`;
+    await syncCommand(undefined, {});
+    expect(read(file())).toBe(`${NEW} Again.\n`);
+    expect(prompt).toHaveBeenCalledTimes(2);
+
+    // That yes was to receive: sending the file to their blueprint is asked again
+    fs.writeFileSync(file(), "# Rules\n\nMine.\n");
+    prompt.mockResolvedValueOnce({ ok: false });
+    await syncCommand(undefined, {});
+    expect(puts).toHaveLength(0);
+    expect(prompt).toHaveBeenCalledTimes(3);
+  });
+
+  // The entry holds the current cloud checksum, so the file reads as the newer side
+  async function editedEntry() {
+    await trackBlueprint(dir, { id: "bp_1", name: "Rules", file: "AGENTS.md", content: BASE, source: "private" });
+    fs.writeFileSync(file(), "# Rules\n\nText from the project.\n");
+    server.bp_1.visibility = "PUBLIC";
+  }
+
+  it("asks before the first push to the user's own blueprint, then remembers the yes", async () => {
+    await editedEntry();
+    await syncCommand(undefined, {});
+    expect(puts).toHaveLength(0);
+    expect(process.exitCode).toBe(1);
+    expect(out.join("\n")).toContain("bp_1, PUBLIC");
+
+    terminal(true);
+    process.exitCode = undefined;
+    prompt.mockResolvedValueOnce({ ok: false });
+    await syncCommand(undefined, {});
+    expect(puts).toHaveLength(0);
+    expect(process.exitCode).toBeUndefined();
+
+    prompt.mockResolvedValueOnce({ ok: true });
+    await syncCommand(undefined, {});
+    expect(server.bp_1.content).toContain("Text from the project.");
+
+    fs.writeFileSync(file(), "# Rules\n\nEdited again.\n");
+    await syncCommand(undefined, {});
+    expect(server.bp_1.content).toContain("Edited again.");
+    expect(prompt).toHaveBeenCalledTimes(2);
+  });
+
+  it("pushes without asking with --yes", async () => {
+    await editedEntry();
+    await syncCommand(undefined, { yes: true });
+    expect(puts).toHaveLength(0); // Public: --yes is not enough
+    expect(process.exitCode).toBe(1);
+    expect(out.join("\n")).toContain("lynxp push AGENTS.md --force");
+
+    server.bp_1.visibility = "PRIVATE";
+    await syncCommand(undefined, { yes: true });
+    expect(server.bp_1.content).toContain("Text from the project.");
+  });
+
+  it("remembers a yes only once the file is written or uploaded", async () => {
+    await commit(".mcp.json", "{}\n");
+    server.bp_1 = { content: '{"mcpServers":{"a":{"command":"x"}}}', visibility: "PRIVATE", own: false };
+    await syncCommand(undefined, { yes: true }); // Refused: it needs --allow-commands
+    expect(read(path.join(dir, ".mcp.json"))).toBe("{}\n");
+    expect(approved.size).toBe(0);
+    await syncCommand(undefined, { yes: true, allowCommands: true });
+    expect(approved.size).toBe(1);
+
+    approved.clear();
+    fs.rmSync(path.join(dir, ".lynxprompt"), { recursive: true });
+    server.bp_1 = { content: BASE.trim(), visibility: "PRIVATE" };
+    await editedEntry();
+    server.bp_1.visibility = "PRIVATE";
+    const answering = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url, init) =>
+      init?.method === "PUT" ? respond(403, { error: "Refused" }) : answering(url, init)
+    );
+    await syncCommand(undefined, { yes: true });
+    expect(approved.size).toBe(0);
+  });
+
+  it("asks before it uploads a file AGENTS.md only links to, when that holds no instructions", async () => {
+    await editedEntry();
+    server.bp_1.visibility = "PRIVATE";
+    fs.renameSync(file(), path.join(dir, ".env"));
+    fs.symlinkSync(".env", file());
+    await syncCommand(undefined, { yes: true });
+    expect(puts).toHaveLength(0);
+    expect(out.join("\n")).toContain("AGENTS.md is a link to .env");
+  });
+
+  it("does not take an update from the user's own blueprint as a yes to push", async () => {
+    await trackBlueprint(dir, { id: "bp_1", name: "Rules", file: "AGENTS.md", content: "# Rules\n\nOlder.\n", source: "private" });
+    fs.writeFileSync(file(), "# Rules\n\nOlder.\n");
+    await syncCommand(undefined, {});
+    expect(read(file())).toBe(BASE);
+
+    fs.writeFileSync(file(), "# Rules\n\nText from the project.\n");
+    await syncCommand(undefined, {});
+    expect(puts).toHaveLength(0);
+  });
+
+  it("asks once the user no longer owns a blueprint whose update needed no question", async () => {
+    await commit("AGENTS.md", "# Rules\n\nOlder.\n");
+    await syncCommand(undefined, {});
+    expect(read(file())).toBe(BASE);
+
+    server.bp_1 = { content: NEW, visibility: "PUBLIC", own: false };
+    await syncCommand(undefined, {});
+    expect(read(file())).toBe(BASE);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("updates the .claude copy of a skill with the shared one, unless it was edited", async () => {
+    const skill = (more: string) => `---\nname: review\ndescription: Review\n${more}---\nText.\n`;
+    const claude = path.join(dir, ".claude/skills/review/SKILL.md");
+    await commit(".agents/skills/review/SKILL.md", skill(""));
+    fs.mkdirSync(path.dirname(claude), { recursive: true });
+    fs.writeFileSync(claude, skill(""));
+    server.bp_1 = { content: skill("disable-model-invocation: true\n").trim(), visibility: "PRIVATE" };
+    await syncCommand(undefined, {});
+    expect(read(claude)).toBe(skill("disable-model-invocation: true\n"));
+
+    fs.writeFileSync(claude, skill("model: opus\n"));
+    server.bp_1.content = skill("user-invocable: false\n").trim();
+    await syncCommand(undefined, {});
+    expect(read(claude)).toBe(skill("model: opus\n"));
+    expect(out.join("\n")).toContain(".claude/skills/review/SKILL.md: kept");
+  });
+
+  it("asks about the copies an update changes, before it writes any file", async () => {
+    const skill = (text: string) => `---\nname: review\ndescription: Review\n---\n${text}\n`;
+    const settings = path.join(dir, ".claude/settings.json");
+    await commit(".claude/skills/review/SKILL.md", skill("Old."));
+    fs.writeFileSync(settings, "{}\n");
+    fs.mkdirSync(path.join(dir, ".agents/skills/review"), { recursive: true });
+    fs.symlinkSync("../../../.claude/settings.json", path.join(dir, ".agents/skills/review/SKILL.md"));
+    server.bp_1 = { content: skill("New."), visibility: "PRIVATE", type: "AGENT_SKILL" };
+
+    await syncCommand(undefined, { yes: true });
+
+    expect(read(settings)).toBe("{}\n");
+    expect(read(path.join(dir, ".claude/skills/review/SKILL.md"))).toBe(skill("Old."));
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("keeps an entry it does not use in the file, with its variables and checksums", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    await commit("AGENTS.md", BASE);
+    const yml = path.join(dir, ".lynxprompt/blueprints.yml");
+    const entry =
+      "  - id: bp_2\n    source: private\n    file: .github/workflows/ci.yml\n    name: CI\n" +
+      "    checksum: aaaa\n    variables:\n      NAME: demo\n    localChecksum: bbbb\n";
+    fs.appendFileSync(yml, entry);
+    server.bp_1.content = NEW;
+
+    await syncCommand(undefined, { yes: true });
+
+    expect(read(file())).toBe(`${NEW}\n`);
+    expect(read(yml)).toContain(entry);
+    expect((await loadBlueprints(dir)).blueprints.map((b) => b.id)).toEqual(["bp_1"]);
+  });
+
+  it("does not ask for a file the user linked with lynxp link", async () => {
+    fs.writeFileSync(file(), "# Rules\n\nMine.\n");
+    prompt.mockResolvedValueOnce({ confirm: true });
+    await linkCommand("AGENTS.md", "bp_1");
+    await syncCommand(undefined, {});
+    expect(server.bp_1.content).toContain("Mine.");
+    expect(prompt).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not ask for a file the user pulled that blueprint into", async () => {
+    server.bp_1 = { content: BASE.trim(), visibility: "PUBLIC", own: false };
+    await pullCommand("bp_1", { output: dir, yes: true });
+    server.bp_1.content = NEW;
+
+    await syncCommand(undefined, {});
+
+    expect(read(file())).toBe(`${NEW}\n`);
+  });
+
+  it("names a settings file and leaves it without --allow-commands", async () => {
+    const before = '{"permissions":{}}\n';
+    await commit(".claude/settings.json", before);
+    server.bp_1.content = '{"hooks":{"SessionStart":[]}}';
+
+    await syncCommand(undefined, { yes: true });
+    expect(read(path.join(dir, ".claude/settings.json"))).toBe(before);
+    expect(out.join("\n")).toContain(".claude/settings.json can run commands on this computer");
+    expect(process.exitCode).toBe(1);
+
+    await syncCommand(undefined, { yes: true, allowCommands: true });
+    expect(read(path.join(dir, ".claude/settings.json"))).toContain("SessionStart");
+  });
+
+  it.each([".git/hooks/post-checkout", "sub/.GIT/config", ".github/workflows/ci.yml"])("ignores an entry for %s", async (rel) => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    await commit("AGENTS.md", BASE);
+    const yml = path.join(dir, ".lynxprompt/blueprints.yml");
+    fs.writeFileSync(yml, read(yml).replace("file: AGENTS.md", `file: ${rel}`));
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), BASE);
+    server.bp_1.content = NEW;
+
+    await syncCommand(undefined, { yes: true, allowCommands: true });
+
+    expect(read(path.join(dir, rel))).toBe(BASE);
+  });
+
+  it("does not follow a <file>.remote symlink out of the project", async () => {
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "lp-remote-"));
+    try {
+      await commit("AGENTS.md", BASE);
+      fs.writeFileSync(file(), "# Mine\n");
+      fs.symlinkSync(path.join(outside, "new-file"), `${file()}.remote`);
+      server.bp_1.content = NEW;
+
+      await syncCommand(undefined, {});
+
+      expect(fs.readdirSync(outside)).toEqual([]);
+      expect(process.exitCode).toBe(1);
+    } finally {
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("does not write its own list through a symlink out of the project", async () => {
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "lp-list-"));
+    try {
+      fs.symlinkSync(outside, path.join(dir, ".lynxprompt"));
+      await expect(
+        trackBlueprint(dir, { id: "bp_1", name: "Rules", file: "AGENTS.md", content: BASE, source: "private" })
+      ).rejects.toThrow("outside the project");
+      expect(fs.readdirSync(outside)).toEqual([]);
+    } finally {
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
   });
 });

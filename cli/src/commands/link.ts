@@ -16,6 +16,7 @@ import chalk from "chalk";
 import { createSpinner } from "../utils/spinner.js";
 import prompts from "prompts";
 import { api, ApiRequestError, Blueprint } from "../api.js";
+import { approveLink } from "../utils/write-consent.js";
 import { safeText } from "../utils/terminal.js";
 import { findRuleFiles } from "../utils/rule-locations.js";
 import { isAuthenticated } from "../config.js";
@@ -308,6 +309,7 @@ export async function linkCommand(
     // Link the file
     // Track the cloud checksum so a later diff or status shows how the local file differs
     await linkBlueprint(cwd, file, blueprint.id, blueprint.name, source, blueprint.content);
+    approveLink(cwd, file, blueprint.id);
 
     console.log();
     console.log(chalk.green(`✅ Linked: ${file} → ${blueprint.id}`));

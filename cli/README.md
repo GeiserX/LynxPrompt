@@ -62,6 +62,9 @@ lynxp wizard
 # Quick mode with defaults (generates AGENTS.md)
 lynxp wizard -y
 
+# Same, and replace files that already exist (without --force they are kept)
+lynxp wizard -y --force
+
 # Generate for specific format
 lynxp wizard -f cursor        # .cursor/rules/
 lynxp wizard -f agents        # AGENTS.md (universal)
@@ -140,6 +143,14 @@ A file pulled with `--vars` stays tracked: `lynxp sync` refills cloud updates
 with the same values, and `lynxp push` refuses to send your values over the
 blueprint's variables unless you pass `--force`.
 
+Pull writes only inside the output folder, and never into a `.git` folder or
+`.github/workflows`. A file that can run commands is named and written only after you say yes:
+an MCP config, a tool's settings file, or a skill, command or subagent that runs shell commands
+or sets hooks, MCP servers or permissions (`allowed-tools` too). Pull asks once, before it writes
+anything, and the question covers the copies it makes for other tools. It also asks when it cannot
+read a file's frontmatter for certain. `--yes` does not cover that question: in a script, pass
+`--allow-commands`. Pull also warns about hidden Unicode characters in the content.
+
 ### Link / Unlink
 
 Connect local files to cloud blueprints:
@@ -186,6 +197,13 @@ you last pulled or pushed:
   Merge what you need into the file, delete `<file>.remote`, and run `lynxp sync` again.
   Until then sync and push leave that file alone.
 
+`.lynxprompt/blueprints.yml` comes with the repository, so sync asks once per file before it
+pushes the file to your blueprint, and before a blueprint you do not own replaces the file. It
+does not ask about a link you made on this computer with `pull`, `push`, `link` or the wizard.
+Without a terminal, pass `--yes`. It does not cover a push to a public blueprint: use
+`lynxp push <file> --force` for that. Updates to a file that can run
+commands need a yes or `--allow-commands`, as in `lynxp pull`.
+
 Sync exits with code 1 when a file has a conflict or could not be synced.
 
 ### Push (`lynxp push`)
@@ -208,7 +226,21 @@ lynxp push AGENTS.md \
 
 # Non-interactive mode
 lynxp push -y --name "My Config"
+
+# Make a blueprint that already exists private
+lynxp push AGENTS.md --visibility PRIVATE
 ```
+
+For a blueprint that already exists, push changes only the details you give as options. With
+`--all`, they apply to every file, except `--name`, which names the hierarchy. If you cancel a
+question, nothing is sent.
+
+Push asks before it replaces a blueprint through a link that came with the project and that you
+have not used on this computer. Without a terminal, `--yes` answers for a private or team
+blueprint. A public one needs `--force`, which also skips the check for newer changes in the cloud.
+
+`lynxp push --all` skips links and names them. `lynxp push <file>` asks before it reads a link that
+leads outside the project or to a file that holds no instructions; without a terminal it refuses.
 
 ### Agent Skills, subagents and MCP servers
 
@@ -222,12 +254,17 @@ files below) push and pull like any rules file, and keep their path.
 and `.claude/skills/<name>/`, a subagent to `.claude/agents/` and `.agents/agents/`. When the
 project already has `.kiro`, `.firebender`, `.github/agents` or `.codex`, those tools get a
 copy too. The `.claude` copy keeps every field you wrote; the others keep only the fields
-every agent accepts. A copy you already have with different content is kept, with a
+every agent accepts, plus `disable-model-invocation` and `user-invocable`, so a skill you
+start by hand stays that way. A copy you already have with different content is kept, with a
 warning, unless you pass `--yes`. After `lynxp push` or `lynxp sync`, the copies already in
 the project are rewritten from the pushed file, and `lynxp push --all` pushes each skill or
 subagent once. A skill in another tool's own folder (`.github/skills`, `.cursor/skills`...)
 is not one of those copies, so it is pushed on its own. A subagent stored as Codex TOML or
 Kiro JSON is pulled and downloaded only to its own path.
+
+A blueprint holds only the `SKILL.md`. When a skill has other files (scripts, references),
+`lynxp push` names them and stops; `--only-skill-md` pushes the `SKILL.md` without them.
+`lynxp push --all` leaves that skill out, pushes the rest and exits with code 1.
 
 A skill name is 1 to 64 lowercase letters, digits and hyphens, and equals its folder name.
 
@@ -268,6 +305,7 @@ only, so SSE servers are left out of their files.
 
 ```bash
 lynxp push .claude/skills/release-notes/SKILL.md
+lynxp push .claude/skills/pdf-tools/SKILL.md --only-skill-md   # without its scripts
 lynxp push .claude/agents/reviewer.md
 lynxp push .mcp.json
 lynxp push .gemini/settings.json     # only its mcpServers
@@ -348,7 +386,7 @@ lynxp link --list
 | Variable | Description |
 |----------|-------------|
 | `LYNXPROMPT_TOKEN` | API token for CI/CD (skips browser auth) |
-| `LYNXPROMPT_API_URL` | Custom API URL (for development) |
+| `LYNXPROMPT_API_URL` | Custom API URL (for development or a self-hosted server) |
 
 ## CI/CD Integration
 

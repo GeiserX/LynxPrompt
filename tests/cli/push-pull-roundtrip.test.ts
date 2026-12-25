@@ -66,10 +66,13 @@ vi.mock("@/lib/api-tokens", async (importOriginal) => ({
   checkTokenExpiration: vi.fn(async () => ({ isExpired: false })),
 }));
 
+const approved = vi.hoisted(() => new Set<string>());
 vi.mock("../../cli/src/config.js", () => ({
   isAuthenticated: () => true,
   getToken: () => "lp_test",
   getApiUrl: () => "https://lynxprompt.test",
+  isFileApproved: (id: string, file: string) => approved.has(`${id} ${file}`),
+  approveFile: (id: string, file: string) => void approved.add(`${id} ${file}`),
 }));
 
 vi.mock("ora", () => ({
@@ -304,7 +307,7 @@ describe("an MCP config inside a settings file", () => {
     // The other machine has its own settings: they stay
     writeSettings(clone, { theme: "Light" });
     cwd = clone;
-    await pullCommand(`bp_${row.id}`, { output: clone, yes: true });
+    await pullCommand(`bp_${row.id}`, { output: clone, yes: true, allowCommands: true });
     expect(JSON.parse(fs.readFileSync(settings(clone), "utf-8"))).toEqual({ theme: "Light", ...servers });
 
     // A change to another setting is not a change to the blueprint

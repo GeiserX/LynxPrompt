@@ -1,18 +1,20 @@
-import { posix as posixPath } from "path";
 import { mcpConfigForPath } from "../../packages/shared/src/mcp";
 import { SUBAGENT_DIRECTORIES } from "../../packages/shared/src/agent-assets";
 import { COMMANDS, EXTRA_RULE_FILES, PLATFORMS } from "../../packages/shared/src/platforms";
+import { cleanRepositoryPath } from "../../packages/shared/src/repository-path";
 
 /**
- * Clean a blueprint's repository path (where `lynxp pull` writes the file):
- * relative, normalised, and never climbing out of the repository.
- * Returns null for an empty or unsafe path.
+ * Clean a blueprint's repository path (where `lynxp pull` writes the file).
+ * Returns null for an empty or unsafe path; the CLI applies the same rules.
  */
-export function sanitizeRepositoryPath(input: unknown): string | null {
-  if (typeof input !== "string" || !input.trim()) return null;
-  const normalized = posixPath.normalize(input.trim()).replace(/^[/\\]+/, "");
-  if (normalized.startsWith("..") || normalized.includes("/..")) return null;
-  return normalized || null;
+export const sanitizeRepositoryPath = cleanRepositoryPath;
+
+/** Why a path from a request cannot be stored, or null when it can or none was given. */
+export function repositoryPathError(path: unknown): string | null {
+  const none = path === undefined || path === null || (typeof path === "string" && !path.trim());
+  return none || cleanRepositoryPath(path)
+    ? null
+    : "Repository path must be a relative path to a file inside the repository, and not in a .git folder or .github/workflows";
 }
 
 // Folders whose every file is one rule or command: the folder and the file's
@@ -47,11 +49,12 @@ const TOOL_FILES: string[] = [
  * subagent file (".codex/agents/reviewer.toml"), a command or rule in a
  * tool's folder (".gemini/commands/deploy.toml"), or a tool's own file
  * ("CRUSH.md"). Every other path is hidden; readers then get the file the
- * blueprint's type defaults to.
+ * blueprint's type defaults to. A stored path goes through the same rules as a
+ * new one, because older rows were saved under looser rules.
  */
 export function publicRepositoryPath(path: string | null | undefined): string | null {
-  if (!path) return null;
-  const p = path.replace(/\\/g, "/");
+  const p = cleanRepositoryPath(path);
+  if (!p) return null;
   const mcp = mcpConfigForPath(p);
   if (mcp) return mcp.file;
   const slash = p.lastIndexOf("/");

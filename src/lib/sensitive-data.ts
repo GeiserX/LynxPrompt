@@ -12,6 +12,9 @@ export interface SensitiveMatch {
 }
 
 // Patterns to detect sensitive data
+// A name may be quoted ("apiKey": "...", as in JSON), hence ["']? before the separator.
+// A key can start with a short prefix ("v1.", "ak:"): (?:[\w-]{1,12}[.:](?=[\w-]*\d))?
+// The digit after it keeps code such as "token = config.accessToken" out.
 const SENSITIVE_PATTERNS = [
   // ===================
   // PROVIDER-SPECIFIC API KEYS
@@ -49,18 +52,24 @@ const SENSITIVE_PATTERNS = [
   // ===================
   // GENERIC API KEYS
   // ===================
-  { type: "API Key", regex: /(?:api[_-]?key|apikey)\s*[:=]\s*["']?([a-zA-Z0-9_-]{20,})["']?/gi },
+  { type: "API Key", regex: /(?:api[_-]?key|apikey)["']?\s*[:=]\s*["']?(?:[\w-]{1,12}[.:](?=[\w-]*\d))?([a-zA-Z0-9_-]{20,})["']?/gi },
   
   // ===================
   // PASSWORDS
   // ===================
-  { type: "Password", regex: /(?:password\d*|passwd\d*|pwd\d*|pass\d*|pw\d*)\s*[:=]\s*["']([^"']{4,})["']/gi },
-  { type: "Password", regex: /(?:password\d*|passwd\d*|pwd\d*|pass\d*|pw\d*)\s*[:=]\s*([^\s,;]{6,})/gi },
+  { type: "Password", regex: /(?:password\d*|passwd\d*|pwd\d*|(?<!by|com|sur|tres)pass\d*|pw\d*)["']?\s*[:=]\s*["']([^"']{4,})["']/gi },
+  { type: "Password", regex: /(?:password\d*|passwd\d*|pwd\d*|(?<!by|com|sur|tres)pass\d*|pw\d*)["']?\s*[:=]\s*(?!(?:true|false|null)["'`)\]}.]*(?:[\s,;]|$)|""|'')([^\s,;]{6,})/gi },
   
   // ===================
   // TOKENS
   // ===================
-  { type: "Token", regex: /(?:access[_-]?token|auth[_-]?token|bearer|token\d*)\s*[:=]\s*["']?([a-zA-Z0-9_-]{8,})["']?/gi },
+  { type: "Token", regex: /(?:access[_-]?token|auth[_-]?token|bearer|token\d*)["']?\s*[:=]\s*["']?(?:[\w-]{1,12}[.:](?=[\w-]*\d))?([a-zA-Z0-9_-]{8,})["']?/gi },
+  // An HTTP header value. The digit keeps prose such as "bearer authentication" out.
+  { type: "Token", regex: /\bbearer\s+(?=[\w.~+/-]*\d)[\w.~+/-]{16,}=*/gi },
+  // The other schemes, only as a value (after a quote, ":" or "="). Base64 has a
+  // digit or changes case inside a word, which prose does not.
+  { type: "Token", regex: /["':=]\s*[Bb]asic\s+(?=[A-Za-z+/]*(?:\d|[a-z][A-Z]))[A-Za-z0-9+/]{12,}=*/g },
+  { type: "Token", regex: /["':=]\s*token\s+(?=[\w.~+/-]*\d)[\w.~+/-]{16,}=*/gi },
   { type: "GitHub Token", regex: /(?:ghp|gho|ghu|ghs|ghr)_[a-zA-Z0-9]{36,}/gi },
   { type: "Slack Token", regex: /xox[baprs]-[a-zA-Z0-9-]{10,}/gi },
   // The lookbehind starts a match only where a run of token characters begins,
@@ -72,19 +81,19 @@ const SENSITIVE_PATTERNS = [
   // ===================
   // SECRETS
   // ===================
-  { type: "Secret", regex: /(?:secret\d*|private[_-]?key|key\d*)\s*[:=]\s*["']?([a-zA-Z0-9_/+=]{8,})["']?/gi },
-  { type: "Secret", regex: /(?:client[_-]?secret)\s*[:=]\s*["']?([a-zA-Z0-9_-]{20,})["']?/gi },
+  { type: "Secret", regex: /(?:secret\d*|private[_-]?key|key\d*)["']?\s*[:=]\s*["']?(?:[\w-]{1,12}[.:](?=[\w-]*\d))?([a-zA-Z0-9_/+=]{8,})["']?/gi },
+  { type: "Secret", regex: /(?:client[_-]?secret)["']?\s*[:=]\s*["']?([a-zA-Z0-9_-]{20,})["']?/gi },
   
   // ===================
   // CREDENTIALS
   // ===================
-  { type: "Credential", regex: /(?:credential\d*|cred\d*|auth\d*)\s*[:=]\s*["']?([a-zA-Z0-9_-]{8,})["']?/gi },
+  { type: "Credential", regex: /(?:credential\d*|cred\d*|auth\d*)["']?\s*[:=]\s*["']?(?:[\w-]{1,12}[.:](?=[\w-]*\d))?([a-zA-Z0-9_-]{8,})["']?/gi },
   
   // ===================
   // AWS
   // ===================
   { type: "AWS Key", regex: /AKIA[0-9A-Z]{16}/gi },
-  { type: "AWS Secret", regex: /(?:aws[_-]?secret)\s*[:=]\s*["']?([a-zA-Z0-9/+=]{40})["']?/gi },
+  { type: "AWS Secret", regex: /(?:aws[_-]?secret)["']?\s*[:=]\s*["']?([a-zA-Z0-9/+=]{40})["']?/gi },
   
   // ===================
   // DATABASE & CONNECTION STRINGS
@@ -118,23 +127,23 @@ const SENSITIVE_PATTERNS = [
   // ===================
   // Lookbehind for the same reason as the Discord pattern above.
   { type: "JWT Token", regex: /(?<![a-zA-Z0-9_-])eyJ[a-zA-Z0-9_-]{10,}\.eyJ[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,}/gi },
-  { type: "OAuth Token", regex: /(?:oauth[_-]?token|refresh[_-]?token)\s*[:=]\s*["']?([a-zA-Z0-9_-]{20,})["']?/gi },
+  { type: "OAuth Token", regex: /(?:oauth[_-]?token|refresh[_-]?token)["']?\s*[:=]\s*["']?([a-zA-Z0-9_-]{20,})["']?/gi },
   
   // ===================
   // BASE64 ENCODED SECRETS (long base64 strings with labels)
   // ===================
-  { type: "Base64 Secret", regex: /(?:secret|key|token|password|credential)\s*[:=]\s*["']?([A-Za-z0-9+/]{40,}={0,2})["']?/gi },
+  { type: "Base64 Secret", regex: /(?:secret|key|token|password|credential)["']?\s*[:=]\s*["']?([A-Za-z0-9+/]{40,}={0,2})["']?/gi },
   
   // ===================
   // HIGH-ENTROPY STRINGS (random-looking strings assigned to sensitive-named vars)
   // Detects patterns like: MY_SECRET=x7kQ9mR2pL5nW8yZ
   // ===================
-  { type: "Potential Secret", regex: /(?:_SECRET|_KEY|_TOKEN|_PASSWORD|_CREDENTIAL|_API_KEY)\s*[:=]\s*["']?([a-zA-Z0-9_-]{12,})["']?/gi },
+  { type: "Potential Secret", regex: /(?:_SECRET|_KEY|_TOKEN|_PASSWORD|_CREDENTIAL|_API_KEY)["']?\s*[:=]\s*["']?([a-zA-Z0-9_-]{12,})["']?/gi },
   
   // ===================
   // HEXADECIMAL SECRETS (32+ char hex strings with labels)
   // ===================
-  { type: "Hex Secret", regex: /(?:secret|key|token|hash)\s*[:=]\s*["']?([a-f0-9]{32,})["']?/gi },
+  { type: "Hex Secret", regex: /(?:secret|key|token|hash)["']?\s*[:=]\s*["']?([a-f0-9]{32,})["']?/gi },
 ];
 
 // Common false positives to ignore

@@ -66,6 +66,18 @@ describe("POST /api/blueprints", () => {
     }
   );
 
+  it("answers 400 to a repository path it cannot store", async () => {
+    const response = await create({ repositoryPath: "a/../../AGENTS.md", repositoryRoot: "my-repo" });
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toMatch(/^Repository path must be a relative path/);
+    expect(mockCreate).not.toHaveBeenCalled();
+  });
+
+  it.each([null, undefined, "  "])("takes %j as no repository path", async (repositoryPath) => {
+    expect((await create({ repositoryPath })).status).toBe(200);
+    expect(stored().repositoryPath).toBeNull();
+  });
+
   it("stores the content checksum so the CLI's optimistic lock works on web-made blueprints", async () => {
     const response = await create({ type: "AGENTS_MD" });
     expect(response.status).toBe(200);

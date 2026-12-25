@@ -237,9 +237,12 @@ export default function BlueprintsApiDocsPage() {
   "type": "AGENTS_MD",                  // default AGENTS_MD
   "category": "other",                  // default other
   "tags": ["react"],                    // up to 10
-  "visibility": "PRIVATE"               // PRIVATE (default), TEAM or PUBLIC
+  "visibility": "PRIVATE",              // PRIVATE (default), TEAM or PUBLIC
+  "repository_path": "packages/core/AGENTS.md" // optional, where lynxp pull writes it
 }
 
+// repository_path is relative, inside the repository, and not in a .git folder
+// or .github/workflows. Any other path gets 400 Bad Request.
 // content_base64 can replace content when a proxy or WAF
 // blocks code in the request body.`}</code>
               </pre>

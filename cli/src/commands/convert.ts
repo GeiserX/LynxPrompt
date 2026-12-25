@@ -7,7 +7,7 @@
  */
 
 import chalk from "chalk";
-import { readFile, writeFile, access } from "fs/promises";
+import { readFile, access } from "fs/promises";
 import { basename, resolve, dirname } from "path";
 import { createSpinner } from "../utils/spinner.js";
 import {
@@ -37,6 +37,7 @@ import {
   type AgentAssetTarget,
 } from "../../../packages/shared/src/agent-assets.js";
 import { matchConfigFile, rulesWritePath, assetLocation, withFinalNewline } from "../utils/blueprint-files.js";
+import { replaceFile } from "../utils/replace-file.js";
 
 interface ConvertOptions {
   output?: string;
@@ -244,7 +245,7 @@ export async function convertCommand(
       await mkdir(outputDir, { recursive: true });
     }
     
-    await writeFile(outputPath, targetContent, "utf-8");
+    await replaceFile(outputPath, targetContent);
     
     console.log(chalk.green(`  ✓ Converted to ${outputFilename}`));
     console.log();
@@ -314,7 +315,7 @@ async function convertMcp(
   }
   const { mkdir } = await import("fs/promises");
   await mkdir(dirname(outputPath), { recursive: true });
-  await writeFile(outputPath, written, "utf-8");
+  await replaceFile(outputPath, written);
   const kept = existing !== null && target.kind !== "whole" ? ", other settings kept" : "";
   console.log(chalk.green(`  ✓ Converted ${sourceFile} to ${outputFile} (MCP servers for ${target.name}${kept})`));
   console.log();
@@ -322,7 +323,7 @@ async function convertMcp(
 
 /**
  * Write a skill or subagent in another tool's folder: a skill's SKILL.md with
- * only the spec fields (all of them for .claude/skills), a subagent as
+ * only the portable fields (all of them for .claude/skills), a subagent as
  * Markdown or, for Codex, as TOML.
  */
 async function convertAsset(
@@ -368,7 +369,7 @@ async function convertAsset(
   }
   const { mkdir } = await import("fs/promises");
   await mkdir(dirname(outputPath), { recursive: true });
-  await writeFile(outputPath, withFinalNewline(file.content), "utf-8");
+  await replaceFile(outputPath, withFinalNewline(file.content));
   console.log(chalk.green(`  ✓ Converted ${source} to ${outputFile} (${asset.target.name})`));
   console.log();
 }

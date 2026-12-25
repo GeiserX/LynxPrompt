@@ -7,11 +7,12 @@
  */
 
 import chalk from "chalk";
-import { readFile, writeFile, access } from "fs/promises";
+import { readFile, access } from "fs/promises";
 import { basename, resolve } from "path";
 import { createSpinner } from "../utils/spinner.js";
 import prompts from "prompts";
 import { parseMarkdownSections, mergeSectionsByStrategy, type ConfigSection } from "../utils/markdown-sections.js";
+import { replaceFile } from "../utils/replace-file.js";
 
 interface MergeOptions {
   output?: string;
@@ -144,7 +145,7 @@ ${mergedContent}
 
   // Write output
   try {
-    await writeFile(outputPath, finalContent, "utf-8");
+    await replaceFile(outputPath, finalContent);
     
     console.log(chalk.green(`  ✓ Merged to ${outputFilename}`));
     console.log();

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { posix as posixPath } from "path";
 import { prismaUsers } from "@/lib/db-users";
+import { repositoryPathError, sanitizeRepositoryPath } from "@/lib/repository-path";
 import { requireSession } from "@/lib/api-auth";
 
 /**
@@ -8,13 +8,6 @@ import { requireSession } from "@/lib/api-auth";
  */
 function fromHierarchyId(id: string): string {
   return id.startsWith("ha_") ? id.slice(3) : id;
-}
-
-function sanitizeRepositoryPath(input: string | null | undefined): string | null {
-  if (!input?.trim()) return null;
-  const normalized = posixPath.normalize(input.trim()).replace(/^[/\\]+/, "");
-  if (normalized.startsWith("..") || normalized.includes("/..")) return null;
-  return normalized || null;
 }
 
 /**
@@ -76,6 +69,13 @@ export async function POST(
         { status: 400 }
       );
     }
+    const cleanPath = sanitizeRepositoryPath(repositoryPath);
+    if (!cleanPath) {
+      return NextResponse.json(
+        { error: repositoryPathError(repositoryPath) ?? "Repository path is required" },
+        { status: 400 }
+      );
+    }
 
     const bpId = fromBlueprintId(blueprintId);
 
@@ -133,7 +133,7 @@ export async function POST(
       where: { id: bpId },
       data: {
         hierarchyId,
-        repositoryPath: sanitizeRepositoryPath(repositoryPath) ?? "",
+        repositoryPath: cleanPath,
         parentId: parentBpId,
       },
       select: {

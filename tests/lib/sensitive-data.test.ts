@@ -139,6 +139,84 @@ describe("detectSensitiveData", () => {
   });
 });
 
+describe("quoted names, as in JSON", () => {
+  // Built at runtime so secret scanners do not flag the test file
+  const value = ["Xt9wQmR7", "nKpLsD4v", "YhJbUfGc"].join("");
+  const names = ["X-API-Key", "DOCS_TOKEN", "apiKey", "DB_PASSWORD", "client_secret", "refresh_token", "auth"];
+
+  for (const name of names) {
+    it(`finds ${name} in JSON, TOML and YAML`, () => {
+      for (const line of [`"${name}": "${value}"`, `{"${name}":"${value}"}`, `"${name}" = "${value}"`, `'${name}': '${value}'`, `${name}: ${value}`]) {
+        expect(detectSensitiveData(line), line).not.toEqual([]);
+      }
+    });
+  }
+
+  it("finds a bearer value in every format", () => {
+    for (const line of [`"Authorization": "Bearer ${value}"`, `Authorization: Bearer ${value}`, `Authorization = "bearer ${value}"`]) {
+      expect(detectSensitiveData(line).map((m) => m.type), line).toContain("Token");
+    }
+  });
+
+  it("finds the values of the other authorization schemes", () => {
+    const basic = Buffer.from(`user:${value}`).toString("base64");
+    for (const line of [`"Authorization": "Basic ${basic}"`, `Authorization: Basic ${basic}`, `"Authorization": "Token ${value}"`, `Authorization = "token ${value}"`]) {
+      expect(detectSensitiveData(line).map((m) => m.type), line).toContain("Token");
+    }
+  });
+
+  it("finds a key that starts with a short prefix", () => {
+    for (const name of ["DOCS_TOKEN", "X-API-Key", "key", "auth"]) {
+      for (const prefix of ["v1.", "ak:", "live-2."]) {
+        const line = `"${name}": "${prefix}${value}"`;
+        expect(detectSensitiveData(line), line).not.toEqual([]);
+      }
+    }
+  });
+
+  it("knows a password name from a word that ends in pass", () => {
+    for (const line of ['"DB_PASS": "s3cr3tPw"', 'userpass = "s3cr3tPw"', 'dbPass: s3cr3tPw']) {
+      expect(detectSensitiveData(line).map((m) => m.type), line).toContain("Password");
+    }
+    for (const line of ['"bypass": "enabled"', "sandboxBypass: disabled", 'compass = "north-east"']) {
+      expect(detectSensitiveData(line), line).toEqual([]);
+    }
+  });
+
+  it("finds a password that starts with true, false or null", () => {
+    for (const line of ["password=true-pass9", "password=null!safe9", "DB_PASS=false.friend7"]) {
+      expect(detectSensitiveData(line).map((m) => m.type), line).toContain("Password");
+    }
+    for (const line of ["password: false, user: 1", "password=false}", "if (password === null) {", '{"password":false}}', "Set password: false."]) {
+      expect(detectSensitiveData(line), line).toEqual([]);
+    }
+  });
+
+  it("reports the line of a key in an MCP config", () => {
+    const config = JSON.stringify({ mcpServers: { docs: { command: "npx", env: { DOCS_TOKEN: value } } } }, null, 2);
+    expect(detectSensitiveData(config)[0].line).toBe(config.split("\n").findIndex((l) => l.includes("DOCS_TOKEN")) + 1);
+  });
+
+  it("leaves references, flags, empty values and prose alone", () => {
+    for (const line of [
+      '"DOCS_TOKEN": "${DOCS_TOKEN}"',
+      '"apiKey": "{env:DOCS_API_KEY}"',
+      '"Authorization": "Bearer ${input:docs_token_1234567890}"',
+      '"Authorization": "Bearer [[DOCS_TOKEN]]"',
+      '"Authorization": "Bearer $DOCS_TOKEN"',
+      '"apiKey": "your_api_key_here"',
+      '{"inputs":[{"id":"docs","password":true}]}',
+      '{"a":{"b":{"password":""}}}',
+      "Use bearer authentication for every request, and bearer tokens for scripts.",
+      '"Authorization": "Basic ${DOCS_BASIC}"',
+      "Authorization: Basic authentication, or a token issued by the server.",
+      "Levels: Basic understanding of TypeScript",
+      "const token = config.accessTokenValue;",
+      "token: request.headers.authorization",
+    ]) expect(detectSensitiveData(line), line).toEqual([]);
+  });
+});
+
 describe("getSensitiveDataSummary", () => {
   it("returns empty string when no matches", () => {
     expect(getSensitiveDataSummary([])).toBe("");

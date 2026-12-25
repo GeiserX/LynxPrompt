@@ -86,6 +86,13 @@ export const SKILL_DIRECTORIES = [
 export const SKILL_SPEC_FIELDS = ["name", "description", "license", "compatibility", "metadata", "allowed-tools"];
 
 /**
+ * The fields every copy of a skill keeps: the format's own, and the two that
+ * say who may start the skill. Cursor, Copilot, Zed and others honour those,
+ * so a copy without them would let the agent start a skill marked manual only.
+ */
+export const SKILL_PORTABLE_FIELDS = [...SKILL_SPEC_FIELDS, "disable-model-invocation", "user-invocable"];
+
+/**
  * Where a subagent is written. Claude Code reads `.claude/agents` (so do
  * Cursor, VS Code Copilot and Goose); `.agents/agents` is read by Antigravity,
  * Goose, OpenHands, Kimi Code and Devin CLI. Copilot (`.github/agents`, file
@@ -306,8 +313,8 @@ interface AssetBlueprint {
 }
 
 /**
- * Every copy of a skill: `.agents/skills/<name>/SKILL.md` with only the spec
- * fields, `.claude/skills/<name>/SKILL.md` as written (Claude-only fields such
+ * Every copy of a skill: `.agents/skills/<name>/SKILL.md` with only the fields
+ * of SKILL_PORTABLE_FIELDS, `.claude/skills/<name>/SKILL.md` as written (Claude-only fields such
  * as when_to_use, context, paths, hooks or model stay there), plus Kiro and
  * Firebender when picked. `folder` overrides the name, for a skill already on disk.
  */
@@ -315,7 +322,7 @@ export function skillFiles(bp: AssetBlueprint, tools: string[] = [], folder?: st
   const name = folder || skillFolder(bp);
   const content = bp.content ?? "";
   return SKILL_TARGETS.filter((t) => t.default || tools.includes(t.id)).map((t) => {
-    const text = t.format === "full" ? content : withOnlyFields(content, name, SKILL_SPEC_FIELDS, bp.description ?? undefined);
+    const text = t.format === "full" ? content : withOnlyFields(content, name, SKILL_PORTABLE_FIELDS, bp.description ?? undefined);
     return { path: `${t.directory}/${name}/SKILL.md`, content: text, full: text === content };
   });
 }

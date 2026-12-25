@@ -13,14 +13,21 @@
  *   lynxp sync              - sync all tracked files
  *   lynxp sync <file>       - sync one tracked file
  *   lynxp sync --dry-run    - show what would happen, change nothing
+ *
+ * .lynxprompt/blueprints.yml comes with the repository, so an entry there is not
+ * the user's consent. Unless the user made the link on this computer (pull, push,
+ * link, wizard), sync asks once before it pushes the file to the blueprint, and
+ * before a blueprint they do not own replaces the file. The yes is remembered
+ * once the write or the upload succeeded. --yes does not cover a push to a public
+ * blueprint.
  */
 
 import chalk from "chalk";
-import { readFile, writeFile, mkdir } from "fs/promises";
+import { readFile, mkdir } from "fs/promises";
 import { existsSync } from "fs";
-import { dirname, join } from "path";
+import { dirname } from "path";
 import { api, ApiRequestError } from "../api.js";
-import { isAuthenticated } from "../config.js";
+import { approveFile, isAuthenticated, isFileApproved } from "../config.js";
 import { isAgentsMdPointer } from "../../../packages/shared/src/platforms.js";
 import {
   calculateChecksum,
@@ -32,10 +39,15 @@ import {
   type TrackedBlueprint,
 } from "../utils/blueprint-tracker.js";
 import { fillBlueprintVariables } from "../utils/variables.js";
-import { blueprintContentOf, fileTextFor, withFinalNewline, writeAssetCopies } from "../utils/blueprint-files.js";
+import { blueprintContentOf, fileTextFor, otherSkillFiles, resolveInRoot, planAssetCopies, withFinalNewline, writeAssetCopies, writePlanned } from "../utils/blueprint-files.js";
+import { askYesNo, mayReadLink, mayReplaceBlueprint, mayWriteCommands, warnHiddenUnicode } from "../utils/write-consent.js";
+import { safeText } from "../utils/terminal.js";
+import { replaceFile } from "../utils/replace-file.js";
 
 interface SyncOptions {
   dryRun?: boolean;
+  yes?: boolean;
+  allowCommands?: boolean;
 }
 
 type Outcome = "in-sync" | "pulled" | "pushed" | "kept" | "conflict" | "error";
@@ -69,8 +81,9 @@ export async function syncCommand(fileArg: string | undefined, options: SyncOpti
   const counts: Record<Outcome, number> = {
     "in-sync": 0, pulled: 0, pushed: 0, kept: 0, conflict: 0, error: 0,
   };
+  const isOwn = ownership();
   for (const tracked of targets) {
-    counts[await syncOne(cwd, tracked, options)]++;
+    counts[await syncOne(cwd, tracked, options, isOwn)]++;
   }
 
   console.log();
@@ -88,11 +101,32 @@ export async function syncCommand(fileArg: string | undefined, options: SyncOpti
   if (counts.conflict || counts.error) process.exitCode = 1;
 }
 
-async function syncOne(cwd: string, tracked: TrackedBlueprint, options: SyncOptions): Promise<Outcome> {
+type IsOwn = (id: string) => Promise<boolean>;
+
+/** Whether the signed-in user owns a blueprint. The server lists only their own; asked at most once. */
+function ownership(): IsOwn {
+  const bare = (id: string) => id.replace(/^(bp|usr)_/, "");
+  let own: Promise<Set<string>> | undefined;
+  return async (id) => {
+    own ??= api.listAllBlueprints().then(
+      (all) => new Set(all.map((b) => bare(b.id))),
+      () => new Set()
+    );
+    return (await own).has(bare(id));
+  };
+}
+
+async function syncOne(cwd: string, tracked: TrackedBlueprint, options: SyncOptions, isOwn: IsOwn): Promise<Outcome> {
   const file = tracked.file;
-  const filePath = join(cwd, file);
+  const target = resolveInRoot(cwd, file);
   const remoteFile = conflictFilePath(cwd, file);
   const dry = options.dryRun === true;
+
+  if (!target || !resolveInRoot(cwd, `${file}.remote`)) {
+    console.log(chalk.red(`✗ ${file}: it or ${file}.remote links to a place sync does not write to`));
+    return "error";
+  }
+  const filePath = target.path;
 
   if (existsSync(remoteFile)) {
     console.log(chalk.red(`✗ ${file}: unresolved conflict`));
@@ -107,6 +141,8 @@ async function syncOne(cwd: string, tracked: TrackedBlueprint, options: SyncOpti
   }
 
   let remote: string;
+  let name: string;
+  let visibility: string;
   try {
     const { blueprint } = await api.getBlueprint(tracked.id);
     if (!blueprint?.content) {
@@ -114,6 +150,8 @@ async function syncOne(cwd: string, tracked: TrackedBlueprint, options: SyncOpti
       return "error";
     }
     remote = blueprint.content;
+    name = blueprint.name;
+    visibility = blueprint.visibility;
   } catch (error) {
     console.log(chalk.red(`✗ ${file}: could not fetch ${tracked.id}: ${errorText(error)}`));
     return "error";
@@ -150,9 +188,27 @@ async function syncOne(cwd: string, tracked: TrackedBlueprint, options: SyncOpti
       return "error";
     }
     if (!dry) {
-      await writeFile(filePath, withFinalNewline(fileText), "utf-8");
+      warnHiddenUnicode(file, rendered);
+      const ask = !isFileApproved(tracked.id, target.realPath, "receive") && !(await isOwn(tracked.id));
+      if (ask) {
+        console.log(chalk.yellow(`⚠ ${file}: linked to "${safeText(name)}" (${safeText(tracked.id)}), a blueprint you do not own.`));
+        if (!options.yes && !(await askYesNo(`Replace ${file} with it, now and on later syncs?`, "--yes"))) {
+          console.log(chalk.yellow(`● ${file}: kept as it is`));
+          return process.stdin.isTTY ? "kept" : "error";
+        }
+      }
+      const text = withFinalNewline(fileText);
+      const copies = await planAssetCopies(cwd, file, fileText, { onlyExisting: true, previous: localFile });
+      if (!(await mayWriteCommands([{ target, text }, ...copies.files], options.allowCommands))) {
+        console.log(chalk.yellow(`● ${file}: kept as it is`));
+        return process.stdin.isTTY ? "kept" : "error";
+      }
+      await replaceFile(filePath, text);
       await record(cwd, tracked, remote, wanted);
-      await writeAssetCopies(cwd, file, fileText, { onlyExisting: true });
+      await writePlanned(copies.files);
+      for (const copy of copies.kept) console.log(chalk.yellow(`● ${copy}: kept, it is not the same as ${file} was`));
+      // A yes to receive is no yes to send this file to someone else's blueprint
+      if (ask) approveFile(tracked.id, target.realPath, "receive");
     }
     console.log(chalk.cyan(`↓ ${file}: ${dry ? "would update from the cloud" : "updated from the cloud"}`));
     return "pulled";
@@ -175,11 +231,23 @@ async function syncOne(cwd: string, tracked: TrackedBlueprint, options: SyncOpti
       console.log(chalk.cyan(`↑ ${file}: would push local changes`));
       return "pushed";
     }
+    if (
+      !isFileApproved(tracked.id, target.realPath) &&
+      !((await mayReadLink(cwd, file)) && (await mayReplaceBlueprint(target, { id: tracked.id, name, visibility }, { yes: options.yes })))
+    ) {
+      console.log(chalk.yellow(`● ${file}: local changes kept, not pushed`));
+      return process.stdin.isTTY ? "kept" : "error";
+    }
     try {
       await api.updateBlueprint(tracked.id, { content: local, expected_checksum: tracked.checksum });
+      approveFile(tracked.id, target.realPath);
       await updateChecksum(cwd, file, local);
       await writeAssetCopies(cwd, file, local, { onlyExisting: true });
       console.log(chalk.cyan(`↑ ${file}: pushed local changes`));
+      const others = otherSkillFiles(cwd, file);
+      if (others.length > 0) {
+        console.log(chalk.gray(`   Only the SKILL.md was sent, without: ${others.slice(0, 10).map(safeText).join(", ")}${others.length > 10 ? " and more" : ""}`));
+      }
       return "pushed";
     } catch (error) {
       if (error instanceof ApiRequestError && error.statusCode === 409) {
@@ -197,7 +265,7 @@ async function syncOne(cwd: string, tracked: TrackedBlueprint, options: SyncOpti
   // merge is checked against the version the user actually merged.
   if (!dry) {
     await mkdir(dirname(remoteFile), { recursive: true });
-    await writeFile(remoteFile, withFinalNewline(rendered), "utf-8");
+    await replaceFile(remoteFile, withFinalNewline(rendered));
     await record(cwd, tracked, remote, wanted);
   }
   console.log(chalk.red(`✗ ${file}: changed both locally and in the cloud`));

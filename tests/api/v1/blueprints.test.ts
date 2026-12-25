@@ -443,6 +443,20 @@ describe("PUT /api/v1/blueprints/[id]", () => {
   });
 });
 
+describe("v1 repository path", () => {
+  it("stores / separators and answers 400 to a path that leaves the repository", async () => {
+    await create({ repository_path: "packages\\core\\AGENTS.md" });
+    expect(created().repositoryPath).toBe("packages/core/AGENTS.md");
+    db.userTemplate.create.mockClear();
+    const res = await create({ repository_path: "a\\..\\..\\AGENTS.md" });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toMatch(/^Repository path must be a relative path/);
+    expect(db.userTemplate.create).not.toHaveBeenCalled();
+    await create({ repository_path: null });
+    expect(created().repositoryPath).toBeNull();
+  });
+});
+
 describe("v1 skill names", () => {
   it("refuses a skill whose name is not its folder", async () => {
     const res = await create({

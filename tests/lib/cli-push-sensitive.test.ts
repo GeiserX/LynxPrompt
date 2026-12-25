@@ -10,13 +10,15 @@ import path from "path";
 // like "token: refreshed by the middleware" can never be pushed again.
 
 const tracker = vi.hoisted(() => ({
-  linked: null as null | { id: string; checksum?: string },
+  linked: null as null | { id: string; file: string; checksum?: string },
 }));
 
 vi.mock("../../cli/src/config.js", () => ({
   isAuthenticated: () => true,
   getToken: () => "lp_test",
   getApiUrl: () => "https://lynxprompt.test",
+  isFileApproved: () => true,
+  approveFile: () => {},
 }));
 
 vi.mock("../../cli/src/utils/blueprint-tracker.js", () => ({
@@ -119,7 +121,7 @@ afterEach(() => {
 
 describe("lynxp push and the sensitive-data check", () => {
   it("resends an update acknowledged with --allow-sensitive", async () => {
-    tracker.linked = { id: "bp_1", checksum: "old" };
+    tracker.linked = { id: "bp_1", file: "CLAUDE.md", checksum: "old" };
 
     await pushCommand(file, { allowSensitive: true });
 
@@ -141,7 +143,7 @@ describe("lynxp push and the sensitive-data check", () => {
   });
 
   it("never acknowledges on its own under -y", async () => {
-    tracker.linked = { id: "bp_1" };
+    tracker.linked = { id: "bp_1", file: "CLAUDE.md" };
 
     await expect(pushCommand(file, { yes: true })).rejects.toThrow("exit 1");
 
@@ -150,7 +152,7 @@ describe("lynxp push and the sensitive-data check", () => {
   });
 
   it("asks in a terminal and resends only on yes", async () => {
-    tracker.linked = { id: "bp_1" };
+    tracker.linked = { id: "bp_1", file: "CLAUDE.md" };
     const tty = process.stdin.isTTY;
     Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
     try {

@@ -46,6 +46,7 @@ program
   .option("--persona <persona>", "AI persona (fullstack, backend, frontend, devops, data, security)")
   .option("--boundaries <level>", "Boundary preset (conservative, standard, permissive)")
   .option("-y, --yes", "Skip prompts, use defaults (generates AGENTS.md)")
+  .option("--force", "Replace files that already exist")
   // New arguments
   .option("-o, --output <dir>", "Output directory (default: current directory)")
   .option("--repo-url <url>", "Analyze remote repository URL (GitHub/GitLab supported)")
@@ -121,6 +122,7 @@ program
   .description("Download blueprints (bp_xxx) or entire hierarchies (ha_xxx), one or several")
   .option("-o, --output <path>", "Output directory", ".")
   .option("-y, --yes", "Overwrite existing files without prompting")
+  .option("--allow-commands", "Write files that can run commands (MCP configs, hooks, tool settings) without asking")
   .option("--preview", "Preview content without downloading")
   .option("--no-track", "Don't track the blueprint for future syncs")
   .option("--vars <values>", "Fill [[VARIABLES]]: VAR1=value1,VAR2=value2 (others get their defaults)")
@@ -149,9 +151,10 @@ program
   .option("-d, --description <desc>", "Blueprint description")
   .option("-v, --visibility <vis>", "Visibility: PRIVATE, TEAM, or PUBLIC (default: PRIVATE)")
   .option("-t, --tags <tags>", "Tags (comma-separated)")
-  .option("-y, --yes", "Skip prompts")
-  .option("-f, --force", "Force push (overwrite remote changes)")
+  .option("-y, --yes", "Skip prompts (a public blueprint only this project links to still needs --force)")
+  .option("-f, --force", "Force push (overwrite remote changes, also through a link you did not make)")
   .option("--allow-sensitive", "Push public content or MCP configs even if they look like they hold secrets")
+  .option("--only-skill-md", "Push a skill's SKILL.md without the other files in its folder")
   .action(pushCommand);
 
 program
@@ -185,6 +188,8 @@ program
   .command("sync [file]")
   .description("Pull cloud changes and push local ones for tracked files; conflicts go to <file>.remote")
   .option("--dry-run", "Show what would change without writing or pushing")
+  .option("-y, --yes", "Trust the links in this project: push to private and team blueprints, and update from blueprints you do not own, without asking")
+  .option("--allow-commands", "Update files that can run commands (MCP configs, hooks, tool settings) without asking")
   .action(syncCommand);
 
 // ============================================

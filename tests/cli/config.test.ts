@@ -85,6 +85,8 @@ interface CliConfig {
   getUser(): User | undefined;
   setUser(user: User): void;
   isAuthenticated(): boolean;
+  isFileApproved(blueprintId: string, file: string, use?: "both" | "receive"): boolean;
+  approveFile(blueprintId: string, file: string, use?: "both" | "receive"): void;
 }
 
 async function loadConfig(): Promise<CliConfig> {
@@ -123,6 +125,27 @@ describe("CLI config", () => {
       expect(statSync(state.path).mode & 0o777).toBe(0o600);
     }
   );
+
+  it("remembers an approved file per server, blueprint and path", async () => {
+    const config = await loadConfig();
+    config.approveFile("bp_1", "/p/AGENTS.md");
+    expect(config.isFileApproved("bp_1", "/p/AGENTS.md")).toBe(true);
+    expect(config.isFileApproved("bp_2", "/p/AGENTS.md")).toBe(false);
+    expect(config.isFileApproved("bp_1", "/p/CLAUDE.md")).toBe(false);
+    config.setApiUrl("https://other.example.com");
+    expect(config.isFileApproved("bp_1", "/p/AGENTS.md")).toBe(false);
+  });
+
+  it("does not take a yes to receive a blueprint as a yes to send the file", async () => {
+    const config = await loadConfig();
+    config.approveFile("bp_1", "/p/AGENTS.md", "receive");
+    expect(config.isFileApproved("bp_1", "/p/AGENTS.md", "receive")).toBe(true);
+    expect(config.isFileApproved("bp_1", "/p/AGENTS.md")).toBe(false);
+    config.approveFile("bp_1", "/p/AGENTS.md");
+    expect(config.isFileApproved("bp_1", "/p/AGENTS.md")).toBe(true);
+    config.approveFile("bp_2", "/p/AGENTS.md");
+    expect(config.isFileApproved("bp_2", "/p/AGENTS.md", "receive")).toBe(true);
+  });
 
   it("stops sending the token after set-url points at another server", async () => {
     const config = await loadConfig();
@@ -244,10 +267,9 @@ describe("CLI config", () => {
       apiUrl: previousHostedUrl,
       tokens: { [previousHostedUrl]: { token: "lp_hosted" } },
     };
-    const override = `${previousHostedUrl}/`;
-    process.env.LYNXPROMPT_API_URL = override;
+    process.env.LYNXPROMPT_API_URL = `${previousHostedUrl}/`;
     const config = await loadConfig();
-    expect(config.getApiUrl()).toBe(override);
+    expect(config.getApiUrl()).toBe(previousHostedUrl);
     expect(config.getToken()).toBe("lp_hosted");
     expect(state.store).toEqual({
       apiUrl: "https://lynxprompt.com",
@@ -298,6 +320,9 @@ describe("CLI config", () => {
 
     process.env.LYNXPROMPT_API_URL = "https://lynxprompt.com";
     expect(config.getApiUrl()).toBe("https://lynxprompt.com");
+    // Requests put "/api/..." after it
+    process.env.LYNXPROMPT_API_URL = "http://localhost:3000//";
+    expect(config.getApiUrl()).toBe("http://localhost:3000");
     expect(state.store.apiUrl).toBe("https://prompts.example.org");
   });
 
