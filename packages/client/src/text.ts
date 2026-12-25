@@ -44,8 +44,8 @@ const quoted = (word: string): string => {
   if (/^(?!@)[\w@%+=:./~-]+$/.test(word)) return word;
   if (!/["\u201c-\u201e$`\\!]/.test(word)) return `"${word}"`;
   if (!/['\u2018-\u201b]/.test(word)) return `'${word}'`;
-  // Both kinds of quotes: nothing fits all of them
-  return process.platform === "win32" ? `'${word.replace(/['\u2018-\u201b]/g, "$&$&")}'` : `'${word.replaceAll("'", "'\\''")}'`;
+  // Both kinds of quotes: nothing fits all of them. PowerShell on Linux and macOS splits the second form, and runs nothing in it
+  return process.platform === "win32" ? `'${word.replace(/['\u2018-\u201b]/g, "$&$&")}'` : `'${word.replace(/['\u2018-\u201b]/g, `'"$&"'`)}'`;
 };
 /** Every command that a message recommends comes from here, so it works as it stands. */
 export const commandText = (name: string, { user, what = [], ...options }: Options = {}): Line => {

@@ -162,6 +162,11 @@ describe("a command in a message", () => {
   const shells = { bash: ["bash"], zsh: ["zsh", "-f"], pwsh: ["pwsh", "-NoProfile", "-File"], powershell: ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File"] };
   const found = Object.entries(shells).filter(([name]) => (name === "powershell" || name === "pwsh" || !windows) && spawnSync(name, [name.startsWith("p") ? "-Help" : "--version"]).status === 0);
   it("is tried in a shell", () => expect(found.map(([name]) => name)).toContain(windows ? "powershell" : "bash"));
+  it.runIf(!windows && found.some(([name]) => name === "pwsh")).each(["it's $(node -v).md", "a' $(node -v) b' c", "it\u2019s 'mine' $(node -v)\u2019"])("runs nothing in PowerShell on Linux and macOS: %s", (word) => {
+    const command = commandText("pull", { what: [word] }).slice(1, -1).replace(/^lynxp pull /, "");
+    const ran = spawnSync("pwsh", ["-NoProfile", "-Command", `& "${process.execPath}" -e "console.log(process.argv.slice(1).join(String()))" -- ${command}`], { encoding: "utf8" });
+    expect(ran.stdout.trimEnd(), ran.stderr).toBe(word);
+  }, 60_000);
   it.each(found)("reaches the client word for word in %s", (name, [program, ...args]) => {
     const folder = fs.mkdtempSync(join(tmpdir(), "lynxp-shell-"));
     try {
