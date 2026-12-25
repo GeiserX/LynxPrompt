@@ -74,7 +74,7 @@ img { display: block; }
 .top { border-bottom: 1px solid var(--line); }
 .top .frame { display: flex; align-items: center; gap: 0.4rem 1.6rem; min-height: 3.5rem; }
 .brand { display: flex; align-items: center; gap: 0.55rem; color: var(--text); font-weight: 600; text-decoration: none; }
-:root:not([data-theme="light"]) .brand img, :root:not([data-theme="light"]) .hero-mark { filter: invert(1); }
+:root:not([data-theme="light"]) .brand img { filter: invert(1); }
 .top nav { display: flex; gap: 1.3rem; flex: 1; }
 .top nav a, .top .account a, .menu > summary { color: var(--muted); text-decoration: none; padding-block: 0.35rem; }
 .top nav a:hover, .top .account a:hover, .menu > summary:hover { color: var(--text); }
