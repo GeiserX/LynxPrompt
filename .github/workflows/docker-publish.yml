@@ -184,31 +184,29 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Create the release tag
+      # The release tag comes last, after the signature. Until then the image has
+      # its digest only, so a run that fails here can simply start again.
+      - name: Join the platforms, without a tag
+        id: index
         working-directory: ${{ runner.temp }}/digests
-        env:
-          VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           [ "$(ls | wc -l)" -eq 2 ] || { echo "::error::expected 2 platform digests, got $(ls | wc -l)"; exit 1; }
-          docker buildx imagetools create -t "${DOCKER_IMAGE}:${VERSION}" $(printf "${DOCKER_IMAGE}@sha256:%s " *)
-
-      # The tag must serve both platforms, each with its SBOM and provenance.
-      - name: Verify the published image
-        id: verify
-        env:
-          VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          bash .github/scripts/check-image-platforms.sh "${DOCKER_IMAGE}:${VERSION}" linux/amd64 linux/arm64
-          DIGEST=$(docker buildx imagetools inspect "${DOCKER_IMAGE}:${VERSION}" --format '{{json .Manifest.Digest}}' | tr -d '"')
-          [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]] || { echo "::error::no digest for ${DOCKER_IMAGE}:${VERSION}"; exit 1; }
+          SOURCES=$(printf "${DOCKER_IMAGE}@sha256:%s " *)
+          INDEX=$(docker buildx imagetools create --dry-run $SOURCES)
+          DIGEST="sha256:$(printf %s "$INDEX" | sha256sum | cut -d' ' -f1)"
+          docker buildx imagetools create -t "${DOCKER_IMAGE}@${DIGEST}" $SOURCES
           echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+
+      # It must serve both platforms, each with its SBOM and provenance.
+      - name: Verify the image
+        run: bash .github/scripts/check-image-platforms.sh "${DOCKER_IMAGE}@${{ steps.index.outputs.digest }}" linux/amd64 linux/arm64
 
       - name: Install cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - name: Sign the image
         env:
-          IMAGE: ${{ env.DOCKER_IMAGE }}@${{ steps.verify.outputs.digest }}
+          IMAGE: ${{ env.DOCKER_IMAGE }}@${{ steps.index.outputs.digest }}
         run: |
           cosign sign --yes "$IMAGE"
           # Docker Hub lists a new signature through its referrers index a few
@@ -226,9 +224,18 @@ jobs:
           echo "::error::cosign could not verify the signature of $IMAGE"
           exit 1
 
+      - name: Attach the release tag
+        env:
+          TAG: ${{ env.DOCKER_IMAGE }}:${{ needs.prepare.outputs.version }}
+          DIGEST: ${{ steps.index.outputs.digest }}
+        run: |
+          docker buildx imagetools create -t "$TAG" "${DOCKER_IMAGE}@${DIGEST}"
+          GOT=$(docker buildx imagetools inspect "$TAG" --format '{{json .Manifest.Digest}}' | tr -d '"')
+          [ "$GOT" = "$DIGEST" ] || { echo "::error::$TAG is $GOT, not the signed $DIGEST"; exit 1; }
+
       - name: Trigger production convergence verification
         uses: peter-evans/repository-dispatch@28959ce8df70de7be546dd1250a005dd32156697 # v4.0.1
         with:
           event-type: app-image-published
           client-payload: >-
-            {"version":"${{ needs.prepare.outputs.version }}","revision":"${{ needs.prepare.outputs.revision }}","digest":"${{ steps.verify.outputs.digest }}"}
+            {"version":"${{ needs.prepare.outputs.version }}","revision":"${{ needs.prepare.outputs.revision }}","digest":"${{ steps.index.outputs.digest }}"}

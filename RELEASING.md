@@ -40,8 +40,8 @@ A manual run always releases. A real release runs only from `main`; on any other
 ### 2. What the release triggers
 
 1. `release.yml` tags `vX.Y.Z`, creates the release and dispatches `release-published`.
-2. `docker-publish.yml` builds `drumsergio/lynxprompt:X.Y.Z` from the tag for amd64 and arm64, signs it with cosign and pushes it to Docker Hub. It then starts the production check and `selfhost-pins.yml`, which opens the PR that moves the self-host compose file and the Helm chart to the new image.
-3. `release-chart.yml` publishes the Helm chart when a change to it is on `main`, but only once the image that it names is on Docker Hub. It looks again after every image.
+2. `docker-publish.yml` builds the image from the tag for amd64 and arm64, pushes it to Docker Hub without a tag, checks it and signs it with cosign. Only then the image gets its tag, `drumsergio/lynxprompt:X.Y.Z`. It then starts the production check and `selfhost-pins.yml`, which opens the PR that moves the self-host compose file and the Helm chart to the new image.
+3. `release-chart.yml` publishes the Helm chart when a change to it is on `main`, but only after its own lint and tests, and once the image that it names is on Docker Hub. It looks again after every image.
 4. `publish-cli.yml` publishes npm, the standalone binaries (attached to the same release), Homebrew, Chocolatey, the Snap Store (`snap.yml`) and the AUR (`aur.yml`). The Snap and AUR jobs build, install and run the package first, and fail the run when their secret is missing or rejected.
 
 ### 3. Check it

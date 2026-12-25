@@ -42,7 +42,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   prepare:
@@ -153,6 +153,9 @@ jobs:
     needs: [prepare, ci, cli-tests, docker-smoke]
     if: ${{ needs.prepare.outputs.release == 'true' }}
     runs-on: ubuntu-latest
+    # The tag, the release and the start of the publishes
+    permissions:
+      contents: write
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
       LAST: ${{ needs.prepare.outputs.last }}
