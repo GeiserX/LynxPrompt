@@ -85,6 +85,13 @@ describe("the logins of 4.x", () => {
   });
 });
 
+const hook = vi.hoisted(() => ({ version: "Linux version 6.8.0-generic" }));
+vi.mock("node:fs", async (original) => {
+  const real = await original<typeof import("node:fs")>();
+  // Which system the tests run on is no part of them
+  return { ...real, readFileSync: ((path: string, ...rest: []) => (path === "/proc/version" ? hook.version : real.readFileSync(path, ...rest))) as typeof real.readFileSync };
+});
+
 describe("the browser", () => {
   const address = "https://lynxprompt.example/signin?cli=a&b=$(x)";
   const started = (platform: NodeJS.Platform, more: Record<string, string> = {}) => {
@@ -99,6 +106,14 @@ describe("the browser", () => {
     expect([program.replaceAll("\\", "/"), args, options.shell]).toEqual(["/Windows/System32/rundll32.exe", ["url.dll,FileProtocolHandler", address], false]);
   });
   it("does not start without a screen", () => expect(started("linux")).toEqual([]));
+  it("does not start in WSL, where the browser is on the other system", () => {
+    hook.version = "Linux version 5.15.0-microsoft-standard-WSL2";
+    try {
+      expect(started("linux", { DISPLAY: ":0" })).toEqual([]);
+    } finally {
+      hook.version = "Linux version 6.8.0-generic";
+    }
+  });
 });
 
 describe("text of others", () => {
