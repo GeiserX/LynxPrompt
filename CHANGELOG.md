@@ -26,6 +26,7 @@ Remove `ENABLE_AI`, `AI_MODEL` and `ANTHROPIC_API_KEY` from your environment and
 - The built-in AI editor in the blueprint editor and wizard, the CLI wizard’s `ai:` shortcut, `POST /api/ai/edit-blueprint`, the public `enableAI` flag and `@anthropic-ai/sdk`. LynxPrompt no longer sends blueprint content to Anthropic. The privacy policy and DPA reflect this change. You can still generate configuration files for Claude Code and all other supported platforms.
 
 ### Changed
+- **`lynxp check` has no `--ci` any more, because it always works as a gate.** It fails on hidden characters, as `check --ci` did, and it fails when it finds nothing to check. It also fails when a linked file differs from its version.
 - **`TRUSTED_PROXY` is empty by default, not `1`.** Behind a reverse proxy, set it to the number of proxies or to `cloudflare`. Without it, rate limits count by the address of the connection, and the start writes a warning.
 - The server no longer resizes images, and `/_next/image` answers 404. So it fetches nothing from other servers for a page.
 - The Docker image holds the server only. It starts with `node server.js`, checks the database and the key, and ends with a message when they do not fit. The tables are made before, with `npm run db:migrate`.

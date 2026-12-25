@@ -9,7 +9,7 @@ import { Problem, ruled } from "./problem";
 import type { Env } from "./settings";
 import { line, listed, type Line } from "./text";
 import { compare, localState, placeOf, readTracking, seen, serverState, type Entry, type FileState, type Local, type Server } from "./tracking";
-import { describe, oldText, takeAll, titleOf, Work, type Where } from "./work";
+import { describe, linesOf, oldText, takeAll, titleOf, Work, type Where } from "./work";
 
 // Commands that change nothing: status, diff and check.
 
@@ -178,7 +178,10 @@ function checkOne(ws: Workspace, target: string, kind: Kind, entry: Entry | unde
       return file ? [{ ...file, path }] : [];
     });
     isRead = true;
-    if (!files.length) return;
+    if (!files.length) {
+      if (!entry) problems.push(line`There is no file in ${target}.`);
+      return;
+    }
     ruled(target, () => { editFiles([], [], files); checkKind(kind, files); });
     ws.check({ id: "", kind, name: target }, files, target, kind === "skill" ? skillName(files) : undefined);
   });
@@ -193,7 +196,9 @@ function checkOne(ws: Workspace, target: string, kind: Kind, entry: Entry | unde
     };
   }
   if (files.length) {
-    const { lines, findings } = describe(kind, files);
+    // Nobody sees them in a review, and an agent may follow what they say
+    const { lines, findings, apart } = describe(kind, files, "hidden_character");
+    for (const path of new Set(apart.map((f) => f.path))) problems.push(line`${placeOf(kind, target, path)} has hidden characters${linesOf(apart.filter((f) => f.path === path))}. An agent reads them, and a person does not see them. Take them out.`);
     if (findings.length) notes.push(...lines.filter((_, i) => findings.some((f) => f.path === files[i].path)));
   }
   return { target, kind, problems, changes, notes };

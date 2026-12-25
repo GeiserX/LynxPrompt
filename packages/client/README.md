@@ -45,10 +45,11 @@ try {
 - **`ui.ask` returns `null` when nobody can answer.** The function then stops with a `Problem` and has written nothing. Never return `true` for a person.
 - **Show every `about` line with the question.** They name the files.
 - **A `Line` is safe to print.** Hidden and control characters in it are visible already. Build your own with `` line`…` ``. Names in the results are as the server sent them, so put those through `line` or `visible` too. A web view still has to escape HTML. In a CI log, use `forCi`.
-- **`login` can show the code in your window.** Give `show`, and it prints nothing and starts no browser. An abort of `signal` ends the wait at once, with the code `stopped`. Nothing is saved then, and an older login stays.
+- **`login` can show the code in your window.** Give `show`, and it prints nothing and starts no browser. An abort of `signal` ends the wait with the code `stopped`. Nothing is saved then, and an older login stays. When a token may be on its way, this takes up to three seconds, to end that token too. Show the message: it says so when a login may still count on the server.
+- **`ui.ask` can get a `signal` as its third argument.** After its abort nobody waits for the answer, so close the question.
 - **`logout` ends the login of the server in use.** Give `server` when the person agreed to one server. When another one is in use by then, nothing changes.
-- **`pull` with `replace: "ask"`** puts every file that it replaces into the question. `true` is a yes that the person gave before.
-- **`check` tells broken from edited.** `problems` is what an agent or the server would not take. `changes` is what differs from the linked version.
+- **`pull` with `replace: "ask"`** puts every file that it replaces into the question, also one with values that were filled in. `true` is a yes that the person gave before.
+- **`check` tells broken from edited.** `problems` is what an agent or the server would not take, and hidden characters. `changes` is what differs from the linked version. Without any file it returns an empty list, and `lynxp check` fails then. A gate has to do the same.
 - **`push` returns `refused`** next to `pushed`. Look at both.
 - **A `push` of several places can stop in the middle.** It then throws a `PushStopped`, which is a `Problem`. `pushed` and `refused` hold what was done before, and `at` is the place where it stopped.
 - **Secrets are not in a `Line`.** The secret of a token or a read link shows as `lp_…` or `lpr_…`. Never print the first argument of a person before it went through `line`.

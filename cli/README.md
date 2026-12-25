@@ -94,11 +94,11 @@ lynxp pull tidy --to .claude/skills/tidy --to .agents/skills/tidy
 
 ### status, diff and check
 
-`status` changes nothing. `diff` shows the server with `-` and your files with `+`. `check` finds files that an agent or the server would not take, and text that looks like a password or key. It needs no login and no network, so it fits in a CI job. Without a place it looks at everything that is linked, at the folders of the agents, and at files such as `AGENTS.md` in every folder without a dot. To check a file in another folder with a dot, name it.
+`status` changes nothing. `diff` shows the server with `-` and your files with `+`. `check` finds files that an agent or the server would not take, and hidden characters, which an agent reads and a person does not see. It also names scripts, and text that looks like a password or key, but these do not make it fail. It needs no login and no network, so it fits in a CI job. Without a place it looks at everything that is linked, at the folders of the agents, and at files such as `AGENTS.md` in every folder without a dot. To check a file in another folder with a dot, name it.
 
 ### mcp
 
-`lynxp mcp` is an MCP server on standard input and output. It offers `search` and `get_item`. With `--write` it also offers `save_item`, which can make private items and new versions, and refuses text and file names that look like a password or key.
+`lynxp mcp` is an MCP server on standard input and output. It offers `search` and `get_item`. With `--write` it also offers `save_item`, which can make private items and new versions, and refuses text and file names that look like a password or key. Each item comes with its `address`. `lynxp pull <address>` installs it from the same server, whatever server your terminal uses.
 
 ```json
 { "mcpServers": { "lynxprompt": { "command": "npx", "args": ["-y", "lynxprompt", "mcp"] } } }
@@ -111,7 +111,7 @@ It uses the login of this machine. Without one it finds public items.
 | Exit code | Meaning |
 |---|---|
 | 0 | Done, or nothing to do |
-| 1 | `status` or `check` found differences |
+| 1 | `status` or `check` found differences, or `check` found a problem or nothing to check |
 | 2 | The command failed, or stopped at a question that nobody answered |
 
 Without a terminal, the answer to every question is no. The message then has the whole command that says yes.
@@ -128,7 +128,7 @@ Secrets of tokens and read links never appear in the output. They show as `lp_â€
 | `pull` | `items` with `result`, `version`, `targets`, `written` and `removed` |
 | `status` | `clean`, `server`, `signedIn`, `items`, and `old` for links of 4.x. Each item has `local` (`unchanged`, `changed`, `missing` or `copies differ`) and `server` (`same`, `newer`, `older` or `gone`) |
 | `diff` | `items` with `files`, and `hunks` for text. A line with `noNewline` is the last one of a file without a line end. An item with `unavailable` was not compared, because the server does not show it |
-| `check` | `clean` and `places` with `problems`, `changes` and `notes`. `changes` has the `files` that differ from the linked version, and is `null` without one. A place with problems or changes is not clean |
+| `check` | `clean` and `places` with `problems`, `changes` and `notes`. `changes` has the `files` that differ from the linked version, and is `null` without one. A place with problems or changes is not clean. When there is nothing to check, `ok` is `false` and the `code` is `nothing` |
 
 | Variable | What it does |
 |---|---|

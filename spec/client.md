@@ -15,7 +15,7 @@ These rules hold for every client: command line, editor extension, GitHub Action
 
 The client checks `loginId`, builds `<origin>/signin?cli=<loginId>` itself, and prints that address. It starts the browser with the system program directly, with the address as one argument: `open` on macOS, `xdg-open` on Linux, `rundll32 url.dll,FileProtocolHandler` on Windows. No shell, no PowerShell and no package that uses one takes part.
 
-When the person ends the wait, the client saves nothing and keeps the login that is here. It ends a token that still arrives on the server.
+A person can stop the login at any time, also at the question about a server without https. Then the client saves nothing and keeps the login that is here. When a token may be on its way, the client waits a few seconds for it and ends it on the server. When it cannot be sure of that, the message says that a login may still count, and names the settings page where the person can revoke it.
 
 ## Before anything is written
 
@@ -82,7 +82,9 @@ Names, descriptions, notes, paths, machine names and messages from the server or
 | Code | Meaning |
 |---|---|
 | 0 | Clean: done, or nothing to do |
-| 1 | `check` and `status` found differences, or `check` found files that an agent or the server would not take |
+| 1 | `check` and `status` found differences, or `check` found a problem or nothing to check |
 | 2 | The command failed, or stopped at a choice that nobody made |
 
 `check` tells a broken file from an edited one. `problems` of a place says what an agent or the server would not take. `changes` has the files that differ from the linked version, or is `null`. Both give exit code 1.
+
+`check` is a gate for a CI job. So the fact `hidden_character` of [findings.json](findings.json) is a problem there: an agent reads such text, and a person does not see it in a review. The other facts are notes. A `check` that finds no file at all ends with the code `nothing` and exit code 1.

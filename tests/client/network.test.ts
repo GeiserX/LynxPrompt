@@ -10,6 +10,7 @@ import { Connection } from "../../packages/client/src/http";
 import { login, type LoginOptions } from "../../packages/client/src/login";
 import { Problem } from "../../packages/client/src/problem";
 import { Settings } from "../../packages/client/src/settings";
+import type { Ui } from "../../packages/client/src/ui";
 import { Machine, put, serve, tree, type Served } from "./serve";
 
 // One server per command, and a network that does not do what it should. The
@@ -365,11 +366,13 @@ describe("a login", () => {
       const { m } = machine(s.url, {});
       put(m.home, { ...saved(s.url), [settingsOf(m)]: JSON.stringify({ format: 1, server: s.url, confirmed: [], logins: { [s.url]: { token: TOKEN } } }) });
       const told: string[] = [];
-      const signedIn = (options: LoginOptions) => login({ settings: new Settings(m.env), userAgent: "test", ui: { ask: async () => null, tell: (text) => { told.push(text); } } }, options)
-        .then((done) => done.role, (error) => { if (error instanceof Problem) return error.code; throw error; });
+      const signedIn = (options: LoginOptions, ask: Ui["ask"] = async () => null) => login({ settings: new Settings(m.env), userAgent: "test", ui: { ask, tell: (text) => { told.push(text); } } }, options)
+        .then((done) => done.role, (error) => { if (error instanceof Problem) return error.line.replace("Stopped. Nothing was changed on this machine.", "stopped"); throw error; });
       const logins = () => [new Settings(m.env).logins().logins, tree(m.home)[oldSettings]];
-      return { s, told, signedIn, logins, before: logins() };
+      const unsure = `stopped But ${s.url} may have made a login that still counts. Look at ${s.url}/settings, and revoke it there.`;
+      return { s, m, told, signedIn, logins, before: logins(), unsure };
     };
+    const isPoll = (request: { url?: string; method?: string }) => request.url!.endsWith("/token") && request.method === "POST";
     const ended = (s: Served) => s.seen.filter((r) => r.method === "DELETE").map((r) => r.authorization);
 
     it("shows the page and the code there and nowhere else", async () => {
@@ -391,24 +394,99 @@ describe("a login", () => {
       expect([s.seen.map((r) => r.path), logins()]).toEqual([["/api/v2/cli/logins"], before]);
     });
 
-    it("saves nothing when the approval arrives at the moment of the stop, and ends that token", async () => {
+    it("saves nothing when the approval arrives at the moment of the stop, and ends that token first", async () => {
       const { s, signedIn, logins, before } = await world();
       const closed = new AbortController();
-      let letGo = () => {};
-      const held = new Promise<void>((done) => { letGo = done; });
       s.before = async (request) => {
-        if (!request.url!.endsWith("/token") || request.method !== "POST") return false;
+        if (!isPoll(request)) return false;
         closed.abort();
-        await held;
+        await new Promise((done) => setTimeout(done, 300));
         return false;
       };
-      // It does not wait for the answer
       expect(await signedIn({ show: () => {}, signal: closed.signal })).toBe("stopped");
-      expect(ended(s)).toEqual([]);
-      letGo();
-      await expect.poll(() => ended(s)).toEqual([`Bearer ${OTHER}`]);
-      expect(logins()).toEqual(before);
+      expect([ended(s), logins()]).toEqual([[`Bearer ${OTHER}`], before]);
     });
+
+    it("says that a login may still count when nobody knows how it ended", async () => {
+      // The answer does not come, the token is not ended, or an earlier answer got lost
+      for (const how of ["silent", "not revoked", "lost before"]) {
+        const { s, signedIn, logins, before, unsure } = await world();
+        const closed = new AbortController();
+        s.before = async (request, response) => {
+          if (request.method === "DELETE" && how === "not revoked") {
+            response.writeHead(500).end();
+            return true;
+          }
+          if (!isPoll(request)) return false;
+          if (how === "lost before") {
+            request.socket.destroy();
+            // While it waits for the next question
+            setTimeout(() => closed.abort(), 20);
+            return true;
+          }
+          closed.abort();
+          return how === "silent";
+        };
+        const from = Date.now();
+        expect(await signedIn({ show: () => {}, signal: closed.signal }), how).toBe(unsure);
+        expect([Date.now() - from < 8_000, logins()], how).toEqual([true, before]);
+      }
+    }, 30_000);
+
+    it("stops at the question about the server too, and a late yes saves nothing", async () => {
+      const { m, s, signedIn } = await world();
+      const closed = new AbortController();
+      let say = (_: boolean) => {};
+      let given: AbortSignal | undefined;
+      const ask: Ui["ask"] = (_, about, signal) => {
+        given = signal;
+        setTimeout(() => closed.abort(), 20);
+        return new Promise((done) => { say = done; });
+      };
+      expect(await signedIn({ server: "http://192.168.0.10:3000", show: () => {}, signal: closed.signal }, ask)).toBe("stopped");
+      expect(given?.aborted).toBe(true);
+      say(true);
+      await new Promise((done) => setTimeout(done, 50));
+      expect([new Settings(m.env).logins().confirmed, s.seen]).toEqual([[], []]);
+      // A yes together with the stop
+      const both = new AbortController();
+      expect(await signedIn({ server: "http://192.168.0.10:3000", signal: both.signal }, async () => { both.abort(); return true; })).toBe("stopped");
+      expect(new Settings(m.env).logins().confirmed).toEqual([]);
+    });
+
+    // Windows gives a test no way to send Ctrl-C to one program
+    it.skipIf(process.platform === "win32")("ends a token that is on its way when a person types Ctrl-C, and at once when they do it twice", async () => {
+      for (const twice of [false, true]) {
+        const { s, m, logins, before } = await world();
+        let polled = () => {};
+        const isPolled = new Promise<void>((done) => { polled = done; });
+        s.before = async (request) => {
+          if (!isPoll(request)) return false;
+          polled();
+          await new Promise((done) => setTimeout(done, twice ? 2_500 : 300));
+          // The program has ended by then
+          return twice;
+        };
+        const child = m.start(m.home, ["login", "--no-browser"]);
+        let err = "";
+        child.stderr.on("data", (d) => (err += d));
+        const closed = new Promise((done) => child.on("close", (code, signal) => done([code, signal])));
+        await isPolled;
+        child.kill("SIGINT");
+        if (twice) {
+          await new Promise((done) => setTimeout(done, 100));
+          const from = Date.now();
+          child.kill("SIGINT");
+          expect(await closed).toEqual([130, null]);
+          expect(Date.now() - from).toBeLessThan(2_000);
+        } else {
+          expect(await closed).toEqual([2, null]);
+          expect(err).toContain("Stopped. Nothing was changed on this machine.\n");
+          expect(ended(s)).toEqual([`Bearer ${OTHER}`]);
+        }
+        expect(logins()).toEqual(before);
+      }
+    }, 30_000);
 
     it("saves nothing when the stop comes together with the answer", async () => {
       const { s, signedIn, logins, before } = await world();
@@ -647,6 +725,29 @@ describe("the command line", () => {
     put(folder, { [`${place}/SKILL.md`]: "Steps.\n" });
     const broken = await m.run(folder, ["check", "--json"]);
     expect(broken).toMatchObject({ status: 1, json: { places: [{ problems: [expect.stringContaining("SKILL.md")], changes: { files: [{ path: "SKILL.md" }, { path: "bin" }, { path: "new.md" }] } }] } });
+  });
+
+  it("fails a check over hidden characters, and one that found nothing to check", async () => {
+    const { m, folder } = machine("http://localhost:9");
+    const none = await m.run(folder, ["check", "--json"]);
+    expect(none).toMatchObject({ status: 1, json: { ok: false, error: { code: "nothing" } } });
+    expect(await m.run(folder, ["check"])).toMatchObject({ status: 1, out: "", err: expect.stringContaining("nothing was checked") });
+    fs.mkdirSync(join(folder, "empty"));
+    expect((await m.run(folder, ["check", "empty", "--json"]))).toMatchObject({ status: 1, json: { clean: false, places: [{ problems: ["There is no file in empty."] }] } });
+
+    // A byte order mark in front hides nothing. A script and a line for the shell are facts for a review
+    put(folder, { "AGENTS.md": "\ufeffRun `x`\n", ".agents/skills/tidy/SKILL.md": "---\nname: tidy\ndescription: d\n---\n", ".agents/skills/tidy/run.sh": "#!/bin/sh\n" });
+    const clean = await m.run(folder, ["check", "--json"]);
+    expect(clean).toMatchObject({ status: 0, json: { clean: true } });
+    expect(JSON.stringify(clean.json.places)).toContain("a script");
+    put(folder, { "AGENTS.md": "One\nTw\u200bo\nThree\u202e\n", ".agents/skills/tidy/run.sh": "#!/bin/sh\n# \u{e0041}\n" });
+    const hidden = await m.run(folder, ["check", "--json"]);
+    expect(hidden).toMatchObject({ status: 1, json: { ok: true, clean: false } });
+    const [skill, instructions] = [...hidden.json.places].sort((a, b) => (a.kind < b.kind ? 1 : -1));
+    expect([instructions.problems, instructions.notes]).toEqual([[expect.stringMatching(/^AGENTS\.md has hidden characters \(line 2, 3\)\./)], []]);
+    expect(skill.problems).toEqual([expect.stringMatching(/^\.agents\/skills\/tidy\/run\.sh has hidden characters \(line 2\)\./)]);
+    expect(skill.notes.join()).toMatch(/a script/);
+    expect(skill.notes.join()).not.toContain("hidden");
   });
 
   it("checks what agents read below the root of a project", async () => {

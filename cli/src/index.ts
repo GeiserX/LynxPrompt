@@ -16,7 +16,7 @@ type Command = {
   run(args: string[], flags: Values_, out: Out): Promise<number>;
 };
 
-const EXIT = { clean: 0, differences: 1, failed: 2 };
+const EXIT = { clean: 0, differences: 1, failed: 2, interrupted: 130 };
 const GLOBAL = {
   json: { type: "boolean", about: "Print the result as JSON" },
   help: { type: "boolean", short: "h", about: "Show this help" },
@@ -38,13 +38,13 @@ class Out {
   result(value: object): void { if (this.json) process.stdout.write(`${json({ ok: true, ...value }, CI)}\n`); }
   readonly ui: Ui = {
     tell: (text) => this.note(text),
-    ask: async (question, about) => {
+    ask: async (question, about, signal) => {
       if (!process.stdin.isTTY || !process.stderr.isTTY) return null;
       about.forEach((text) => this.note(text));
       const { createInterface } = await import("node:readline");
-      const prompt = createInterface({ input: process.stdin, output: process.stderr });
+      const prompt = createInterface({ input: process.stdin, output: process.stderr, signal });
       return new Promise((done) => {
-        // Ctrl-C and the end of the input are a no
+        // Ctrl-C, the end of the input and a stop are a no
         prompt.on("close", () => done(false));
         prompt.question(`${question} [y/N] `, (answer) => {
           done(/^y(es)?$/i.test(answer.trim()));
@@ -82,10 +82,17 @@ const COMMANDS: Record<string, Command> = {
       "no-browser": { type: "boolean", about: "Print the address and do not open a browser" },
     },
     async run(_, flags, out) {
+      // Ctrl-C ends a token that is on its way before the program ends. A second one does not wait for that
+      const stop = new AbortController();
+      const onInterrupt = () => {
+        if (stop.signal.aborted) process.exit(EXIT.interrupted);
+        stop.abort();
+      };
+      process.on("SIGINT", onInterrupt);
       const done = await login(contextOf(out), {
         server: flags.server as string | undefined, readOnly: flags["read-only"] === true, collection: flags.collection as string | undefined,
-        ...(flags.days !== undefined && { days: Number(flags.days) }), browser: flags["no-browser"] !== true,
-      });
+        ...(flags.days !== undefined && { days: Number(flags.days) }), browser: flags["no-browser"] !== true, signal: stop.signal,
+      }).finally(() => process.off("SIGINT", onInterrupt));
       out.say(line`Signed in at ${done.server}. This machine may ${done.role === "read" ? "read" : "read and write"} ${done.collectionId ? `the collection ${done.collectionId}` : "all collections"} until ${done.expiresAt.slice(0, 10)}.`);
       out.result(done);
       return EXIT.clean;
@@ -178,9 +185,11 @@ const COMMANDS: Record<string, Command> = {
     about: "Check files here without the network", usage: "check [<place> ...]", flags: { ...USER },
     async run(what, flags, out) {
       const places = check({ ...whereOf(flags), what });
+      // A gate that looked at nothing must not pass
+      if (!places.length) throw new Problem("nothing", line`No agent reads anything here, so nothing was checked. Run it in the folder of a project, or name a place.`);
       const bad = places.filter(isBad);
       places.filter((p) => isBad(p) || p.notes.length).forEach((place) => sayChecked(place, out));
-      out.say(places.length ? line`${count(places.length, "place", "places")} checked, ${count(bad.length, "problem place", "places with problems")}.` : line`No agent reads anything here.`);
+      out.say(line`${count(places.length, "place", "places")} checked, ${count(bad.length, "problem place", "places with problems")}.`);
       out.result({ clean: !bad.length, places });
       return bad.length ? EXIT.differences : EXIT.clean;
     },
@@ -278,7 +287,7 @@ Usage: lynxp <command> [options]
 ${rows(Object.entries(COMMANDS).map(([key, c]) => [key, c.about]))}
 
 lynxp <command> --help shows the options of a command. All commands but mcp take --json.
-Exit codes: 0 clean, 1 check or status found differences, 2 failed or stopped at a question that nobody answered.
+Exit codes: 0 clean, 1 status found differences, or check found a problem or nothing to check, 2 failed or stopped at a question that nobody answered.
 Settings from the environment: LYNXPROMPT_API_URL with LYNXPROMPT_TOKEN, LYNXPROMPT_CONFIG_DIR.` as Line;
 }
 
@@ -329,7 +338,7 @@ async function main(argv: string[]): Promise<number> {
     }
     problem.line.split("\n").forEach((text) => out.note(text as Line));
     if (out.json) process.stdout.write(`${json({ ok: false, error: errorOf(problem), ...partial }, CI)}\n`);
-    return EXIT.failed;
+    return problem.code === "nothing" ? EXIT.differences : EXIT.failed;
   }
 }
 
