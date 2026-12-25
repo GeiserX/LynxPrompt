@@ -451,6 +451,9 @@ describe("a login", () => {
       // A yes together with the stop
       const both = new AbortController();
       expect(await signedIn({ server: "http://192.168.0.10:3000", signal: both.signal }, async () => { both.abort(); return true; })).toBe("stopped");
+      // Stopped by the question itself, which then never answers
+      const own = new AbortController();
+      expect(await signedIn({ server: "http://192.168.0.10:3000", signal: own.signal }, () => { own.abort(); return new Promise(() => {}); })).toBe("stopped");
       expect(new Settings(m.env).logins().confirmed).toEqual([]);
     });
 

@@ -31,6 +31,8 @@ async function isStopped(signal: AbortSignal | undefined, work: Promise<unknown>
   let stop = () => {};
   const stopped = new Promise<void>((done) => { stop = done; });
   signal?.addEventListener("abort", stop);
+  // It may have come before this listener
+  if (signal?.aborted) stop();
   try {
     await Promise.race([work, stopped]);
   } finally {
