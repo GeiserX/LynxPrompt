@@ -31,7 +31,7 @@
     { "id": "path_file_and_folder", "refuses": "A file whose key is also the key of a folder of another path." },
     { "id": "path_collision", "refuses": "Two files or two folders with the same key and a different spelling." }
   ],
-  "key": "The key of a path or folder is `p.normalize(\"NFD\").toUpperCase().toLowerCase().normalize(\"NFC\")`, with the Unicode rules of the language and never those of a locale. The folders of a path are all its proper prefixes that end before a slash.",
+  "key": "The key of a path or folder is `p.normalize(\"NFD\").toUpperCase().toLowerCase().toUpperCase().toLowerCase().normalize(\"NFC\")`, with the Unicode rules of the language and never those of a locale. The case is changed twice, because the capital `ẞ` (U+1E9E) becomes `ß` the first time and `ss` the second. The folders of a path are all its proper prefixes that end before a slash.",
   "junk": {
     "about": "Not a path rule. A file is junk when any segment equals one of these, compared by key. The server refuses it with `junk_files`. A client lists it, and leaves it out when the person agrees.",
     "segments": [".DS_Store", "__MACOSX", ".git"],
@@ -201,6 +201,15 @@
       "paths": ["σ.md", "ς.md"],
       "refused": [{ "path": "σ.md", "rule": "path_collision" }, { "path": "ς.md", "rule": "path_collision" }],
       "why": "Two small forms of one Greek letter."
+    },
+    {
+      "paths": ["ẞ.md", "ß.md", "ss.md"],
+      "refused": [
+        { "path": "ẞ.md", "rule": "path_collision" },
+        { "path": "ß.md", "rule": "path_collision" },
+        { "path": "ss.md", "rule": "path_collision" }
+      ],
+      "why": "The first is the capital sharp s, U+1E9E."
     },
     {
       "paths": ["a", "a/b.md"],

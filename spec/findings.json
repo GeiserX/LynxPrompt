@@ -79,6 +79,16 @@
     },
     {
       "kind": "skill",
+      "why": "The first bytes of a binary file are content, its name is not.",
+      "files": [{ "path": "run", "hex": "23210021600a" }, { "path": "run.sh", "hex": "23210021600a" }],
+      "findings": [
+        { "path": "run", "line": null, "fact": "binary" },
+        { "path": "run.sh", "line": null, "fact": "binary" },
+        { "path": "run.sh", "line": null, "fact": "script" }
+      ]
+    },
+    {
+      "kind": "skill",
       "files": [{ "path": "SKILL.md", "text": "---\nname: a\ndescription: b\nhooks:\n  Stop: []\n---\n" }],
       "findings": [{ "path": "SKILL.md", "line": null, "fact": "hook" }]
     },

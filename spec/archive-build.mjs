@@ -2,18 +2,21 @@
 // ones are never stored: a test builds them in memory from the recipe.
 //
 // Recipe:  { entries, prefixHex?, suffixHex?, comment?, cutBytes?, disk?,
-//            entryCountClaim?, diskCountClaim?, reversedDirectory?, zip64? }
+//            entryCountClaim?, diskCountClaim?, reversedDirectory?, zip64?,
+//            locatorDisk?, end64Size? }
 //   suffixHex          bytes after the end record
 //   disk               the disk number in the end record
 //   entryCountClaim    another count in both count fields of the end record
 //   diskCountClaim     another count for this disk only
 //   reversedDirectory  the directory lists the entries from last to first
 //   zip64              sizes, offsets and count stand in ZIP64 records only
+//   locatorDisk        the disk number in the ZIP64 locator
+//   end64Size          the size that the ZIP64 end record claims, 44 by default
 // Entry:   { name | nameHex, times?, text? | hex? | repeat? | zip?, method?,
 //            mode?, claimSize?, encrypted?, wrongCrc?, localName?,
 //            unicodeName?, unicodeIn?, timestamp?, overlapsFirst?,
 //            descriptor?, descriptorCrc?, localWrong?, packedTailHex?,
-//            gapHex?, dosFolder? }
+//            gapHex?, dosFolder?, zip64Twice?, extraTailHex? }
 //   times         make this entry n times, with {n} in the name counting from 1
 //   repeat        { byte, times }, for large content
 //   zip           a recipe: the content is another zip
@@ -32,6 +35,8 @@
 //   packedTailHex bytes after the packed data, counted as packed
 //   gapHex        bytes after the entry that nothing names
 //   dosFolder     the folder bit of DOS, whatever the name and the mode say
+//   zip64Twice    the ZIP64 field stands two times in the directory
+//   extraTailHex  bytes after the last extra field, in both headers
 import { Buffer } from "node:buffer";
 import { crc32, deflateRawSync } from "node:zlib";
 
@@ -76,6 +81,7 @@ export function buildZip(recipe) {
     const extra = (where) => Buffer.concat([
       ...(entry.timestamp ? [field(0x5455, hex("0100000000"))] : []),
       ...(entry.unicodeName && [undefined, "both", where].includes(entry.unicodeIn) ? [unicodeField(entry.unicodeName, name)] : []),
+      hex(entry.extraTailHex),
     ]);
     const header = (sums, nameLength, extraLength) => Buffer.concat([
       u16(recipe.zip64 || entry.descriptor > 16 ? 45 : 20), u16(flags), u16(METHODS[method]), u16(0), u16(0x21), // 1980-01-01
@@ -100,7 +106,7 @@ export function buildZip(recipe) {
     if (first < 0) first = at;
 
     const wideField = recipe.zip64 ? field(1, Buffer.concat([u64(size), u64(packed.length), u64(at)])) : Buffer.alloc(0);
-    const extras = Buffer.concat([wideField, extra("central")]);
+    const extras = Buffer.concat([wideField, ...(entry.zip64Twice ? [wideField] : []), extra("central")]);
     const mode = ((parseInt(entry.mode ?? "100644", 8) << 16) | (entry.dosFolder ? 0x10 : 0)) >>> 0;
     central.push(Buffer.concat([
       hex("504b01021403"), // made by Unix
@@ -113,8 +119,8 @@ export function buildZip(recipe) {
   const count = recipe.entryCountClaim ?? entries.length;
   const comment = Buffer.from(recipe.comment ?? "", "utf8");
   const wideEnd = recipe.zip64
-    ? [hex("504b0606"), u64(44), u16(45), u16(45), u32(0), u32(0), u64(count), u64(count), u64(directory.length), u64(offset),
-       hex("504b0607"), u32(0), u64(offset + directory.length), u32(1)]
+    ? [hex("504b0606"), u64(recipe.end64Size ?? 44), u16(45), u16(45), u32(0), u32(0), u64(count), u64(count), u64(directory.length), u64(offset),
+       hex("504b0607"), u32(recipe.locatorDisk ?? 0), u64(offset + directory.length), u32(1)]
     : [];
   const end = [
     hex("504b0506"), u16(recipe.disk ?? 0), u16(recipe.disk ?? 0),

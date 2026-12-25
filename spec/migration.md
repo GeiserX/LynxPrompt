@@ -16,7 +16,7 @@ The import is one offline run from a frozen copy of the last 4.x release into a 
 1. The operator stops all writers and makes the copy, together with the uploads folder and the sign-in configuration of 4.x.
 2. The job gets one setting per source store, the target, the cutover time and the number of lost sign-ins that the operator accepts. It takes the lock, then checks the sources and the target by `source` in rules.json.
 3. It works out the whole result and stops for any reason in `stops` before it writes a row.
-4. It writes the private exports, then the new database.
+4. It writes the private exports into a new folder outside the uploads folders, then the new database.
 5. It reads both back and compares them with what the rules give. `Instance.readyAt` comes last. The app serves nothing without it and never starts an import by itself.
 
 The report holds counts, listed under `report` in rules.json. It names rows by id only, in a list that stays with the operator. It never holds content, names, addresses or digests.
@@ -30,11 +30,13 @@ It compares records by their keys:
 - Every sealed value after opening it
 - Every export record and every uploaded file
 
+The expected side comes from the frozen copy, which is read a second time for this. It shares no code with the part that wrote, apart from file rules, hashes and the zip reader that have tests of their own.
+
 A missing, extra, repeated or misplaced record is `comparison_failed`. Equal totals are not enough. Zip bytes, nonces, sealed bytes and `Instance.readyAt` are never compared, because they differ in every run.
 
 ## Run it again
 
-An interrupted run leaves `readyAt` empty. The operator throws the target away and starts again. A second run gives the same records when it has the same copy, data key, cutover time and sign-in configuration. So none of the four changes between a rehearsal and its repetition. With another data key it is a different run, with other ids for the rows that 4.x did not have. A later `rewrap` changes no id and no date.
+An interrupted run leaves `readyAt` empty. The operator throws the target away and starts again. The export folder of that run goes too: it can be incomplete, and it holds private data. The next run takes a new one, and stops with `export_folder` when the folder exists already. A second run gives the same records when it has the same copy, data key, cutover time and sign-in configuration. So none of the four changes between a rehearsal and its repetition. With another data key it is a different run, with other ids for the rows that 4.x did not have. A later `rewrap` changes no id and no date.
 
 Expiry is judged at the cutover time in the report, and at the real time by the server.
 
@@ -44,6 +46,7 @@ Expiry is judged at the cutover time in the report, and at the real time by the 
 
 - **Kind and file name** come from [types.json](migration/types.json). They are decided from the old path and the current text, before a name is made up.
 - **What does not fit** becomes private `instructions` for download only. Its file name is one that no pattern of [install-paths.json](install-paths.json) takes, so a client cannot install it by accident. No extra field marks it.
+- **What no client may write** where 4.x had it keeps its kind and its place, and is for download only. `place_not_allowed` in the report counts these items, and `place_shared` those that have one place with another item of their collection. The ids are in the list of the operator.
 - **The repository path** of 4.x is a whole file path. Its folder becomes `Item.repositoryPath` and its last segment the file name. A skill gets no `repositoryPath`, because its place comes from its name. The old path is always in the owner export.
 - **Commands** stay the file they were. Nothing turns them into skills.
 - **Placeholders** such as `[[NAME|default]]` stay as text. Saved values go to the owner export.

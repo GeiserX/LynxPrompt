@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { publicRepositoryPath } from "../../src/lib/repository-path";
 import {
-  addedVersionDate, checkSource, exportRow, handoffs, importedFile, importId, mayGoOn, mayInstall, nameWasPublic, newAddresses, readJson, repairVersions, ROOT, signInResult, staysPublic,
+  addedVersionDate, checkSource, dateFits, exportRow, handoffs, importedFile, importId, knownPlace, mayGoOn, mayInstall, nameWasPublic, newAddresses, pathKey, readJson, repairVersions, ROOT, signInResult, staysPublic,
 } from "./reference";
 
 // The schemas of 4.x and `publicRepositoryPath` above. When they leave the
@@ -202,6 +202,10 @@ describe("the examples follow the rules", () => {
     expect(checkSource(stores, { rows: 0, sameAs: null, locked: false, ...c.change?.target })).toBe(c.expect);
   });
 
+  it("dates that have no form", () => {
+    for (const c of rules.source.dates.examples) expect(dateFits(c.value) ? "go" : "stop", c.value).toBe(c.expect);
+  });
+
   it("tokens that wait in a login", () => {
     for (const c of rules.tokens.handoffs.examples) expect(handoffs(c.logins, c.tokens), c.name).toEqual(c.expect);
   });
@@ -222,6 +226,7 @@ describe("the examples follow the rules", () => {
     const id = (what: string, from: string) => importId(testKey(keyName), what, from);
     const got: Record<string, any[]> = { User: [], Collection: [], Item: [], Version: [], ApiToken: [] };
     const publicOwners = new Set<string>();
+    const places: string[] = [];
     const report: Record<string, number> = Object.fromEntries(Object.keys(expected.report).map((k) => [k, 0]));
     const count = (key: string, yes: boolean) => { if (yes) report[key]++; };
 
@@ -240,12 +245,17 @@ describe("the examples follow the rules", () => {
       if ("stop" in repaired) throw new Error("the example must not stop");
       count("pointer_differs", repaired.pointerDiffers);
       count("version_added", repaired.versions.length > rows.length);
-      got.Item.push({ id: t.id, collectionId: isPublic ? id("public", t.userId) : (home?.id ?? id("personal", t.userId)), kind: file.kind, file: file.file, repositoryPath: file.folder, currentVersion: repaired.current });
+      const collectionId = isPublic ? id("public", t.userId) : (home?.id ?? id("personal", t.userId));
+      const place = knownPlace(file, t.content);
+      count("place_not_allowed", file.kind !== "skill" && place !== null && !mayInstall("project", file.kind, place));
+      if (place !== null) places.push(JSON.stringify([collectionId, pathKey(place)]));
+      got.Item.push({ id: t.id, collectionId, kind: file.kind, file: file.file, repositoryPath: file.folder, currentVersion: repaired.current });
       for (const [vid, number, text] of repaired.versions) {
         const old = rows.find((v: any) => v.id === vid);
         got.Version.push({ id: vid, itemId: t.id, number, text, note: old?.changelog ?? null, createdAt: old?.createdAt ?? addedVersionDate(t.updatedAt, rows.map((v: any) => v.createdAt)) });
       }
     }
+    report.place_shared = places.filter((p) => places.filter((q) => q === p).length > 1).length;
     for (const u of source.User) {
       got.User.push({ id: u.id, role: rules.roles[u.role], canPublish: publicOwners.has(u.id) });
       got.Collection.push({ id: id("personal", u.id), userId: u.id, name: rules.collections.names.personal, visibility: "private", isPersonal: true, repositoryRoot: null, createdAt: u.createdAt });

@@ -21,7 +21,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "tsc --noEmit",
-    "db:generate": "prisma generate --config=prisma/prisma.config-app.ts && prisma generate --config=prisma/prisma.config-users.ts && prisma generate --config=prisma/prisma.config-blog.ts && prisma generate --config=prisma/prisma.config-support.ts",
+    "db:generate": "prisma generate --config=prisma/prisma.config.ts && prisma generate --config=prisma/prisma.config-app.ts && prisma generate --config=prisma/prisma.config-users.ts && prisma generate --config=prisma/prisma.config-blog.ts && prisma generate --config=prisma/prisma.config-support.ts",
+    "db:migrate": "prisma migrate deploy --config=prisma/prisma.config.ts",
     "db:push": "prisma db push --config=prisma/prisma.config-app.ts && prisma db push --config=prisma/prisma.config-users.ts && prisma db push --config=prisma/prisma.config-blog.ts && prisma db push --config=prisma/prisma.config-support.ts",
     "db:push:app": "prisma db push --config=prisma/prisma.config-app.ts",
     "db:push:users": "prisma db push --config=prisma/prisma.config-users.ts",
@@ -33,6 +34,7 @@
     "db:studio:app": "prisma studio --config=prisma/prisma.config-app.ts",
     "db:studio:users": "prisma studio --config=prisma/prisma.config-users.ts",
     "db:studio:support": "prisma studio --config=prisma/prisma.config-support.ts",
+    "instance": "tsx src/server/command.ts",
     "test": "vitest",
     "test:ui": "vitest --ui",
     "test:coverage": "vitest --coverage",
@@ -77,6 +79,7 @@
     "sonner": "^2.0.8",
     "tailwind-merge": "^2.6.2",
     "tailwindcss-animate": "^1.0.7",
+    "yaml": "^2.9.1",
     "zod": "^4.6.7",
     "zustand": "^5.1.0"
   },
@@ -109,8 +112,7 @@
     "tailwindcss": "^4.1.18",
     "tsx": "^4.23.16",
     "typescript": "^5.9.3",
-    "vitest": "^4.1.2",
-    "yaml": "^2.9.1"
+    "vitest": "^4.1.2"
   },
   "lint-staged": {
     "*.{js,jsx,ts,tsx}": [
