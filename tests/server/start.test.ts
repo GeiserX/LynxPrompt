@@ -44,6 +44,16 @@ describe("the start of the server", () => {
     expect(await refused({ ...good, DATA_ENCRYPTION_KEY: "" })).toMatch(/4\.x.*changed nothing.*UPGRADING\.md/);
   });
 
+  it.each(["sslmode=disable", "sslmode=no-verify", "ssl=0", "ssl=", "sslrootcert=/a-place", "sslnegotiation=direct"])("ends with DB_SSL=true and an address that says %s, and names the setting only", async (parameter) => {
+    const settings = { ...good, DATABASE_URL: `${url}?schema=public&${parameter}` };
+    expect(await refused(settings)).not.toContain("DB_SSL");
+    vi.stubEnv("DB_SSL", "true");
+    const said = await refused(settings);
+    expect(said).toMatch(/With DB_SSL=true, DATABASE_URL may not have/);
+    for (const value of [parameter, "a-password", "someone"]) expect(said).not.toContain(value);
+    expect(await refused(good)).not.toContain("DB_SSL");
+  });
+
   it.each(["oops", "-1", "0", "65536", "25.5"])("ends with SMTP_PORT=%s, and names it", async (port) => {
     vi.stubEnv("SMTP_PORT", port);
     expect(await refused(good)).toContain("SMTP_PORT");

@@ -52,7 +52,7 @@ export function readSettings(env: Env = process.env): ImportSettings {
     // The import itself judges these four: a store that nobody named has its own reason to stop
     sources: { users: env.IMPORT_USERS_URL, app: env.IMPORT_APP_URL, blog: env.IMPORT_BLOG_URL, support: env.IMPORT_SUPPORT_URL },
     target: need("DATABASE_OWNER_URL", "the address of the new database, with the login of its owner", (v) => URL.canParse(v)),
-    tls: tlsOf(env),
+    tls: tlsOf(env, "DATABASE_OWNER_URL"),
     uploads: roots,
     cutoverAt: new Date(time).toISOString(),
     signIn: {

@@ -351,6 +351,9 @@ describe("the settings of the import", () => {
     });
     expect(readSettings({ ...good, IMPORT_UPLOADS: "absent", IMPORT_ACCEPT_LOST: "0", IMPORT_NEW_SIGN_IN: "none" })).toMatchObject({ uploads: [], acceptedLost: 0, signIn: { target: { mail: false, providers: [] } } });
     expect(readSettings({ ...good, DB_SSL: "true" }).tls).toEqual({ ssl: { rejectUnauthorized: true } });
+    expect(() => readSettings({ ...good, DATABASE_OWNER_URL: `${good.DATABASE_OWNER_URL}?sslmode=disable`, DB_SSL: "true" })).toThrow(/^With DB_SSL=true, DATABASE_OWNER_URL may not have/);
+    // The address of a source says it itself
+    expect(readSettings({ ...good, IMPORT_USERS_URL: `${good.DATABASE_OWNER_URL}?sslmode=disable`, DB_SSL: "true" }).tls).toEqual({ ssl: { rejectUnauthorized: true } });
   });
 
   it.each([

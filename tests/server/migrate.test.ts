@@ -133,6 +133,13 @@ describe.runIf(base)("the command that makes the tables", () => {
     // The PostgreSQL of the tests has none, so asking shows as a refusal
     const url = await database("tls");
     expect(command(["migrate"], { ...logins(url), DB_SSL: "true" })).toMatchObject({ status: 1 });
+    // Not even when the address says something else
+    const plain = Object.assign(new URL(url), { search: "sslmode=disable" }).toString();
+    for (const name of ["migrate", "fresh", "rewrap"]) {
+      const { status, stderr } = command([name], { ...logins(url), DATABASE_OWNER_URL: plain, DATA_ENCRYPTION_KEY: KEY, DB_SSL: "true" });
+      expect([status, stderr], name).toEqual([1, "With DB_SSL=true, DATABASE_OWNER_URL may not have sslmode or another parameter that begins with ssl\n"]);
+    }
+    expect(command(["migrate"], { ...logins(url), DATABASE_OWNER_URL: plain })).toMatchObject({ status: 0 });
     expect(command(["migrate"], { ...logins(url) })).toMatchObject({ status: 0 });
   });
 });

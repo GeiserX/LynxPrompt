@@ -8,7 +8,7 @@ The server reads these at its start. It ends with a message when one is wrong or
 |---|---|---|
 | `DATABASE_URL` | yes | The one database, with the login of the server. This login reads and writes rows and owns nothing, and the server does not start with another one. Its password has printable ASCII characters only: `openssl rand -hex 32` makes one. With `?schema=name` the server uses that schema of it |
 | `DATABASE_OWNER_URL` | for the commands | The same database and the same schema, with the login of its owner. Never give it to the server |
-| `DB_SSL`, `DB_SSL_REJECT_UNAUTHORIZED` | no | `DB_SSL=true` uses TLS to the database. With `DB_SSL_REJECT_UNAUTHORIZED=false` any certificate is taken |
+| `DB_SSL`, `DB_SSL_REJECT_UNAUTHORIZED` | no | `DB_SSL=true` uses TLS to the database, and the address may then have no `sslmode` or another parameter that begins with `ssl`. With `DB_SSL_REJECT_UNAUTHORIZED=false` any certificate is taken |
 | `DATA_ENCRYPTION_KEY` | yes | Seals the contents. Keep a copy apart from the backups of the database |
 | `DATA_ENCRYPTION_KEY_PREVIOUS` | no | The old key, only while the key changes |
 | `NEXTAUTH_SECRET` | yes | Signs the steps of a sign-in: `openssl rand -hex 32` |
@@ -75,7 +75,7 @@ Use the owner of the new database: these commands write to it. For a 4.x databas
 | `migrate` | Makes the tables of this version, the login of the server and its rights. Run it after an update, a restore or a new password |
 | `rewrap` | Seals every value with a new key. It holds the same lock as `fresh` and `import`, and refuses a database whose import did not finish. The steps are in [spec/sealing.md](../../spec/sealing.md) |
 
-`fresh` and `import` make the tables and the login themselves. When they refuse the database, the export folder or the 4.x data, they have changed nothing.
+`fresh` and `import` make the tables and the login themselves. They check the database, the export folder and the 4.x data first. When one of these checks refuses, they have changed nothing.
 
 When the owner may not make logins, make the one of the server by hand first, and run the command again:
 
@@ -83,9 +83,9 @@ When the owner may not make logins, make the one of the server by hand first, an
 CREATE ROLE lynxprompt_server LOGIN PASSWORD 'the password in DATABASE_URL';
 ```
 
-Give it nothing else, and make it a member of no other role. The commands and the server refuse a login that may do more, also when it is through `PUBLIC`. On PostgreSQL 14 and older they can refuse it because everyone may make tables in `public`. Then a superuser has to run `REVOKE CREATE ON SCHEMA public FROM PUBLIC;` in this database.
+Give it nothing else, and make it a member of no other role. The commands and the server refuse a login that may do more, also when it is through `PUBLIC`. That includes a right on a function, a tablespace or a setting. On PostgreSQL 14 and older they can refuse it because everyone may make tables in `public`. Then a superuser has to run `REVOKE CREATE ON SCHEMA public FROM PUBLIC;` in this database.
 
-One login can serve two databases of the same PostgreSQL, for example after a restore into a second one. It has one password for both, so the commands never change it then. They stop when `DATABASE_URL` has another password. Name another login, or change the password yourself with `ALTER ROLE`.
+The commands leave the password of the login alone in two cases. The owner may not change it, or the login also serves another database of the same PostgreSQL. The second case comes after a restore into a new database, for example. The commands then try the password in `DATABASE_URL`, and stop when it is wrong. Give the right one, change it yourself with `ALTER ROLE`, or name another login.
 
 `npm run instance -- admin <user id>` makes an account an admin, and may run while the server does. `GET /api/v2/me` gives the id of the own account. The other way is `SUPERADMIN_EMAIL`.
 

@@ -8,6 +8,7 @@ import { runImport } from "./import/run";
 import { readSettings, SettingsError } from "./import/settings";
 import { connectOwner } from "./import/source";
 import { KeyError, readKeys, SealError } from "./sealing";
+import { SettingError } from "./settings";
 
 // node instance.cjs fresh | import | migrate | rewrap | admin <user id>
 //
@@ -27,7 +28,7 @@ function readLogin(env: Record<string, string | undefined>): Login {
 
 async function withTarget<T>(work: (db: Client) => Promise<T>): Promise<T> {
   if (!URL.canParse(process.env.DATABASE_OWNER_URL ?? "")) throw new SettingsError("DATABASE_OWNER_URL has to be the address of the database, with the login of its owner");
-  const db = await connectOwner(process.env.DATABASE_OWNER_URL!, tlsOf(process.env));
+  const db = await connectOwner(process.env.DATABASE_OWNER_URL!, tlsOf(process.env, "DATABASE_OWNER_URL"));
   try {
     return await work(db);
   } finally {
@@ -72,7 +73,7 @@ const COMMANDS: Record<string, (id?: string) => Promise<unknown>> = {
 function explain(error: unknown): string {
   if (error instanceof ImportStop) return [`${error.code}: ${error.message}`, ...error.ids].join("\n");
   if (error instanceof InstanceError) return `${error.code}: ${error.message}`;
-  if (error instanceof SettingsError || error instanceof KeyError || error instanceof SealError) return error.message;
+  if (error instanceof SettingsError || error instanceof SettingError || error instanceof KeyError || error instanceof SealError) return error.message;
   const { name, code, table, constraint } = error as Error & { code?: string; table?: string; constraint?: string };
   return ["failed", name, code, table, constraint].filter(Boolean).join(" ");
 }

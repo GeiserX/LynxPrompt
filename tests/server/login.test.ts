@@ -1,5 +1,8 @@
 // @vitest-environment node
 import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { createServer, type AddressInfo } from "node:net";
 import { resolve } from "node:path";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -133,10 +136,62 @@ describe.runIf(base)("the login of the server", () => {
       const [one, two] = [await database("mine"), await database("theirs")];
       const { login } = serverOf(one);
       await give(one);
-      expect(await give(two, { ...login, password: "another" }).catch((e) => e)).toMatchObject({ code: "server_login", message: expect.stringMatching(/another database.*Name another login.*Nothing was changed/) });
+      expect(await give(two, { ...login, password: "another" }).catch((e) => e)).toMatchObject({ code: "server_login", message: expect.stringMatching(/also serves another database.*name another login.*Nothing was changed/) });
       expect((await withClient(two, (db) => db.query("SELECT 1 FROM pg_tables WHERE schemaname = 'public'"))).rowCount).toBe(0);
       expect([await enter(one, login), await enter(one, { ...login, password: "another" })]).toEqual(["done", "28P01"]);
     });
+  });
+
+  it("has one password after two commands that change it at the same moment for two databases", async () => {
+    const [one, two] = [await database("fast"), await database("slow")];
+    const { login } = serverOf(one);
+    // Both databases have their tables, and the login has no right in either
+    for (const url of [one, two]) await give(url);
+    const other = { name: `${login.name}_both`, password: randomUUID() };
+    await withClient(one, (first) => withClient(two, async (second) => {
+      await first.query(`CREATE ROLE "${other.name}" LOGIN`);
+      try {
+        await first.query("BEGIN");
+        await letServerIn(first, other);
+        await second.query("BEGIN");
+        // The first one ends in the moment before the second one changes the login
+        const late = { host: second.host, port: second.port, database: second.database, ssl: second.ssl, query: async (sql: string, values?: unknown[]) => {
+          if (sql.startsWith("ALTER ROLE")) await first.query("COMMIT");
+          return second.query(sql, values);
+        } } as unknown as pg.Client;
+        expect(await letServerIn(late, { ...other, password: randomUUID() }).catch((e) => e)).toMatchObject({ code: "server_login", message: expect.stringMatching(/also serves another database/) });
+        const as = Object.assign(new URL(one), { username: other.name, password: other.password }).toString();
+        expect(await code(withClient(as, checkServerLogin))).toBe("done");
+      } finally {
+        await second.query("ROLLBACK");
+        await first.query(`DROP OWNED BY "${other.name}"; DROP ROLE "${other.name}"`);
+      }
+    }));
+  });
+
+  it("tries a password over TLS when the owner is connected over it", async () => {
+    const [one, two] = [await database("open"), await database("sealed")];
+    await give(one);
+    await give(two);
+    const asked: number[] = [];
+    // Says no to TLS, as a PostgreSQL without it does
+    const listener = createServer((socket) => socket.once("data", (data) => {
+      asked.push(data.readInt32BE(4));
+      socket.end("N");
+    })).listen(0, "127.0.0.1");
+    await once(listener, "listening");
+    try {
+      await withClient(two, async (db) => {
+        await db.query("BEGIN");
+        const owner = { host: "127.0.0.1", port: (listener.address() as AddressInfo).port, database: db.database, ssl: { rejectUnauthorized: false }, query: db.query.bind(db) } as unknown as pg.Client;
+        await expect(letServerIn(owner, serverOf(one).login)).rejects.toThrow("The server does not support SSL connections");
+        await db.query("ROLLBACK");
+      });
+      const REQUEST_FOR_TLS = 80877103;
+      expect(asked).toEqual([REQUEST_FOR_TLS]);
+    } finally {
+      listener.close();
+    }
   });
 
   it("comes back with migrate when a dump brought the tables only", async () => {
@@ -193,6 +248,12 @@ describe.runIf(base)("the login of the server", () => {
       ["reads all data", "GRANT pg_read_all_data TO ME"],
       ["writes all data", "GRANT pg_write_all_data TO ME"],
       ["owns a table", "CREATE TABLE theirs (id int); ALTER TABLE theirs OWNER TO ME; REVOKE ALL ON theirs FROM ME"],
+      ["runs a function that is not for everyone", "GRANT EXECUTE ON FUNCTION pg_catalog.pg_read_file(text) TO ME"],
+      ["runs a function that is not for everyone, as everyone", "GRANT EXECUTE ON FUNCTION pg_catalog.pg_read_file(text) TO PUBLIC"],
+      ["fills a tablespace", "GRANT CREATE ON TABLESPACE pg_default TO ME"],
+      ["changes a setting of the whole PostgreSQL", "GRANT ALTER SYSTEM ON parameter log_statement TO ME"],
+      ["uses a language", "GRANT USAGE ON LANGUAGE plpgsql TO ME"],
+      ["reads a large object", "SELECT lo_create(5055); GRANT SELECT ON LARGE OBJECT 5055 TO ME"],
       ["owns the schema", "ALTER SCHEMA public OWNER TO ME; REVOKE CREATE ON SCHEMA public FROM ME"],
       ["makes schemas", `DO $$ BEGIN EXECUTE format('GRANT CREATE ON DATABASE %I TO ME', current_database()); END $$`],
       ["makes tables in another schema", "CREATE SCHEMA other; GRANT USAGE, CREATE ON SCHEMA other TO ME"],
@@ -228,6 +289,10 @@ describe.runIf(base)("the login of the server", () => {
       expect(await ask(sql)).toEqual({ start: "server_login", command: "done" });
     });
 
+    it("may run what everyone may", async () => {
+      expect(await ask("CREATE FUNCTION theirs() RETURNS int LANGUAGE sql AS 'SELECT 1'; GRANT EXECUTE ON FUNCTION theirs(), pg_catalog.abs(int) TO PUBLIC")).toEqual({ start: "done", command: "done" });
+    });
+
     it("may read what somebody else shows to everyone", async () => {
       expect(await ask("CREATE TABLE not_ours (id int); GRANT SELECT ON not_ours TO PUBLIC")).toEqual({ start: "done", command: "done" });
     });
@@ -256,13 +321,15 @@ describe.runIf(base)("the login of the server", () => {
       await withClient(serverOf(url).url, async (db) => expect(await attempts(db)).toEqual(all(NO)));
     });
 
-    it("an owner that may not takes the one that somebody made by hand, and leaves its password", async () => {
+    it("an owner that may not takes the one that somebody made by hand, and stops when its password is another one", async () => {
       const url = await owned("byhand");
       const { login, url: server } = serverOf(url);
       expect(await give(url).catch((e) => e)).toMatchObject({ code: "server_login", message: expect.stringMatching(/by hand.*Nothing was changed/) });
       expect((await withClient(url, (db) => db.query("SELECT 1 FROM pg_tables WHERE schemaname = 'public'"))).rowCount).toBe(0);
       await withClient(base!, (db) => db.query(`CREATE ROLE "${login.name}" LOGIN PASSWORD ${pg.escapeLiteral(login.password)}`));
-      await give(url, { ...login, password: "another" });
+      expect(await give(url, { ...login, password: "another" }).catch((e) => e)).toMatchObject({ code: "server_login", message: expect.stringMatching(/DATABASE_OWNER_URL may not change it.*ALTER ROLE.*Nothing was changed/) });
+      expect((await withClient(url, (db) => db.query("SELECT 1 FROM pg_tables WHERE schemaname = 'public'"))).rowCount).toBe(0);
+      for (let i = 0; i < 2; i++) await give(url);
       await withClient(server, async (db) => expect(await attempts(db)).toEqual(all(NO)));
     });
 

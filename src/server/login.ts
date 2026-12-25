@@ -35,7 +35,13 @@ async function mayMore(db: Queryable, name: string | null): Promise<boolean> {
     // A role can take on every role that it belongs to, also where it does not inherit the rights. So it may belong to none
     `SELECT r.oid, r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication OR r.rolbypassrls
        OR EXISTS (SELECT FROM pg_auth_members m WHERE m.member = r.oid)
-       OR EXISTS (SELECT FROM pg_shdepend d WHERE d.refclassid = 'pg_authid'::regclass AND d.refobjid = r.oid AND d.deptype = 'o')
+       OR EXISTS (SELECT FROM pg_shdepend d WHERE d.refclassid = 'pg_authid'::regclass AND d.refobjid = r.oid AND (d.deptype = 'o'
+         -- A right on a function, a language, a tablespace, a setting and so on. The checks around this one look at the tables, the schemas and the database
+         OR d.deptype = 'a' AND d.dbid IN (0, (SELECT oid FROM pg_database WHERE datname = current_database()))
+           AND d.classid NOT IN ('pg_class'::regclass, 'pg_namespace'::regclass, 'pg_database'::regclass)))
+       -- A function that PostgreSQL keeps from everyone, and that somebody gave to everyone
+       OR EXISTS (SELECT FROM pg_init_privs i JOIN pg_proc p ON i.classoid = 'pg_proc'::regclass AND p.oid = i.objoid, aclexplode(p.proacl) x
+         WHERE p.pronamespace = 'pg_catalog'::regnamespace AND x.grantee = 0 AND NOT EXISTS (SELECT FROM aclexplode(i.initprivs) y WHERE y.grantee = 0))
        OR has_database_privilege(r.oid, current_database(), 'CREATE')
        OR EXISTS (SELECT FROM pg_namespace n WHERE n.nspname !~ '^pg_(toast_)?temp_' AND has_schema_privilege(r.oid, n.oid, 'CREATE')) AS strong
      FROM pg_roles r WHERE r.rolname = COALESCE($1, current_user)`,
@@ -69,7 +75,7 @@ async function trySignIn({ host, port, database, ssl }: Client, { name, password
     // The password was right, and this database has not let the login in yet
     if (mayNot(error)) return;
     if (!turnedAway(error)) throw error;
-    throw new InstanceError("server_login", "The login in DATABASE_URL also serves another database of this PostgreSQL, and its password is another one. Name another login, or give the password that it has. Nothing was changed.");
+    throw new InstanceError("server_login", "PostgreSQL does not take the login in DATABASE_URL with this password, and this command does not change it: the login also serves another database, or the one in DATABASE_OWNER_URL may not change it. Give the password that it has, change it yourself with ALTER ROLE, or name another login. Nothing was changed.");
   } finally {
     await client.end().catch(() => {});
   }
@@ -78,23 +84,27 @@ async function trySignIn({ host, port, database, ssl }: Client, { name, password
 /** The role of the server ends up with exactly these rights, whatever it had. Part of the transaction of `migrate`. */
 export async function letServerIn(db: Client, { name, password }: Login): Promise<void> {
   const role = escapeIdentifier(name);
-  const { rows: [{ exists, elsewhere, database }] } = await db.query(
-    `SELECT current_database() AS database, EXISTS (SELECT FROM pg_roles WHERE rolname = $1) AS exists, EXISTS (
-       SELECT FROM pg_shdepend d JOIN pg_roles r ON r.oid = d.refobjid AND d.refclassid = 'pg_authid'::regclass
-       WHERE r.rolname = $1 AND d.dbid NOT IN (0, (SELECT oid FROM pg_database WHERE datname = current_database()))) AS elsewhere`,
-    [name]
-  );
-  // One login has one password in all databases, and the server of the other one uses it
-  const keep = elsewhere && password;
-  if (keep) await trySignIn(db, { name, password });
+  const { rows: [{ exists, database }] } = await db.query("SELECT current_database() AS database, EXISTS (SELECT FROM pg_roles WHERE rolname = $1) AS exists", [name]);
+  let keep = false;
   await db.query("SAVEPOINT login");
   try {
-    if (!keep) await db.query(`${exists ? "ALTER" : "CREATE"} ROLE ${role} LOGIN${password ? ` PASSWORD ${escapeLiteral(verifier(password))}` : ""}`);
+    await db.query(`${exists ? "ALTER" : "CREATE"} ROLE ${role} LOGIN${password ? ` PASSWORD ${escapeLiteral(verifier(password))}` : ""}`);
   } catch (error) {
     if (!mayNot(error)) throw error;
     if (!exists) throw new InstanceError("server_login", "The login in DATABASE_OWNER_URL may not make the login of the server. Make the one that DATABASE_URL names by hand, and run this again. Nothing was changed.");
     // Somebody made it by hand, with its password
+    keep = true;
+  }
+  // One login has one password in all databases, and the server of another one uses it. Asked after the change,
+  // which waits for a command that changes the same login: then the rights that it gave are there to see
+  if (!keep) keep = (await db.query(
+    `SELECT FROM pg_shdepend d JOIN pg_roles r ON r.oid = d.refobjid AND d.refclassid = 'pg_authid'::regclass
+     WHERE r.rolname = $1 AND d.dbid NOT IN (0, (SELECT oid FROM pg_database WHERE datname = current_database())) LIMIT 1`,
+    [name]
+  )).rowCount === 1;
+  if (keep) {
     await db.query("ROLLBACK TO SAVEPOINT login");
+    if (password) await trySignIn(db, { name, password });
   }
 
   const schema = escapeIdentifier((await db.query("SELECT current_schema() AS name")).rows[0].name);
