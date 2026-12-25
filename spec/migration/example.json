@@ -1,0 +1,513 @@
+{
+  "about": "One small made-up 4.x database and what the import gives. Columns that are copied unchanged and not needed to follow a rule are left out. `testKey` is a key of sealing.json.",
+  "testKey": "one",
+  "importedAt": "2026-02-01T00:00:00.000Z",
+  "source": {
+    "User": [
+      {
+        "id": "usr0000000000000000000001",
+        "name": "Person One",
+        "email": "one@example.com",
+        "role": "USER",
+        "createdAt": "2026-01-01T10:00:00.000Z"
+      },
+      {
+        "id": "usr0000000000000000000002",
+        "name": null,
+        "email": "two@example.com",
+        "role": "SUPERADMIN",
+        "createdAt": "2026-01-01T10:00:00.000Z"
+      },
+      {
+        "id": "usr0000000000000000000003",
+        "name": null,
+        "email": "three@example.com",
+        "role": "ADMIN",
+        "createdAt": "2026-01-01T10:00:00.000Z"
+      }
+    ],
+    "Hierarchy": [
+      {
+        "id": "hie0000000000000000000001",
+        "userId": "usr0000000000000000000001",
+        "name": "Example repo",
+        "repositoryRoot": "example/repo",
+        "description": null,
+        "createdAt": "2026-01-01T10:00:00.000Z",
+        "updatedAt": "2026-01-02T10:00:00.000Z"
+      },
+      {
+        "id": "hie0000000000000000000002",
+        "userId": "usr0000000000000000000001",
+        "name": "Empty",
+        "repositoryRoot": "example/empty",
+        "description": "Nothing in it",
+        "createdAt": "2026-01-01T10:00:00.000Z",
+        "updatedAt": "2026-01-01T10:00:00.000Z"
+      },
+      {
+        "id": "hie0000000000000000000003",
+        "userId": "usr0000000000000000000002",
+        "name": "Other",
+        "repositoryRoot": "example/other",
+        "description": null,
+        "createdAt": "2026-01-01T10:00:00.000Z",
+        "updatedAt": "2026-01-01T10:00:00.000Z"
+      }
+    ],
+    "UserTemplate": [
+      {
+        "id": "tpl0000000000000000000001",
+        "userId": "usr0000000000000000000001",
+        "name": "Example 1",
+        "description": null,
+        "type": "AGENTS_MD",
+        "content": "B",
+        "visibility": "PRIVATE",
+        "isPublic": false,
+        "teamId": null,
+        "hierarchyId": "hie0000000000000000000001",
+        "repositoryPath": "packages/api/AGENTS.md",
+        "currentVersion": 2,
+        "updatedAt": "2026-01-02T10:00:00.000Z"
+      },
+      {
+        "id": "tpl0000000000000000000002",
+        "userId": "usr0000000000000000000001",
+        "name": "Example 2",
+        "description": null,
+        "type": "AGENTS_MD",
+        "content": "A",
+        "visibility": "PUBLIC",
+        "isPublic": true,
+        "teamId": null,
+        "hierarchyId": "hie0000000000000000000001",
+        "repositoryPath": "AGENTS.md",
+        "currentVersion": 1,
+        "updatedAt": "2026-01-02T10:00:00.000Z"
+      },
+      {
+        "id": "tpl0000000000000000000003",
+        "userId": "usr0000000000000000000001",
+        "name": "Example 3",
+        "description": null,
+        "type": "CLAUDE_COMMAND",
+        "content": "A",
+        "visibility": "PUBLIC",
+        "isPublic": false,
+        "teamId": null,
+        "hierarchyId": null,
+        "repositoryPath": ".claude/commands/deploy.md",
+        "currentVersion": 1,
+        "updatedAt": "2026-01-02T10:00:00.000Z"
+      },
+      {
+        "id": "tpl0000000000000000000004",
+        "userId": "usr0000000000000000000001",
+        "name": "Example 4",
+        "description": null,
+        "type": "CUSTOM",
+        "content": "A",
+        "visibility": "PUBLIC",
+        "isPublic": true,
+        "teamId": null,
+        "hierarchyId": null,
+        "repositoryPath": "../outside.sh",
+        "currentVersion": 1,
+        "updatedAt": "2026-01-02T10:00:00.000Z"
+      },
+      {
+        "id": "tpl0000000000000000000005",
+        "userId": "usr0000000000000000000001",
+        "name": "Example 5",
+        "description": null,
+        "type": "AGENT_SKILL",
+        "content": "No frontmatter",
+        "visibility": "PRIVATE",
+        "isPublic": false,
+        "teamId": null,
+        "hierarchyId": null,
+        "repositoryPath": null,
+        "currentVersion": 3,
+        "updatedAt": "2026-01-02T10:00:00.000Z"
+      },
+      {
+        "id": "tpl0000000000000000000006",
+        "userId": "usr0000000000000000000001",
+        "name": "Example 6",
+        "description": null,
+        "type": "AGENTS_MD",
+        "content": "A",
+        "visibility": "TEAM",
+        "isPublic": false,
+        "teamId": "team00000000000000000001",
+        "hierarchyId": null,
+        "repositoryPath": null,
+        "currentVersion": 1,
+        "updatedAt": "2026-01-02T10:00:00.000Z"
+      },
+      {
+        "id": "tpl0000000000000000000007",
+        "userId": "usr0000000000000000000001",
+        "name": "Example 7",
+        "description": null,
+        "type": "AGENTS_MD",
+        "content": "A",
+        "visibility": "PRIVATE",
+        "isPublic": false,
+        "teamId": null,
+        "hierarchyId": "hie0000000000000000000003",
+        "repositoryPath": "AGENTS.md",
+        "currentVersion": 1,
+        "updatedAt": "2026-01-02T10:00:00.000Z"
+      }
+    ],
+    "UserTemplateVersion": [
+      {
+        "id": "ver000000000000000000101",
+        "templateId": "tpl0000000000000000000001",
+        "version": 1,
+        "content": "A",
+        "changelog": null,
+        "createdAt": "2026-01-01T10:00:00.000Z"
+      },
+      {
+        "id": "ver000000000000000000102",
+        "templateId": "tpl0000000000000000000001",
+        "version": 2,
+        "content": "B",
+        "changelog": "Second",
+        "createdAt": "2026-01-01T10:00:00.000Z"
+      },
+      {
+        "id": "ver000000000000000000201",
+        "templateId": "tpl0000000000000000000002",
+        "version": 1,
+        "content": "A",
+        "changelog": null,
+        "createdAt": "2026-01-01T10:00:00.000Z"
+      },
+      {
+        "id": "ver000000000000000000301",
+        "templateId": "tpl0000000000000000000003",
+        "version": 1,
+        "content": "A",
+        "changelog": null,
+        "createdAt": "2026-01-01T10:00:00.000Z"
+      },
+      {
+        "id": "ver000000000000000000501",
+        "templateId": "tpl0000000000000000000005",
+        "version": 1,
+        "content": "One",
+        "changelog": null,
+        "createdAt": "2026-01-01T10:00:00.000Z"
+      },
+      {
+        "id": "ver000000000000000000503",
+        "templateId": "tpl0000000000000000000005",
+        "version": 3,
+        "content": "Three",
+        "changelog": null,
+        "createdAt": "2026-01-01T10:00:00.000Z"
+      },
+      {
+        "id": "ver000000000000000000601",
+        "templateId": "tpl0000000000000000000006",
+        "version": 1,
+        "content": "A",
+        "changelog": null,
+        "createdAt": "2026-01-01T10:00:00.000Z"
+      },
+      {
+        "id": "ver000000000000000000701",
+        "templateId": "tpl0000000000000000000007",
+        "version": 1,
+        "content": "A",
+        "changelog": null,
+        "createdAt": "2026-01-01T10:00:00.000Z"
+      }
+    ],
+    "ApiToken": [
+      {
+        "id": "tok0000000000000000000001",
+        "userId": "usr0000000000000000000001",
+        "role": "BLUEPRINTS_READONLY",
+        "expiresAt": "2026-12-01T00:00:00.000Z",
+        "revokedAt": null
+      },
+      {
+        "id": "tok0000000000000000000002",
+        "userId": "usr0000000000000000000001",
+        "role": "BLUEPRINTS_FULL",
+        "expiresAt": "2026-12-01T00:00:00.000Z",
+        "revokedAt": null
+      },
+      {
+        "id": "tok0000000000000000000003",
+        "userId": "usr0000000000000000000001",
+        "role": "FULL",
+        "expiresAt": "2026-12-01T00:00:00.000Z",
+        "revokedAt": "2026-01-03T10:00:00.000Z"
+      },
+      {
+        "id": "tok0000000000000000000004",
+        "userId": "usr0000000000000000000001",
+        "role": "PROFILE_FULL",
+        "expiresAt": "2026-12-01T00:00:00.000Z",
+        "revokedAt": null
+      },
+      {
+        "id": "tok0000000000000000000005",
+        "userId": "usr0000000000000000000001",
+        "role": "FULL",
+        "expiresAt": "2026-01-04T10:00:00.000Z",
+        "revokedAt": null
+      },
+      {
+        "id": "tok0000000000000000000006",
+        "userId": "usr0000000000000000000001",
+        "role": "PROFILE_FULL",
+        "expiresAt": "2026-12-01T00:00:00.000Z",
+        "revokedAt": "2026-01-03T10:00:00.000Z"
+      },
+      {
+        "id": "tok0000000000000000000007",
+        "userId": "usr0000000000000000000001",
+        "role": "BLUEPRINTS_FULL",
+        "expiresAt": "2026-12-01T00:00:00.000Z",
+        "revokedAt": null
+      }
+    ],
+    "CliSession": [
+      {
+        "id": "cli0000000000000000000001",
+        "status": "COMPLETED",
+        "userId": "usr0000000000000000000001",
+        "apiTokenId": "tok0000000000000000000007",
+        "token": "waiting"
+      },
+      {
+        "id": "cli0000000000000000000002",
+        "status": "COMPLETED",
+        "userId": "usr0000000000000000000001",
+        "apiTokenId": "tok0000000000000000000002",
+        "token": null
+      }
+    ]
+  },
+  "expected": {
+    "User": [
+      { "id": "usr0000000000000000000001", "role": "user", "canPublish": true },
+      { "id": "usr0000000000000000000002", "role": "admin", "canPublish": false },
+      { "id": "usr0000000000000000000003", "role": "user", "canPublish": false }
+    ],
+    "Collection": [
+      {
+        "id": "17f3aa02f6613a279fc2fcdfbbff4873",
+        "userId": "usr0000000000000000000001",
+        "name": "Personal",
+        "visibility": "private",
+        "isPersonal": true,
+        "repositoryRoot": null
+      },
+      {
+        "id": "0ddc5aa2af097236e8db8595b675d653",
+        "userId": "usr0000000000000000000002",
+        "name": "Personal",
+        "visibility": "private",
+        "isPersonal": true,
+        "repositoryRoot": null
+      },
+      {
+        "id": "6ae19f3a73228d862b96e0abb17ec3a7",
+        "userId": "usr0000000000000000000003",
+        "name": "Personal",
+        "visibility": "private",
+        "isPersonal": true,
+        "repositoryRoot": null
+      },
+      {
+        "id": "hie0000000000000000000001",
+        "userId": "usr0000000000000000000001",
+        "name": "Example repo",
+        "visibility": "private",
+        "isPersonal": false,
+        "repositoryRoot": "example/repo"
+      },
+      {
+        "id": "hie0000000000000000000002",
+        "userId": "usr0000000000000000000001",
+        "name": "Empty",
+        "visibility": "private",
+        "isPersonal": false,
+        "repositoryRoot": "example/empty"
+      },
+      {
+        "id": "hie0000000000000000000003",
+        "userId": "usr0000000000000000000002",
+        "name": "Other",
+        "visibility": "private",
+        "isPersonal": false,
+        "repositoryRoot": "example/other"
+      },
+      {
+        "id": "f977953fb567dab76f24055d96ef1a1d",
+        "userId": "usr0000000000000000000001",
+        "name": "Public",
+        "visibility": "public",
+        "isPersonal": false,
+        "repositoryRoot": null
+      }
+    ],
+    "Item": [
+      {
+        "id": "tpl0000000000000000000001",
+        "collectionId": "hie0000000000000000000001",
+        "kind": "instructions",
+        "file": "AGENTS.md",
+        "repositoryPath": "packages/api",
+        "currentVersion": 2
+      },
+      {
+        "id": "tpl0000000000000000000002",
+        "collectionId": "f977953fb567dab76f24055d96ef1a1d",
+        "kind": "instructions",
+        "file": "AGENTS.md",
+        "repositoryPath": "",
+        "currentVersion": 1
+      },
+      {
+        "id": "tpl0000000000000000000003",
+        "collectionId": "17f3aa02f6613a279fc2fcdfbbff4873",
+        "kind": "instructions",
+        "file": "deploy.md",
+        "repositoryPath": ".claude/commands",
+        "currentVersion": 1
+      },
+      {
+        "id": "tpl0000000000000000000004",
+        "collectionId": "17f3aa02f6613a279fc2fcdfbbff4873",
+        "kind": "instructions",
+        "file": "tpl0000000000000000000004.txt",
+        "repositoryPath": null,
+        "currentVersion": 1
+      },
+      {
+        "id": "tpl0000000000000000000005",
+        "collectionId": "17f3aa02f6613a279fc2fcdfbbff4873",
+        "kind": "instructions",
+        "file": "SKILL.md",
+        "repositoryPath": null,
+        "currentVersion": 4
+      },
+      {
+        "id": "tpl0000000000000000000006",
+        "collectionId": "17f3aa02f6613a279fc2fcdfbbff4873",
+        "kind": "instructions",
+        "file": "AGENTS.md",
+        "repositoryPath": null,
+        "currentVersion": 1
+      },
+      {
+        "id": "tpl0000000000000000000007",
+        "collectionId": "17f3aa02f6613a279fc2fcdfbbff4873",
+        "kind": "instructions",
+        "file": "AGENTS.md",
+        "repositoryPath": "",
+        "currentVersion": 1
+      }
+    ],
+    "Version": [
+      {
+        "id": "ver000000000000000000101",
+        "itemId": "tpl0000000000000000000001",
+        "number": 1,
+        "text": "A",
+        "note": null,
+        "createdAt": "2026-01-01T10:00:00.000Z"
+      },
+      {
+        "id": "ver000000000000000000102",
+        "itemId": "tpl0000000000000000000001",
+        "number": 2,
+        "text": "B",
+        "note": "Second",
+        "createdAt": "2026-01-01T10:00:00.000Z"
+      },
+      {
+        "id": "ver000000000000000000201",
+        "itemId": "tpl0000000000000000000002",
+        "number": 1,
+        "text": "A",
+        "note": null,
+        "createdAt": "2026-01-01T10:00:00.000Z"
+      },
+      {
+        "id": "ver000000000000000000301",
+        "itemId": "tpl0000000000000000000003",
+        "number": 1,
+        "text": "A",
+        "note": null,
+        "createdAt": "2026-01-01T10:00:00.000Z"
+      },
+      {
+        "id": "8d796215dea6d618598bf248cfaca0ae",
+        "itemId": "tpl0000000000000000000004",
+        "number": 1,
+        "text": "A",
+        "note": null,
+        "createdAt": "2026-01-02T10:00:00.000Z"
+      },
+      {
+        "id": "ver000000000000000000501",
+        "itemId": "tpl0000000000000000000005",
+        "number": 1,
+        "text": "One",
+        "note": null,
+        "createdAt": "2026-01-01T10:00:00.000Z"
+      },
+      {
+        "id": "ver000000000000000000503",
+        "itemId": "tpl0000000000000000000005",
+        "number": 3,
+        "text": "Three",
+        "note": null,
+        "createdAt": "2026-01-01T10:00:00.000Z"
+      },
+      {
+        "id": "2a29a6b3e6ff2dea9d9597d9d7e982cf",
+        "itemId": "tpl0000000000000000000005",
+        "number": 4,
+        "text": "No frontmatter",
+        "note": null,
+        "createdAt": "2026-01-02T10:00:00.000Z"
+      },
+      {
+        "id": "ver000000000000000000601",
+        "itemId": "tpl0000000000000000000006",
+        "number": 1,
+        "text": "A",
+        "note": null,
+        "createdAt": "2026-01-01T10:00:00.000Z"
+      },
+      {
+        "id": "ver000000000000000000701",
+        "itemId": "tpl0000000000000000000007",
+        "number": 1,
+        "text": "A",
+        "note": null,
+        "createdAt": "2026-01-01T10:00:00.000Z"
+      }
+    ],
+    "ApiToken": [
+      { "id": "tok0000000000000000000001", "role": "read", "scope": "all", "revokedAt": null },
+      { "id": "tok0000000000000000000002", "role": "write", "scope": "all", "revokedAt": null },
+      { "id": "tok0000000000000000000003", "role": "write", "scope": "all", "revokedAt": "2026-01-03T10:00:00.000Z" },
+      { "id": "tok0000000000000000000004", "role": "read", "scope": "all", "revokedAt": "2026-02-01T00:00:00.000Z" },
+      { "id": "tok0000000000000000000005", "role": "write", "scope": "all", "revokedAt": null },
+      { "id": "tok0000000000000000000006", "role": "read", "scope": "all", "revokedAt": "2026-01-03T10:00:00.000Z" },
+      { "id": "tok0000000000000000000007", "role": "write", "scope": "all", "revokedAt": "2026-02-01T00:00:00.000Z" }
+    ]
+  }
+}

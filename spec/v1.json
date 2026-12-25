@@ -1,0 +1,36 @@
+{
+  "about": "What stays of the 4.x API.",
+  "gone": {
+    "methods": "every method",
+    "paths": [
+      "/api/v1",
+      "/api/v1/*",
+      "/api/cli-auth/init",
+      "/api/cli-auth/poll",
+      "/api/cli-auth/callback",
+      "/api/blueprints",
+      "/api/blueprints/*",
+      "/api/user/wizard-preferences"
+    ],
+    "pattern": "`*` stands for the rest of the path, slashes included.",
+    "status": 410,
+    "headers": { "Content-Type": "application/json", "Cache-Control": "no-store" },
+    "body": {
+      "error": "This server runs LynxPrompt 5, and this client is too old for it. To upgrade the command line, run: npm install -g lynxprompt@latest. For the editor extension or the GitHub Action, install the newest version.",
+      "message": "This server runs LynxPrompt 5, and this client is too old for it. To upgrade the command line, run: npm install -g lynxprompt@latest. For the editor extension or the GitHub Action, install the newest version."
+    },
+    "why": "The clients of 4.x print either `error` or `message`, so both hold the same sentence. The answer is given before any credential is read."
+  },
+  "kept": [
+    {
+      "method": "POST",
+      "path": "/api/cli-auth/revoke",
+      "auth": "`Authorization: Bearer <token>`, any live write or read token",
+      "does": "Revokes the token in use, like `DELETE /api/v2/token`.",
+      "answers": [
+        { "status": 200, "body": { "success": true } },
+        { "status": 401, "body": { "error": "Invalid or missing API token" } }
+      ]
+    }
+  ]
+}

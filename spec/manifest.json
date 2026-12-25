@@ -1,0 +1,389 @@
+{
+  "about": "Examples for the manifest format in `manifest.md`.",
+  "ordering": {
+    "input": ["SKILL.md", "scripts/run.sh", "Zed.md", "a.md", "café.md", "\ud83d\ude80.md", "～.md"],
+    "sorted": ["SKILL.md", "Zed.md", "a.md", "café.md", "scripts/run.sh", "～.md", "\ud83d\ude80.md"],
+    "why": "Order of the UTF-8 bytes. A sort by UTF-16 units puts the last two the other way round, and a locale sort puts `a.md` before `SKILL.md`."
+  },
+  "canonical": {
+    "contents": {
+      "SKILL.md": "Steps.\n",
+      "Zed.md": "z",
+      "a.md": "",
+      "café.md": "e",
+      "scripts/run.sh": "echo ok\n",
+      "～.md": "w",
+      "🚀.md": "r"
+    },
+    "executable": ["scripts/run.sh"],
+    "text": "{\"format\":1,\"files\":[{\"path\":\"SKILL.md\",\"size\":7,\"sha256\":\"177eac2444ba2b3aa9e500eafa4cdb7d9b5088ee98aa2b105ab3437def88314b\",\"executable\":false},{\"path\":\"Zed.md\",\"size\":1,\"sha256\":\"594e519ae499312b29433b7dd8a97ff068defcba9755b6d5d00e84c524d67b06\",\"executable\":false},{\"path\":\"a.md\",\"size\":0,\"sha256\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"executable\":false},{\"path\":\"café.md\",\"size\":1,\"sha256\":\"3f79bb7b435b05321651daefd374cdc681dc06faa65e374e38337b88ca046dea\",\"executable\":false},{\"path\":\"scripts/run.sh\",\"size\":8,\"sha256\":\"4726de74e6ad02ddb5decee701960c06c6fd91a871f95238350941eed7dbb22a\",\"executable\":true},{\"path\":\"～.md\",\"size\":1,\"sha256\":\"50e721e49c013f00c62cf59f2163542a9d8df02464efeb615d31051b0fddc326\",\"executable\":false},{\"path\":\"\ud83d\ude80.md\",\"size\":1,\"sha256\":\"454349e422f05297191ead13e21d3db520e5abef52055e4964b82fb213f593a1\",\"executable\":false}]}"
+  },
+  "equality": [
+    {
+      "name": "the same files",
+      "a": {
+        "format": 1,
+        "files": [
+          {
+            "path": "SKILL.md",
+            "size": 7,
+            "sha256": "177eac2444ba2b3aa9e500eafa4cdb7d9b5088ee98aa2b105ab3437def88314b",
+            "executable": false
+          },
+          {
+            "path": "scripts/run.sh",
+            "size": 8,
+            "sha256": "4726de74e6ad02ddb5decee701960c06c6fd91a871f95238350941eed7dbb22a",
+            "executable": true
+          }
+        ]
+      },
+      "b": {
+        "format": 1,
+        "files": [
+          {
+            "path": "SKILL.md",
+            "size": 7,
+            "sha256": "177eac2444ba2b3aa9e500eafa4cdb7d9b5088ee98aa2b105ab3437def88314b",
+            "executable": false
+          },
+          {
+            "path": "scripts/run.sh",
+            "size": 8,
+            "sha256": "4726de74e6ad02ddb5decee701960c06c6fd91a871f95238350941eed7dbb22a",
+            "executable": true
+          }
+        ]
+      },
+      "equal": true
+    },
+    {
+      "name": "listed in another order",
+      "a": {
+        "format": 1,
+        "files": [
+          {
+            "path": "SKILL.md",
+            "size": 7,
+            "sha256": "177eac2444ba2b3aa9e500eafa4cdb7d9b5088ee98aa2b105ab3437def88314b",
+            "executable": false
+          },
+          {
+            "path": "scripts/run.sh",
+            "size": 8,
+            "sha256": "4726de74e6ad02ddb5decee701960c06c6fd91a871f95238350941eed7dbb22a",
+            "executable": true
+          }
+        ]
+      },
+      "b": {
+        "format": 1,
+        "files": [
+          {
+            "path": "scripts/run.sh",
+            "size": 8,
+            "sha256": "4726de74e6ad02ddb5decee701960c06c6fd91a871f95238350941eed7dbb22a",
+            "executable": true
+          },
+          {
+            "path": "SKILL.md",
+            "size": 7,
+            "sha256": "177eac2444ba2b3aa9e500eafa4cdb7d9b5088ee98aa2b105ab3437def88314b",
+            "executable": false
+          }
+        ]
+      },
+      "equal": true,
+      "why": "Both are put in order before they are compared."
+    },
+    {
+      "name": "another executable switch",
+      "a": {
+        "format": 1,
+        "files": [
+          {
+            "path": "SKILL.md",
+            "size": 7,
+            "sha256": "177eac2444ba2b3aa9e500eafa4cdb7d9b5088ee98aa2b105ab3437def88314b",
+            "executable": false
+          },
+          {
+            "path": "scripts/run.sh",
+            "size": 8,
+            "sha256": "4726de74e6ad02ddb5decee701960c06c6fd91a871f95238350941eed7dbb22a",
+            "executable": true
+          }
+        ]
+      },
+      "b": {
+        "format": 1,
+        "files": [
+          {
+            "path": "SKILL.md",
+            "size": 7,
+            "sha256": "177eac2444ba2b3aa9e500eafa4cdb7d9b5088ee98aa2b105ab3437def88314b",
+            "executable": false
+          },
+          {
+            "path": "scripts/run.sh",
+            "size": 8,
+            "sha256": "4726de74e6ad02ddb5decee701960c06c6fd91a871f95238350941eed7dbb22a",
+            "executable": false
+          }
+        ]
+      },
+      "equal": false
+    },
+    {
+      "name": "another path",
+      "a": {
+        "format": 1,
+        "files": [
+          {
+            "path": "SKILL.md",
+            "size": 7,
+            "sha256": "177eac2444ba2b3aa9e500eafa4cdb7d9b5088ee98aa2b105ab3437def88314b",
+            "executable": false
+          },
+          {
+            "path": "scripts/run.sh",
+            "size": 8,
+            "sha256": "4726de74e6ad02ddb5decee701960c06c6fd91a871f95238350941eed7dbb22a",
+            "executable": true
+          }
+        ]
+      },
+      "b": {
+        "format": 1,
+        "files": [
+          {
+            "path": "SKILL.md",
+            "size": 7,
+            "sha256": "177eac2444ba2b3aa9e500eafa4cdb7d9b5088ee98aa2b105ab3437def88314b",
+            "executable": false
+          },
+          {
+            "path": "scripts/go.sh",
+            "size": 8,
+            "sha256": "4726de74e6ad02ddb5decee701960c06c6fd91a871f95238350941eed7dbb22a",
+            "executable": true
+          }
+        ]
+      },
+      "equal": false
+    },
+    {
+      "name": "other bytes of the same size",
+      "a": {
+        "format": 1,
+        "files": [
+          {
+            "path": "SKILL.md",
+            "size": 7,
+            "sha256": "177eac2444ba2b3aa9e500eafa4cdb7d9b5088ee98aa2b105ab3437def88314b",
+            "executable": false
+          },
+          {
+            "path": "scripts/run.sh",
+            "size": 8,
+            "sha256": "4726de74e6ad02ddb5decee701960c06c6fd91a871f95238350941eed7dbb22a",
+            "executable": true
+          }
+        ]
+      },
+      "b": {
+        "format": 1,
+        "files": [
+          {
+            "path": "SKILL.md",
+            "size": 7,
+            "sha256": "0c2d6a09ec14e314bbd6ea5e773c9bf9cbe21ac11c559d24fff763a162f30f91",
+            "executable": false
+          },
+          {
+            "path": "scripts/run.sh",
+            "size": 8,
+            "sha256": "4726de74e6ad02ddb5decee701960c06c6fd91a871f95238350941eed7dbb22a",
+            "executable": true
+          }
+        ]
+      },
+      "equal": false
+    },
+    {
+      "name": "one file fewer",
+      "a": {
+        "format": 1,
+        "files": [
+          {
+            "path": "SKILL.md",
+            "size": 7,
+            "sha256": "177eac2444ba2b3aa9e500eafa4cdb7d9b5088ee98aa2b105ab3437def88314b",
+            "executable": false
+          },
+          {
+            "path": "scripts/run.sh",
+            "size": 8,
+            "sha256": "4726de74e6ad02ddb5decee701960c06c6fd91a871f95238350941eed7dbb22a",
+            "executable": true
+          }
+        ]
+      },
+      "b": {
+        "format": 1,
+        "files": [
+          {
+            "path": "SKILL.md",
+            "size": 7,
+            "sha256": "177eac2444ba2b3aa9e500eafa4cdb7d9b5088ee98aa2b105ab3437def88314b",
+            "executable": false
+          }
+        ]
+      },
+      "equal": false
+    }
+  ],
+  "invalid": [
+    { "name": "no files", "manifest": { "format": 1, "files": [] } },
+    {
+      "name": "unknown format",
+      "manifest": {
+        "format": 2,
+        "files": [
+          {
+            "path": "SKILL.md",
+            "size": 7,
+            "sha256": "177eac2444ba2b3aa9e500eafa4cdb7d9b5088ee98aa2b105ab3437def88314b",
+            "executable": false
+          },
+          {
+            "path": "scripts/run.sh",
+            "size": 8,
+            "sha256": "4726de74e6ad02ddb5decee701960c06c6fd91a871f95238350941eed7dbb22a",
+            "executable": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "extra key",
+      "manifest": {
+        "format": 1,
+        "files": [
+          {
+            "path": "SKILL.md",
+            "size": 7,
+            "sha256": "177eac2444ba2b3aa9e500eafa4cdb7d9b5088ee98aa2b105ab3437def88314b",
+            "executable": false
+          },
+          {
+            "path": "scripts/run.sh",
+            "size": 8,
+            "sha256": "4726de74e6ad02ddb5decee701960c06c6fd91a871f95238350941eed7dbb22a",
+            "executable": true
+          }
+        ],
+        "note": "x"
+      }
+    },
+    {
+      "name": "upper-case digest",
+      "manifest": {
+        "format": 1,
+        "files": [
+          {
+            "path": "SKILL.md",
+            "size": 7,
+            "sha256": "177EAC2444BA2B3AA9E500EAFA4CDB7D9B5088EE98AA2B105AB3437DEF88314B",
+            "executable": false
+          },
+          {
+            "path": "scripts/run.sh",
+            "size": 8,
+            "sha256": "4726de74e6ad02ddb5decee701960c06c6fd91a871f95238350941eed7dbb22a",
+            "executable": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "negative size",
+      "manifest": {
+        "format": 1,
+        "files": [
+          {
+            "path": "SKILL.md",
+            "size": -1,
+            "sha256": "177eac2444ba2b3aa9e500eafa4cdb7d9b5088ee98aa2b105ab3437def88314b",
+            "executable": false
+          },
+          {
+            "path": "scripts/run.sh",
+            "size": 8,
+            "sha256": "4726de74e6ad02ddb5decee701960c06c6fd91a871f95238350941eed7dbb22a",
+            "executable": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "missing executable",
+      "manifest": {
+        "format": 1,
+        "files": [
+          {
+            "path": "SKILL.md",
+            "size": 7,
+            "sha256": "177eac2444ba2b3aa9e500eafa4cdb7d9b5088ee98aa2b105ab3437def88314b"
+          },
+          {
+            "path": "scripts/run.sh",
+            "size": 8,
+            "sha256": "4726de74e6ad02ddb5decee701960c06c6fd91a871f95238350941eed7dbb22a",
+            "executable": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "refused path",
+      "manifest": {
+        "format": 1,
+        "files": [
+          {
+            "path": "../SKILL.md",
+            "size": 7,
+            "sha256": "177eac2444ba2b3aa9e500eafa4cdb7d9b5088ee98aa2b105ab3437def88314b",
+            "executable": false
+          },
+          {
+            "path": "scripts/run.sh",
+            "size": 8,
+            "sha256": "4726de74e6ad02ddb5decee701960c06c6fd91a871f95238350941eed7dbb22a",
+            "executable": true
+          }
+        ]
+      }
+    },
+    {
+      "name": "the same path twice",
+      "manifest": {
+        "format": 1,
+        "files": [
+          {
+            "path": "SKILL.md",
+            "size": 7,
+            "sha256": "177eac2444ba2b3aa9e500eafa4cdb7d9b5088ee98aa2b105ab3437def88314b",
+            "executable": false
+          },
+          {
+            "path": "SKILL.md",
+            "size": 8,
+            "sha256": "4726de74e6ad02ddb5decee701960c06c6fd91a871f95238350941eed7dbb22a",
+            "executable": true
+          }
+        ]
+      }
+    }
+  ]
+}

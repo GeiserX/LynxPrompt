@@ -1,0 +1,593 @@
+{
+  "about": "The two tracking files and the way from one to the other. `tracking.md` explains it.",
+  "v4": {
+    "file": ".lynxprompt/blueprints.yml",
+    "fields": {
+      "id": "`bp_`, `usr_` or `sys_` in front of the stored id, or the stored id alone",
+      "source": "marketplace, team, private or local",
+      "file": "Path from the project folder, forward slashes",
+      "name": "Name on screen",
+      "pulledAt": "ISO 8601 date",
+      "checksum": "Old checksum of the cloud text",
+      "version": "Optional. No command sets it",
+      "editable": "False for source marketplace",
+      "canPull": "Always true",
+      "hierarchyId": "Optional, with `ha_` in front",
+      "hierarchyName": "Optional",
+      "repositoryPath": "Optional",
+      "variables": "Optional map: the values that `pull --vars` wrote into the file",
+      "localChecksum": "Optional. Old checksum of the file as written, when it differs from the cloud text"
+    },
+    "checksum": "First 16 hex characters of SHA-256 over the text, after `\\r\\n` and `\\r` became `\\n` and white space at both ends was cut.",
+    "checksumExamples": [
+      { "text": "Use tabs.\r\n", "checksum": "3daa6bb31940f085" },
+      { "text": "Use tabs.", "checksum": "3daa6bb31940f085" },
+      { "text": "", "checksum": "e3b0c44298fc1c14" }
+    ],
+    "conflictFile": "`<file>.remote` next to a file is a conflict that nobody has settled yet."
+  },
+  "v5": {
+    "file": { "project": ".lynxprompt/items.json", "user": "~/.lynxprompt/items.json" },
+    "example": {
+      "format": 2,
+      "server": "https://lynxprompt.example",
+      "items": [
+        {
+          "id": "0f8fad5bd9cb469fa16570867728950e",
+          "kind": "skill",
+          "version": 7,
+          "targets": [".agents/skills/tidy-notes", ".claude/skills/tidy-notes"],
+          "files": [
+            {
+              "path": "SKILL.md",
+              "size": 7,
+              "sha256": "177eac2444ba2b3aa9e500eafa4cdb7d9b5088ee98aa2b105ab3437def88314b",
+              "executable": false
+            },
+            {
+              "path": "scripts/run.sh",
+              "size": 8,
+              "sha256": "4726de74e6ad02ddb5decee701960c06c6fd91a871f95238350941eed7dbb22a",
+              "executable": true
+            }
+          ]
+        },
+        {
+          "id": "tpl0000000000000000000001",
+          "kind": "instructions",
+          "version": 4,
+          "targets": ["AGENTS.md"],
+          "files": [
+            {
+              "path": "AGENTS.md",
+              "size": 9,
+              "sha256": "3daa6bb31940f085636347a3b35f70c917d89e6cde3ed69c46d31e148a607df1",
+              "executable": false,
+              "local": "2d812d6fdf8ecb4d6d131cf2d3f289294aa941e08ff5776bfab097cae4a099ac"
+            }
+          ],
+          "unconfirmed": true
+        },
+        {
+          "id": "7c9e6679742540de944be07fc1f90ae7",
+          "kind": "agent",
+          "version": 2,
+          "targets": [".claude/agents/reviewer.md"],
+          "files": [
+            {
+              "path": "reviewer.md",
+              "size": 19,
+              "sha256": "26b9edba177593fb08f609aca543969bf0d57cb255e5c45b17c01e1f833dcdb8",
+              "executable": false,
+              "local": "06e81f0ba19b67092d515f381a0291280347abbcf40dfd311bf4a0d0df461766"
+            }
+          ],
+          "filled": true
+        }
+      ]
+    },
+    "fields": {
+      "format": "Always 2. A client that finds another number stops and changes nothing.",
+      "server": "Origin of the server the items came from. A client set up for another server stops.",
+      "id": "Item id",
+      "kind": "Kind",
+      "version": "The version on this machine. The base of the next push",
+      "targets": "Folder for a skill, whole file path for the other kinds. More than one when copies are kept.",
+      "files": "The manifest entries of that version",
+      "files.local": "Optional. SHA-256 of the file as it was written here, when it is not the server's file: filled-in variables, or a link taken over from 4.x with other white space at the ends",
+      "filled": "Optional, true when variables were filled in. Such an item is never pushed.",
+      "unconfirmed": "Optional, true on a link from 4.x until the person has agreed to the first write"
+    },
+    "states": {
+      "about": "`local` compares each file on disk with `local` or else `sha256`. `server` compares the version number in the item list with `version`.",
+      "rows": [
+        { "local": "unchanged", "server": "same", "pull": "nothing", "push": "nothing" },
+        { "local": "unchanged", "server": "newer", "pull": "write the new version", "push": "nothing" },
+        {
+          "local": "changed",
+          "server": "same",
+          "pull": "nothing, and say that the files are changed",
+          "push": "save with `version` as base"
+        },
+        {
+          "local": "changed",
+          "server": "newer",
+          "pull": "refuse and name the files",
+          "push": "refuse and name the files"
+        },
+        {
+          "local": "missing",
+          "server": "same",
+          "pull": "write the files again",
+          "push": "refuse: a missing item is not a deletion"
+        },
+        {
+          "local": "missing",
+          "server": "newer",
+          "pull": "write the new version",
+          "push": "refuse: a missing item is not a deletion"
+        },
+        {
+          "local": "copies differ",
+          "server": "same",
+          "pull": "refuse and name both copies",
+          "push": "refuse and name both copies"
+        },
+        {
+          "local": "copies differ",
+          "server": "newer",
+          "pull": "refuse and name both copies",
+          "push": "refuse and name both copies"
+        },
+        { "local": "any", "server": "gone", "pull": "nothing, and say so", "push": "refuse, and say so" }
+      ],
+      "missing": "`missing` means that no file of the item is left. When some files are left, the item is `changed`, and push lists the missing ones and asks before it names them in `deleted`."
+    }
+  },
+  "move": {
+    "about": "One old entry, the file on disk, the current version on the server, and the result. `link` is the new entry, or null. `offer` is what the client may do next, always after the person has agreed once.",
+    "outcomes": {
+      "same": "The file is the current version. Linked. Nothing to write.",
+      "pull": "The file is as 4.x left it and the server has another text. Linked to the current version as base only when the person takes the pull.",
+      "push": "The server still has the text that 4.x recorded and the file has changed. Linked to the current version. A push may follow.",
+      "choose": "Both changed. The client shows the comparison. The person keeps the file or takes the server's. Not linked before that.",
+      "settle": "A `.remote` file lies next to it. The client asks to settle that first.",
+      "missing": "The file is gone. The person may take the current version.",
+      "gone": "The server answers 404. The entry stays in the old file and nothing changes.",
+      "retired": "A built-in template of 4.x. It no longer exists on any server. The file stays and is no longer tracked.",
+      "no_place": "The file lies where `install-paths.json` allows nothing. It stays, and the item is for download only.",
+      "ignored": "The path leaves the project or breaks `paths.json`. The entry is reported and skipped."
+    },
+    "cases": [
+      {
+        "name": "same text",
+        "entry": {
+          "id": "bp_tpl0000000000000000000001",
+          "source": "private",
+          "file": "AGENTS.md",
+          "name": "Example",
+          "pulledAt": "2026-01-02T10:00:00.000Z",
+          "checksum": "3daa6bb31940f085",
+          "editable": true,
+          "canPull": true
+        },
+        "disk": "Use tabs.",
+        "server": {
+          "id": "tpl0000000000000000000001",
+          "kind": "instructions",
+          "version": 4,
+          "file": "AGENTS.md",
+          "text": "Use tabs."
+        },
+        "expect": {
+          "outcome": "same",
+          "link": {
+            "id": "tpl0000000000000000000001",
+            "kind": "instructions",
+            "version": 4,
+            "targets": ["AGENTS.md"],
+            "files": [
+              {
+                "path": "AGENTS.md",
+                "size": 9,
+                "sha256": "3daa6bb31940f085636347a3b35f70c917d89e6cde3ed69c46d31e148a607df1",
+                "executable": false
+              }
+            ],
+            "unconfirmed": true
+          }
+        }
+      },
+      {
+        "name": "same text, other line end",
+        "entry": {
+          "id": "bp_tpl0000000000000000000001",
+          "source": "private",
+          "file": "AGENTS.md",
+          "name": "Example",
+          "pulledAt": "2026-01-02T10:00:00.000Z",
+          "checksum": "3daa6bb31940f085",
+          "editable": true,
+          "canPull": true
+        },
+        "disk": "Use tabs.\r\n",
+        "server": {
+          "id": "tpl0000000000000000000001",
+          "kind": "instructions",
+          "version": 4,
+          "file": "AGENTS.md",
+          "text": "Use tabs."
+        },
+        "expect": {
+          "outcome": "same",
+          "link": {
+            "id": "tpl0000000000000000000001",
+            "kind": "instructions",
+            "version": 4,
+            "targets": ["AGENTS.md"],
+            "files": [
+              {
+                "path": "AGENTS.md",
+                "size": 9,
+                "sha256": "3daa6bb31940f085636347a3b35f70c917d89e6cde3ed69c46d31e148a607df1",
+                "executable": false,
+                "local": "b436e1dd267571b94c408e230d2e0acb3ad0203107e0c932d6e7c87e1057e228"
+              }
+            ],
+            "unconfirmed": true
+          }
+        }
+      },
+      {
+        "name": "newer text on the server",
+        "entry": {
+          "id": "bp_tpl0000000000000000000001",
+          "source": "private",
+          "file": "AGENTS.md",
+          "name": "Example",
+          "pulledAt": "2026-01-02T10:00:00.000Z",
+          "checksum": "3daa6bb31940f085",
+          "editable": true,
+          "canPull": true
+        },
+        "disk": "Use tabs.\n",
+        "server": {
+          "id": "tpl0000000000000000000001",
+          "kind": "instructions",
+          "version": 5,
+          "file": "AGENTS.md",
+          "text": "Use spaces."
+        },
+        "expect": { "outcome": "pull", "link": null }
+      },
+      {
+        "name": "changed here",
+        "entry": {
+          "id": "bp_tpl0000000000000000000001",
+          "source": "private",
+          "file": "AGENTS.md",
+          "name": "Example",
+          "pulledAt": "2026-01-02T10:00:00.000Z",
+          "checksum": "3daa6bb31940f085",
+          "editable": true,
+          "canPull": true
+        },
+        "disk": "Use two tabs.\n",
+        "server": {
+          "id": "tpl0000000000000000000001",
+          "kind": "instructions",
+          "version": 4,
+          "file": "AGENTS.md",
+          "text": "Use tabs."
+        },
+        "expect": {
+          "outcome": "push",
+          "link": {
+            "id": "tpl0000000000000000000001",
+            "kind": "instructions",
+            "version": 4,
+            "targets": ["AGENTS.md"],
+            "files": [
+              {
+                "path": "AGENTS.md",
+                "size": 9,
+                "sha256": "3daa6bb31940f085636347a3b35f70c917d89e6cde3ed69c46d31e148a607df1",
+                "executable": false
+              }
+            ],
+            "unconfirmed": true
+          }
+        }
+      },
+      {
+        "name": "both changed",
+        "entry": {
+          "id": "bp_tpl0000000000000000000001",
+          "source": "private",
+          "file": "AGENTS.md",
+          "name": "Example",
+          "pulledAt": "2026-01-02T10:00:00.000Z",
+          "checksum": "3daa6bb31940f085",
+          "editable": true,
+          "canPull": true
+        },
+        "disk": "Use two tabs.\n",
+        "server": {
+          "id": "tpl0000000000000000000001",
+          "kind": "instructions",
+          "version": 5,
+          "file": "AGENTS.md",
+          "text": "Use spaces."
+        },
+        "expect": { "outcome": "choose", "link": null }
+      },
+      {
+        "name": "both changed to the same text",
+        "entry": {
+          "id": "bp_tpl0000000000000000000001",
+          "source": "private",
+          "file": "AGENTS.md",
+          "name": "Example",
+          "pulledAt": "2026-01-02T10:00:00.000Z",
+          "checksum": "3daa6bb31940f085",
+          "editable": true,
+          "canPull": true
+        },
+        "disk": "Use spaces.\n",
+        "server": {
+          "id": "tpl0000000000000000000001",
+          "kind": "instructions",
+          "version": 5,
+          "file": "AGENTS.md",
+          "text": "Use spaces."
+        },
+        "expect": {
+          "outcome": "same",
+          "link": {
+            "id": "tpl0000000000000000000001",
+            "kind": "instructions",
+            "version": 5,
+            "targets": ["AGENTS.md"],
+            "files": [
+              {
+                "path": "AGENTS.md",
+                "size": 11,
+                "sha256": "fbee04054abd48f574ac7a8866edcc90add45bdf4852b2b04d3d2166bfd7ade5",
+                "executable": false,
+                "local": "d9d69cfc9e52e68ebf95daffcc836dc547005ed753b097cb5d86aad654488a4f"
+              }
+            ],
+            "unconfirmed": true
+          }
+        }
+      },
+      {
+        "name": "file is gone",
+        "entry": {
+          "id": "bp_tpl0000000000000000000001",
+          "source": "private",
+          "file": "AGENTS.md",
+          "name": "Example",
+          "pulledAt": "2026-01-02T10:00:00.000Z",
+          "checksum": "3daa6bb31940f085",
+          "editable": true,
+          "canPull": true
+        },
+        "disk": null,
+        "server": {
+          "id": "tpl0000000000000000000001",
+          "kind": "instructions",
+          "version": 4,
+          "file": "AGENTS.md",
+          "text": "Use tabs."
+        },
+        "expect": { "outcome": "missing", "link": null }
+      },
+      {
+        "name": "item is gone or not mine",
+        "entry": {
+          "id": "bp_tpl0000000000000000000001",
+          "source": "private",
+          "file": "AGENTS.md",
+          "name": "Example",
+          "pulledAt": "2026-01-02T10:00:00.000Z",
+          "checksum": "3daa6bb31940f085",
+          "editable": true,
+          "canPull": true
+        },
+        "disk": "Use tabs.",
+        "server": null,
+        "expect": { "outcome": "gone", "link": null }
+      },
+      {
+        "name": "built-in template",
+        "entry": {
+          "id": "sys_example",
+          "source": "marketplace",
+          "file": "AGENTS.md",
+          "name": "Example",
+          "pulledAt": "2026-01-02T10:00:00.000Z",
+          "checksum": "3daa6bb31940f085",
+          "editable": false,
+          "canPull": true
+        },
+        "disk": "Use tabs.",
+        "server": null,
+        "expect": { "outcome": "retired", "link": null }
+      },
+      {
+        "name": "conflict not settled",
+        "entry": {
+          "id": "bp_tpl0000000000000000000001",
+          "source": "private",
+          "file": "AGENTS.md",
+          "name": "Example",
+          "pulledAt": "2026-01-02T10:00:00.000Z",
+          "checksum": "3daa6bb31940f085",
+          "editable": true,
+          "canPull": true
+        },
+        "disk": "Use two tabs.\n",
+        "server": {
+          "id": "tpl0000000000000000000001",
+          "kind": "instructions",
+          "version": 5,
+          "file": "AGENTS.md",
+          "text": "Use spaces."
+        },
+        "conflictFile": true,
+        "expect": { "outcome": "settle", "link": null }
+      },
+      {
+        "name": "id without a prefix",
+        "entry": {
+          "id": "tpl0000000000000000000001",
+          "source": "private",
+          "file": "AGENTS.md",
+          "name": "Example",
+          "pulledAt": "2026-01-02T10:00:00.000Z",
+          "checksum": "3daa6bb31940f085",
+          "editable": true,
+          "canPull": true
+        },
+        "disk": "Use tabs.",
+        "server": {
+          "id": "tpl0000000000000000000001",
+          "kind": "instructions",
+          "version": 4,
+          "file": "AGENTS.md",
+          "text": "Use tabs."
+        },
+        "expect": {
+          "outcome": "same",
+          "link": {
+            "id": "tpl0000000000000000000001",
+            "kind": "instructions",
+            "version": 4,
+            "targets": ["AGENTS.md"],
+            "files": [
+              {
+                "path": "AGENTS.md",
+                "size": 9,
+                "sha256": "3daa6bb31940f085636347a3b35f70c917d89e6cde3ed69c46d31e148a607df1",
+                "executable": false
+              }
+            ],
+            "unconfirmed": true
+          }
+        }
+      },
+      {
+        "name": "filled-in variables, unchanged",
+        "entry": {
+          "id": "bp_tpl0000000000000000000001",
+          "source": "private",
+          "file": "AGENTS.md",
+          "name": "Example",
+          "pulledAt": "2026-01-02T10:00:00.000Z",
+          "checksum": "8a16142f1a4ce58e",
+          "editable": true,
+          "canPull": true,
+          "variables": { "TOOL": "tabs" },
+          "localChecksum": "3daa6bb31940f085"
+        },
+        "disk": "Use tabs.",
+        "server": {
+          "id": "tpl0000000000000000000001",
+          "kind": "instructions",
+          "version": 4,
+          "file": "AGENTS.md",
+          "text": "Use [[TOOL]]."
+        },
+        "expect": {
+          "outcome": "same",
+          "link": {
+            "id": "tpl0000000000000000000001",
+            "kind": "instructions",
+            "version": 4,
+            "targets": ["AGENTS.md"],
+            "files": [
+              {
+                "path": "AGENTS.md",
+                "size": 13,
+                "sha256": "8a16142f1a4ce58ef0efb691acd2a49fbed726d6dc6f97a0cf5e2946770bd4c4",
+                "executable": false,
+                "local": "3daa6bb31940f085636347a3b35f70c917d89e6cde3ed69c46d31e148a607df1"
+              }
+            ],
+            "unconfirmed": true,
+            "filled": true
+          }
+        }
+      },
+      {
+        "name": "filled-in variables, changed here",
+        "entry": {
+          "id": "bp_tpl0000000000000000000001",
+          "source": "private",
+          "file": "AGENTS.md",
+          "name": "Example",
+          "pulledAt": "2026-01-02T10:00:00.000Z",
+          "checksum": "8a16142f1a4ce58e",
+          "editable": true,
+          "canPull": true,
+          "variables": { "TOOL": "tabs" },
+          "localChecksum": "3daa6bb31940f085"
+        },
+        "disk": "Use two tabs.",
+        "server": {
+          "id": "tpl0000000000000000000001",
+          "kind": "instructions",
+          "version": 4,
+          "file": "AGENTS.md",
+          "text": "Use [[TOOL]]."
+        },
+        "expect": { "outcome": "choose", "link": null }
+      },
+      {
+        "name": "file outside the known places",
+        "entry": {
+          "id": "bp_tpl0000000000000000000001",
+          "source": "private",
+          "file": "docs/notes.md",
+          "name": "Example",
+          "pulledAt": "2026-01-02T10:00:00.000Z",
+          "checksum": "3daa6bb31940f085",
+          "editable": true,
+          "canPull": true
+        },
+        "disk": "Use tabs.",
+        "server": {
+          "id": "tpl0000000000000000000001",
+          "kind": "instructions",
+          "version": 4,
+          "file": "notes.md",
+          "text": "Use tabs."
+        },
+        "expect": { "outcome": "no_place", "link": null }
+      },
+      {
+        "name": "file outside the project",
+        "entry": {
+          "id": "bp_tpl0000000000000000000001",
+          "source": "private",
+          "file": "../AGENTS.md",
+          "name": "Example",
+          "pulledAt": "2026-01-02T10:00:00.000Z",
+          "checksum": "3daa6bb31940f085",
+          "editable": true,
+          "canPull": true
+        },
+        "disk": "Use tabs.",
+        "server": {
+          "id": "tpl0000000000000000000001",
+          "kind": "instructions",
+          "version": 4,
+          "file": "AGENTS.md",
+          "text": "Use tabs."
+        },
+        "expect": { "outcome": "ignored", "link": null }
+      }
+    ]
+  }
+}

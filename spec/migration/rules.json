@@ -1,0 +1,313 @@
+{
+  "about": "The rules that need more than one column, with worked examples. All rows are made up.",
+  "ids": {
+    "rule": "A row that 4.x did not have gets the id `hex(HMAC-SHA-256(data key, \"lynxprompt import 1:<what>:<source>\"))`, cut to 32 characters. It cannot be guessed, and a second import from the same copy gives the same id.",
+    "what": { "personal": "<user id>", "public": "<user id>", "version": "<item id>:<number>" },
+    "examples": [
+      {
+        "testKey": "one",
+        "what": "personal",
+        "source": "usr0000000000000000000001",
+        "id": "17f3aa02f6613a279fc2fcdfbbff4873"
+      },
+      {
+        "testKey": "one",
+        "what": "public",
+        "source": "usr0000000000000000000001",
+        "id": "f977953fb567dab76f24055d96ef1a1d"
+      },
+      {
+        "testKey": "one",
+        "what": "version",
+        "source": "tpl0000000000000000000001:4",
+        "id": "aeb48ca6d31ac2851650b7cb2e7009cc"
+      }
+    ]
+  },
+  "versions": {
+    "rule": [
+      "The job stops when the pointer or a stored number is below 1, or when two rows of one item have the same number.",
+      "Every stored row is copied with its id, number, date and exact text. Gaps stay.",
+      "When the current text equals the text of the row with the highest number, byte for byte, nothing is added and that row is current.",
+      "Otherwise the current text is added as one version. Its number is the pointer when the pointer is above every stored number, and the highest stored number plus one when it is not.",
+      "The added version is current. Its date is the later of `updatedAt` of the item and the date of the newest stored row. Its note is null.",
+      "When the pointer is not the number that ends up current, the report counts it and the owner export keeps the old pointer.",
+      "Text is compared as stored. Line ends, spaces and Unicode forms are never changed. Variables are not compared: they go to the owner export."
+    ],
+    "examples": [
+      {
+        "name": "history agrees",
+        "pointer": 2,
+        "text": "B",
+        "stored": [{ "id": "ver-1", "version": 1, "text": "A" }, { "id": "ver-2", "version": 2, "text": "B" }],
+        "expect": { "versions": [["ver-1", 1, "A"], ["ver-2", 2, "B"]], "current": 2, "pointerDiffers": false }
+      },
+      {
+        "name": "no history",
+        "pointer": 1,
+        "text": "A",
+        "stored": [],
+        "expect": {
+          "versions": [["14088f0dbdf709ecdfd18b1b24c28499", 1, "A"]],
+          "current": 1,
+          "pointerDiffers": false
+        }
+      },
+      {
+        "name": "no history, pointer further on",
+        "pointer": 3,
+        "text": "C",
+        "stored": [],
+        "expect": {
+          "versions": [["e545b0299e2e04574e73ced2e0d526ae", 3, "C"]],
+          "current": 3,
+          "pointerDiffers": false
+        }
+      },
+      {
+        "name": "gap, and other current text",
+        "pointer": 3,
+        "text": "D",
+        "stored": [{ "id": "ver-1", "version": 1, "text": "A" }, { "id": "ver-3", "version": 3, "text": "C" }],
+        "expect": {
+          "versions": [["ver-1", 1, "A"], ["ver-3", 3, "C"], ["aeb48ca6d31ac2851650b7cb2e7009cc", 4, "D"]],
+          "current": 4,
+          "pointerDiffers": true
+        }
+      },
+      {
+        "name": "gap, and the same current text",
+        "pointer": 3,
+        "text": "C",
+        "stored": [{ "id": "ver-1", "version": 1, "text": "A" }, { "id": "ver-3", "version": 3, "text": "C" }],
+        "expect": { "versions": [["ver-1", 1, "A"], ["ver-3", 3, "C"]], "current": 3, "pointerDiffers": false }
+      },
+      {
+        "name": "pointer ahead, other text",
+        "pointer": 5,
+        "text": "E",
+        "stored": [{ "id": "ver-1", "version": 1, "text": "A" }, { "id": "ver-3", "version": 3, "text": "C" }],
+        "expect": {
+          "versions": [["ver-1", 1, "A"], ["ver-3", 3, "C"], ["0f4e93bd2da97894f0b300508ccf649f", 5, "E"]],
+          "current": 5,
+          "pointerDiffers": false
+        }
+      },
+      {
+        "name": "pointer ahead, same text",
+        "pointer": 5,
+        "text": "C",
+        "stored": [{ "id": "ver-1", "version": 1, "text": "A" }, { "id": "ver-3", "version": 3, "text": "C" }],
+        "expect": { "versions": [["ver-1", 1, "A"], ["ver-3", 3, "C"]], "current": 3, "pointerDiffers": true }
+      },
+      {
+        "name": "pointer behind, text of the newest row",
+        "pointer": 2,
+        "text": "C",
+        "stored": [
+          { "id": "ver-1", "version": 1, "text": "A" },
+          { "id": "ver-2", "version": 2, "text": "B" },
+          { "id": "ver-3", "version": 3, "text": "C" }
+        ],
+        "expect": {
+          "versions": [["ver-1", 1, "A"], ["ver-2", 2, "B"], ["ver-3", 3, "C"]],
+          "current": 3,
+          "pointerDiffers": true
+        }
+      },
+      {
+        "name": "pointer behind, text of the row it names",
+        "pointer": 2,
+        "text": "B",
+        "stored": [
+          { "id": "ver-1", "version": 1, "text": "A" },
+          { "id": "ver-2", "version": 2, "text": "B" },
+          { "id": "ver-3", "version": 3, "text": "C" }
+        ],
+        "expect": {
+          "versions": [
+            ["ver-1", 1, "A"],
+            ["ver-2", 2, "B"],
+            ["ver-3", 3, "C"],
+            ["aeb48ca6d31ac2851650b7cb2e7009cc", 4, "B"]
+          ],
+          "current": 4,
+          "pointerDiffers": true
+        }
+      },
+      {
+        "name": "only the line ends differ",
+        "pointer": 1,
+        "text": "A\r\n",
+        "stored": [{ "id": "ver-1", "version": 1, "text": "A\n" }],
+        "expect": {
+          "versions": [["ver-1", 1, "A\n"], ["ccf90c6eb1bc602ac56132c036141cc6", 2, "A\r\n"]],
+          "current": 2,
+          "pointerDiffers": true
+        }
+      },
+      {
+        "name": "empty text",
+        "pointer": 1,
+        "text": "",
+        "stored": [{ "id": "ver-1", "version": 1, "text": "" }],
+        "expect": { "versions": [["ver-1", 1, ""]], "current": 1, "pointerDiffers": false }
+      },
+      { "name": "pointer is zero", "pointer": 0, "text": "A", "stored": [], "expect": { "stop": "version_number" } },
+      {
+        "name": "stored number is zero",
+        "pointer": 1,
+        "text": "A",
+        "stored": [{ "id": "ver-0", "version": 0, "text": "A" }],
+        "expect": { "stop": "version_number" }
+      },
+      {
+        "name": "two rows with one number",
+        "pointer": 1,
+        "text": "A",
+        "stored": [{ "id": "ver-1", "version": 1, "text": "A" }, { "id": "ver-1b", "version": 1, "text": "B" }],
+        "expect": { "stop": "version_number" }
+      }
+    ],
+    "dateExamples": [
+      {
+        "itemUpdatedAt": "2026-01-05T10:00:00.000Z",
+        "newestStoredAt": "2026-01-03T10:00:00.000Z",
+        "addedAt": "2026-01-05T10:00:00.000Z"
+      },
+      {
+        "itemUpdatedAt": "2026-01-02T10:00:00.000Z",
+        "newestStoredAt": "2026-01-03T10:00:00.000Z",
+        "addedAt": "2026-01-03T10:00:00.000Z"
+      },
+      { "itemUpdatedAt": "2026-01-02T10:00:00.000Z", "newestStoredAt": null, "addedAt": "2026-01-02T10:00:00.000Z" }
+    ]
+  },
+  "visibility": {
+    "rule": "An item stays public only when `visibility` is PUBLIC, `isPublic` is true, it is in no team, its type may stay public and its text fits the kind. Everything else is private.",
+    "examples": [
+      { "visibility": "PUBLIC", "isPublic": true, "teamId": null, "type": "AGENTS_MD", "fits": true, "public": true },
+      {
+        "visibility": "PUBLIC",
+        "isPublic": false,
+        "teamId": null,
+        "type": "AGENTS_MD",
+        "fits": true,
+        "public": false
+      },
+      {
+        "visibility": "PRIVATE",
+        "isPublic": true,
+        "teamId": null,
+        "type": "AGENTS_MD",
+        "fits": true,
+        "public": false
+      },
+      {
+        "visibility": "TEAM",
+        "isPublic": false,
+        "teamId": "team00000000000000000001",
+        "type": "AGENTS_MD",
+        "fits": true,
+        "public": false
+      },
+      {
+        "visibility": "PUBLIC",
+        "isPublic": true,
+        "teamId": "team00000000000000000001",
+        "type": "AGENTS_MD",
+        "fits": true,
+        "public": false
+      },
+      {
+        "visibility": "PUBLIC",
+        "isPublic": true,
+        "teamId": null,
+        "type": "CLAUDE_COMMAND",
+        "fits": true,
+        "public": true
+      },
+      {
+        "visibility": "PUBLIC",
+        "isPublic": true,
+        "teamId": null,
+        "type": "GITHUB_ACTIONS",
+        "fits": true,
+        "public": false
+      },
+      {
+        "visibility": "PUBLIC",
+        "isPublic": true,
+        "teamId": null,
+        "type": "AGENT_SKILL",
+        "fits": false,
+        "public": false
+      }
+    ]
+  },
+  "collections": {
+    "rule": [
+      "Every account gets Personal: private, with a new id.",
+      "Every hierarchy becomes a private collection with its id, name, description, root and dates, also when it is empty.",
+      "An account with an item that stays public gets one public collection named `Public`: new id, no description, no root. All its public items go there, from hierarchies or not. So the name and root of a hierarchy never become public.",
+      "A private item goes to the collection of its hierarchy when both have the same owner. Otherwise it goes to Personal of its own owner.",
+      "An item always stays with the account in its `userId`.",
+      "The dates of Personal and Public are the date the account was made."
+    ],
+    "names": { "personal": "Personal", "public": "Public" }
+  },
+  "tokens": {
+    "rule": [
+      "The scope is `all`: every collection of the owner. Items of a team that others wrote are no longer in reach.",
+      "A revoked token keeps its date. An expired one keeps its expiry. Nothing becomes live again and no expiry moves.",
+      "`revoked at the cutover` sets `revokedAt` to the time of the import, unless it is set already."
+    ],
+    "roles": {
+      "BLUEPRINTS_READONLY": { "role": "read" },
+      "BLUEPRINTS_FULL": { "role": "write" },
+      "FULL": { "role": "write" },
+      "PROFILE_FULL": { "role": "read", "revoked": true, "why": "It never gave access to files." }
+    }
+  },
+  "roles": { "USER": "user", "ADMIN": "user", "SUPERADMIN": "admin" },
+  "signIn": {
+    "rule": [
+      "An account can sign in when it has an email address and the new instance sends mail links, or when it has a linked account of a provider that the new instance offers.",
+      "The job stops when an account could sign in to 4.x and cannot sign in to 5. It names the account id and nothing else.",
+      "An account that had no way in before (no email address and no linked account) does not stop the job. The report counts it."
+    ],
+    "examples": [
+      { "email": true, "providers": [], "instance": { "mail": true, "providers": ["github"] }, "result": "ok" },
+      {
+        "email": false,
+        "providers": ["github"],
+        "instance": { "mail": true, "providers": ["github"] },
+        "result": "ok"
+      },
+      {
+        "email": true,
+        "providers": ["google"],
+        "instance": { "mail": false, "providers": ["google"] },
+        "result": "ok"
+      },
+      {
+        "email": false,
+        "providers": ["google"],
+        "instance": { "mail": true, "providers": ["github"] },
+        "result": "stop"
+      },
+      { "email": true, "providers": [], "instance": { "mail": false, "providers": ["github"] }, "result": "stop" },
+      { "email": false, "providers": [], "instance": { "mail": true, "providers": ["github"] }, "result": "count" }
+    ]
+  },
+  "limits": "No limit of limits.json stops, cuts or drops a row. Names, notes, texts and counts above a limit are copied whole and counted in the report. From then on the account can read, export and delete, and new writes follow the limits.",
+  "stops": {
+    "unknown_schema": "A table, column or enum value has no rule in tables.json or types.json.",
+    "source_unreachable": "A named source cannot be read, or holds no 4.x tables. It is never taken for a fresh install.",
+    "target_not_empty": "The new database has rows, or is the same database as the source.",
+    "version_number": "A version number is below 1 or used twice.",
+    "sign_in_lost": "An account would lose its only way to sign in.",
+    "missing_owner": "An item, hierarchy or token names an account that does not exist.",
+    "comparison_failed": "The new database differs from what the rules give, by owner, item, version, collection, path or exact bytes."
+  }
+}

@@ -1,0 +1,2031 @@
+# API v2 of LynxPrompt. Read api-v2.md first.
+openapi: 3.1.0
+info:
+  title: LynxPrompt API
+  version: 2.0.0
+  license: { name: AGPL-3.0-or-later, identifier: AGPL-3.0-or-later }
+  description: The contract of API v2. `api-v2.md` holds the rules that are not about one operation. `x-access` names
+    actions of `access.json`, `x-errors` codes of `errors.json`, `x-limit` numbers of `limits.json`.
+servers: [ { url: /api/v2 } ]
+tags:
+  - { name: Account }
+  - { name: Tokens }
+  - { name: CLI login }
+  - { name: Collections }
+  - { name: Items }
+  - { name: Versions }
+  - { name: Public }
+  - { name: Admin }
+paths:
+  /me:
+    get:
+      operationId: getMe
+      tags: [ Account ]
+      summary: Who am I and what may I reach
+      x-access: [ account.read, account.read_email ]
+      x-errors: [ sign_in_required ]
+      security: [ { session: [] }, { token: [] }, { readLink: [] } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Me" } } } }
+        "401":
+          description: "`sign_in_required`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        default: { $ref: "#/components/responses/Common" }
+    patch:
+      operationId: updateMe
+      tags: [ Account ]
+      summary: Change the account name
+      x-access: [ account.update ]
+      x-errors: [ sign_in_required, origin_refused, request_too_large, unsupported_media_type, invalid_request ]
+      security: [ { session: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ name ]
+              properties: { name: { type: string, minLength: 1, maxLength: 200, x-limit: nameCharacters } }
+              additionalProperties: false
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Me" } } } }
+        "401":
+          description: "`sign_in_required`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "403":
+          description: "`origin_refused`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "413":
+          description: "`request_too_large`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "415":
+          description: "`unsupported_media_type`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "422":
+          description: "`invalid_request`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        default: { $ref: "#/components/responses/Common" }
+  /me/delete:
+    post:
+      operationId: deleteMe
+      tags: [ Account ]
+      summary: Delete the account and everything in it
+      description: Ends every session, token, read link and open CLI login in the same transaction. Backups made before
+        still hold the data, and the page says so.
+      x-access: [ account.delete ]
+      x-errors: [ sign_in_required, origin_refused, request_too_large, unsupported_media_type, invalid_request ]
+      security: [ { session: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ confirm ]
+              properties:
+                confirm:
+                  type: string
+                  description: The email address of the account, or the account id when it has none.
+              additionalProperties: false
+      responses:
+        "204": { description: Gone. The session cookie is cleared. }
+        "401":
+          description: "`sign_in_required`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "403":
+          description: "`origin_refused`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "413":
+          description: "`request_too_large`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "415":
+          description: "`unsupported_media_type`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "422":
+          description: "`invalid_request`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        default: { $ref: "#/components/responses/Common" }
+  /me/export:
+    get:
+      operationId: exportMe
+      tags: [ Account ]
+      summary: Download everything
+      description: A streamed zip. The layout is in `api-v2.md`.
+      x-access: [ account.export ]
+      x-errors: [ sign_in_required, invalid_request ]
+      security: [ { session: [] } ]
+      parameters: [ { name: versions, in: query, schema: { enum: [ all, current ], default: all } } ]
+      responses:
+        "200":
+          description: The export.
+          headers: { Content-Disposition: { schema: { type: string }, description: Always `attachment`. } }
+          content: { application/zip: { schema: { type: string, contentMediaType: application/zip } } }
+        "401":
+          description: "`sign_in_required`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "422":
+          description: "`invalid_request`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        default: { $ref: "#/components/responses/Common" }
+  /me/sessions:
+    delete:
+      operationId: signOutEverywhere
+      tags: [ Account ]
+      summary: Sign out everywhere
+      description: "Ends every browser session, this one too, and every open CLI login. Tokens stay: they are revoked one by one."
+      x-access: [ account.sign_out ]
+      x-errors: [ sign_in_required, origin_refused ]
+      security: [ { session: [] } ]
+      responses:
+        "204": { description: Done. The session cookie is cleared. }
+        "401":
+          description: "`sign_in_required`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "403":
+          description: "`origin_refused`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        default: { $ref: "#/components/responses/Common" }
+  /tokens:
+    get:
+      operationId: listTokens
+      tags: [ Tokens ]
+      summary: List tokens and read links
+      description: Newest first, with expired and revoked ones.
+      x-access: [ token.list ]
+      x-errors: [ sign_in_required, invalid_request ]
+      security: [ { session: [] } ]
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, x-limit: pageSizeMax, default: 50 }
+        - name: cursor
+          in: query
+          description: "`nextCursor` of the page before, with the same filters."
+          schema: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ data, nextCursor ]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/Token" } }
+                  nextCursor: { type: [ string, "null" ], description: Null on the last page. }
+        "401":
+          description: "`sign_in_required`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "422":
+          description: "`invalid_request`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        default: { $ref: "#/components/responses/Common" }
+    post:
+      operationId: createToken
+      tags: [ Tokens ]
+      summary: Create a token or a read link
+      description: "`collectionId` is needed for scope `collection` and refused for `all`. A read link always has scope
+        `collection` and never covers Personal."
+      x-access: [ token.create ]
+      x-errors:
+        - sign_in_required
+        - origin_refused
+        - not_found
+        - request_too_large
+        - unsupported_media_type
+        - invalid_request
+        - limit_exceeded
+        - personal_collection
+      security: [ { session: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ name, role, scope ]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 200, x-limit: nameCharacters }
+                role: { $ref: "#/components/schemas/TokenRole" }
+                scope: { enum: [ all, collection ] }
+                collectionId: { $ref: "#/components/schemas/Id" }
+                expiresInDays: { type: integer, minimum: 1, maximum: 365, x-limit: tokenDaysMax, default: 30 }
+              additionalProperties: false
+      responses:
+        "201":
+          description: Created. The only answer that holds the secret.
+          content: { application/json: { schema: { $ref: "#/components/schemas/NewToken" } } }
+        "401":
+          description: "`sign_in_required`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "403":
+          description: "`origin_refused`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: "`not_found`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "413":
+          description: "`request_too_large`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "415":
+          description: "`unsupported_media_type`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "422":
+          description: "`invalid_request`, `limit_exceeded`, `personal_collection`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        default: { $ref: "#/components/responses/Common" }
+  /tokens/{tokenId}:
+    delete:
+      operationId: revokeToken
+      tags: [ Tokens ]
+      summary: Revoke a token or a read link
+      description: Revoking twice is fine. The first date stays.
+      x-access: [ token.revoke ]
+      x-errors: [ sign_in_required, origin_refused, not_found ]
+      security: [ { session: [] } ]
+      parameters: [ { name: tokenId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
+      responses:
+        "204": { description: Revoked. }
+        "401":
+          description: "`sign_in_required`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "403":
+          description: "`origin_refused`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: "`not_found`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        default: { $ref: "#/components/responses/Common" }
+  /token:
+    delete:
+      operationId: revokeThisToken
+      tags: [ Tokens ]
+      summary: Revoke the token that sends this request
+      description: For `logout`. A read link cannot revoke itself.
+      x-access: [ token.revoke_self ]
+      x-errors: [ sign_in_required, not_found ]
+      security: [ { token: [] } ]
+      responses:
+        "204": { description: Revoked. }
+        "401":
+          description: "`sign_in_required`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: "`not_found`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        default: { $ref: "#/components/responses/Common" }
+  /cli/logins:
+    post:
+      operationId: startCliLogin
+      tags: [ CLI login ]
+      summary: Start a login from a terminal
+      x-access: [ cli.start ]
+      x-errors: [ origin_refused, request_too_large, unsupported_media_type, invalid_request ]
+      security: [ { session: [] }, { token: [] }, { readLink: [] }, {} ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ codeChallenge, machine, role, scope ]
+              properties:
+                codeChallenge:
+                  type: string
+                  pattern: ^[A-Za-z0-9_-]{43}$
+                  description: BASE64URL(SHA-256(verifier)) without padding, PKCE method S256.
+                machine: { type: string, minLength: 1, maxLength: 200, x-limit: nameCharacters }
+                role: { enum: [ read, write ] }
+                scope: { enum: [ all, collection ] }
+                collectionId: { $ref: "#/components/schemas/Id" }
+                expiresInDays: { type: integer, minimum: 1, maximum: 365, x-limit: tokenDaysMax, default: 30 }
+              additionalProperties: false
+      responses:
+        "201":
+          description: Started.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ loginId, code, page, expiresAt, intervalSeconds ]
+                properties:
+                  loginId: { $ref: "#/components/schemas/Id" }
+                  code:
+                    type: string
+                    pattern: ^[A-HJ-NP-Z2-9]{8}$
+                    description: The terminal shows it as `ABCD-EFGH`. It is never part of an address.
+                  page:
+                    type: string
+                    description: "Path of the page to open: `/signin?cli=<loginId>`. The client puts its configured server in front."
+                  expiresAt: { $ref: "#/components/schemas/Time" }
+                  intervalSeconds: { type: integer, default: 2, x-limit: cliPollSeconds }
+        "403":
+          description: "`origin_refused`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "413":
+          description: "`request_too_large`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "415":
+          description: "`unsupported_media_type`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "422":
+          description: "`invalid_request`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        default: { $ref: "#/components/responses/Common" }
+  /cli/logins/{loginId}:
+    get:
+      operationId: getCliLogin
+      tags: [ CLI login ]
+      summary: What a terminal asks for
+      x-access: [ cli.decide ]
+      x-errors: [ sign_in_required, not_found, login_closed ]
+      security: [ { session: [] } ]
+      parameters: [ { name: loginId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { $ref: "#/components/schemas/CliLogin" } } }
+        "401":
+          description: "`sign_in_required`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: "`not_found`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "410":
+          description: "`login_closed`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        default: { $ref: "#/components/responses/Common" }
+  /cli/logins/{loginId}/approve:
+    post:
+      operationId: approveCliLogin
+      tags: [ CLI login ]
+      summary: Approve it with the code from the terminal
+      description: The person may narrow role, scope and life, never widen them. The code is compared without regard to
+        case, spaces and hyphens. A `not_found` for `collectionId` does not count as a wrong try.
+      x-access: [ cli.decide ]
+      x-errors:
+        - sign_in_required
+        - origin_refused
+        - not_found
+        - login_closed
+        - request_too_large
+        - unsupported_media_type
+        - invalid_request
+        - limit_exceeded
+        - scope_widened
+        - wrong_code
+      security: [ { session: [] } ]
+      parameters: [ { name: loginId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ code, role, scope, expiresInDays ]
+              properties:
+                code: { type: string }
+                name: { type: string, minLength: 1, maxLength: 200, x-limit: nameCharacters }
+                role: { enum: [ read, write ] }
+                scope: { enum: [ all, collection ] }
+                collectionId: { $ref: "#/components/schemas/Id" }
+                expiresInDays: { type: integer, minimum: 1, maximum: 365, x-limit: tokenDaysMax, default: 30 }
+              additionalProperties: false
+      responses:
+        "204": { description: Approved. The token waits for the terminal. }
+        "401":
+          description: "`sign_in_required`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "403":
+          description: "`origin_refused`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: "`not_found`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "410":
+          description: "`login_closed`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "413":
+          description: "`request_too_large`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "415":
+          description: "`unsupported_media_type`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "422":
+          description: "`invalid_request`, `limit_exceeded`, `scope_widened`, `wrong_code`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        default: { $ref: "#/components/responses/Common" }
+  /cli/logins/{loginId}/deny:
+    post:
+      operationId: denyCliLogin
+      tags: [ CLI login ]
+      summary: Deny it
+      x-access: [ cli.decide ]
+      x-errors: [ sign_in_required, origin_refused, not_found, login_closed ]
+      security: [ { session: [] } ]
+      parameters: [ { name: loginId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
+      responses:
+        "204": { description: Denied. }
+        "401":
+          description: "`sign_in_required`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "403":
+          description: "`origin_refused`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: "`not_found`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "410":
+          description: "`login_closed`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        default: { $ref: "#/components/responses/Common" }
+  /cli/logins/{loginId}/token:
+    post:
+      operationId: collectCliLogin
+      tags: [ CLI login ]
+      summary: Collect the token
+      description: The terminal asks every `intervalSeconds`. The token is handed out once. A wrong verifier answers
+        `not_found`. A token that nobody collected before the login expired is revoked.
+      x-access: [ cli.collect ]
+      x-errors: [ origin_refused, not_found, login_closed, request_too_large, unsupported_media_type, invalid_request ]
+      security: [ { session: [] }, { token: [] }, { readLink: [] }, {} ]
+      parameters: [ { name: loginId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ codeVerifier ]
+              properties: { codeVerifier: { type: string, pattern: "^[A-Za-z0-9._~-]{43,128}$" } }
+              additionalProperties: false
+      responses:
+        "200":
+          description: The token.
+          content: { application/json: { schema: { $ref: "#/components/schemas/NewToken" } } }
+        "202":
+          description: Nobody has decided yet.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ status, expiresAt ]
+                properties: { status: { const: pending }, expiresAt: { $ref: "#/components/schemas/Time" } }
+        "403":
+          description: "`origin_refused`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: "`not_found`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "410":
+          description: "`login_closed`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "413":
+          description: "`request_too_large`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "415":
+          description: "`unsupported_media_type`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "422":
+          description: "`invalid_request`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        default: { $ref: "#/components/responses/Common" }
+  /collections:
+    get:
+      operationId: listCollections
+      tags: [ Collections ]
+      summary: List the collections in reach
+      description: A session and a token of scope `all` see every collection of the account. Other tokens and a read link
+        see one. Personal comes first, then by name.
+      x-access: [ collection.list ]
+      x-errors: [ sign_in_required, invalid_request ]
+      security: [ { session: [] }, { token: [] }, { readLink: [] } ]
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, x-limit: pageSizeMax, default: 50 }
+        - name: cursor
+          in: query
+          description: "`nextCursor` of the page before, with the same filters."
+          schema: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ data, nextCursor ]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/Collection" } }
+                  nextCursor: { type: [ string, "null" ], description: Null on the last page. }
+        "401":
+          description: "`sign_in_required`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "422":
+          description: "`invalid_request`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        default: { $ref: "#/components/responses/Common" }
+    post:
+      operationId: createCollection
+      tags: [ Collections ]
+      summary: Create a private collection
+      x-access: [ collection.create ]
+      x-errors:
+        - sign_in_required
+        - origin_refused
+        - request_too_large
+        - unsupported_media_type
+        - invalid_request
+        - limit_exceeded
+      security: [ { session: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ name ]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 200, x-limit: nameCharacters }
+                description: { type: [ string, "null" ], maxLength: 1024, x-limit: descriptionCharacters }
+                repositoryRoot: { type: [ string, "null" ], maxLength: 1024, x-limit: pathBytes }
+              additionalProperties: false
+      responses:
+        "201":
+          description: Created.
+          content: { application/json: { schema: { $ref: "#/components/schemas/CollectionDetail" } } }
+        "401":
+          description: "`sign_in_required`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "403":
+          description: "`origin_refused`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "413":
+          description: "`request_too_large`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "415":
+          description: "`unsupported_media_type`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "422":
+          description: "`invalid_request`, `limit_exceeded`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        default: { $ref: "#/components/responses/Common" }
+  /collections/{collectionId}:
+    get:
+      operationId: getCollection
+      tags: [ Collections ]
+      summary: One collection
+      x-access: [ collection.read, collection.read_root ]
+      x-errors: [ not_found ]
+      security: [ { session: [] }, { token: [] }, { readLink: [] }, {} ]
+      parameters: [ { name: collectionId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { $ref: "#/components/schemas/CollectionDetail" } } }
+        "404":
+          description: "`not_found`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        default: { $ref: "#/components/responses/Common" }
+    patch:
+      operationId: updateCollection
+      tags: [ Collections ]
+      summary: Change name, description or repository root
+      description: Fields that are left out stay. Personal keeps its name.
+      x-access: [ collection.update ]
+      x-errors:
+        - sign_in_required
+        - origin_refused
+        - not_found
+        - changed_since_read
+        - request_too_large
+        - unsupported_media_type
+        - invalid_request
+        - personal_collection
+      security: [ { session: [] } ]
+      parameters: [ { name: collectionId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ baseUpdatedAt ]
+              properties:
+                baseUpdatedAt: { $ref: "#/components/schemas/Time" }
+                name: { type: string, minLength: 1, maxLength: 200, x-limit: nameCharacters }
+                description: { type: [ string, "null" ], maxLength: 1024, x-limit: descriptionCharacters }
+                repositoryRoot: { type: [ string, "null" ], maxLength: 1024, x-limit: pathBytes }
+              additionalProperties: false
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { $ref: "#/components/schemas/CollectionDetail" } } }
+        "401":
+          description: "`sign_in_required`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "403":
+          description: "`origin_refused`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: "`not_found`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: "`changed_since_read`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/ChangedSinceRead" } } }
+        "413":
+          description: "`request_too_large`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "415":
+          description: "`unsupported_media_type`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "422":
+          description: "`invalid_request`, `personal_collection`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        default: { $ref: "#/components/responses/Common" }
+    delete:
+      operationId: deleteCollection
+      tags: [ Collections ]
+      summary: Delete an empty collection
+      description: Revokes its tokens and read links in the same transaction.
+      x-access: [ collection.delete ]
+      x-errors:
+        - sign_in_required
+        - origin_refused
+        - not_found
+        - changed_since_read
+        - collection_not_empty
+        - invalid_request
+        - personal_collection
+      security: [ { session: [] } ]
+      parameters:
+        - { name: collectionId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+        - { name: baseUpdatedAt, in: query, required: true, schema: { $ref: "#/components/schemas/Time" } }
+      responses:
+        "204": { description: Deleted. }
+        "401":
+          description: "`sign_in_required`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "403":
+          description: "`origin_refused`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: "`not_found`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: "`changed_since_read`, `collection_not_empty`"
+          content:
+            application/json:
+              schema: { oneOf: [ { $ref: "#/components/schemas/ChangedSinceRead" }, { $ref: "#/components/schemas/Error" } ] }
+        "422":
+          description: "`invalid_request`, `personal_collection`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        default: { $ref: "#/components/responses/Common" }
+  /collections/{collectionId}/publish:
+    post:
+      operationId: publishCollection
+      tags: [ Collections ]
+      summary: Make it public
+      description: "`reviewed` names every item of the collection with the version the person has seen. When the set is not
+        exactly the current one, nothing changes. An already public collection answers 200 and stays as it is."
+      x-access: [ collection.publish ]
+      x-errors:
+        - sign_in_required
+        - origin_refused
+        - publishing_off
+        - not_found
+        - changed_since_read
+        - review_outdated
+        - request_too_large
+        - unsupported_media_type
+        - invalid_request
+        - personal_collection
+      security: [ { session: [] } ]
+      parameters: [ { name: collectionId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ baseUpdatedAt, reviewed ]
+              properties:
+                baseUpdatedAt: { $ref: "#/components/schemas/Time" }
+                reviewed:
+                  type: array
+                  items: { $ref: "#/components/schemas/ItemVersion" }
+                  maxItems: 1000
+                  x-limit: itemsPerUser
+              additionalProperties: false
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { $ref: "#/components/schemas/CollectionDetail" } } }
+        "401":
+          description: "`sign_in_required`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "403":
+          description: "`origin_refused`, `publishing_off`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: "`not_found`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: "`changed_since_read`, `review_outdated`"
+          content:
+            application/json:
+              schema:
+                oneOf: [ { $ref: "#/components/schemas/ChangedSinceRead" }, { $ref: "#/components/schemas/ReviewOutdated" } ]
+        "413":
+          description: "`request_too_large`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "415":
+          description: "`unsupported_media_type`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "422":
+          description: "`invalid_request`, `personal_collection`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        default: { $ref: "#/components/responses/Common" }
+  /collections/{collectionId}/unpublish:
+    post:
+      operationId: unpublishCollection
+      tags: [ Collections ]
+      summary: Make it private
+      description: Works also when publishing is off. A private collection answers 200 and stays as it is.
+      x-access: [ collection.unpublish ]
+      x-errors:
+        - sign_in_required
+        - origin_refused
+        - not_found
+        - changed_since_read
+        - request_too_large
+        - unsupported_media_type
+        - invalid_request
+      security: [ { session: [] } ]
+      parameters: [ { name: collectionId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ baseUpdatedAt ]
+              properties: { baseUpdatedAt: { $ref: "#/components/schemas/Time" } }
+              additionalProperties: false
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { $ref: "#/components/schemas/CollectionDetail" } } }
+        "401":
+          description: "`sign_in_required`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "403":
+          description: "`origin_refused`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: "`not_found`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: "`changed_since_read`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/ChangedSinceRead" } } }
+        "413":
+          description: "`request_too_large`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "415":
+          description: "`unsupported_media_type`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "422":
+          description: "`invalid_request`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        default: { $ref: "#/components/responses/Common" }
+  /items:
+    get:
+      operationId: listItems
+      tags: [ Items ]
+      summary: List and search items
+      description: "Without `collection`: every item in reach of the credential. With it: the items of that collection,
+        which may be another account's public one. Without a credential `collection` is needed, and its absence
+        answers 401. Order: `updated` newest first, `name` from A to Z, ties by id."
+      x-access: [ item.list ]
+      x-errors: [ sign_in_required, not_found, invalid_request ]
+      security: [ { session: [] }, { token: [] }, { readLink: [] }, {} ]
+      parameters:
+        - { name: collection, in: query, schema: { $ref: "#/components/schemas/Id" } }
+        - { name: kind, in: query, schema: { $ref: "#/components/schemas/Kind" } }
+        - name: q
+          in: query
+          description: Words to find in name and description, without regard to case. Every word must be there.
+          schema: { type: string, maxLength: 200, x-limit: searchCharacters }
+        - { name: sort, in: query, schema: { enum: [ updated, name ], default: updated } }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, x-limit: pageSizeMax, default: 50 }
+        - name: cursor
+          in: query
+          description: "`nextCursor` of the page before, with the same filters."
+          schema: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ data, nextCursor ]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/ItemSummary" } }
+                  nextCursor: { type: [ string, "null" ], description: Null on the last page. }
+        "401":
+          description: "`sign_in_required`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: "`not_found`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "422":
+          description: "`invalid_request`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        default: { $ref: "#/components/responses/Common" }
+    post:
+      operationId: createItem
+      tags: [ Items ]
+      summary: Create an item with version 1
+      description: The zip holds the whole item. One common top folder is removed. Without `name` the item is called like
+        the skill, or like its file.
+      x-access: [ item.create ]
+      x-errors:
+        - sign_in_required
+        - origin_refused
+        - publishing_off
+        - not_found
+        - review_required
+        - request_too_large
+        - unsupported_media_type
+        - invalid_request
+        - limit_exceeded
+        - path_refused
+        - archive_refused
+        - junk_files
+        - kind_refused
+        - instance_full
+      security: [ { session: [] }, { token: [] } ]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [ meta, archive ]
+              additionalProperties: false
+              properties:
+                meta:
+                  type: object
+                  required: [ collectionId, kind ]
+                  properties:
+                    collectionId: { $ref: "#/components/schemas/Id" }
+                    kind: { $ref: "#/components/schemas/Kind" }
+                    name: { type: string, minLength: 1, maxLength: 200, x-limit: nameCharacters }
+                    description: { type: [ string, "null" ], maxLength: 1024, x-limit: descriptionCharacters }
+                    repositoryPath: { type: [ string, "null" ], maxLength: 1024, x-limit: pathBytes }
+                    note: { type: string, maxLength: 500, x-limit: noteCharacters }
+                    publicReviewed:
+                      type: boolean
+                      default: false
+                      description: True when a person has seen the files and the findings of exactly these bytes. Needed only when the
+                        collection is public.
+                  additionalProperties: false
+                archive: { type: string, contentMediaType: application/zip }
+            encoding: { meta: { contentType: application/json }, archive: { contentType: application/zip } }
+      responses:
+        "201":
+          description: Created.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Item" } } }
+        "401":
+          description: "`sign_in_required`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "403":
+          description: "`origin_refused`, `publishing_off`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: "`not_found`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: "`review_required`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/ReviewRequired" } } }
+        "413":
+          description: "`request_too_large`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "415":
+          description: "`unsupported_media_type`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "422":
+          description: "`invalid_request`, `limit_exceeded`, `path_refused`, `archive_refused`, `junk_files`, `kind_refused`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "507":
+          description: "`instance_full`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        default: { $ref: "#/components/responses/Common" }
+  /items/move:
+    post:
+      operationId: moveItems
+      tags: [ Items ]
+      summary: Move items to another collection
+      description: All of them or none. Both collections belong to the account.
+      x-access: [ item.move_out, item.move_in ]
+      x-errors:
+        - sign_in_required
+        - origin_refused
+        - publishing_off
+        - not_found
+        - version_conflict
+        - review_required
+        - request_too_large
+        - unsupported_media_type
+        - invalid_request
+      security: [ { session: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ items, toCollectionId ]
+              properties:
+                items:
+                  type: array
+                  items:
+                    type: object
+                    required: [ itemId, baseVersion ]
+                    properties:
+                      itemId: { $ref: "#/components/schemas/Id" }
+                      baseVersion: { type: integer, minimum: 1, description: The version this change is based on. }
+                    additionalProperties: false
+                  minItems: 1
+                  maxItems: 1000
+                  x-limit: itemsPerUser
+                toCollectionId: { $ref: "#/components/schemas/Id" }
+                publicReviewed:
+                  type: boolean
+                  default: false
+                  description: True when a person has seen the files and the findings of exactly these bytes. Needed only when the
+                    collection is public.
+              additionalProperties: false
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ items ]
+                properties: { items: { type: array, items: { $ref: "#/components/schemas/ItemSummary" } } }
+        "401":
+          description: "`sign_in_required`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "403":
+          description: "`origin_refused`, `publishing_off`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: "`not_found`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: "`version_conflict`, `review_required`"
+          content:
+            application/json:
+              schema:
+                oneOf: [ { $ref: "#/components/schemas/VersionConflict" }, { $ref: "#/components/schemas/ReviewRequired" } ]
+        "413":
+          description: "`request_too_large`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "415":
+          description: "`unsupported_media_type`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "422":
+          description: "`invalid_request`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        default: { $ref: "#/components/responses/Common" }
+  /items/{itemId}:
+    get:
+      operationId: getItem
+      tags: [ Items ]
+      summary: "The current version: details and file list"
+      x-access: [ item.read, item.read_placement ]
+      x-errors: [ not_found ]
+      security: [ { session: [] }, { token: [] }, { readLink: [] }, {} ]
+      parameters: [ { name: itemId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Item" } } } }
+        "404":
+          description: "`not_found`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        default: { $ref: "#/components/responses/Common" }
+    patch:
+      operationId: updateItem
+      tags: [ Items ]
+      summary: Change name, description or repository path
+      description: Fields that are left out stay. No version is added. `repositoryPath` is refused for a skill.
+      x-access: [ item.update ]
+      x-errors:
+        - sign_in_required
+        - origin_refused
+        - not_found
+        - changed_since_read
+        - request_too_large
+        - unsupported_media_type
+        - invalid_request
+        - path_refused
+      security: [ { session: [] }, { token: [] } ]
+      parameters: [ { name: itemId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ baseUpdatedAt ]
+              properties:
+                baseUpdatedAt: { $ref: "#/components/schemas/Time" }
+                name: { type: string, minLength: 1, maxLength: 200, x-limit: nameCharacters }
+                description: { type: [ string, "null" ], maxLength: 1024, x-limit: descriptionCharacters }
+                repositoryPath: { type: [ string, "null" ], maxLength: 1024, x-limit: pathBytes }
+              additionalProperties: false
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Item" } } } }
+        "401":
+          description: "`sign_in_required`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "403":
+          description: "`origin_refused`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: "`not_found`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: "`changed_since_read`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/ChangedSinceRead" } } }
+        "413":
+          description: "`request_too_large`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "415":
+          description: "`unsupported_media_type`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "422":
+          description: "`invalid_request`, `path_refused`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        default: { $ref: "#/components/responses/Common" }
+    delete:
+      operationId: deleteItem
+      tags: [ Items ]
+      summary: Delete an item and all its versions
+      x-access: [ item.delete ]
+      x-errors: [ sign_in_required, origin_refused, not_found, version_conflict, invalid_request ]
+      security: [ { session: [] } ]
+      parameters:
+        - { name: itemId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+        - name: baseVersion
+          in: query
+          required: true
+          description: The version this change is based on.
+          schema: { type: integer, minimum: 1 }
+      responses:
+        "204": { description: Deleted. }
+        "401":
+          description: "`sign_in_required`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "403":
+          description: "`origin_refused`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: "`not_found`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: "`version_conflict`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/VersionConflict" } } }
+        "422":
+          description: "`invalid_request`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        default: { $ref: "#/components/responses/Common" }
+  /items/{itemId}/archive:
+    get:
+      operationId: downloadItem
+      tags: [ Items ]
+      summary: Download the current version
+      description: "`X-Item-Version` tells which version the zip is, so a client that read the manifest before can see a
+        change in between."
+      x-access: [ item.download ]
+      x-errors: [ not_found ]
+      security: [ { session: [] }, { token: [] }, { readLink: [] }, {} ]
+      parameters: [ { name: itemId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
+      responses:
+        "200":
+          description: The files of the version at the root of a zip.
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+              description: Always `attachment`, with a name made of the item id and the version number.
+            X-Item-Version: { schema: { type: integer, minimum: 1 } }
+          content: { application/zip: { schema: { type: string, contentMediaType: application/zip } } }
+        "404":
+          description: "`not_found`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        default: { $ref: "#/components/responses/Common" }
+  /items/{itemId}/review:
+    get:
+      operationId: reviewItem
+      tags: [ Items ]
+      summary: The facts to look at before the current version becomes public
+      x-access: [ item.review ]
+      x-errors: [ sign_in_required, not_found ]
+      security: [ { session: [] } ]
+      parameters: [ { name: itemId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { $ref: "#/components/schemas/Review" } } }
+        "401":
+          description: "`sign_in_required`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: "`not_found`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        default: { $ref: "#/components/responses/Common" }
+  /items/{itemId}/versions:
+    post:
+      operationId: saveVersion
+      tags: [ Versions ]
+      summary: Save a new version
+      description: "The new version is the base version, minus the files in `deleted`, plus the files in the zip. A file
+        that is in neither stays. Paths in the zip are exact: no top folder is removed. The zip may be left out when
+        `deleted` is not empty."
+      x-access: [ item.save ]
+      x-errors:
+        - sign_in_required
+        - origin_refused
+        - publishing_off
+        - not_found
+        - version_conflict
+        - review_required
+        - request_too_large
+        - unsupported_media_type
+        - invalid_request
+        - limit_exceeded
+        - path_refused
+        - archive_refused
+        - junk_files
+        - kind_refused
+        - edit_refused
+        - instance_full
+      security: [ { session: [] }, { token: [] } ]
+      parameters: [ { name: itemId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [ meta ]
+              additionalProperties: false
+              properties:
+                meta:
+                  type: object
+                  required: [ baseVersion ]
+                  properties:
+                    baseVersion: { type: integer, minimum: 1, description: The version this change is based on. }
+                    deleted:
+                      type: array
+                      items: { $ref: "#/components/schemas/Path" }
+                      maxItems: 100
+                      x-limit: filesPerVersion
+                    note: { type: string, maxLength: 500, x-limit: noteCharacters }
+                    publicReviewed:
+                      type: boolean
+                      default: false
+                      description: True when a person has seen the files and the findings of exactly these bytes. Needed only when the
+                        collection is public.
+                  additionalProperties: false
+                archive: { type: string, contentMediaType: application/zip }
+            encoding: { meta: { contentType: application/json }, archive: { contentType: application/zip } }
+      responses:
+        "200":
+          description: "Nothing changed: `created` is false."
+          content: { application/json: { schema: { $ref: "#/components/schemas/Saved" } } }
+        "201":
+          description: "Saved: `created` is true."
+          content: { application/json: { schema: { $ref: "#/components/schemas/Saved" } } }
+        "401":
+          description: "`sign_in_required`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "403":
+          description: "`origin_refused`, `publishing_off`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: "`not_found`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: "`version_conflict`, `review_required`"
+          content:
+            application/json:
+              schema:
+                oneOf: [ { $ref: "#/components/schemas/VersionConflict" }, { $ref: "#/components/schemas/ReviewRequired" } ]
+        "413":
+          description: "`request_too_large`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "415":
+          description: "`unsupported_media_type`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "422":
+          description: "`invalid_request`, `limit_exceeded`, `path_refused`, `archive_refused`, `junk_files`, `kind_refused`,
+            `edit_refused`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "507":
+          description: "`instance_full`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        default: { $ref: "#/components/responses/Common" }
+    get:
+      operationId: listVersions
+      tags: [ Versions ]
+      summary: List all versions, newest first
+      x-access: [ history.list ]
+      x-errors: [ sign_in_required, not_found, invalid_request ]
+      security: [ { session: [] } ]
+      parameters:
+        - { name: itemId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, x-limit: pageSizeMax, default: 50 }
+        - name: cursor
+          in: query
+          description: "`nextCursor` of the page before, with the same filters."
+          schema: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ data, nextCursor ]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/VersionSummary" } }
+                  nextCursor: { type: [ string, "null" ], description: Null on the last page. }
+        "401":
+          description: "`sign_in_required`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: "`not_found`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "422":
+          description: "`invalid_request`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        default: { $ref: "#/components/responses/Common" }
+  /items/{itemId}/versions/{number}:
+    get:
+      operationId: getVersion
+      tags: [ Versions ]
+      summary: "One version: note and file list"
+      x-access: [ history.read ]
+      x-errors: [ sign_in_required, not_found ]
+      security: [ { session: [] } ]
+      parameters:
+        - { name: itemId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+        - { name: number, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { $ref: "#/components/schemas/Version" } } }
+        "401":
+          description: "`sign_in_required`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: "`not_found`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        default: { $ref: "#/components/responses/Common" }
+    delete:
+      operationId: deleteVersion
+      tags: [ Versions ]
+      summary: Delete an old version for good
+      description: The number is never used again. Backups made before still hold the version, and the page says so.
+      x-access: [ history.delete ]
+      x-errors: [ sign_in_required, origin_refused, not_found, version_conflict, current_version, invalid_request ]
+      security: [ { session: [] } ]
+      parameters:
+        - { name: itemId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+        - { name: number, in: path, required: true, schema: { type: integer, minimum: 1 } }
+        - name: baseVersion
+          in: query
+          required: true
+          description: The version this change is based on.
+          schema: { type: integer, minimum: 1 }
+      responses:
+        "204": { description: Deleted. }
+        "401":
+          description: "`sign_in_required`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "403":
+          description: "`origin_refused`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: "`not_found`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: "`version_conflict`, `current_version`"
+          content:
+            application/json:
+              schema: { oneOf: [ { $ref: "#/components/schemas/VersionConflict" }, { $ref: "#/components/schemas/Error" } ] }
+        "422":
+          description: "`invalid_request`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        default: { $ref: "#/components/responses/Common" }
+  /items/{itemId}/versions/{number}/archive:
+    get:
+      operationId: downloadVersion
+      tags: [ Versions ]
+      summary: Download one version
+      x-access: [ history.download ]
+      x-errors: [ sign_in_required, not_found ]
+      security: [ { session: [] } ]
+      parameters:
+        - { name: itemId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+        - { name: number, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        "200":
+          description: The files of the version at the root of a zip.
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+              description: Always `attachment`, with a name made of the item id and the version number.
+          content: { application/zip: { schema: { type: string, contentMediaType: application/zip } } }
+        "401":
+          description: "`sign_in_required`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: "`not_found`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        default: { $ref: "#/components/responses/Common" }
+  /items/{itemId}/versions/{number}/restore:
+    post:
+      operationId: restoreVersion
+      tags: [ Versions ]
+      summary: Make an old version current again
+      description: Adds a new version with the files of the old one. Limits and kind rules apply as for a save.
+      x-access: [ item.restore ]
+      x-errors:
+        - sign_in_required
+        - origin_refused
+        - publishing_off
+        - not_found
+        - version_conflict
+        - review_required
+        - request_too_large
+        - unsupported_media_type
+        - invalid_request
+        - limit_exceeded
+        - path_refused
+        - kind_refused
+        - instance_full
+      security: [ { session: [] } ]
+      parameters:
+        - { name: itemId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
+        - { name: number, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ baseVersion ]
+              properties:
+                baseVersion: { type: integer, minimum: 1, description: The version this change is based on. }
+                note: { type: string, maxLength: 500, x-limit: noteCharacters }
+                publicReviewed:
+                  type: boolean
+                  default: false
+                  description: True when a person has seen the files and the findings of exactly these bytes. Needed only when the
+                    collection is public.
+              additionalProperties: false
+      responses:
+        "200":
+          description: "It equals the current version: `created` is false."
+          content: { application/json: { schema: { $ref: "#/components/schemas/Saved" } } }
+        "201":
+          description: "Restored: `created` is true."
+          content: { application/json: { schema: { $ref: "#/components/schemas/Saved" } } }
+        "401":
+          description: "`sign_in_required`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "403":
+          description: "`origin_refused`, `publishing_off`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: "`not_found`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: "`version_conflict`, `review_required`"
+          content:
+            application/json:
+              schema:
+                oneOf: [ { $ref: "#/components/schemas/VersionConflict" }, { $ref: "#/components/schemas/ReviewRequired" } ]
+        "413":
+          description: "`request_too_large`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "415":
+          description: "`unsupported_media_type`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "422":
+          description: "`invalid_request`, `limit_exceeded`, `path_refused`, `kind_refused`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "507":
+          description: "`instance_full`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        default: { $ref: "#/components/responses/Common" }
+  /public/items:
+    get:
+      operationId: searchPublic
+      tags: [ Public ]
+      summary: Search public items
+      description: The same answer for everyone. It names no account.
+      x-access: [ public.search ]
+      x-errors: [ invalid_request ]
+      security: [ { session: [] }, { token: [] }, { readLink: [] }, {} ]
+      parameters:
+        - name: q
+          in: query
+          description: Words to find in name and description, without regard to case. Every word must be there.
+          schema: { type: string, maxLength: 200, x-limit: searchCharacters }
+        - { name: kind, in: query, schema: { $ref: "#/components/schemas/Kind" } }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, x-limit: pageSizeMax, default: 50 }
+        - name: cursor
+          in: query
+          description: "`nextCursor` of the page before, with the same filters."
+          schema: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ data, nextCursor ]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/PublicItem" } }
+                  nextCursor: { type: [ string, "null" ], description: Null on the last page. }
+        "422":
+          description: "`invalid_request`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        default: { $ref: "#/components/responses/Common" }
+  /admin/users:
+    get:
+      operationId: adminListUsers
+      tags: [ Admin ]
+      summary: List users
+      description: Numbers and dates, never names or content of items.
+      x-access: [ admin.users ]
+      x-errors: [ sign_in_required, not_found, invalid_request ]
+      security: [ { session: [] } ]
+      parameters:
+        - name: q
+          in: query
+          description: Part of the name or email address.
+          schema: { type: string, maxLength: 200, x-limit: searchCharacters }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, x-limit: pageSizeMax, default: 50 }
+        - name: cursor
+          in: query
+          description: "`nextCursor` of the page before, with the same filters."
+          schema: { type: string }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ data, nextCursor ]
+                properties:
+                  data: { type: array, items: { $ref: "#/components/schemas/AdminUser" } }
+                  nextCursor: { type: [ string, "null" ], description: Null on the last page. }
+        "401":
+          description: "`sign_in_required`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: "`not_found`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "422":
+          description: "`invalid_request`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        default: { $ref: "#/components/responses/Common" }
+  /admin/users/{userId}:
+    patch:
+      operationId: adminUpdateUser
+      tags: [ Admin ]
+      summary: Allow or stop publishing
+      description: Stopping it hides the public collections of the account from everyone else at once. Allowing it again
+        shows them again.
+      x-access: [ admin.users ]
+      x-errors:
+        - sign_in_required
+        - origin_refused
+        - not_found
+        - request_too_large
+        - unsupported_media_type
+        - invalid_request
+      security: [ { session: [] } ]
+      parameters: [ { name: userId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ canPublish ]
+              properties: { canPublish: { type: boolean } }
+              additionalProperties: false
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { $ref: "#/components/schemas/AdminUser" } } }
+        "401":
+          description: "`sign_in_required`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "403":
+          description: "`origin_refused`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: "`not_found`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "413":
+          description: "`request_too_large`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "415":
+          description: "`unsupported_media_type`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "422":
+          description: "`invalid_request`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        default: { $ref: "#/components/responses/Common" }
+  /admin/settings:
+    get:
+      operationId: adminGetSettings
+      tags: [ Admin ]
+      summary: Sign-up and storage
+      x-access: [ admin.settings ]
+      x-errors: [ sign_in_required, not_found ]
+      security: [ { session: [] } ]
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { $ref: "#/components/schemas/AdminSettings" } } }
+        "401":
+          description: "`sign_in_required`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: "`not_found`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        default: { $ref: "#/components/responses/Common" }
+    patch:
+      operationId: adminUpdateSettings
+      tags: [ Admin ]
+      summary: Open or close sign-up
+      x-access: [ admin.settings ]
+      x-errors:
+        - sign_in_required
+        - origin_refused
+        - not_found
+        - request_too_large
+        - unsupported_media_type
+        - invalid_request
+      security: [ { session: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ signupOpen ]
+              properties: { signupOpen: { type: boolean } }
+              additionalProperties: false
+      responses:
+        "200":
+          description: OK
+          content: { application/json: { schema: { $ref: "#/components/schemas/AdminSettings" } } }
+        "401":
+          description: "`sign_in_required`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "403":
+          description: "`origin_refused`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404":
+          description: "`not_found`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "413":
+          description: "`request_too_large`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "415":
+          description: "`unsupported_media_type`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "422":
+          description: "`invalid_request`"
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        default: { $ref: "#/components/responses/Common" }
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: __Secure-next-auth.session-token
+      description: Browser session. Every write also needs an `Origin` header equal to the configured origin.
+    token: { type: http, scheme: bearer, description: "`Authorization: Bearer lp_…`" }
+    readLink:
+      type: http
+      scheme: bearer
+      description: "`Authorization: Bearer lpr_…`. The page `/share` takes it from the part of its address after `#`."
+  responses:
+    Common:
+      description: "`invalid_credential`, `method_not_allowed`, `rate_limited`, `internal`, `unavailable`: possible on every
+        operation."
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  schemas:
+    Id:
+      type: string
+      pattern: ^[A-Za-z0-9_-]{1,64}$
+      description: Opaque. New ids hold at least 128 random bits. Ids of 4.x stay, without `bp_`, `usr_` or `ha_` in front.
+    Time:
+      type: string
+      format: date-time
+      description: UTC with milliseconds, like `2026-01-02T10:00:00.000Z`. `updatedAt` grows with every change of the row,
+        also within one millisecond.
+    Kind: { enum: [ skill, instructions, agent, mcp ] }
+    Path: { type: string, description: A path that passes `paths.json`. }
+    File:
+      type: object
+      required: [ path, size, sha256, executable ]
+      properties:
+        path: { $ref: "#/components/schemas/Path" }
+        size: { type: integer, minimum: 0 }
+        sha256: { type: string, pattern: "^[0-9a-f]{64}$" }
+        executable: { type: boolean }
+      additionalProperties: false
+    Manifest:
+      type: object
+      required: [ format, files ]
+      properties:
+        format: { const: 1 }
+        files: { type: array, items: { $ref: "#/components/schemas/File" }, minItems: 1 }
+      additionalProperties: false
+      description: See `manifest.md`.
+    Error:
+      type: object
+      required: [ error, message ]
+      properties:
+        error:
+          enum:
+            - sign_in_required
+            - invalid_credential
+            - origin_refused
+            - publishing_off
+            - not_found
+            - method_not_allowed
+            - version_conflict
+            - changed_since_read
+            - review_required
+            - review_outdated
+            - collection_not_empty
+            - current_version
+            - login_closed
+            - request_too_large
+            - unsupported_media_type
+            - invalid_request
+            - limit_exceeded
+            - path_refused
+            - archive_refused
+            - junk_files
+            - kind_refused
+            - edit_refused
+            - personal_collection
+            - scope_widened
+            - wrong_code
+            - rate_limited
+            - internal
+            - unavailable
+            - instance_full
+        message: { type: string, description: One plain sentence for a person. It may change. }
+        details: { type: object, description: The keys per code are in `errors.json`. }
+    VersionConflict:
+      type: object
+      required: [ error, message, details ]
+      properties:
+        error: { const: version_conflict }
+        message: { type: string }
+        details:
+          type: object
+          required: [ itemId, baseVersion, currentVersion ]
+          properties:
+            itemId: { $ref: "#/components/schemas/Id" }
+            baseVersion: { type: integer }
+            currentVersion: { type: integer }
+    ChangedSinceRead:
+      type: object
+      required: [ error, message, details ]
+      properties:
+        error: { const: changed_since_read }
+        message: { type: string }
+        details:
+          type: object
+          required: [ currentUpdatedAt ]
+          properties: { currentUpdatedAt: { $ref: "#/components/schemas/Time" } }
+    ReviewRequired:
+      type: object
+      required: [ error, message, details ]
+      properties:
+        error: { const: review_required }
+        message: { type: string }
+        details:
+          type: object
+          required: [ reviews ]
+          properties: { reviews: { type: array, items: { $ref: "#/components/schemas/Review" } } }
+    ReviewOutdated:
+      type: object
+      required: [ error, message, details ]
+      properties:
+        error: { const: review_outdated }
+        message: { type: string }
+        details:
+          type: object
+          required: [ items ]
+          properties:
+            items:
+              type: array
+              items: { $ref: "#/components/schemas/ItemVersion" }
+              description: The exact current set.
+    ItemVersion:
+      type: object
+      required: [ itemId, version ]
+      properties: { itemId: { $ref: "#/components/schemas/Id" }, version: { type: integer, minimum: 1 } }
+      additionalProperties: false
+    Collection:
+      type: object
+      required: [ id, name, description, visibility, personal, itemCount, createdAt, updatedAt ]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        name: { type: string }
+        description: { type: [ string, "null" ] }
+        visibility: { enum: [ private, public ] }
+        personal: { type: boolean }
+        itemCount: { type: integer }
+        createdAt: { $ref: "#/components/schemas/Time" }
+        updatedAt: { $ref: "#/components/schemas/Time" }
+    CollectionDetail:
+      type: object
+      required: [ id, name, description, visibility, personal, itemCount, createdAt, updatedAt ]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        name: { type: string }
+        description: { type: [ string, "null" ] }
+        visibility: { enum: [ private, public ] }
+        personal: { type: boolean }
+        itemCount: { type: integer }
+        createdAt: { $ref: "#/components/schemas/Time" }
+        updatedAt: { $ref: "#/components/schemas/Time" }
+        repositoryRoot:
+          type: [ string, "null" ]
+          description: Only for the owner and the owner's tokens. Left out for everyone else.
+    ItemSummary:
+      type: object
+      required: [ id, collectionId, kind, name, description, version, size, fileCount, createdAt, updatedAt ]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        collectionId: { $ref: "#/components/schemas/Id" }
+        kind: { $ref: "#/components/schemas/Kind" }
+        name: { type: string }
+        description: { type: [ string, "null" ] }
+        version:
+          type: integer
+          minimum: 1
+          description: Number of the current version. The `baseVersion` of the next change.
+        size: { type: integer, description: Unpacked bytes. }
+        fileCount: { type: integer }
+        createdAt: { $ref: "#/components/schemas/Time" }
+        updatedAt: { $ref: "#/components/schemas/Time" }
+    PublicItem:
+      type: object
+      required:
+        - id
+        - collectionId
+        - kind
+        - name
+        - description
+        - version
+        - size
+        - fileCount
+        - createdAt
+        - updatedAt
+        - collectionName
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        collectionId: { $ref: "#/components/schemas/Id" }
+        kind: { $ref: "#/components/schemas/Kind" }
+        name: { type: string }
+        description: { type: [ string, "null" ] }
+        version:
+          type: integer
+          minimum: 1
+          description: Number of the current version. The `baseVersion` of the next change.
+        size: { type: integer, description: Unpacked bytes. }
+        fileCount: { type: integer }
+        createdAt: { $ref: "#/components/schemas/Time" }
+        updatedAt: { $ref: "#/components/schemas/Time" }
+        collectionName: { type: string }
+    Item:
+      type: object
+      required:
+        - id
+        - collectionId
+        - kind
+        - name
+        - description
+        - version
+        - size
+        - fileCount
+        - createdAt
+        - updatedAt
+        - manifest
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        collectionId: { $ref: "#/components/schemas/Id" }
+        kind: { $ref: "#/components/schemas/Kind" }
+        name: { type: string }
+        description: { type: [ string, "null" ] }
+        version:
+          type: integer
+          minimum: 1
+          description: Number of the current version. The `baseVersion` of the next change.
+        size: { type: integer, description: Unpacked bytes. }
+        fileCount: { type: integer }
+        createdAt: { $ref: "#/components/schemas/Time" }
+        updatedAt: { $ref: "#/components/schemas/Time" }
+        manifest: { $ref: "#/components/schemas/Manifest" }
+        repositoryPath:
+          type: [ string, "null" ]
+          description: The folder in the repository, without the file name. Empty is the root, null is unknown. Only for the
+            owner and the owner's tokens. Left out for everyone else.
+    Saved:
+      type: object
+      required: [ item, created ]
+      properties:
+        item: { $ref: "#/components/schemas/Item" }
+        created:
+          type: boolean
+          description: False when the result equals the current version. Then nothing was added.
+    VersionSummary:
+      type: object
+      required: [ id, number, size, fileCount, hasNote, current, createdAt ]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        number: { type: integer, minimum: 1 }
+        size: { type: integer }
+        fileCount: { type: integer }
+        hasNote: { type: boolean }
+        current: { type: boolean }
+        createdAt: { $ref: "#/components/schemas/Time" }
+    Version:
+      type: object
+      required: [ id, number, size, fileCount, hasNote, current, createdAt, note, manifest ]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        number: { type: integer, minimum: 1 }
+        size: { type: integer }
+        fileCount: { type: integer }
+        hasNote: { type: boolean }
+        current: { type: boolean }
+        createdAt: { $ref: "#/components/schemas/Time" }
+        note: { type: [ string, "null" ] }
+        manifest: { $ref: "#/components/schemas/Manifest" }
+    Finding:
+      type: object
+      required: [ path, line, fact ]
+      properties:
+        path: { $ref: "#/components/schemas/Path" }
+        line: { type: [ integer, "null" ] }
+        fact:
+          enum: [ script, executable, binary, hook, mcp_command, shell_line, hidden_character, secret_like_text ]
+      description: A fact, never a verdict. The matching text is not repeated.
+    Review:
+      type: object
+      required: [ itemId, version, files, findings ]
+      properties:
+        itemId: { anyOf: [ { $ref: "#/components/schemas/Id" }, { type: "null" } ] }
+        version: { type: [ integer, "null" ], description: Null for bytes that are not saved yet. }
+        files: { type: array, items: { $ref: "#/components/schemas/File" } }
+        findings: { type: array, items: { $ref: "#/components/schemas/Finding" } }
+    TokenRole: { enum: [ read, write, read_link ] }
+    Token:
+      type: object
+      required: [ id, name, role, scope, collectionId, lastFour, createdAt, expiresAt, lastUsedAt, revokedAt ]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        name: { type: string }
+        role: { $ref: "#/components/schemas/TokenRole" }
+        scope: { enum: [ all, collection ] }
+        collectionId: { anyOf: [ { $ref: "#/components/schemas/Id" }, { type: "null" } ] }
+        lastFour: { type: string }
+        createdAt: { $ref: "#/components/schemas/Time" }
+        expiresAt: { $ref: "#/components/schemas/Time" }
+        lastUsedAt: { anyOf: [ { $ref: "#/components/schemas/Time" }, { type: "null" } ] }
+        revokedAt: { anyOf: [ { $ref: "#/components/schemas/Time" }, { type: "null" } ] }
+    NewToken:
+      type: object
+      required: [ token, secret ]
+      properties:
+        token: { $ref: "#/components/schemas/Token" }
+        secret:
+          type: string
+          pattern: ^(lp|lpr)_[0-9a-f]{64}$
+          description: Shown once. `lp_` for tokens, `lpr_` for read links.
+    Me:
+      oneOf:
+        - type: object
+          required: [ actor, account, storage ]
+          properties:
+            actor: { const: session }
+            account:
+              type: object
+              required: [ id, name, email, role, canPublish, personalCollectionId, createdAt ]
+              properties:
+                id: { $ref: "#/components/schemas/Id" }
+                name: { type: [ string, "null" ] }
+                email: { type: [ string, "null" ] }
+                role: { enum: [ user, admin ] }
+                canPublish: { type: boolean }
+                personalCollectionId: { $ref: "#/components/schemas/Id" }
+                createdAt: { $ref: "#/components/schemas/Time" }
+            storage:
+              type: object
+              required: [ usedBytes, maxBytes ]
+              properties: { usedBytes: { type: integer }, maxBytes: { type: integer } }
+        - type: object
+          required: [ actor, account, token ]
+          properties:
+            actor: { const: token }
+            account:
+              type: object
+              required: [ id, name ]
+              properties: { id: { $ref: "#/components/schemas/Id" }, name: { type: [ string, "null" ] } }
+            token:
+              type: object
+              required: [ id, name, role, scope, collectionId, expiresAt ]
+              properties:
+                id: { $ref: "#/components/schemas/Id" }
+                name: { type: string }
+                role: { enum: [ read, write ] }
+                scope: { enum: [ all, collection ] }
+                collectionId: { anyOf: [ { $ref: "#/components/schemas/Id" }, { type: "null" } ] }
+                expiresAt: { $ref: "#/components/schemas/Time" }
+        - type: object
+          required: [ actor, readLink ]
+          properties:
+            actor: { const: read_link }
+            readLink:
+              type: object
+              required: [ collectionId, expiresAt ]
+              properties:
+                collectionId: { $ref: "#/components/schemas/Id" }
+                expiresAt: { $ref: "#/components/schemas/Time" }
+      discriminator: { propertyName: actor }
+    CliLogin:
+      type: object
+      required: [ machine, address, role, scope, collectionId, expiresInDays, status, expiresAt ]
+      properties:
+        machine: { type: string }
+        address: { type: string, description: The network address the login was started from. }
+        role: { enum: [ read, write ] }
+        scope: { enum: [ all, collection ] }
+        collectionId: { anyOf: [ { $ref: "#/components/schemas/Id" }, { type: "null" } ] }
+        expiresInDays: { type: integer }
+        status: { enum: [ pending, approved, denied, collected ] }
+        expiresAt: { $ref: "#/components/schemas/Time" }
+    AdminUser:
+      type: object
+      required: [ id, name, email, role, canPublish, itemCount, storedBytes, createdAt, lastLoginAt ]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        name: { type: [ string, "null" ] }
+        email: { type: [ string, "null" ] }
+        role: { enum: [ user, admin ] }
+        canPublish: { type: boolean }
+        itemCount: { type: integer }
+        storedBytes: { type: integer }
+        createdAt: { $ref: "#/components/schemas/Time" }
+        lastLoginAt: { anyOf: [ { $ref: "#/components/schemas/Time" }, { type: "null" } ] }
+    AdminSettings:
+      type: object
+      required: [ signupOpen, signupClosedByOperator, storedBytes, maxBytes ]
+      properties:
+        signupOpen: { type: boolean }
+        signupClosedByOperator:
+          type: boolean
+          description: True when `ALLOW_SIGNUP=false` is set. Then the switch cannot open sign-up.
+        storedBytes: { type: integer }
+        maxBytes: { type: integer }
