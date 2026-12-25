@@ -1,17 +1,19 @@
 import { randomBytes } from "node:crypto";
+import { NextRequest } from "next/server";
 import type { NextAuthOptions } from "next-auth";
 import type { Adapter, AdapterAccount, AdapterUser } from "next-auth/adapters";
 import EmailProvider from "next-auth/providers/email";
 import GitHubProvider, { type GithubProfile } from "next-auth/providers/github";
 import GoogleProvider, { type GoogleProfile } from "next-auth/providers/google";
 import type { Provider } from "next-auth/providers/index";
-import type { User } from "@/generated/prisma/client";
+import { Prisma, type User } from "@/generated/prisma/client";
 import { SESSION_MAX_AGE_SECONDS } from "@/lib/auth-cookies";
 import { getClientIP } from "@/lib/client-ip";
 import { LIMITS } from "../../packages/core/src";
 import { sha256 } from "./access";
 import { signupIsOpen } from "./admin";
-import { later, newId } from "./change";
+import { readBody } from "./api/input";
+import { later, laterInSql, newId } from "./change";
 import { logError } from "./log";
 import { takeOne } from "./rate";
 import type { Runtime } from "./runtime";
@@ -20,6 +22,8 @@ import { sendSignInMail } from "./sign-in-mail";
 // The sign-in: a link by mail, GitHub or Google. Auth.js runs the steps under
 // /api/auth/. What it stores and whom it lets in is decided here.
 
+/** Where a mail link leads. Its form sends `token`, `email` and `callbackUrl` on: opening the link signs nobody in. */
+export const CONFIRM_PAGE = "/signin/confirm";
 export const signInPage = (rt: Runtime, error: string) => `${rt.origin}/signin?error=${error}`;
 
 const shown = (user: User): AdapterUser => ({ id: user.id, name: user.name, email: user.email ?? "", emailVerified: user.emailVerified });
@@ -34,7 +38,7 @@ const orNull = <T>(work: Promise<T>): Promise<T | null> =>
  * Keeps sessions and mail links only as hashes, and no token of a provider.
  * `verificationToken.token` comes here hashed with the secret already.
  */
-function adapter(rt: Runtime): Adapter {
+function adapter(rt: Runtime, comesBack: boolean): Adapter {
   const { db, signIn } = rt;
   return {
     async createUser({ name, email }: Omit<AdapterUser, "id">) {
@@ -63,19 +67,26 @@ function adapter(rt: Runtime): Adapter {
     /** Every sign-in ends here, so this is also where its date and what it agreed to are kept. */
     async createSession({ sessionToken, userId, expires }) {
       const now = new Date();
-      const agreed = (what: "terms" | "privacy", version: string | undefined) =>
-        version ? [db.user.updateMany({ where: { id: userId, OR: [{ [`${what}Version`]: null }, { [`${what}Version`]: { not: version } }] }, data: { [`${what}Version`]: version, [`${what}AcceptedAt`]: now } })] : [];
+      // The date stays when the account agreed to this version before
+      const agreed = (what: "terms" | "privacy", version: string | undefined) => {
+        const [accepted, known] = [Prisma.raw(`"${what}AcceptedAt"`), Prisma.raw(`"${what}Version"`)];
+        return version ? Prisma.sql`, ${accepted} = CASE WHEN ${known} = ${version} THEN ${accepted} ELSE ${now} END, ${known} = ${version}` : Prisma.empty;
+      };
       await db.$transaction([
         db.session.create({ data: { id: newId(), userId, tokenHash: sha256(sessionToken), expires, createdAt: now } }),
-        db.user.update({ where: { id: userId }, data: { lastLoginAt: now } }),
-        ...agreed("terms", signIn.termsVersion),
-        ...agreed("privacy", signIn.privacyVersion),
+        db.$executeRaw`UPDATE "User" SET "lastLoginAt" = ${now}, "updatedAt" = ${laterInSql(now)}${agreed("terms", signIn.termsVersion)}${agreed("privacy", signIn.privacyVersion)} WHERE "id" = ${userId}`,
       ]);
       return { sessionToken, userId, expires };
     },
+    /**
+     * Auth.js would link a provider to the account of a session that it finds
+     * here on the way back. Which account a sign-in is for is decided by the
+     * provider and the address alone, so then there is none.
+     */
     async getSessionAndUser(sessionToken) {
+      if (comesBack) return null;
       const row = await db.session.findUnique({ where: { tokenHash: sha256(sessionToken) }, include: { user: true } });
-      return row && { session: { sessionToken, userId: row.userId, expires: row.expires }, user: shown(row.user) };
+      return row && row.expires > new Date() ? { session: { sessionToken, userId: row.userId, expires: row.expires }, user: shown(row.user) } : null;
     },
     async updateSession({ sessionToken, expires }) {
       const row = await orNull(db.session.update({ where: { tokenHash: sha256(sessionToken) }, data: { expires } }));
@@ -142,7 +153,8 @@ function providers(rt: Runtime): Provider[] {
         server: mail.server, from: mail.from, maxAge: LIMITS.mailLinkMinutes * 60,
         sendVerificationRequest: async ({ identifier, url }) => {
           const known = (await rt.db.user.count({ where: { email: identifier } })) > 0;
-          await sendSignInMail(mail, rt.origin, identifier, known || (await signupIsOpen(rt, rt.db)) ? url : null);
+          const link = `${rt.origin}${CONFIRM_PAGE}${new URL(url).search}`;
+          await sendSignInMail(mail, rt.origin, identifier, known || (await signupIsOpen(rt, rt.db)) ? link : null);
         },
       })
     );
@@ -172,13 +184,14 @@ async function refusal(rt: Runtime, { user, account, email }: Step): Promise<str
   return account?.type === "oauth" && !known.emailVerified ? "OAuthAccountNotLinked" : null;
 }
 
-export function signInOptions(rt: Runtime): NextAuthOptions {
+/** `comesBack` is for a request that comes back from a provider or a mail. */
+export function signInOptions(rt: Runtime, comesBack = false): NextAuthOptions {
   // Auth.js reads its own address from here only
   process.env.NEXTAUTH_URL ||= rt.origin;
   const failed = (code: string, details: unknown) => logError(`sign-in ${code}`, details instanceof Error ? details : ((details as { error?: unknown } | null)?.error ?? details));
   return {
     secret: rt.signIn.secret,
-    adapter: adapter(rt),
+    adapter: adapter(rt, comesBack),
     providers: providers(rt),
     pages: { signIn: "/signin", error: "/signin", verifyRequest: "/signin?sent=1" },
     session: { strategy: "database", maxAge: SESSION_MAX_AGE_SECONDS, generateSessionToken: () => randomBytes(32).toString("hex") },
@@ -206,26 +219,46 @@ export function signInOptions(rt: Runtime): NextAuthOptions {
 }
 
 /**
- * What stands before Auth.js on the steps that cost something: asking for a
- * mail, starting with a provider and coming back. Null when the step may run.
+ * What stands before Auth.js: the limits on the steps that cost something, the
+ * check for a person, and the form of the confirm page. Gives an answer when the
+ * step may not run, and otherwise the request and the options for Auth.js.
  */
-export async function stepRefused(rt: Runtime, request: Request): Promise<Response | null> {
+export async function takeStep(rt: Runtime, request: NextRequest): Promise<Response | [NextRequest, NextAuthOptions]> {
   const [action, provider] = new URL(request.url).pathname.replace("/api/auth/", "").split("/");
-  if (action !== "callback" && !(action === "signin" && request.method === "POST")) return null;
-  const asks = request.method === "POST";
-  const back = (error: string, status: number) =>
-    asks ? Response.json({ url: signInPage(rt, error) }, { status }) : new Response(null, { status: 302, headers: { Location: signInPage(rt, error) } });
-  if (takeOne("signInsPerMinute", getClientIP(request)) !== null) return back("TooManyTries", 429);
-  // Here and not on an address of its own: whoever asks for the mail has to pass it
-  const secret = rt.signIn.turnstileSecret;
-  if (secret && action === "signin" && provider === "email" && !(await isPerson(secret, request))) return back("TurnstileFailed", 403);
-  return null;
+  const comesBack = action === "callback";
+  const asks = action === "signin" && request.method === "POST";
+  if (comesBack || asks) {
+    const back = (error: string, status: number) =>
+      asks ? Response.json({ url: signInPage(rt, error) }, { status }) : new Response(null, { status: 302, headers: { Location: signInPage(rt, error) } });
+    if (takeOne("signInsPerMinute", getClientIP(request)) !== null) return back("TooManyTries", 429);
+    // Here and not on an address of its own: whoever asks for the mail has to pass it
+    const secret = rt.signIn.turnstileSecret;
+    if (asks && secret && provider === "email" && !(await isPerson(secret, request))) return back("TurnstileFailed", 403);
+    if (comesBack && provider === "email") {
+      const confirmed = await fromConfirmPage(rt, request);
+      if (!confirmed) return back("Verification", 403);
+      request = confirmed;
+    }
+  }
+  return [request, signInOptions(rt, comesBack)];
+}
+
+/** The form of the confirm page as Auth.js wants it, with token and address in the query. Null for every other request. */
+async function fromConfirmPage(rt: Runtime, request: NextRequest): Promise<NextRequest | null> {
+  if (request.method !== "POST" || request.headers.get("origin") !== rt.origin) return null;
+  const body = await readBody(request).then((bytes) => bytes.toString("utf8"), () => "");
+  const form = new URLSearchParams(body);
+  const [token, email] = [form.get("token"), form.get("email")];
+  if (!token || !email) return null;
+  const url = new URL(request.url);
+  url.search = new URLSearchParams({ token, email }).toString();
+  return new NextRequest(url, { method: "POST", headers: request.headers, body });
 }
 
 /** Asks Turnstile about the `turnstileToken` that came with the form. */
 async function isPerson(secret: string, request: Request): Promise<boolean> {
   try {
-    const text = await request.clone().text();
+    const text = (await readBody(request.clone())).toString("utf8");
     const json = request.headers.get("content-type")?.includes("application/json");
     const token = json ? JSON.parse(text).turnstileToken : new URLSearchParams(text).get("turnstileToken");
     if (typeof token !== "string" || !token) return false;

@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import v1 from "../../spec/v1.json";
 import { LIMITS, openZip, writeZip } from "../../packages/core/src";
-import { Browser } from "../server/browser";
+import { Browser, formOf } from "../server/browser";
 import { dropDatabases, migrated } from "../server/databases";
 import { mailbox } from "../server/mailbox";
 import { checked, file, ORIGIN, request, skill, type Answer, type As, type Ask } from "../server/world";
@@ -81,11 +81,17 @@ describe.runIf(process.env.IMAGE)("the image", () => {
   it("signs in by a mail link", async () => {
     expect((await browser.start("email", { email: EMAIL })).to).toBe(`${ORIGIN}/signin?sent=1`);
     link = box.link(EMAIL)!;
-    expect((await browser.go(link)).to).toBe(`${ORIGIN}/library`);
+    // Opening it shows a page. Its button signs in.
+    const page = await browser.go(link);
+    expect([page.status, browser.session.cookie]).toEqual([200, undefined]);
+    const { action, fields } = formOf(page.body);
+    expect((await new Browser(SERVER).go(`${action}?${new URLSearchParams(fields)}`)).to).toBe(`${ORIGIN}/signin?error=Verification`);
+    expect((await new Browser(SERVER).go(action, fields, "https://example.com")).to).toBe(`${ORIGIN}/signin?error=Verification`);
+    expect((await browser.go(action, fields)).to).toBe(`${ORIGIN}/library`);
     me = browser.session;
     expect((await ask(me, "GET", "/me")).body.account).toMatchObject({ email: EMAIL });
     // The link works once
-    expect((await new Browser(SERVER).go(link)).to).toContain("/signin?error=Verification");
+    expect((await new Browser(SERVER).go(action, fields)).to).toContain("/signin?error=Verification");
   });
 
   it("reads with a token inside its collection and nowhere else", async () => {
@@ -151,7 +157,7 @@ describe.runIf(process.env.IMAGE)("the image", () => {
     const mine = await old(me);
     expect([mine.status, mine.headers.get("location")]).toEqual([307, `/c/${place}/${thing.id}`]);
     expect((await old({})).status).toBe(404);
-    for (const path of ["/", "/dashboard", "/blog", "/api/teams", "/api/user/profile/avatar/a/b.png"]) expect((await fetch(SERVER + path)).status, path).toBe(404);
+    for (const path of ["/", "/dashboard", "/blog", "/api/teams", "/api/user/profile/avatar/a/b.png", "/_next/image?url=%2Flogo.png&w=64&q=75"]) expect((await fetch(SERVER + path)).status, path).toBe(404);
   });
 
   it("revokes the token of an old client", async () => {
