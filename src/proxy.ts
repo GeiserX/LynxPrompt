@@ -23,6 +23,17 @@ const SERVED = [
   /^\/[\w-]+\.(png|svg|ico)$/,
 ];
 
+// Addresses of 4.x whose page has a new place. Old addresses of items are pages
+// of their own, because only who may read an item learns where it is.
+const MOVED: [RegExp, string][] = [
+  [/^\/dashboard$/, "/library"],
+  [/^\/(blueprints|marketplace|templates)$/, "/public"],
+  [/^\/(wizard|blueprints\/create|templates\/create)$/, "/new"],
+  [/^\/(auth\/signin|login|register)$/, "/signin"],
+  [/^\/settings\/.+$/, "/settings"],
+  [/^\/docs(\/.*)?$/, "https://geiserx.github.io/LynxPrompt/"],
+];
+
 /**
  * Script and styles run only from this server or with the nonce of this
  * response, which Next.js reads from the CSP header of the request. No page
@@ -78,6 +89,13 @@ export function proxy(request: NextRequest) {
   // Clients of 4.x, before any credential is read
   if (GONE.some((path) => path.test(pathname))) {
     return addSecurityHeaders(NextResponse.json(v1.gone.body, { status: v1.gone.status, headers: v1.gone.headers }), csp);
+  }
+  const moved = MOVED.find(([path]) => path.test(pathname));
+  if (moved) {
+    const to = new URL(moved[1], request.url);
+    // What the old address asked for goes along, but not to another server
+    if (moved[1].startsWith("/")) to.search = request.nextUrl.search;
+    return addSecurityHeaders(NextResponse.redirect(to, 307), csp);
   }
   const served = SERVED.some((path) => path.test(pathname));
   if (!served && pathname.startsWith("/api/")) {

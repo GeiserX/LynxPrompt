@@ -53,7 +53,6 @@ RUN npx prisma generate --config=prisma/prisma.config.ts
 ARG APP_REVISION
 ENV APP_REVISION=${APP_REVISION}
 ENV NEXT_TELEMETRY_DISABLED=1
-ENV TSC_COMPILE_ON_ERROR=true
 RUN --mount=type=cache,target=/app/.next/cache \
     npm run build
 
