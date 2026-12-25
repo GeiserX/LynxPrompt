@@ -65,7 +65,7 @@ What a new version of the page has to keep:
 
 Every command needs `DATABASE_URL`, and all but `admin` need `DATA_ENCRYPTION_KEY` (`openssl rand -hex 32`). Connect to PostgreSQL directly: the lock does not work through a pooler that shares connections between transactions.
 
-Use the owner of each database, or a role that may read every row. A command stops when a row policy or a missing right would hide something from it.
+Use the owner of the new database: these commands write to it. For a 4.x database, a role that may read every row is enough. A command stops when a row policy or a missing right would hide something from it.
 
 | Command | What it does |
 |---|---|
@@ -110,4 +110,4 @@ npm run instance -- import
 - **After an interrupted run**, throw the new database away and delete the export folder of that run. It can be incomplete, and it holds private data.
 - **Run it again** with a new empty database and a new export folder. It stops with `export_folder` when the folder exists already. With the same copy, key, time and sign-in settings the result is the same.
 - **The export folder** holds `owners/<user id>.zip`, `operator.zip` and `ids.json`, the ids behind every count. An owner export can hold secrets that the person saved in a text. Say so when you hand it on. Delete the folder 14 days after the cutover.
-- **Memory:** the job holds the whole installation in memory, twice while it compares, and reads back an export of up to 2 GB.
+- **Memory:** the job holds the whole installation in memory, twice while it compares, and reads back an export of up to 2 GB. The uploads all go into `operator.zip`. When they would make it larger, set `IMPORT_UPLOADS=absent` and keep the copy of the upload folder yourself.

@@ -1,5 +1,6 @@
 import { escapeIdentifier, type ClientBase } from "pg";
 import database from "../../spec/database.json";
+import sealing from "../../spec/sealing.json";
 
 type Queryable = Pick<ClientBase, "query">;
 export type Column = { table: string; column: string; type: string; udt: string };
@@ -14,6 +15,10 @@ export type Schema = {
 
 /** The migrations of version 5, by the names of their folders. Every new one goes here too. */
 export const MIGRATIONS = ["0_init"];
+
+/** The neutral types of database.json in PostgreSQL. A sealed column holds bytes, whatever it seals. */
+const TYPES: Record<string, string> = { string: "text", integer: "integer", boolean: "boolean", timestamp: "timestamp with time zone", json: "jsonb", bytes: "bytea" };
+const typeOf = (name: string, type: string) => (sealing.sealedColumns.includes(name) ? "bytea" : TYPES[type.replace("?", "")]);
 
 const TOOL = "_prisma_migrations";
 /** The same names in any order, each as often. */
@@ -86,6 +91,8 @@ async function problemOf(db: Queryable): ReturnType<typeof targetProblem> {
   const right =
     sameNames(tables, Object.keys(database.tables)) &&
     sameNames(columns.map((c) => `${c.table}.${c.column}`), want.map((c) => c.name)) &&
+    // An enum has no type here. Its values are compared below
+    want.every(({ name, type }) => type.includes(" | ") || columns.some((c) => `${c.table}.${c.column}` === name && c.type === typeOf(name, type))) &&
     sameNames(Object.keys(enums), Object.keys(values)) && Object.entries(values).every(([udt, list]) => sameNames(enums[udt], list)) &&
     migrations !== null && sameNames(migrations, MIGRATIONS);
   if (!right) return "unknown_schema";

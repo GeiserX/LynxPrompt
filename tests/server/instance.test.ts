@@ -240,6 +240,8 @@ describe.runIf(base)("the database of version 5", () => {
         [`CREATE TABLE "Retained" ()`, `DROP TABLE "Retained"`],
         [`ALTER TABLE "User" ADD COLUMN "extra" text`, `ALTER TABLE "User" DROP COLUMN "extra"`],
         [`ALTER TYPE "ItemKind" RENAME VALUE 'mcp' TO 'other'`, `ALTER TYPE "ItemKind" RENAME VALUE 'other' TO 'mcp'`],
+        [`ALTER TABLE "User" ALTER COLUMN "name" TYPE integer USING NULL`, `ALTER TABLE "User" ALTER COLUMN "name" TYPE text`],
+        [`ALTER TABLE "Version" ALTER COLUMN "note" TYPE text USING NULL`, `ALTER TABLE "Version" ALTER COLUMN "note" TYPE bytea USING NULL`],
         [`CREATE TYPE "Extra" AS ENUM ('a')`, `DROP TYPE "Extra"`],
         [rename("0_init", "20990101_other"), rename("20990101_other", "0_init")],
       ];
