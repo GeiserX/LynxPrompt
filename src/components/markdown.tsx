@@ -1,0 +1,113 @@
+import { Fragment } from "react";
+import { Lexer, type Token, type Tokens } from "marked";
+import { frontmatter } from "../../packages/core/src/kinds";
+import { Shown } from "./text";
+
+// A preview of Markdown. `marked` only takes the text apart. Every piece becomes
+// a React element here, so there is no HTML that a file could bring: tags are
+// shown as text, a picture as its words, and a link leads only to the web.
+
+const NAMED: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0", copy: "©", hellip: "…", mdash: "—", ndash: "–" };
+const decode = (text: string) =>
+  text.replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z]+));/gi, (all, dec, hex, name) => {
+    if (name) return NAMED[name.toLowerCase()] ?? all;
+    const code = parseInt(dec ?? hex, dec ? 10 : 16);
+    return code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff) ? String.fromCodePoint(code) : all;
+  });
+
+/** The address when it leads to the web or to a mail program, else null. */
+export function webAddress(href: string): string | null {
+  const text = decode(href).trim();
+  if (!URL.canParse(text)) return null;
+  const url = new URL(text);
+  return ["https:", "http:", "mailto:"].includes(url.protocol) && !url.username && !url.password ? url.href : null;
+}
+
+function Inline({ tokens }: { tokens: Token[] | undefined }) {
+  return tokens?.map((token, i) => <Fragment key={i}>{inline(token)}</Fragment>);
+}
+
+function inline(token: Token): React.ReactNode {
+  switch (token.type) {
+    case "text":
+    case "escape":
+      return "tokens" in token && token.tokens ? <Inline tokens={token.tokens} /> : <Shown>{decode(token.text)}</Shown>;
+    case "strong": return <strong><Inline tokens={token.tokens} /></strong>;
+    case "em": return <em><Inline tokens={token.tokens} /></em>;
+    case "del": return <del><Inline tokens={token.tokens} /></del>;
+    case "codespan": return <code><Shown>{token.text}</Shown></code>;
+    case "br": return <br />;
+    case "checkbox": return token.checked ? "[x] " : "[ ] ";
+    case "link": {
+      const to = webAddress(token.href);
+      // An address in the files of the item, or one that a browser would run
+      if (!to) return <><Inline tokens={token.tokens} /> <code className="outside"><Shown>{token.href}</Shown></code></>;
+      return <a href={to} rel="noopener noreferrer nofollow ugc" title={to}><Inline tokens={token.tokens} /></a>;
+    }
+    case "image": return <span className="outside">Image: <Shown>{decode(token.text || token.href)}</Shown></span>;
+    default: return <Shown>{token.raw}</Shown>;
+  }
+}
+
+function Blocks({ tokens }: { tokens: Token[] }) {
+  return tokens.map((token, i) => <Fragment key={i}>{block(token)}</Fragment>);
+}
+
+function block(token: Token): React.ReactNode {
+  switch (token.type) {
+    case "space":
+    case "def": return null;
+    case "heading": {
+      // The page has its own first heading
+      const Tag = `h${Math.min(token.depth + 1, 6)}` as "h2";
+      return <Tag><Inline tokens={token.tokens} /></Tag>;
+    }
+    case "paragraph": return <p><Inline tokens={token.tokens} /></p>;
+    case "code": return <pre tabIndex={0}><code><Shown>{token.text}</Shown></code></pre>;
+    case "blockquote": return <blockquote><Blocks tokens={token.tokens ?? []} /></blockquote>;
+    case "hr": return <hr />;
+    case "list": {
+      const { ordered, start, items } = token as Tokens.List;
+      const lines = items.map((item, i) => <li key={i}><Blocks tokens={item.tokens} /></li>);
+      return ordered ? <ol start={start || undefined}>{lines}</ol> : <ul>{lines}</ul>;
+    }
+    case "table": {
+      const { header, rows } = token as Tokens.Table;
+      return (
+        <div className="table" tabIndex={0} role="region" aria-label="Table">
+          <table>
+            <thead><tr>{header.map((cell, i) => <th key={i}><Inline tokens={cell.tokens} /></th>)}</tr></thead>
+            <tbody>{rows.map((row, r) => <tr key={r}>{row.map((cell, i) => <td key={i}><Inline tokens={cell.tokens} /></td>)}</tr>)}</tbody>
+          </table>
+        </div>
+      );
+    }
+    case "html": return <pre tabIndex={0}><code><Shown>{token.raw.trimEnd()}</Shown></code></pre>;
+    default: return inline(token);
+  }
+}
+
+const HEAD = /^---\r?\n([^]*?)\n---(?:\r?\n|$)/;
+
+export function Markdown({ children }: { children: string }) {
+  const head = HEAD.exec(children);
+  const values = head && frontmatter(children);
+  let tokens: Token[];
+  try {
+    tokens = new Lexer({ gfm: true }).lex(head ? children.slice(head[0].length) : children);
+  } catch {
+    return <pre tabIndex={0}><Shown>{children}</Shown></pre>;
+  }
+  return (
+    <div className="markdown">
+      {head && (typeof values === "object" && values !== null ? (
+        <div className="table" tabIndex={0} role="region" aria-label="Frontmatter">
+          <table><tbody>{Object.entries(values).map(([key, value]) => (
+            <tr key={key}><th scope="row"><Shown>{key}</Shown></th><td className="plain-text"><Shown>{typeof value === "string" ? value : JSON.stringify(value, null, 2)}</Shown></td></tr>
+          ))}</tbody></table>
+        </div>
+      ) : <pre tabIndex={0}><Shown>{head[0]}</Shown></pre>)}
+      <Blocks tokens={tokens} />
+    </div>
+  );
+}

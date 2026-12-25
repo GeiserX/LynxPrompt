@@ -1,44 +1,10 @@
-import { MetadataRoute } from "next";
+import type { MetadataRoute } from "next";
+import { visitor } from "@/server/web";
 
 export const dynamic = "force-dynamic";
 
-export default function robots(): MetadataRoute.Robots {
-  const baseUrl = process.env.APP_URL || process.env.NEXTAUTH_URL || "http://localhost:3000";
-
-  return {
-    rules: [
-      {
-        userAgent: "*",
-        allow: "/",
-        disallow: [
-          "/api/",
-          "/auth/",
-          "/settings/",
-          "/dashboard/",
-          "/admin/",
-          "/blog/admin/",
-          "/blueprints/create/",
-          "/blueprints/*/edit/",
-          "/templates/create/",
-          "/teams/*/",
-          "/support/",
-        ],
-      },
-    ],
-    sitemap: `${baseUrl}/sitemap.xml`,
-  };
+/** Private pages answer 404 or lead to the sign-in, so this only saves requests. */
+export default async function robots(): Promise<MetadataRoute.Robots> {
+  const { rt } = await visitor();
+  return { rules: { userAgent: "*", disallow: ["/api/", "/library", "/settings", "/admin", "/new", "/share", "/signin"] }, sitemap: `${rt.origin}/sitemap.xml` };
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-

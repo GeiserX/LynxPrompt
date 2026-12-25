@@ -1,29 +1,17 @@
 # LynxPrompt
 
-> Your universal AI config hub
+> A place to keep, edit, version and share the files that steer coding agents: skills, instructions such as AGENTS.md, agents and MCP configs.
 
-LynxPrompt is a web platform and CLI for generating and sharing AI IDE configuration files (AGENTS.md, .cursor/rules/, CLAUDE.md, etc.) and commands (slash commands/workflows). Instead of manually writing configs for every project, use our wizard or browse community blueprints.
+An item is one skill, one instructions file, one agent or one MCP config. Every save makes a new version. Items lie in collections. A collection is private, or public for everyone.
 
-## What LynxPrompt Does
+- `npx lynxprompt pull <id>` installs an item, or every item of a collection, into the project of the current folder.
+- `GET /api/v2/public/items` lists the public items. `GET /api/v2/items/<id>/archive` gives the current files of one as a zip. Neither needs an account.
+- Nobody has checked the public items. Read the files of an item before you use them.
 
-- **AI Configs**: Rules and instructions that define how AI assistants behave in your project
-- **Commands**: Slash commands that execute specific workflows on demand (e.g., /security-audit)
-- **Blueprints**: Shareable, versioned config templates with [[VARIABLE]] placeholders
+## More
 
-## Supported Platforms
-
-26 coding agents including: Codex, Cursor, Claude Code, GitHub Copilot, Devin Desktop (formerly Windsurf), Zed, Aider, Antigravity, Cline, Zoo Code, Kiro, Grok Build, Pi, and more.
-
-## Documentation
-
-- [Getting Started](https://lynxprompt.com/docs/getting-started): Quick start guide
-- [Wizard Docs](https://lynxprompt.com/docs/wizard): Configuration wizard guide
-- [Blueprints Docs](https://lynxprompt.com/docs/blueprints): Blueprint marketplace and features
-- [CLI Docs](https://lynxprompt.com/docs/cli): Command-line interface reference
-- [API Docs](https://lynxprompt.com/docs/api): REST API documentation
-- [Platforms](https://lynxprompt.com/docs/platforms): Supported AI IDEs and tools
-
-## Optional
-
-- [Full Documentation](https://lynxprompt.com/llms-full.txt): Complete documentation for LLMs
-
+- [Public items](/public)
+- [How files are protected](/security)
+- [Manual](https://geiserx.github.io/LynxPrompt/)
+- [API, as OpenAPI](https://github.com/GeiserX/LynxPrompt/blob/main/spec/openapi.yaml)
+- [Source code](https://github.com/GeiserX/LynxPrompt)
