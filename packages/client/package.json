@@ -7,6 +7,6 @@
   "main": "./src/index.ts",
   "types": "./src/index.ts",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.21.0 <23 || >=24.5.0"
   }
 }
