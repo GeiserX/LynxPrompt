@@ -81,6 +81,10 @@ jobs:
           DATABASE_URL_BLOG: "postgresql://mock:mock@localhost:5432/mock"
           DATABASE_URL_SUPPORT: "postgresql://mock:mock@localhost:5432/mock"
 
+      # The blocks of the guides are pasted into bash and into zsh
+      - name: Install zsh
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends zsh
+
       - name: Run tests
         run: npm test -- --coverage
         env:

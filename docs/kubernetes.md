@@ -21,7 +21,7 @@ EOF
 Show the key, and **copy it to a safe place now**:
 
 ```sh
-kubectl --namespace lynxprompt get secret lynxprompt -o jsonpath='{.data.DATA_ENCRYPTION_KEY}' | base64 -d
+kubectl --namespace lynxprompt get secret lynxprompt -o go-template='{{base64decode .data.DATA_ENCRYPTION_KEY}}{{"\n"}}'
 ```
 
 The contents in the database are sealed with it. If you lose it, nobody can read them again, and no backup helps.
@@ -67,6 +67,8 @@ helm upgrade lynxprompt lynxprompt/lynxprompt --namespace lynxprompt --values va
 
 With `task`, the chart runs one [command](configuration.md#commands) as a Job. While `fresh`, `migrate` or `rewrap` runs, there is no server.
 
+If the very first install fails before it made the Deployment, `helm upgrade` cannot tell the release from 4.x. Run `helm uninstall lynxprompt --namespace lynxprompt`, and install again. Your Secret and the volume of the database stay. Never uninstall a release of 4.x this way: its uploads would go with it.
+
 When a task fails, its log says why:
 
 ```sh
@@ -95,6 +97,8 @@ helm upgrade lynxprompt lynxprompt/lynxprompt --namespace lynxprompt --values va
 
 When `migrate` stops, it has changed nothing, and the server stays stopped. Do not go back to an older chart after an update.
 
+The account that runs Helm needs the right to `list` Deployments in the namespace. With it the chart looks whether the release is version 5. Rendering alone does not see the cluster, as in `helm template`, `helm diff` or Argo CD. So look at the upgrade with `helm upgrade --dry-run=server`, and never point a 4.x release in Argo CD to this chart.
+
 Always give Helm your `values.yaml`. With `--reuse-values`, a new chart does not get its new defaults.
 
 ## Back up
@@ -118,8 +122,9 @@ To restore it, make a new release as in [Install version 5 next to 4.x](#install
     kubectl --namespace lynxprompt wait --for=delete pod --selector app.kubernetes.io/instance=lynxprompt,app.kubernetes.io/component=web --timeout=120s &&
     KEYS=$(kubectl --namespace lynxprompt get secret lynxprompt -o jsonpath='{.data.DATA_ENCRYPTION_KEY_PREVIOUS}:{.data.DATA_ENCRYPTION_KEY}') &&
     echo "$KEYS" | grep -q '^:.' &&
+    NEW_KEY=$(openssl rand -hex 32) &&
     kubectl --namespace lynxprompt patch secret lynxprompt --patch-file=/dev/stdin <<EOF
-    {"data": {"DATA_ENCRYPTION_KEY_PREVIOUS": "${KEYS#:}"}, "stringData": {"DATA_ENCRYPTION_KEY": "$(openssl rand -hex 32)"}}
+    {"data": {"DATA_ENCRYPTION_KEY_PREVIOUS": "${KEYS#:}"}, "stringData": {"DATA_ENCRYPTION_KEY": "$NEW_KEY"}}
     EOF
     ```
 
@@ -210,7 +215,10 @@ docker compose exec -T postgres pg_dump -U lynxprompt -Fc lynxprompt > lynxpromp
 Write `values.yaml` as above, with `existingSecret: lynxprompt5`. The Secret gets the key that the import used. The database starts first, without a server. It takes the dump, and `migrate` makes the login of the server:
 
 ```sh
-grep -E '^(DB_PASSWORD|DB_OWNER_PASSWORD|DATA_ENCRYPTION_KEY|NEXTAUTH_SECRET)=' .env | kubectl --namespace lynxprompt create secret generic lynxprompt5 --from-env-file=/dev/stdin &&
+SECRETS=$(grep -E '^(DB_PASSWORD|DB_OWNER_PASSWORD|DATA_ENCRYPTION_KEY|NEXTAUTH_SECRET)=' .env) &&
+kubectl --namespace lynxprompt create secret generic lynxprompt5 --from-env-file=/dev/stdin <<EOF &&
+$SECRETS
+EOF
 helm repo update lynxprompt &&
 helm install lynxprompt5 lynxprompt/lynxprompt --namespace lynxprompt --values values.yaml --set replicaCount=0 --set ingress.enabled=false --wait &&
 kubectl --namespace lynxprompt exec -i statefulset/lynxprompt5-postgresql -- pg_restore -U lynxprompt -d lynxprompt --single-transaction --exit-on-error --no-acl < lynxprompt.dump &&
@@ -220,7 +228,8 @@ helm upgrade lynxprompt5 lynxprompt/lynxprompt --namespace lynxprompt --values v
 An ingress of 4.x has the same host name. Save it for the way back, and remove it:
 
 ```sh
-kubectl --namespace lynxprompt get ingress lynxprompt -o yaml > old-ingress.yaml &&
+kubectl --namespace lynxprompt get ingress lynxprompt -o yaml > old-ingress.part &&
+mv old-ingress.part old-ingress.yaml &&
 kubectl --namespace lynxprompt delete ingress lynxprompt
 ```
 

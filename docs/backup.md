@@ -42,8 +42,9 @@ Change it when somebody may have seen it. Everything is sealed again, and the se
     ```sh
     docker compose stop lynxprompt &&
     ! grep '^DATA_ENCRYPTION_KEY_PREVIOUS=.' .env &&
-    (umask 077; sed 's/^DATA_ENCRYPTION_KEY=/DATA_ENCRYPTION_KEY_PREVIOUS=/' .env > .env.new &&
-      echo "DATA_ENCRYPTION_KEY=$(openssl rand -hex 32)" >> .env.new) &&
+    NEW_KEY=$(openssl rand -hex 32) &&
+    (umask 077; sed -e '/^DATA_ENCRYPTION_KEY_PREVIOUS=/d' -e 's/^DATA_ENCRYPTION_KEY=/DATA_ENCRYPTION_KEY_PREVIOUS=/' .env > .env.new &&
+      echo "DATA_ENCRYPTION_KEY=$NEW_KEY" >> .env.new) &&
     mv .env.new .env
     ```
 

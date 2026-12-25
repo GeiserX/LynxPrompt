@@ -100,7 +100,7 @@ The compose file sets these itself. You need them for a PostgreSQL of your own.
 CREATE ROLE lynxprompt_server LOGIN PASSWORD 'the password in DATABASE_URL';
 ```
 
-Give it nothing else. A command and the server refuse a login that may do more. On PostgreSQL 14 and older they can refuse it because everyone may make tables in `public`. Then a superuser has to run `REVOKE CREATE ON SCHEMA public FROM PUBLIC;` in this database.
+Give it nothing else, and make it a member of no other role. A command and the server refuse a login that may do more, also when it is through `PUBLIC`. On PostgreSQL 14 and older they can refuse it because everyone may make tables in `public`. Then a superuser has to run `REVOKE CREATE ON SCHEMA public FROM PUBLIC;` in this database.
 
 The bundled PostgreSQL has version 18, no port on your machine and a network of its own.
 

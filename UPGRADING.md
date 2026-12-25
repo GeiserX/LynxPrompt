@@ -83,7 +83,8 @@ From here on nobody can write to 4.x. Version 5 notes this time.
 
 ```sh
 old stop lynxprompt &&
-old ps --status exited --quiet lynxprompt | grep . &&
+STOPPED=$(old ps --status exited --quiet lynxprompt) &&
+echo "$STOPPED" | grep . &&
 old up -d --wait postgres &&
 echo "IMPORT_CUTOVER_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> .env &&
 rm -rf copy && mkdir copy &&
@@ -128,7 +129,8 @@ When it stops, it says why, and the new server does not start on that database:
 
     ```sh
     docker compose up -d --wait postgres &&
-    docker compose exec -T postgres psql -U lynxprompt -tAc 'SELECT count("readyAt") FROM "Instance"' | grep -x 0 &&
+    FINISHED=$(docker compose exec -T postgres psql -U lynxprompt -tAc 'SELECT count("readyAt") FROM "Instance"') &&
+    [ "$FINISHED" = 0 ] &&
     docker compose -f compose.yml -f compose.upgrade.yml --profile instance down --volumes
     ```
 
@@ -152,7 +154,7 @@ The import wrote what version 5 has no place for into export files: `owners/<acc
 
 ```sh
 docker compose -f compose.yml -f compose.upgrade.yml run --rm -T --no-deps --entrypoint tar instance -cC /data/export . > exports.part &&
-tar -tf exports.part | grep ids.json &&
+tar -tf exports.part ./4.x/ids.json &&
 mv exports.part exports.tar &&
 docker compose -f compose.yml -f compose.upgrade.yml rm --stop --force old-postgres old-copy &&
 docker volume rm lynxprompt5-old lynxprompt5-export
@@ -192,7 +194,8 @@ This block takes the place of the first three in step 2:
 
 ```sh
 old stop app &&
-old ps --status exited --quiet app | grep . &&
+STOPPED=$(old ps --status exited --quiet app) &&
+echo "$STOPPED" | grep . &&
 old up -d --wait postgres-app postgres-users postgres-blog postgres-support &&
 echo "IMPORT_CUTOVER_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> .env &&
 rm -rf copy && mkdir copy &&

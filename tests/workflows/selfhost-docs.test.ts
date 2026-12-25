@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { spawnSync } from "node:child_process";
-import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -86,7 +86,7 @@ describe("the settings", () => {
     expect(inGuide.filter((name) => !names.has(name))).toEqual([]);
     for (const file of ["docs/getting-started.md", "docs/backup.md", "docs/kubernetes.md", "docs/troubleshooting.md"]) {
       const written = [...read(file).matchAll(/(?:^|[ `])([A-Z][A-Z0-9]*_[A-Z0-9_]+)(?==|`)/gm)].map((m) => m[1]);
-      expect(written.filter((name) => !names.has(name) && !["KEYS"].includes(name)), file).toEqual([]);
+      expect(written.filter((name) => !names.has(name) && !["NEW_KEY"].includes(name)), file).toEqual([]);
     }
   });
 });
@@ -110,20 +110,29 @@ describe("the blocks of the pages for operators", () => {
   const PROGRAMS = ["base64", "cat", "curl", "date", "docker", "grep", "helm", "kubectl", "mkdir", "mv", "openssl", "rm", "sed", "tar"];
   const blocks = (file: string) => [...read(file).matchAll(/^( *)```sh\n([\s\S]*?)^\1```$/gm)].map(([, indent, code]) => code.replaceAll(new RegExp(`^${indent}`, "gm"), ""));
 
+  // What people have in a terminal: bash, and zsh on a Mac. Neither looks at the first command of a pipe
+  const SHELLS = ["bash", "zsh"].map((name) => [name, ["/bin", "/usr/bin"].map((folder) => join(folder, name)).find(existsSync)] as const);
+  const shells = SHELLS.filter(([, path]) => path).map(([name]) => name);
+  const shell = (name: string) => SHELLS.find(([other]) => other === name)![1]!;
+
+  it("are tried in both shells in CI", () => {
+    if (process.env.CI) expect(shells).toEqual(["bash", "zsh"]);
+  });
+
   /** Runs a block with programs that only write down how they were called. One of them fails. */
-  function calls(code: string, fails = ""): string[] {
+  function calls(shellName: string, code: string, fails = ""): string[] {
     const home = mkdtempSync(join(tmpdir(), "pasted-"));
     try {
       for (const folder of ["bin", "at", "at/copy"]) mkdirSync(join(home, folder));
       for (const file of ["log", "at/lynxprompt.dump"]) appendFileSync(join(home, file), "");
       for (const name of PROGRAMS) {
-        const really = name === "mkdir" ? 'exec /bin/mkdir -p "$HOME/made"' : "exit 0";
-        writeFileSync(join(home, "bin", name), `#!/bin/sh\ncall="${name} $*"\necho "$call" >> "$HOME/log"\n[ "$call" != "$FAILS" ] || exit 1\n${really}\n`);
+        const really = name === "docker" ? "echo 0" : "exit 0"; // the count of finished imports
+        writeFileSync(join(home, "bin", name), `#!/bin/sh\ncall="${name} $*"\nprintf "%s\\n" "$call" >> "$HOME/log"\n[ "$call" != "$FAILS" ] || exit 1\n${really}\n`);
         chmodSync(join(home, "bin", name), 0o755);
       }
-      // `cd` has to find the folder that the block made. A guard with `!` lets the block go on when nothing is found
-      const script = `set -o pipefail\nOLD=old NEW=new\nold() { docker compose -f old.yml "$@"; }\ncd() { :; }\n${code.replaceAll(/^! /gm, "")}`;
-      const ran = spawnSync("/bin/bash", ["-c", script], { cwd: join(home, "at"), encoding: "utf8", env: { HOME: home, PATH: join(home, "bin"), FAILS: fails.replaceAll("~", home) } as unknown as NodeJS.ProcessEnv });
+      // There is no folder that the block made. A guard with `!` lets the block go on when nothing is found
+      const script = `OLD=old NEW=new\nold() { docker compose -f old.yml "$@"; }\ncd() { :; }\n${code.replaceAll(/^! /gm, "")}`;
+      const ran = spawnSync(shell(shellName), ["-c", script], { cwd: join(home, "at"), encoding: "utf8", env: { HOME: home, PATH: join(home, "bin"), FAILS: fails.replaceAll("~", home) } as unknown as NodeJS.ProcessEnv });
       expect(ran.stderr, code).not.toMatch(/not found|syntax error/);
       return readFileSync(join(home, "log"), "utf8").replaceAll(home, "~").split("\n").filter(Boolean);
     } finally {
@@ -131,22 +140,39 @@ describe("the blocks of the pages for operators", () => {
     }
   }
 
-  it.each(PAGES)("stop at the first command that fails: %s", (file) => {
+  it.each(shells.flatMap((name) => PAGES.map((file) => [file, name])))("stop at the first command that fails: %s in %s", (file, name) => {
     const all = blocks(file);
     expect(all.length).toBeGreaterThan(0);
     for (const code of all) {
-      const whole = calls(code);
+      const whole = calls(name, code);
       whole.forEach((call, i) => {
         if (/^(openssl|date) /.test(call)) return; // a part of a text that the block writes
-        const after = calls(code, call).filter((c) => !whole.slice(0, i + 1).includes(c) && !/^(openssl|date) /.test(c));
-        // The two ends of a pipe start together
-        const pipes = code.split("\n").filter((line) => / \| /.test(line));
-        const program = (c = "\0") => c.split(" ")[0];
-        const partner = [whole[i - 1], whole[i + 1]].filter((c) => pipes.some((line) => [c, call].every((end) => line.includes(program(end).replace("docker", "old ")) || line.includes(program(end)))));
-        expect(after.filter((c) => !partner.includes(c)), `after "${call}" failed in\n${code}`).toEqual([]);
+        const after = calls(name, code, call).filter((c) => !whole.slice(0, i + 1).includes(c) && !/^(openssl|date) /.test(c));
+        expect(after, `after "${call}" failed in\n${code}`).toEqual([]);
       });
     }
   }, 60_000);
+
+  it.each(shells.flatMap((name) => [["whole", name], ["cut off after its list of ids", name]]))("take the only copy of the exports away when the archive is whole, and only then: %s in %s", (state, name) => {
+    const home = mkdtempSync(join(tmpdir(), "exports-"));
+    try {
+      const code = blocks("UPGRADING.md").find((block) => block.includes("exports.part"))!;
+      for (const folder of ["bin", "data/4.x/owners"]) mkdirSync(join(home, folder), { recursive: true });
+      writeFileSync(join(home, "data/4.x/ids.json"), "{}\n");
+      writeFileSync(join(home, "data/4.x/owners/one.zip"), Buffer.alloc(40_000, 7));
+      expect(spawnSync("tar", ["-cf", join(home, "whole.tar"), "-C", join(home, "data"), "./4.x/ids.json", "./4.x/owners"]).status).toBe(0);
+      const archive = readFileSync(join(home, "whole.tar"));
+      writeFileSync(join(home, "sent.tar"), state === "whole" ? archive : archive.subarray(0, 20_000));
+      // Docker says that all went well either way
+      writeFileSync(join(home, "bin/docker"), '#!/bin/sh\necho "$*" >> "$HOME/log"\ncase "$*" in *" run "*) cat "$HOME/sent.tar" ;; esac\n');
+      chmodSync(join(home, "bin/docker"), 0o755);
+      const { status } = spawnSync(shell(name), ["-c", code], { cwd: home, env: { HOME: home, PATH: `${join(home, "bin")}:/usr/bin:/bin` } as unknown as NodeJS.ProcessEnv });
+      const log = readFileSync(join(home, "log"), "utf8");
+      expect([status === 0, log.includes("volume rm"), log.includes(" rm --stop"), existsSync(join(home, "exports.tar"))]).toEqual(Array(4).fill(state === "whole"));
+    } finally {
+      rmSync(home, { recursive: true });
+    }
+  });
 });
 
 describe("CLI package", () => {
