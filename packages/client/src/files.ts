@@ -65,12 +65,21 @@ export class Root {
     return join(base, ...inside.split("/"));
   }
 
+  /** What lies there itself, without following a link. Undefined when nothing does. */
+  private stat(path: string): fs.Stats | undefined {
+    try {
+      return fs.lstatSync(this.at(path), { throwIfNoEntry: false });
+    } catch (error) {
+      throw new Problem("not_readable", line`${path} cannot be read (${codeOf(error)}).`);
+    }
+  }
+
   /** How far the folders of a path exist. A link, a junction or a file in the way is refused, and so is a second name of another folder. */
   private folders(path: string): { all: string[]; there: number; file?: string } {
     const { prefix, base, inside } = this.split(path);
     const all = inside.split("/").slice(0, -1).map((_, i, parts) => prefix + parts.slice(0, i + 1).join("/"));
     for (const [i, folder] of all.entries()) {
-      const stat = fs.lstatSync(this.at(folder), { throwIfNoEntry: false });
+      const stat = this.stat(folder);
       if (!stat) return { all, there: i };
       if (stat.isSymbolicLink()) throw new Problem("link_refused", line`${folder} is a link. This client does not follow links below ${base}.`);
       if (!stat.isDirectory()) return { all, there: i, file: folder };
@@ -90,7 +99,7 @@ export class Root {
     const names = inside.split("/");
     for (let i = 0; i < names.length; i++) {
       const here = prefix + names.slice(0, i + 1).join("/");
-      const stat = fs.lstatSync(this.at(here), { throwIfNoEntry: false });
+      const stat = this.stat(here);
       if (!stat || stat.isSymbolicLink()) break;
       const name = this.real(here).split("/").at(-1)!;
       if (i >= names.length - parts && pathKey(name) === pathKey(names[i])) names[i] = name;
@@ -124,7 +133,7 @@ export class Root {
     if (there < all.length) return null;
     const at = this.at(path);
     let fd: number;
-    const before = fs.lstatSync(at, { throwIfNoEntry: false });
+    const before = this.stat(path);
     if (!before) return null;
     if (before.isSymbolicLink()) throw new Problem("link_refused", line`${path} is a link. This client reads and writes only plain files.`);
     if (!before.isFile()) throw new Problem("in_the_way", line`${path} is not a file.`);
@@ -146,10 +155,10 @@ export class Root {
 
   exists(path: string): boolean {
     const { all, there } = this.folders(path);
-    return there === all.length && fs.lstatSync(this.at(path), { throwIfNoEntry: false }) !== undefined;
+    return there === all.length && this.stat(path) !== undefined;
   }
   isFolder(path: string): boolean {
-    return this.bases.has(path) || (this.exists(path) && fs.lstatSync(this.at(path)).isDirectory());
+    return this.bases.has(path) || (this.exists(path) && this.stat(path)!.isDirectory());
   }
 
   /** Every file below a folder, relative to it. Links are refused. Junk and what a killed command left there are named and left out. */

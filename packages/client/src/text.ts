@@ -23,13 +23,21 @@ export const forCi = (text: string): string => text.replace(/:(?=:)/g, ": ").rep
 export const line = (parts: TemplateStringsArray, ...values: (string | number)[]): Line =>
   parts.reduce((out, part, i) => out + visible(String(values[i - 1])) + part) as Line;
 
+/** The text of a file, which `json` gives with everything that is in it. */
+export class Whole {
+  constructor(readonly text: string) {}
+}
 /**
  * JSON that a terminal, a pipe and a CI log can take. It parses to the same
- * value, but for the secrets of tokens and links. `whole` keeps those too.
+ * value, but for the secrets of tokens and links outside of a `Whole`.
  */
-export const json = (value: unknown, ci: boolean, whole = false): string => {
-  const all = JSON.stringify(value, (_, v) => (typeof v === "string" && !whole ? redacted(v) : v), 2);
-  const text = (whole ? all : redacted(all)).replace(/(?!\n)./gsu, (c) =>
+export const json = (value: unknown, ci: boolean): string => {
+  const safe = (_: string, v: unknown): unknown => {
+    if (typeof v === "string") return redacted(v);
+    if (v instanceof Whole) return v.text;
+    return typeof v === "object" && v !== null && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).map(([key, one]) => [redacted(key), one])) : v;
+  };
+  const text = JSON.stringify(value, safe, 2).replace(/(?!\n)./gsu, (c) =>
     c.match(UNSEEN) ? [...c].flatMap((x) => Array.from({ length: x.length }, (_, i) => `\\u${x.charCodeAt(i).toString(16).padStart(4, "0")}`)).join("") : c);
   return ci ? text.replaceAll("::", ":\\u003a").replace(/##([a-z]*)\[/gi, "##$1\\u005b") : text;
 };

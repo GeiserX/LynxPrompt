@@ -249,6 +249,57 @@ describe.skipIf(!base)("the commands of the shared client", () => {
       expect(get(folder, `${place}/own.md`)).toBe("own");
     });
 
+    it("puts every file that it replaces into the question, when the caller wants that", async () => {
+      const { id } = await make([file("SKILL.md", head("tidy")), file("bin", "theirs")]);
+      const own = { [`${place}/SKILL.md`]: "mine", [`${place}/bin`]: "mine too" };
+      put(folder, own);
+      const before = tree(folder);
+      const ask = () => pull(context(), { ...here(), what: [id], replace: "ask" });
+      const refused = await refusal(ask());
+      expect([refused.code, refused.line]).toEqual(["needs_answer", expect.stringContaining(`lynxp pull ${id} --to ${place} --replace`)]);
+      answers = [false];
+      expect((await refusal(ask())).code).toBe("declined");
+      expect(asked.at(-1)).toContain(`This replaces files that are here already: ${place}/SKILL.md, ${place}/bin.`);
+      expect(tree(folder)).toEqual(before);
+      answers = [true];
+      await ask();
+      expect([get(folder, `${place}/bin`), asked.length]).toEqual(["theirs", 3]);
+
+      // The same for a linked file that was edited here and on the server
+      put(folder, { [`${place}/bin`]: "edited" });
+      await save(me, id, 1, [file("bin", "newer")]);
+      answers = [false];
+      expect((await refusal(ask())).code).toBe("declined");
+      expect([asked.at(-1), get(folder, `${place}/bin`)]).toEqual([expect.stringContaining(`already: ${place}/bin.`), "edited"]);
+      answers = [true];
+      await ask();
+      expect(get(folder, `${place}/bin`)).toBe("newer");
+    });
+
+    it("asks before it takes out values that were filled in, when the caller wants that", async () => {
+      const { id } = await make([file("SKILL.md", head("tidy", "[[NAME]]\n")), file("notes", "n")]);
+      const reset = (replace: "ask" | true) => pull(context(), { ...here(), what: [id], replace });
+      const fill = () => pull(context(), { ...here(), what: [id], values: { NAME: "LocalValue" }, replace: true });
+      await fill();
+      const before = tree(folder);
+      [asked, answers] = [[], []];
+      const refused = await refusal(reset("ask"));
+      expect([refused.code, refused.line]).toEqual(["needs_answer", expect.stringContaining("--replace")]);
+      answers = [false];
+      expect((await refusal(reset("ask"))).code).toBe("declined");
+      // Only the file with a value is written, so only that one is named
+      expect(asked.at(-1)).toContain(`This takes out the values that were filled in here. The files of the server replace ${place}/SKILL.md.`);
+      expect(tree(folder)).toEqual(before);
+      answers = [true];
+      await reset("ask");
+      expect([get(folder, `${place}/SKILL.md`), asked.length, tracked()[0].filled]).toEqual([head("tidy", "[[NAME]]\n"), 3, undefined]);
+      // A yes that was given before asks nothing
+      await fill();
+      asked = [];
+      await reset(true);
+      expect([get(folder, `${place}/SKILL.md`), asked]).toEqual([head("tidy", "[[NAME]]\n"), []]);
+    });
+
     it("writes nothing of a collection when two items need one place", async () => {
       const two = await collection(rt, me.id, { name: "Two" });
       const [a, b] = [await make([file("AGENTS.md", "a")], "instructions", me, two, { repositoryPath: "" }), await make([file("AGENTS.md", "b")], "instructions", me, two, { repositoryPath: "" })];
@@ -438,6 +489,18 @@ describe.skipIf(!base)("the commands of the shared client", () => {
       expect([pushed.map((p) => p.targets), refused.map((r) => [r.code, r.details.target])]).toEqual([[["AGENTS.md"]], [["no_place", "../x"]]]);
     });
 
+    // A chmod does not close a folder on Windows, or for root
+    it.skipIf(process.platform === "win32" || process.getuid?.() === 0)("goes on with the other places when the folder of one is closed", async () => {
+      put(folder, { "AGENTS.md": "x", "closed/AGENTS.md": "x" });
+      fs.chmodSync(join(folder, "closed"), 0);
+      try {
+        const { pushed, refused } = await push(context(), { ...here(), what: ["closed/AGENTS.md", "AGENTS.md"] });
+        expect([pushed.map((p) => p.targets), refused.map((r) => [r.code, r.details.target, r.line])]).toEqual([[["AGENTS.md"]], [["not_readable", "closed/AGENTS.md", expect.stringContaining("EACCES")]]]);
+      } finally {
+        fs.chmodSync(join(folder, "closed"), 0o755);
+      }
+    });
+
     it("refuses a link in the folder of a skill, and does not read behind it", async () => {
       put(m.base, { "secret/key.txt": "private" });
       put(folder, { [`${place}/SKILL.md`]: head("tidy") });
@@ -533,6 +596,26 @@ describe.skipIf(!base)("the commands of the shared client", () => {
       for (const one of [access, second]) {
         expect((await call(one, "GET", "/me")).status).toBe(401);
         expect(get(m.home, path)).not.toContain(one.bearer);
+      }
+    });
+
+    it("stay when `logout` names another server than the one in use", async () => {
+      const access = await token(rt, me.id, "write");
+      const elsewhere = await serve(async () => new Response(null, { status: 204 }));
+      try {
+        const settings = new Settings(m.env);
+        settings.changeLogins((v) => { v.server = server.url; v.logins = { [server.url]: { token: access.bearer! }, [elsewhere.url]: { token: `lp_${"c".repeat(64)}` } }; });
+        const before = settings.logins();
+        for (const env of [server.url, undefined]) {
+          if (env === undefined) delete (m.env as Record<string, string | undefined>).LYNXPROMPT_API_URL;
+          server.seen.length = 0;
+          const refused = await refusal(logout(context(null), { server: elsewhere.url, local: true }));
+          expect([refused.code, server.seen, elsewhere.seen, new Settings(m.env).logins()]).toEqual(["other_server", [], [], before]);
+        }
+        expect(await logout(context(null), { server: `${server.url}/` })).toEqual({ server: server.url, revoked: true });
+        expect([elsewhere.seen, Object.keys(new Settings(m.env).logins().logins)]).toEqual([[], [elsewhere.url]]);
+      } finally {
+        await elsewhere.close();
       }
     });
 

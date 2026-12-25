@@ -12,7 +12,7 @@ import { importedFile, type OldType } from "@/server/import/rules";
 import { AGENTS, kindRule, manifestOf, whatOf, type FileContent } from "../../packages/core/src";
 import { isId, type Item } from "../../packages/client/src/api";
 import { moveOf, oldChecksum, readOldTracking } from "../../packages/client/src/old";
-import { proposePlace, Workspace } from "../../packages/client/src/places";
+import { projectFolder, proposePlace, Workspace } from "../../packages/client/src/places";
 import { Problem } from "../../packages/client/src/problem";
 import { check } from "../../packages/client/src/look";
 import { judgeServer } from "../../packages/client/src/server";
@@ -118,6 +118,21 @@ describe("install-paths.json", () => {
       fs.rmSync(project, { recursive: true, force: true });
     }
   }, 120_000);
+  it("names the folder where the targets of a result start", () => {
+    const base_ = fs.realpathSync.native(fs.mkdtempSync(join(tmpdir(), "lynxp-places-")));
+    try {
+      const env = { HOME: join(base_, "home"), USERPROFILE: join(base_, "home") };
+      put(base_, { "git/.git/x": "", "git/AGENTS.md": "x", "git/a/b/x": "", "linked/.lynxprompt/x": "", "linked/a/x": "", "plain/a/AGENTS.md": "x", "home/x": "" });
+      for (const [cwd, root] of [["git/a/b", "git"], ["git", "git"], ["linked/a", "linked"], ["plain/a", "plain/a"]]) expect(projectFolder(join(base_, cwd), env), cwd).toBe(join(base_, root));
+      for (const cwd of ["git/a/b", "plain/a"].map((c) => join(base_, c))) {
+        expect(check({ cwd }, env).map((c) => fs.existsSync(join(projectFolder(cwd, env), c.target)))).toEqual([true]);
+      }
+      // The home folder is no project
+      expect(() => projectFolder(env.HOME, env)).toThrow(Problem);
+    } finally {
+      fs.rmSync(base_, { recursive: true, force: true });
+    }
+  });
   it("finds what lies in the folders of a person on Windows, under one name each", () => {
     const home = fs.realpathSync.native(fs.mkdtempSync(join(tmpdir(), "lynxp-places-")));
     try {

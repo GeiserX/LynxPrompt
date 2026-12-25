@@ -343,22 +343,26 @@ export class Question {
   }
 }
 
-/** The files of an item for a person: size, execute bit and what was found in them. */
-export function describe(kind: Kind, files: FileContent[]): { lines: Line[]; findings: Finding[] } {
-  const { findings } = reviewOf(kind, files, { itemId: null, version: null });
+/** The files of an item for a person: size, execute bit and what was found in them. `apart` is a fact that the caller tells by itself. */
+export function describe(kind: Kind, files: FileContent[], apart?: string): { lines: Line[]; findings: Finding[]; apart: Finding[] } {
+  const all = reviewOf(kind, files, { itemId: null, version: null }).findings;
+  const findings = all.filter((f) => f.fact !== apart);
   const FACTS: Record<string, string> = {
     script: "a script", executable: "can be executed", binary: "not text", hook: "sets a hook", mcp_command: "starts an MCP server", shell_line: "runs a shell line",
     hidden_character: "hidden characters", secret_like_text: "looks like a secret", secret_file_name: "a name that stands for passwords or keys",
     unclear_frontmatter: "a frontmatter that other programs may read in another way",
   };
   const lines = files.map((file) => {
-    const facts = [...new Set(findings.filter((f) => f.path === file.path).map((f) => f.fact))].map((fact) => {
-      const at = findings.filter((f) => f.path === file.path && f.fact === fact && f.line !== null).map((f) => f.line!);
-      return `${FACTS[fact] ?? fact}${at.length ? ` (line ${at.slice(0, 5).join(", ")}${at.length > 5 ? " …" : ""})` : ""}`;
-    });
+    const facts = [...new Set(findings.filter((f) => f.path === file.path).map((f) => f.fact))].map((fact) =>
+      `${FACTS[fact] ?? fact}${linesOf(findings.filter((f) => f.path === file.path && f.fact === fact))}`);
     return line`    ${file.path}  ${sizeOf(file.data.length)}${facts.length ? `  ${facts.join(", ")}` : ""}`;
   });
-  return { lines, findings };
+  return { lines, findings, apart: all.filter((f) => f.fact === apart) };
+}
+/** Where one fact stands in one file. */
+export function linesOf(found: Finding[]): Line {
+  const at = found.filter((f) => f.line !== null).map((f) => f.line!);
+  return (at.length ? ` (line ${at.slice(0, 5).join(", ")}${at.length > 5 ? " …" : ""})` : "") as Line;
 }
 
 export const titleOf = (item: Pick<Item, "name" | "kind">, version?: number): Line => line`${item.name} (${item.kind}${version === undefined ? "" : `, version ${version}`})`;

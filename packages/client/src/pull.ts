@@ -16,7 +16,8 @@ export type PullOptions = Where & {
   /** Items, collections, names, addresses, or places that are linked. None is everything that is linked. */
   what?: string[];
   to?: string[]; agent?: string; values?: Values;
-  replace?: boolean; keep?: boolean; allowCommands?: boolean; yes?: boolean;
+  /** `"ask"` puts every file that is replaced into the question, also one with values that were filled in. `true` is a yes that was given before, and the files are only told. */
+  replace?: boolean | "ask"; keep?: boolean; allowCommands?: boolean; yes?: boolean;
 };
 export type Pulled = {
   id: string; name: string | null; kind: Kind; version: number; targets: string[];
@@ -99,7 +100,7 @@ class Pull {
   /** The options that the person gave, without the values. */
   private get given(): Options {
     const { replace, yes, allowCommands, values } = this.options;
-    return { replace, yes, "allow-commands": allowCommands, vars: values && Object.keys(values).map((name) => `${name}=<value>`) };
+    return { replace: Boolean(replace), yes, "allow-commands": allowCommands, vars: values && Object.keys(values).map((name) => `${name}=<value>`) };
   }
   private version(id: string) {
     if (!this.versions.has(id)) this.versions.set(id, this.work.api.version(id));
@@ -285,7 +286,7 @@ class Pull {
       throw new Problem("no_place", line`The skill ${item.name} is called ${skill!} now, so ${listed(old)} is no place for it any more. Nothing was changed. To link it at its new place, run ${this.command(item, { ...this.given, ...placesNow({ targets }, { item, files }) })}. The files that are here stay.`);
     }
     for (const target of targets) this.work.ws.check(item, files, target, skill);
-    const reset = this.options.replace === true && !this.options.values && (isFilled || entry?.filled !== undefined);
+    const reset = Boolean(this.options.replace) && !this.options.values && (isFilled || entry?.filled !== undefined);
     this.jobs.push({
       isFilled, reset,
       item, files, entry, fresh: more.fresh ?? entry === null, targets, write: reset ? targets : write, guessed: more.guessed ?? false, unconfirmed: entry?.unconfirmed ?? false, mayReplace: more.mayReplace ?? entry === null, leaves: more.leaves ?? [], bases: more.bases,
@@ -398,7 +399,7 @@ class Pull {
       const files = valued ?? job.files;
       const next = item.files.map((f, i) => withLocal(f, sha256(files[i].data)));
       // A new place of a linked item holds nothing that the link covers
-      const plans = write.map((target) => changes.add(item.kind, target, job.bases?.get(target) ?? (entry?.targets.includes(target) ? entry.files : []), files, next, job.isFilled ? line`move it to another place` : line`keep your files for the next push with ${ws.command("pull", { at: target, keep: true })}`, options.replace === true));
+      const plans = write.map((target) => changes.add(item.kind, target, job.bases?.get(target) ?? (entry?.targets.includes(target) ? entry.files : []), files, next, job.isFilled ? line`move it to another place` : line`keep your files for the next push with ${ws.command("pull", { at: target, keep: true })}`, Boolean(options.replace)));
       const written = plans.flatMap((p) => p.writes.map((w) => w.path));
       const removes = plans.flatMap((p) => p.removals.map((r) => r.path));
       const replaces = plans.flatMap((p) => p.replaces);
@@ -437,7 +438,13 @@ class Pull {
         if (replaces.length) {
           agree.replace = true;
           if (!options.replace && !job.mayReplace) throw new Problem("conflict", line`${item.name}: ${fileList(replaces)} would be replaced, and the link does not cover what is in there. Nothing was changed. To replace, run ${this.command(item, agree)}.`);
-          ask(line`  This replaces files that are here already: ${listed(replaces)}.`, options.replace);
+          ask(line`  This replaces files that are here already: ${listed(replaces)}.`, options.replace === true);
+        }
+        // The link covers a file with values, so it is not among the ones above
+        const valued = job.reset && options.replace === "ask" ? plans.flatMap((p) => p.writes).filter((w) => w.before !== null && !replaces.includes(w.path)).map((w) => w.path) : [];
+        if (valued.length) {
+          agree.replace = true;
+          question.need(line`  This takes out the values that were filled in here. The files of the server replace ${listed(valued)}.`);
         }
         if (gone.length) {
           agree.yes = true;

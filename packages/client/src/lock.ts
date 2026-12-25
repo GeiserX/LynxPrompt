@@ -9,12 +9,12 @@ import { line, type Line } from "./text";
 // always sees the earlier one. No name is used twice, so whoever clears the
 // file of a dead process can never hit a live one.
 
-/** On Linux two containers can have one host name, and none sees the processes of the other. */
+/** On Linux two containers can have one host name, and none sees the processes of the other. When Linux does not tell, every process counts as a computer of its own, and no lock is cleared. */
 const processes = (): string => {
   try {
     return process.platform === "linux" ? fs.readlinkSync("/proc/self/ns/pid") : "";
   } catch {
-    return "";
+    return randomBytes(8).toString("hex");
   }
 };
 const HOST = createHash("sha256").update(hostname() + processes()).digest("hex").slice(0, 8);

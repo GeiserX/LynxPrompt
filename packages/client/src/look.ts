@@ -9,7 +9,7 @@ import { Problem, ruled } from "./problem";
 import type { Env } from "./settings";
 import { line, listed, type Line } from "./text";
 import { compare, localState, placeOf, readTracking, seen, serverState, type Entry, type FileState, type Local, type Server } from "./tracking";
-import { describe, oldText, takeAll, titleOf, Work, type Where } from "./work";
+import { describe, linesOf, oldText, takeAll, titleOf, Work, type Where } from "./work";
 
 // Commands that change nothing: status, diff and check.
 
@@ -120,7 +120,14 @@ function compareFiles(kind: Kind, before: FileContent[], after: FileContent[]): 
 
 // ---- check: without the network
 
-export type Checked = { target: string; kind: Kind; problems: Line[]; notes: Line[] };
+export type Checked = {
+  target: string; kind: Kind;
+  /** What an agent or the server would not take. */
+  problems: Line[];
+  /** What differs from the linked version. An edited file is no broken one, so this is apart from the problems. */
+  changes: { files: { path: string; state: FileState["state"] }[]; note: Line } | null;
+  notes: Line[];
+};
 
 /** Every item that lies at a place of install-paths.json, or at the named ones: the rules, the limits and the links. */
 export function check(options: Where & { what?: string[] }, env: Env = process.env, platform: NodeJS.Platform = process.platform): Checked[] {
@@ -152,6 +159,7 @@ export function check(options: Where & { what?: string[] }, env: Env = process.e
 function checkOne(ws: Workspace, target: string, kind: Kind, entry: Entry | undefined): Checked {
   const problems: Line[] = [];
   const notes: Line[] = [];
+  let changes: Checked["changes"] = null;
   const attempt = (work: () => void) => {
     try {
       work();
@@ -170,7 +178,10 @@ function checkOne(ws: Workspace, target: string, kind: Kind, entry: Entry | unde
       return file ? [{ ...file, path }] : [];
     });
     isRead = true;
-    if (!files.length) return;
+    if (!files.length) {
+      if (!entry) problems.push(line`There is no file in ${target}.`);
+      return;
+    }
     ruled(target, () => { editFiles([], [], files); checkKind(kind, files); });
     ws.check({ id: "", kind, name: target }, files, target, kind === "skill" ? skillName(files) : undefined);
   });
@@ -179,13 +190,18 @@ function checkOne(ws: Workspace, target: string, kind: Kind, entry: Entry | unde
     // The name on disk may differ from the one in the version, when the person chose another place for a single file
     const here = kind === "skill" ? files : files.map((f) => ({ ...f, path: entry.files[0].path }));
     const states = compare(entry.files, seen(here)).filter((s) => s.state !== "unchanged");
-    if (states.length) problems.push(line`Differs from the linked version: ${states.map((s) => `${s.path} (${s.state})`).join(", ")}. Push it, or take the files of the server with ${takeAll(ws, entry)}.`);
+    if (states.length) changes = {
+      files: states.map(({ path, state }) => ({ path, state })),
+      note: line`Differs from the linked version: ${states.map((s) => `${s.path} (${s.state})`).join(", ")}. Push it, or take the files of the server with ${takeAll(ws, entry)}.`,
+    };
   }
   if (files.length) {
-    const { lines, findings } = describe(kind, files);
+    // Nobody sees them in a review, and an agent may follow what they say
+    const { lines, findings, apart } = describe(kind, files, "hidden_character");
+    for (const path of new Set(apart.map((f) => f.path))) problems.push(line`${placeOf(kind, target, path)} has hidden characters${linesOf(apart.filter((f) => f.path === path))}. An agent reads them, and a person does not see them. Take them out.`);
     if (findings.length) notes.push(...lines.filter((_, i) => findings.some((f) => f.path === files[i].path)));
   }
-  return { target, kind, problems, notes };
+  return { target, kind, problems, changes, notes };
 }
 
 const KINDS: Kind[] = ["skill", "agent", "mcp", "instructions"];

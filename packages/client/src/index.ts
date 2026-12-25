@@ -5,6 +5,7 @@ export { login, logout, openSession, type Context, type LoginOptions, type Sessi
 export { pull, type Pulled, type PullOptions } from "./pull";
 export { push, PushStopped, type Pushed, type PushOptions } from "./push";
 export { Api, isId, isKind, type Collection, type Item, type Me, type PublicSummary, type Summary } from "./api";
+export { projectFolder } from "./places";
 export { Problem } from "./problem";
 export { Settings } from "./settings";
 export { commandText, count, forCi, json, line, listed, visible, type Line } from "./text";

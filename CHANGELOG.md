@@ -14,19 +14,27 @@ From 3.0.0 the web app and the CLI share one version and one release: the `vX.Y.
 Remove `ENABLE_AI`, `AI_MODEL` and `ANTHROPIC_API_KEY` from your environment and `app.enableAi`, `ai.anthropicApiKey` and `ai.model` from your Helm values. Revoke the Anthropic key if nothing else uses it. Version 5 needs a new database and a data key, `DATA_ENCRYPTION_KEY`, and the blueprints of 4.x come into it with one offline import. The steps are in `src/server/README.md`. Upgrade the CLI alongside the server because older clients still offer the `ai:` shortcut and receive a 404 when they use it.
 
 ### Added
+- **`lynxp` for version 5:** `login`, `logout`, `push`, `pull`, `status`, `diff`, `check` and `mcp`. It works with whole folders, so a skill keeps its scripts and pictures. One item can lie at several places. `pull` never replaces a file that you changed without `--replace` or `--keep`, and it asks before it installs files of someone else. Nothing is pushed from a place that may hold values of `--vars`, until `pull --replace` has written the files of the server there. `push` names every file that goes up for the first time, and asks about text and file names that look like a password or key. `lynxp pull <address of a page>` works for any server without setting it up first. Every command but `mcp` takes `--json`, and the exit codes are 0, 1 and 2. `cli/README.md` has all of it.
+- **`lynxp mcp`:** an MCP server on standard input and output with `search` and `get_item`, and with `save_item` only after `--write`. It takes the place of the separate MCP server.
+- **`lynxprompt/client`:** the npm package also holds the client itself with its types, for the editor extension, the GitHub Action and programs of your own.
 - **The server of version 5:** API v2 for collections, items, versions, tokens and accounts, as `spec/openapi.yaml` describes it, on the one new database. Sign-in is by mail link, GitHub or Google. A mail link opens a page with a button, and only the button signs in. The CLI signs in with a code and PKCE. `npm run instance -- admin <user id>` gives the admin role, and `src/server/README.md` lists every setting. The pages of version 5 are not built yet, and the pages of 4.x are no longer served.
 - **Groundwork for version 5:** one database instead of four, with file contents, paths and notes encrypted before they are stored. `npm run instance -- import` moves a 4.x installation into it in one offline run, and compares every record before the new database opens. `src/server/README.md` has the steps. The four databases of 4.x and their migrations do not change.
 
 ### Removed
+- The commands `wizard`, `init`, `analyze`, `convert`, `merge`, `import`, `search`, `list`, `hierarchies`, `link`, `unlink`, `sync`, `whoami` and `config` of `lynxp`. Each old name prints one line that says what to use now.
 - Sign-in with passkeys, SSO and passwords, and federation between instances.
 - The built-in AI editor in the blueprint editor and wizard, the CLI wizard’s `ai:` shortcut, `POST /api/ai/edit-blueprint`, the public `enableAI` flag and `@anthropic-ai/sdk`. LynxPrompt no longer sends blueprint content to Anthropic. The privacy policy and DPA reflect this change. You can still generate configuration files for Claude Code and all other supported platforms.
 
 ### Changed
+- **`lynxp check` has no `--ci` any more, because it always works as a gate.** It fails on hidden characters, as `check --ci` did, and it fails when it finds nothing to check. It also fails when a linked file differs from its version.
 - **`TRUSTED_PROXY` is empty by default, not `1`.** Behind a reverse proxy, set it to the number of proxies or to `cloudflare`. Without it, rate limits count by the address of the connection, and the start writes a warning.
 - The server no longer resizes images, and `/_next/image` answers 404. So it fetches nothing from other servers for a page.
 - The Docker image holds the server only. It starts with `node server.js`, checks the database and the key, and ends with a message when they do not fit. The tables are made before, with `npm run db:migrate`.
 - The API of 4.x (`/api/v1`, the old CLI login) answers 410 and names the upgrade. An old client can still revoke its own token, and old item addresses lead to the item.
-- In `lynxp wizard`, “Write custom content” now accepts multiple lines for new files, just as it does for existing files. Type `EOF` on a line by itself to finish.
+- **`lynxp` needs Node 22 from 22.21 on, or Node 24.5 or newer**, and a server of version 5. The package has no dependencies any more: it takes 0.6 MB on disk, where 4.1.0 took 9.4 MB with 41 packages.
+- `lynxp` uses the login of 4.x until you run `lynxp login`. Links in `.lynxprompt/blueprints.yml` move to `.lynxprompt/items.json` with the next `pull` or `push`, after a comparison and one question. The old file does not change.
+- `LYNXPROMPT_TOKEN` needs `LYNXPROMPT_API_URL` next to it.
+- The address of a server starts with `https://`. Plain `http://` works for this computer, and for a private network after one yes.
 
 ## [3.4.0] - 2026-12-22
 

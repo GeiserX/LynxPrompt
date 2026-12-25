@@ -3,9 +3,10 @@ import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { isAbsolute, join } from "node:path";
+import { setTimeout as wait } from "node:timers/promises";
 import { LIMITS } from "../../core/src";
 import { Api, isId } from "./api";
-import { Connection } from "./http";
+import { Connection, type Answer } from "./http";
 import { isProblem, Problem } from "./problem";
 import { OFFICIAL, originOf } from "./server";
 import { isToken, Settings, type Env, type Login } from "./settings";
@@ -22,11 +23,31 @@ const connect = (context: Context, origin: string, token: string | null): Api =>
   return new Api(connection);
 };
 
+/** How long a login that was stopped waits for a token that is on its way, to end it. */
+const STOP_MS = 3_000;
+const stoppedText = line`Stopped. Nothing was changed on this machine.`;
+/** Waits for `work` or for the signal. True when the signal came, also together with the result. */
+async function isStopped(signal: AbortSignal | undefined, work: Promise<unknown>): Promise<boolean> {
+  let stop = () => {};
+  const stopped = new Promise<void>((done) => { stop = done; });
+  signal?.addEventListener("abort", stop);
+  // It may have come before this listener
+  if (signal?.aborted) stop();
+  try {
+    await Promise.race([work, stopped]);
+  } finally {
+    signal?.removeEventListener("abort", stop);
+  }
+  return signal?.aborted === true;
+}
+
 /** Plain http to a private network counts only after the person confirmed that server on this machine. */
-async function confirmed({ ui, settings }: Context, address: string): Promise<string> {
+async function confirmed({ ui, settings }: Context, address: string, signal?: AbortSignal): Promise<string> {
   const { origin, ask } = originOf(address);
   if (!ask || settings.logins().confirmed.includes(origin)) return origin;
-  const yes = await ui.ask(line`Use ${origin} anyway?`, [line`${origin} has no https. Everyone in that network can read the token and the files on the way.`]);
+  const asked = ui.ask(line`Use ${origin} anyway?`, [line`${origin} has no https. Everyone in that network can read the token and the files on the way.`], signal);
+  if (await isStopped(signal, asked)) throw new Problem("stopped", stoppedText);
+  const yes = await asked;
   if (!yes) throw new Problem("not_confirmed", yes === null
     ? line`${origin} has no https, and nobody confirmed it on this machine. Run ${commandText("login", { server: origin })} in a terminal once.`
     : line`${origin} was not confirmed. Nothing was sent.`);
@@ -76,50 +97,93 @@ export function linkOf(address: string): { origin: string; token: string } | nul
   return match && match[2] === match[2].toLowerCase() ? { origin: originOf(match[1]).origin, token: match[2] } : null;
 }
 
-export type LoginOptions = { server?: string; readOnly?: boolean; collection?: string; days?: number; browser?: boolean };
+export type LoginOptions = {
+  server?: string; readOnly?: boolean; collection?: string; days?: number; browser?: boolean;
+  /** Shows the page and the code in a window of the caller. This client then prints neither and starts no browser. */
+  show?: (page: string, code: string) => void;
+  /** Ends the wait for the person, also the one for an answer about the server. Nothing is saved then, and a login that is here already stays. */
+  signal?: AbortSignal;
+};
 
 export async function login(context: Context, options: LoginOptions = {}): Promise<{ server: string; role: string; collectionId: string | null; expiresAt: string }> {
   const { ui, settings } = context;
+  const { signal } = options;
   const { env } = settings;
   if (env.LYNXPROMPT_TOKEN) throw new Problem("settings", line`LYNXPROMPT_TOKEN is set, and it wins over a saved login. Remove it first.`);
   if (options.days !== undefined && !(Number.isInteger(options.days) && options.days >= 1 && options.days <= LIMITS.tokenDaysMax)) throw new Problem("usage", line`A login lives 1 to ${LIMITS.tokenDaysMax} days.`);
   if (options.collection !== undefined && !isId(options.collection)) throw new Problem("bad_id", line`${options.collection} is not the id of a collection.`);
+  if (signal?.aborted) throw new Problem("stopped", stoppedText);
   const current = settings.logins();
-  const origin = await confirmed(context, options.server ?? (env.LYNXPROMPT_API_URL?.trim() || current.server || settings.old().server || OFFICIAL));
+  const origin = await confirmed(context, options.server ?? (env.LYNXPROMPT_API_URL?.trim() || current.server || settings.old().server || OFFICIAL), signal);
   // Both files can hold a login of this server
   const before = tokensOf(settings, origin);
 
   const verifier = randomBytes(48).toString("base64url");
   const api = connect(context, origin, null);
+  // Whether a token may have been given out in an answer that did not arrive
+  let isLost = false;
+  /** Ends a token that is on its way, because nobody would know it. The message says so when nobody can tell whether there is one. */
+  const stopped = async (asked: Promise<Answer> | null): Promise<Problem> => {
+    const used = [api];
+    const isEnded = async (): Promise<boolean> => {
+      if (!asked) return !isLost;
+      try {
+        const { status, body } = await asked;
+        if (status === 202) return true;
+        if (!isToken(body?.secret)) return false;
+        used.push(connect(context, origin, body.secret));
+        await revoke(used[1]);
+        return true;
+      } catch (error) {
+        return isProblem(error, "login_closed") && error.details.reason !== "collected";
+      }
+    };
+    const over = new AbortController();
+    const isSure = await Promise.race([isEnded(), wait(STOP_MS, false, { signal: over.signal })]);
+    over.abort();
+    used.forEach((one) => one.connection.close());
+    return new Problem("stopped", isSure ? stoppedText : line`${stoppedText} But ${origin} may have made a login that still counts. Look at ${origin}/settings, and revoke it there.`);
+  };
+  const ask = async (path: string, json: object, givesToken = false): Promise<Answer> => {
+    if (signal?.aborted) throw await stopped(null);
+    const asked = api.connection.ask(path, { method: "POST", json });
+    if (await isStopped(signal, asked)) throw await stopped(givesToken ? asked : null);
+    return asked;
+  };
   // A settings folder that cannot be written is told before the person signs in
   settings.changeLogins(() => {});
-  const answer = (await api.connection.ask("/api/v2/cli/logins", {
-    method: "POST",
-    json: {
-      codeChallenge: createHash("sha256").update(verifier).digest("base64url"), machine: machineName(), role: options.readOnly ? "read" : "write",
-      ...(options.collection === undefined ? { scope: "all" } : { scope: "collection", collectionId: options.collection }),
-      ...(options.days !== undefined && { expiresInDays: options.days }),
-    },
+  const answer = (await ask("/api/v2/cli/logins", {
+    codeChallenge: createHash("sha256").update(verifier).digest("base64url"), machine: machineName(), role: options.readOnly ? "read" : "write",
+    ...(options.collection === undefined ? { scope: "all" } : { scope: "collection", collectionId: options.collection }),
+    ...(options.days !== undefined && { expiresInDays: options.days }),
   })).body;
   const ends = Date.parse(answer?.expiresAt);
   if (!isId(answer?.loginId) || typeof answer.code !== "string" || !/^[A-Z0-9]{8}$/.test(answer.code) || typeof answer.intervalSeconds !== "number" || !(answer.intervalSeconds >= 0 && answer.intervalSeconds <= 60) || typeof answer.expiresAt !== "string" || Number.isNaN(ends)) {
     throw new Problem("answer_refused", line`${origin} sent an answer that this client does not understand. Check that the client and the server are up to date.`);
   }
   const page = `${origin}/signin?cli=${answer.loginId}`;
-  ui.tell(line`Open this page and type the code:`);
-  ui.tell(line`  ${page}`);
-  ui.tell(line`  Code: ${answer.code.slice(0, 4)}-${answer.code.slice(4)}`);
-  if (options.browser !== false) openBrowser(page, env);
+  const code = `${answer.code.slice(0, 4)}-${answer.code.slice(4)}`;
+  if (options.show) options.show(page, code);
+  else {
+    ui.tell(line`Open this page and type the code:`);
+    ui.tell(line`  ${page}`);
+    ui.tell(line`  Code: ${code}`);
+    if (options.browser !== false) openBrowser(page, env);
+  }
 
   // The clock of the server and the one here may differ, so the time is counted from now
   const until = Date.now() + LIMITS.cliLoginMinutes * 60_000 + 10_000;
   let fresh: Login;
   for (;;) {
-    await new Promise((r) => setTimeout(r, Math.max(answer.intervalSeconds, 0.05) * 1000));
+    // The signal ends this wait too, and the next question then stops
+    await wait(Math.max(answer.intervalSeconds, 0.05) * 1000, undefined, { signal }).catch(() => {});
     if (Date.now() > until) throw new Problem("login_closed", line`Nobody approved the login in time. Run ${commandText("login", { server: origin })} again.`);
     try {
-      const { status, body } = await api.connection.ask(`/api/v2/cli/logins/${answer.loginId}/token`, { method: "POST", json: { codeVerifier: verifier } });
-      if (status === 202) continue;
+      const { status, body } = await ask(`/api/v2/cli/logins/${answer.loginId}/token`, { codeVerifier: verifier }, true);
+      if (status === 202) {
+        isLost = false;
+        continue;
+      }
       const { token, secret } = body ?? {};
       if (!isToken(secret) || !isId(token?.id) || !["read", "write"].includes(token.role) || typeof token.expiresAt !== "string") {
         throw new Problem("answer_refused", line`${origin} sent a login that this client does not understand. Revoke it at ${origin}/settings.`);
@@ -128,7 +192,10 @@ export async function login(context: Context, options: LoginOptions = {}): Promi
       break;
     } catch (error) {
       // The network of a laptop comes and goes while someone types a code
-      if (isProblem(error, "network", "unavailable")) continue;
+      if (isProblem(error, "network", "unavailable")) {
+        isLost ||= error.details.sent !== false;
+        continue;
+      }
       if (!isProblem(error, "login_closed")) throw error;
       const why: Record<string, string> = { denied: "It was denied in the browser.", expired: "Nobody approved it in time.", too_many_tries: "The code was wrong too often.", collected: "It was collected already." };
       throw new Problem("login_closed", line`The login has ended. ${why[String(error.details.reason)] ?? "The server closed it."} Run ${commandText("login", { server: origin })} again.`, error.details);
@@ -177,11 +244,13 @@ async function revoke(api: Api): Promise<"revoked" | "not live"> {
   return "revoked";
 }
 
-/** Revokes on the server first. Only `local` forgets a login that the server did not take back. */
-export async function logout(context: Context, options: { local?: boolean } = {}): Promise<{ server: string; revoked: boolean }> {
+/** Revokes on the server first. Only `local` forgets a login that the server did not take back. `server` is the one that the person agreed to. */
+export async function logout(context: Context, options: { server?: string; local?: boolean } = {}): Promise<{ server: string; revoked: boolean }> {
   const { settings } = context;
   const session = await openSession(context);
   const { origin } = session;
+  // Another command may have chosen another server since the person was asked
+  if (options.server !== undefined && originOf(options.server).origin !== origin) throw new Problem("other_server", line`This machine uses ${origin} now, and not ${options.server}. Nothing was changed.`);
   if (session.from === "environment") throw new Problem("settings", line`The login comes from LYNXPROMPT_TOKEN. Remove the variable, and revoke the token at ${origin}/settings.`);
   if (!session.token) throw new Problem("no_login", line`This machine has no login for ${origin}. Nothing was changed.`);
   const tokens = tokensOf(settings, origin);
