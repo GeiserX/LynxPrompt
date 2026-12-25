@@ -2,7 +2,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { publicRepositoryPath } from "../../src/lib/repository-path";
+import { publicRepositoryPath } from "../4x/repository-path";
 import {
   addedVersionDate, checkSource, dateFits, exportRow, handoffs, importedFile, importId, mayGoOn, mayInstall, nameWasPublic, newAddresses, readJson, repairVersions, ROOT, signInResult, staysPublic,
 } from "./reference";

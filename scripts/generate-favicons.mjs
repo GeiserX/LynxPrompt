@@ -51,7 +51,7 @@ function createIco(images) {
 }
 
 async function generateFavicons() {
-  const input = join(publicDir, 'lynxprompt.png');
+  const input = join(publicDir, 'lynx-icon.png');
   
   console.log('🦁 Generating favicons from', input);
   

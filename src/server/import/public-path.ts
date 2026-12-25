@@ -1,5 +1,5 @@
 // What the last 4.x release showed to everyone for the repository path of a
-// public blueprint: `publicRepositoryPath` in src/lib/repository-path.ts, with
+// public blueprint: `publicRepositoryPath` in tests/4x/repository-path.ts, with
 // the tables it read written out. A frozen copy: it says what was public
 // before, so it never changes, also not when 4.x itself is gone.
 
