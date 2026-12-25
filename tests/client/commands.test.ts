@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import YAML from "yaml";
 import { LIMITS, writeZip, type FileContent } from "../../packages/core/src";
-import { check, diff, logout, Problem, pull, push, Settings, status, type Context } from "../../packages/client/src";
+import { check, diff, login, logout, Problem, pull, push, Settings, status, type Context } from "../../packages/client/src";
 import { oldChecksum } from "../../packages/client/src/old";
 import { handle } from "@/server/api/handler";
 import type { Runtime } from "@/server/runtime";
@@ -288,6 +288,26 @@ describe.skipIf(!base)("the commands of the shared client", () => {
       expect((await refusal(pull(context(), { cwd: m.home, what: [id] }))).code).toBe("no_folder");
     });
 
+    it("gives the same items of a collection by its share link", async () => {
+      const all = await collection(rt, me.id, { name: "Both" });
+      await make([file("SKILL.md", head("tidy"))], "skill", me, all);
+      await make([file("AGENTS.md", "Tabs\n")], "instructions", me, all, { repositoryPath: "" });
+      const { secret } = (await call(me.session, "POST", "/tokens", { json: { name: "Link", role: "read_link", scope: "collection", collectionId: all, expiresInDays: 1 } })).body;
+      answers = [true];
+      const got = await pull(context(null), { ...here(), user: true, what: [`${server.url}/share#${secret}`] });
+      expect(got.map((p) => p.targets)).toEqual([["~/.agents/skills/tidy"]]);
+      expect(told.join()).toContain("left out");
+    });
+
+    it("refuses a version that is not the current one, whatever else names the item", async () => {
+      const all = await collection(rt, me.id, { name: "Some" });
+      const { id } = await make([file("AGENTS.md", "One\n")], "instructions", me, all, { repositoryPath: "" });
+      await save(me, id, 1, [file("AGENTS.md", "Two\n")], [], all);
+      for (const what of [[all, `${id}@1`], [`${id}@1`, all]]) expect((await refusal(pull(context(), { ...here(), what }))).code).toBe("other_version");
+      expect(tree(folder)).toEqual({});
+      expect(await pull(context(), { ...here(), what: [all, `${id}@2`] })).toHaveLength(1);
+    });
+
     it("finishes an update that stopped in the middle", async () => {
       const { id } = await make([file("SKILL.md", head("tidy")), file("a.md", "1")]);
       await pull(context(), { ...here(), what: [id] });
@@ -412,6 +432,12 @@ describe.skipIf(!base)("the commands of the shared client", () => {
       expect((await refusal(push(context(), { ...here(), what: [place] }))).code).toBe("limit_exceeded");
     });
 
+    it("goes on with the other places when one is none", async () => {
+      put(folder, { "AGENTS.md": "x" });
+      const { pushed, refused } = await push(context(), { ...here(), what: ["../x", "AGENTS.md"] });
+      expect([pushed.map((p) => p.targets), refused.map((r) => [r.code, r.details.target])]).toEqual([[["AGENTS.md"]], [["no_place", "../x"]]]);
+    });
+
     it("refuses a link in the folder of a skill, and does not read behind it", async () => {
       put(m.base, { "secret/key.txt": "private" });
       put(folder, { [`${place}/SKILL.md`]: head("tidy") });
@@ -477,10 +503,24 @@ describe.skipIf(!base)("the commands of the shared client", () => {
       for (const run of [pull, push, status, diff]) expect((await refusal(run(context(), here()))).code).toBe("tracking");
     });
 
+    it("bring all copies of one item together", async () => {
+      const { id } = await single("New\n");
+      old([entry(id, "AGENTS.md", "Before\n"), entry(id, "sub/AGENTS.md", "Before\n")]);
+      // 4.x did not look at the ends of lines, so the copies may differ in them
+      put(folder, { "AGENTS.md": "Before\n", "sub/AGENTS.md": "Before\r\n" });
+      answers = [true];
+      await pull(context(), here());
+      expect([get(folder, "AGENTS.md"), get(folder, "sub/AGENTS.md")]).toEqual(["New\n", "New\n"]);
+      expect(tracked().map((e: { targets: string[] }) => e.targets)).toEqual([["AGENTS.md", "sub/AGENTS.md"]]);
+      expect((await status(context(), here())).clean).toBe(true);
+    });
+
     it("use the login that version 4 saved, and `logout` ends it on the server", async () => {
       const access = await token(rt, me.id, "write");
       const path = process.platform === "win32" ? "AppData/Roaming/lynxprompt-nodejs/Config/config.json" : process.platform === "darwin" ? "Library/Preferences/lynxprompt-nodejs/config.json" : ".config/lynxprompt-nodejs/config.json";
-      put(m.home, { [path]: JSON.stringify({ apiUrl: server.url, tokens: { [server.url]: { token: access.bearer } } }) });
+      // One server under two addresses
+      const second = await token(rt, me.id, "read");
+      put(m.home, { [path]: JSON.stringify({ apiUrl: server.url, tokens: { [server.url]: { token: access.bearer }, [`${server.url}/`]: { token: second.bearer } } }) });
       delete (m.env as Record<string, string | undefined>).LYNXPROMPT_API_URL;
       put(folder, { "AGENTS.md": "x" });
       expect((await push(context(null), { ...here(), what: ["AGENTS.md"] })).pushed).toHaveLength(1);
@@ -490,8 +530,10 @@ describe.skipIf(!base)("the commands of the shared client", () => {
       expect(get(m.home, path)).toContain(access.bearer);
       server.before = null;
       expect(await logout(context(null))).toEqual({ server: server.url, revoked: true });
-      expect((await call(access, "GET", "/me")).status).toBe(401);
-      expect(get(m.home, path)).not.toContain(access.bearer);
+      for (const one of [access, second]) {
+        expect((await call(one, "GET", "/me")).status).toBe(401);
+        expect(get(m.home, path)).not.toContain(one.bearer);
+      }
     });
 
     it("end their login on a server that is still of version 4", async () => {
@@ -509,6 +551,42 @@ describe.skipIf(!base)("the commands of the shared client", () => {
       } finally {
         await v4.close();
       }
+    });
+  });
+
+  describe("two commands that change the login at once", () => {
+    const saved = (as: As) => { new Settings(m.env).changeLogins((v) => { v.logins[server.url] = { token: as.bearer! }; }); };
+    const live = async (as: As) => (await call(as, "GET", "/me")).status === 200;
+
+    it("leave the newer login when one of them is `logout`", async () => {
+      const [first, second] = [await token(rt, me.id, "write"), await token(rt, me.id, "write")];
+      saved(first);
+      server.before = (request) => { if (request.method === "DELETE") saved(second); return false; };
+      expect(await logout(context(null))).toEqual({ server: server.url, revoked: true });
+      expect([await live(first), await live(second), new Settings(m.env).logins().logins[server.url]?.token]).toEqual([false, true, second.bearer]);
+      expect(told.join()).toContain("That login stays");
+      server.before = null;
+      await logout(context(null));
+      expect([await live(second), new Settings(m.env).logins().logins]).toEqual([false, {}]);
+    });
+
+    it("leave no login on the server that nobody knows", async () => {
+      const [first, second] = [await token(rt, me.id, "write"), await token(rt, me.id, "write")];
+      saved(first);
+      server.before = async (request) => {
+        const [, id] = /logins\/(\w+)\/token/.exec(request.url!) ?? [];
+        if (!id) return false;
+        server.before = null;
+        // Another login ends while this person types the code
+        saved(second);
+        const [, a, b] = /Code: (\w{4})-(\w{4})/.exec(told.join("\n"))!;
+        const { role, scope, expiresInDays } = (await call(me.session, "GET", `/cli/logins/${id}`)).body;
+        await call(me.session, "POST", `/cli/logins/${id}/approve`, { json: { code: `${a}${b}`, role, scope, expiresInDays } });
+        return false;
+      };
+      await login(context(null), { browser: false });
+      const now = new Settings(m.env).logins().logins[server.url].token;
+      expect([await live(first), await live(second), await live({ bearer: now })]).toEqual([false, false, true]);
     });
   });
 

@@ -1,5 +1,5 @@
 import { pathKey, type FileContent, type Kind } from "../../core/src";
-import { isId, type Item } from "./api";
+import { isId, type Item, type Summary } from "./api";
 import { sha256 } from "./files";
 import { linkOf, openSession, type Context } from "./login";
 import { skillName } from "./old";
@@ -32,6 +32,8 @@ type Job = {
   named: { item: boolean; places: string[]; version: boolean }; guessed: boolean; unconfirmed: boolean; mayReplace: boolean;
   /** Places that the link leaves, because the skill has another name now. */
   leaves: string[];
+  /** What lies at each place, when that is not the same everywhere. */
+  bases?: Map<string, Tracked[]>;
   /** Values may lie in one of the targets. With `reset`, this pull takes them out. */
   isFilled: boolean; reset: boolean;
 };
@@ -108,9 +110,11 @@ class Pull {
 
   private async everything(): Promise<void> {
     const { work } = this;
-    for (const { outcome, server, target, entry, disk } of await work.takeOver()) {
-      // Values are given per item, so that one is never part of a pull of everything
-      if (outcome === "pull" && !entry.variables) await this.fromOld({ outcome, server, target, entry, disk, link: null });
+    // Values are given per item, so that one is never part of a pull of everything
+    const newer = (await work.takeOver()).filter((o) => o.outcome === "pull" && !o.entry.variables);
+    for (const old of newer) {
+      const copies = newer.filter((o) => o.server!.item.id === old.server!.item.id);
+      if (copies[0] === old) await this.fromOld(old, null, copies.slice(1));
     }
     if (!work.entries.length && !this.jobs.length) return work.tell(line`Nothing is linked here. Get an item with ${work.ws.command("pull", { what: ["<item or collection>"] })}.`);
     await this.update(work.entries.filter((e) => !this.jobs.some((j) => j.item.id === e.id)), null);
@@ -164,12 +168,12 @@ class Pull {
           continue;
         case "refuse": {
           if (options.replace) break;
-          const { replaces, stays, files } = await this.conflicts(entry);
+          const { replaces, stays, now } = await this.conflicts(entry);
           const keep = work.ws.command("pull", { at: entry.targets[0], keep: true });
           if (!replaces.length && !stays.length) break;
           const next = stays.length
             ? line`The new version no longer has ${fileList(stays)}, and a changed file is never deleted. Delete it yourself, or keep your files for the next push with ${keep}.`
-            : line`Then ${takeAll(work.ws, entry, files)} takes the server's files, and ${keep} keeps yours for the next push.`;
+            : line`Then ${takeAll(work.ws, entry, now)} takes the server's files, and ${keep} keeps yours for the next push.`;
           refused.push(line`${at!.name}: changed here and on the server. Here: ${fileList([...replaces, ...stays])}. Compare with ${work.ws.command("diff", { at: entry.targets[0] })}. ${next}`);
           continue;
         }
@@ -180,15 +184,18 @@ class Pull {
     if (refused.length) throw new Problem("conflict", [...refused, line`Nothing was changed.`].join("\n") as Line, { items: refused.length });
   }
   /** The files that a pull of the newest version would lose. */
-  private async conflicts(entry: Entry): Promise<{ replaces: string[]; stays: string[]; files: FileContent[] }> {
-    const { item, files } = await this.version(entry.id);
+  private async conflicts(entry: Entry): Promise<{ replaces: string[]; stays: string[]; now: { item: Item; files: FileContent[] } }> {
+    const now = await this.version(entry.id);
+    const { item, files } = now;
     const plans = entry.targets.map((target) => planAt(this.work.ws.root, entry.kind, target, entry.files, files, item.files));
-    return { replaces: plans.flatMap((p) => p.replaces), stays: plans.flatMap((p) => p.stays), files };
+    return { replaces: plans.flatMap((p) => p.replaces), stays: plans.flatMap((p) => p.stays), now };
   }
 
   private async named(what: string[], link: boolean): Promise<void> {
     const { work, options } = this;
     const found = (await Promise.all(what.length ? what.map((typed) => this.find(typed, link)) : [this.ofLink()])).flat();
+    // A name that another one covers can still ask for a version
+    for (const one of found) if (one.version !== undefined) await this.exact(one);
     for (const one of found.filter((f, i) => found.findIndex((g) => g.id === f.id) === i)) {
       const entry = work.entries.find((e) => e.id === one.id) ?? null;
       if (one.old && !entry) {
@@ -235,9 +242,10 @@ class Pull {
       : line`${origin} does not show ${id} to you. It may be gone, or it needs another login.`);
   }
 
-  private async fromOld(old: Old, found: Found | null = null): Promise<void> {
+  /** `more` are other copies of the same item, for one link with all of them. */
+  private async fromOld(old: Old, found: Found | null = null, more: Old[] = []): Promise<void> {
     const { work, options } = this;
-    const { server, target, entry, disk } = old;
+    const { server, target, entry } = old;
     if (!server || target === undefined || !["pull", "choose", "missing"].includes(old.outcome)) throw new Problem("old_link", oldText(work.ws, entry.file, old.outcome));
     if (old.outcome === "choose" && !options.replace && !options.keep) throw new Problem("old_link", oldText(work.ws, entry.file, old.outcome));
     const { item } = server;
@@ -251,18 +259,20 @@ class Pull {
     }
     // What 4.x left there is the base: the pull may replace that file and no other one
     const main = item.files.find((f) => f.path === "SKILL.md") ?? item.files[0];
-    const known: Tracked[] = old.outcome === "pull" ? [withLocal({ ...main, executable: main.executable && this.executableAt(entry.file) }, sha256(disk!))] : [];
-    await this.add(item.id, { ...base, files: known, ...(entry.variables && { filled: [target] }) }, [target], [target], found, { fresh: true });
+    const known = (o: Old): Tracked[] => (o.outcome === "pull" ? [withLocal({ ...main, executable: main.executable && this.executableAt(o.entry.file) }, sha256(o.disk!))] : []);
+    const bases = new Map([old, ...more].map((o) => [o.target!, known(o)]));
+    const targets = [...bases.keys()];
+    await this.add(item.id, { ...base, targets, files: known(old), ...(entry.variables && { filled: [target] }) }, targets, targets, found, { fresh: true, bases });
   }
   private needsValues({ item, files }: { item: Item; files: FileContent[] }, targets: string[]): Problem {
-    const now = placesNow({ targets }, files);
+    const now = placesNow({ targets }, { item, files });
     return new Problem("filled", line`${item.name} was written at ${listed(targets)} with values of your own.${now.yes ? ` The skill is called ${skillName(files)!} now, so it needs another folder.` : ""} To fill them in again, run ${this.command(item, { ...now, vars: ["NAME=<value>"] })}. ${resetText(this.command(item, { ...now, replace: true }))}`);
   }
   private executableAt(path: string): boolean { return this.work.ws.root.read(path)?.executable ?? false; }
 
   private async add(
     id: string, entry: Entry | null, targets: string[], write: string[], found: Found | null,
-    more: { places?: string[]; guessed?: boolean; mayReplace?: boolean; fresh?: boolean; leaves?: string[] } = {}
+    more: { places?: string[]; guessed?: boolean; mayReplace?: boolean; fresh?: boolean; leaves?: string[]; bases?: Job["bases"] } = {}
   ): Promise<void> {
     const { item, files } = await this.version(id);
     if (entry && entry.kind !== item.kind) throw new Problem("tracking", line`${item.name} is of the kind ${item.kind}, and the tracking file says ${entry.kind}. Repair ${this.work.ws.tracking}, or take it back from git.`);
@@ -272,13 +282,13 @@ class Pull {
     const skill = item.kind === "skill" ? skillName(files) : undefined;
     const old = targets.filter((t) => entry?.targets.includes(t) && skill !== undefined && t.split("/").at(-1) !== skill);
     if (old.length) {
-      throw new Problem("no_place", line`The skill ${item.name} is called ${skill!} now, so ${listed(old)} is no place for it any more. Nothing was changed. To link it at its new place, run ${this.command(item, { ...this.given, ...placesNow({ targets }, files) })}. The files that are here stay.`);
+      throw new Problem("no_place", line`The skill ${item.name} is called ${skill!} now, so ${listed(old)} is no place for it any more. Nothing was changed. To link it at its new place, run ${this.command(item, { ...this.given, ...placesNow({ targets }, { item, files }) })}. The files that are here stay.`);
     }
     for (const target of targets) this.work.ws.check(item, files, target, skill);
     const reset = this.options.replace === true && !this.options.values && (isFilled || entry?.filled !== undefined);
     this.jobs.push({
       isFilled, reset,
-      item, files, entry, fresh: more.fresh ?? entry === null, targets, write: reset ? targets : write, guessed: more.guessed ?? false, unconfirmed: entry?.unconfirmed ?? false, mayReplace: more.mayReplace ?? entry === null, leaves: more.leaves ?? [],
+      item, files, entry, fresh: more.fresh ?? entry === null, targets, write: reset ? targets : write, guessed: more.guessed ?? false, unconfirmed: entry?.unconfirmed ?? false, mayReplace: more.mayReplace ?? entry === null, leaves: more.leaves ?? [], bases: more.bases,
       named: { item: found?.byId ?? false, places: more.places ?? [], version: found?.version !== undefined },
     });
   }
@@ -296,7 +306,7 @@ class Pull {
 
   private async ofLink(): Promise<Found[]> {
     const me = await this.work.api.me();
-    return (await this.work.api.items({ collection: me.collectionId! })).map(({ id }) => ({ id }));
+    return this.chosen(await this.work.api.items({ collection: me.collectionId! }));
   }
 
   private async find(typed: string, link: boolean): Promise<Found[]> {
@@ -336,11 +346,14 @@ class Pull {
     if (hits.length > 1) throw new Problem("ambiguous", line`${hits.length} things are called ${name}. Name one by its id: ${hits.map((h) => `${h.id} (${h.what})`).join(", ")}.`);
     return hits[0].what === "collection" ? this.ofCollection(hits[0].id) : [{ id: hits[0].id, ...more }];
   }
-  /** With `-g` a collection gives only skills and agents. Instructions go there when the person names the item. */
   private async ofCollection(id: string): Promise<Found[]> {
-    const { api, ws } = this.work;
+    const { api } = this.work;
     await api.collection(id).catch((error) => { throw isProblem(error, "not_found") ? this.notShown(id) : error; });
-    const items = await api.items({ collection: id });
+    return this.chosen(await api.items({ collection: id }));
+  }
+  /** With `-g` a collection gives only skills and agents. Instructions go there when the person names the item. */
+  private chosen(items: Summary[]): Found[] {
+    const { ws } = this.work;
     const wanted = items.filter((i) => ws.place === "project" || i.kind === "skill" || (i.kind === "agent" && this.options.agent !== undefined));
     if (items.length && !wanted.length) throw new Problem("no_place", line`Nothing in this collection goes to the home folder by itself. Name the item, and the agent with --for.`);
     if (!items.length) this.work.tell(line`The collection is empty.`);
@@ -385,7 +398,7 @@ class Pull {
       const files = valued ?? job.files;
       const next = item.files.map((f, i) => withLocal(f, sha256(files[i].data)));
       // A new place of a linked item holds nothing that the link covers
-      const plans = write.map((target) => changes.add(item.kind, target, entry?.targets.includes(target) ? entry.files : [], files, next, job.isFilled ? line`move it to another place` : line`keep your files for the next push with ${ws.command("pull", { at: target, keep: true })}`, options.replace === true));
+      const plans = write.map((target) => changes.add(item.kind, target, job.bases?.get(target) ?? (entry?.targets.includes(target) ? entry.files : []), files, next, job.isFilled ? line`move it to another place` : line`keep your files for the next push with ${ws.command("pull", { at: target, keep: true })}`, options.replace === true));
       const written = plans.flatMap((p) => p.writes.map((w) => w.path));
       const removes = plans.flatMap((p) => p.removals.map((r) => r.path));
       const replaces = plans.flatMap((p) => p.replaces);

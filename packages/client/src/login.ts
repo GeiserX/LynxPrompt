@@ -67,7 +67,7 @@ function saved(settings: Settings, origin: string): [string | null, From] {
 }
 
 /** Every login of a server that this machine has, in the files of this version and of version 4. */
-const tokensOf = (settings: Settings, origin: string) => new Set([settings.logins().logins[origin]?.token, settings.old().logins.get(origin)].filter(isToken));
+const tokensOf = (settings: Settings, origin: string) => new Set([settings.logins().logins[origin]?.token, ...settings.old().all.filter((l) => l.origin === origin).map((l) => l.token)].filter(isToken));
 
 /** A share link names a server and holds its own credential. Both are for one command and are not saved. */
 export function linkOf(address: string): { origin: string; token: string } | null {
@@ -137,6 +137,9 @@ export async function login(context: Context, options: LoginOptions = {}): Promi
 
   try {
     settings.changeLogins((v) => {
+      // Another command may have signed in meanwhile, and its login goes too
+      const now = v.logins[origin]?.token;
+      if (now) before.add(now);
       v.logins[origin] = fresh;
       v.server = origin;
     });
@@ -150,7 +153,7 @@ export async function login(context: Context, options: LoginOptions = {}): Promi
   }
   if (settings.old().logins.has(origin)) {
     try {
-      settings.forgetOld(origin);
+      settings.forgetOld(origin, before);
     } catch (error) {
       if (!(error instanceof Problem)) throw error;
       ui.tell(error.line);
@@ -192,7 +195,8 @@ export async function logout(context: Context, options: { local?: boolean } = {}
       revoked = false;
     }
   }
-  settings.forget(origin);
+  settings.forget(origin, tokens);
+  if (tokensOf(settings, origin).size) context.ui.tell(line`Another command signed in at ${origin} meanwhile. That login stays.`);
   return { server: origin, revoked };
 }
 
