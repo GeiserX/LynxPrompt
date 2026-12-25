@@ -1,0 +1,853 @@
+{
+  "about": "How a zip is read, and cases that server and clients run. `archive-build.mjs` makes every zip from its recipe in memory. Never commit a zip that is made to unpack large.",
+  "order": [
+    "The end record: `not_a_zip`. Then `limit_exceeded` with `rawZipEntries`, on the count that it names. Then the directory: `not_a_zip` when it does not hold exactly that many entries.",
+    "Structure: `broken`. The entries are checked in the order of their places in the file.",
+    "Per entry in directory order: `encrypted`, `link`, `special_file`, `unsupported_method`.",
+    "`duplicate_entry`.",
+    "`path_refused` for single names (a folder entry is checked without its last slash).",
+    "`junk_files`, with every junk file named.",
+    "`limit_exceeded` with `filesPerVersion`, then the common top folder (create only), then the rules for the set of paths.",
+    "Unpacking in directory order: `limit_exceeded` with `unpackedBytesPerVersion` as soon as the real total passes it, `size_mismatch`, `broken`.",
+    "For an edit, `limit_exceeded` for the version that results. See `edits` in `paths.json`. Then the kind rules of `kinds.json`, on that same version."
+  ],
+  "rules": [
+    {
+      "id": "not_a_zip",
+      "refuses": "No end record that closes the file (bytes after it count as none), a directory that cannot be read or holds another number of entries than the end record says, or a zip in several parts: any disk number other than 0, or two different counts."
+    },
+    {
+      "id": "broken",
+      "refuses": [
+        "Bytes that belong to nothing: before the first entry, between two entries, or before the directory.",
+        "Entries that overlap or point outside the file.",
+        "Two headers of one entry that disagree on name, method, flags, checksum or a size. With flag bit 3 the header in front may hold 0 or all ones for the last three.",
+        "Flag bit 3 without a data descriptor behind the data that matches the directory.",
+        "A Unicode path field (`0x7075`) with another name, at any place in the extra fields of either header.",
+        "A folder entry with content, whatever size its header claims.",
+        "A wrong checksum, data that does not unpack, or packed bytes that are left over after it did."
+      ]
+    },
+    { "id": "encrypted", "refuses": "An entry with the encryption bit." },
+    {
+      "id": "link",
+      "refuses": "An entry whose Unix mode says symbolic link, whatever system the zip says it comes from."
+    },
+    {
+      "id": "special_file",
+      "refuses": "An entry whose Unix mode says anything but file or folder, or that is a folder by its Unix mode or its DOS folder bit while the name has no slash at the end."
+    },
+    { "id": "unsupported_method", "refuses": "Any packing method other than 0 (stored) and 8 (deflate)." },
+    { "id": "duplicate_entry", "refuses": "Two entries with the same name bytes." },
+    { "id": "size_mismatch", "refuses": "An entry whose real size is not the size in the header." }
+  ],
+  "reading": [
+    "The header size is never used to stop, to skip or to allocate. The reader counts the bytes that come out.",
+    "ZIP64 records are fine as long as the values fit the limits.",
+    "A data descriptor has 12 bytes, or 20 with ZIP64 sizes, and 4 more with its signature. macOS, and every tool that writes into a pipe, makes such zips.",
+    "The directory may list the entries in another order than the file holds them. A comment is ignored.",
+    "A name is UTF-8 with or without the UTF-8 flag. Bytes that are not UTF-8 give `path_not_utf8`.",
+    "A folder entry only counts towards `rawZipEntries`. A version has files, so an empty folder is not kept. A client says so before it uploads one.",
+    "A file is executable when the owner execute bit (octal 100) of its Unix mode is set. Other mode bits, dates, comments and extra fields are not kept.",
+    "A zip inside a zip is a plain file.",
+    "One common top folder is removed when an item is created: every file starts with the same folder. It is removed once, not again. When a version is added to an existing item the paths are exact and nothing is removed."
+  ],
+  "writing": "The server writes its own zip from the checked files: manifest order, no folder entries, no top folder, dates 1980-01-01 00:00, Unix modes 100644 and 100755, UTF-8 flag set. Two servers may still pack differently. Nothing may compare zip bytes.",
+  "cases": [
+    {
+      "name": "one skill",
+      "use": "create",
+      "kind": "skill",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "scripts/run.sh", "text": "echo ok\n", "mode": "100755", "method": "deflate" }
+        ]
+      },
+      "expect": {
+        "files": [{ "path": "SKILL.md", "executable": false }, { "path": "scripts/run.sh", "executable": true }]
+      }
+    },
+    {
+      "name": "binary file",
+      "use": "create",
+      "kind": "skill",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "logo.bin", "hex": "00ff89504e47" }
+        ]
+      },
+      "expect": {
+        "files": [{ "path": "SKILL.md", "executable": false }, { "path": "logo.bin", "executable": false }]
+      }
+    },
+    {
+      "name": "common top folder is removed on create",
+      "use": "create",
+      "kind": "skill",
+      "recipe": {
+        "entries": [
+          { "name": "tidy-notes/", "mode": "40755" },
+          {
+            "name": "tidy-notes/SKILL.md",
+            "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n"
+          },
+          { "name": "tidy-notes/docs/a.md", "text": "a" }
+        ]
+      },
+      "expect": {
+        "files": [{ "path": "SKILL.md", "executable": false }, { "path": "docs/a.md", "executable": false }]
+      }
+    },
+    {
+      "name": "only one top folder is removed",
+      "use": "create",
+      "kind": "skill",
+      "recipe": {
+        "entries": [
+          {
+            "name": "outer/tidy-notes/SKILL.md",
+            "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n"
+          }
+        ]
+      },
+      "expect": { "error": "kind_refused", "details": { "kind": "skill", "rule": "skill_file_missing" } }
+    },
+    {
+      "name": "two top folders stay",
+      "use": "create",
+      "kind": "skill",
+      "recipe": {
+        "entries": [
+          { "name": "one/SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "two/a.md", "text": "a" }
+        ]
+      },
+      "expect": { "error": "kind_refused", "details": { "kind": "skill", "rule": "skill_file_missing" } }
+    },
+    {
+      "name": "top folder stays in an edit",
+      "use": "edit",
+      "recipe": { "entries": [{ "name": "scripts/run.sh", "text": "echo ok\n" }] },
+      "expect": { "files": [{ "path": "scripts/run.sh", "executable": false }] }
+    },
+    {
+      "name": "folder entries are not files",
+      "use": "edit",
+      "recipe": { "entries": [{ "name": "docs/", "mode": "40755" }, { "name": "docs/a.md", "text": "a" }] },
+      "expect": { "files": [{ "path": "docs/a.md", "executable": false }] }
+    },
+    {
+      "name": "empty folder entry that was packed",
+      "use": "edit",
+      "recipe": {
+        "entries": [{ "name": "docs/", "mode": "40755", "method": "deflate" }, { "name": "docs/a.md", "text": "a" }]
+      },
+      "expect": { "files": [{ "path": "docs/a.md", "executable": false }] }
+    },
+    {
+      "name": "zip in a zip stays a file",
+      "use": "create",
+      "kind": "skill",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "more.zip", "zip": { "entries": [{ "name": "../up.md", "text": "x" }] } }
+        ]
+      },
+      "expect": {
+        "files": [{ "path": "SKILL.md", "executable": false }, { "path": "more.zip", "executable": false }]
+      }
+    },
+    {
+      "name": "name without the UTF-8 flag",
+      "use": "edit",
+      "recipe": { "entries": [{ "nameHex": "636166c3a92e6d64", "text": "a" }] },
+      "expect": { "files": [{ "path": "café.md", "executable": false }] }
+    },
+    {
+      "name": "exactly 100 files",
+      "use": "edit",
+      "recipe": { "entries": [{ "name": "f{n}.md", "times": 100, "text": "a" }] },
+      "expect": { "fileCount": 100 }
+    },
+    {
+      "name": "exactly the unpacked limit",
+      "use": "edit",
+      "recipe": { "entries": [{ "name": "big.bin", "repeat": { "byte": 0, "times": 5000000 }, "method": "deflate" }] },
+      "expect": { "fileCount": 1, "unpackedBytes": 5000000 }
+    },
+    {
+      "name": "101 files",
+      "use": "edit",
+      "recipe": { "entries": [{ "name": "f{n}.md", "times": 101, "text": "a" }] },
+      "expect": { "error": "limit_exceeded", "details": { "limit": "filesPerVersion", "max": 100, "actual": 101 } }
+    },
+    {
+      "name": "250 entries are read",
+      "use": "edit",
+      "recipe": { "entries": [{ "name": "d{n}/", "times": 249, "mode": "40755" }, { "name": "a.md", "text": "a" }] },
+      "expect": { "files": [{ "path": "a.md", "executable": false }] }
+    },
+    {
+      "name": "251 entries",
+      "use": "edit",
+      "recipe": { "entries": [{ "name": "d{n}/", "times": 250, "mode": "40755" }, { "name": "a.md", "text": "a" }] },
+      "expect": { "error": "limit_exceeded", "details": { "limit": "rawZipEntries", "max": 250, "actual": 251 } }
+    },
+    {
+      "name": "one byte over the unpacked limit",
+      "use": "edit",
+      "recipe": { "entries": [{ "name": "big.bin", "repeat": { "byte": 0, "times": 5000001 }, "method": "deflate" }] },
+      "expect": {
+        "error": "limit_exceeded",
+        "details": { "limit": "unpackedBytesPerVersion", "max": 5000000, "actual": 5000001, "path": "big.bin" }
+      }
+    },
+    {
+      "name": "header claims a small size for large content",
+      "use": "edit",
+      "recipe": {
+        "entries": [
+          { "name": "big.bin", "repeat": { "byte": 0, "times": 6000000 }, "method": "deflate", "claimSize": 10 }
+        ]
+      },
+      "expect": {
+        "error": "limit_exceeded",
+        "details": { "limit": "unpackedBytesPerVersion", "max": 5000000, "actual": 5000001, "path": "big.bin" }
+      }
+    },
+    {
+      "name": "many files pass the limit together",
+      "use": "edit",
+      "recipe": {
+        "entries": [
+          { "name": "p{n}.bin", "times": 3, "repeat": { "byte": 1, "times": 2000000 }, "method": "deflate" }
+        ]
+      },
+      "expect": {
+        "error": "limit_exceeded",
+        "details": { "limit": "unpackedBytesPerVersion", "max": 5000000, "actual": 5000001, "path": "p3.bin" }
+      }
+    },
+    {
+      "name": "header claims a smaller size",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a.md", "text": "0123456789", "claimSize": 3 }
+        ]
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "size_mismatch", "path": "a.md" } }
+    },
+    {
+      "name": "header claims a larger size",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a.md", "text": "0123456789", "claimSize": 4000000000, "method": "deflate" }
+        ]
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "size_mismatch", "path": "a.md" } }
+    },
+    {
+      "name": "encrypted entry",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a.md", "text": "a", "encrypted": true }
+        ]
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "encrypted", "path": "a.md" } }
+    },
+    {
+      "name": "symbolic link",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a.md", "text": "/etc/hosts", "mode": "120777" }
+        ]
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "link", "path": "a.md" } }
+    },
+    {
+      "name": "device",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "null", "mode": "20666" }
+        ]
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "special_file", "path": "null" } }
+    },
+    {
+      "name": "pipe",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "pipe", "mode": "10644" }
+        ]
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "special_file", "path": "pipe" } }
+    },
+    {
+      "name": "folder mode without a slash",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "docs", "mode": "40755" }
+        ]
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "special_file", "path": "docs" } }
+    },
+    {
+      "name": "unknown packing method",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a.md", "text": "a", "method": "bzip2" }
+        ]
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "unsupported_method", "path": "a.md" } }
+    },
+    {
+      "name": "duplicate entry",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a.md", "text": "a" },
+          { "name": "a.md", "text": "b" }
+        ]
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "duplicate_entry", "path": "a.md" } }
+    },
+    {
+      "name": "wrong checksum",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a.md", "text": "a", "wrongCrc": true }
+        ]
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "broken", "path": "a.md" } }
+    },
+    {
+      "name": "two names for one entry",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a.md", "localName": "b.md", "text": "a" }
+        ]
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "broken", "path": "a.md" } }
+    },
+    {
+      "name": "other name in the Unicode path field",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a.md", "unicodeName": "../up.md", "text": "a" }
+        ]
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "broken", "path": "a.md" } }
+    },
+    {
+      "name": "folder entry with content",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "docs/", "text": "hidden", "mode": "40755" }
+        ]
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "broken", "path": "docs/" } }
+    },
+    {
+      "name": "folder entry hides content behind size 0",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "docs/", "text": "hidden", "mode": "40755", "claimSize": 0 }
+        ]
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "broken", "path": "docs/" } }
+    },
+    {
+      "name": "packed folder entry with content",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "docs/", "text": "hidden", "mode": "40755", "method": "deflate", "claimSize": 0 }
+        ]
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "broken", "path": "docs/" } }
+    },
+    {
+      "name": "empty zip for a skill",
+      "use": "create",
+      "kind": "skill",
+      "recipe": { "entries": [] },
+      "expect": { "error": "kind_refused", "details": { "kind": "skill", "rule": "skill_file_missing" } }
+    },
+    {
+      "name": "empty zip for instructions",
+      "use": "create",
+      "kind": "instructions",
+      "recipe": { "entries": [] },
+      "expect": { "error": "kind_refused", "details": { "kind": "instructions", "rule": "not_one_file" } }
+    },
+    {
+      "name": "entries share their data",
+      "use": "create",
+      "recipe": {
+        "entries": [{ "name": "a.md", "text": "a" }, { "name": "b.md", "text": "a", "overlapsFirst": true }]
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "broken", "path": "b.md" } }
+    },
+    {
+      "name": "bytes before the first entry",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" }
+        ],
+        "prefixHex": "2321"
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "broken" } }
+    },
+    {
+      "name": "cut at the end",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" }
+        ],
+        "cutBytes": 30
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "not_a_zip" } }
+    },
+    {
+      "name": "end record claims another count",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" }
+        ],
+        "entryCountClaim": 2
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "not_a_zip" } }
+    },
+    {
+      "name": "no zip at all",
+      "use": "create",
+      "bytesHex": "68656c6c6f",
+      "expect": { "error": "archive_refused", "details": { "rule": "not_a_zip" } }
+    },
+    {
+      "name": "a path that climbs",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "../up.md", "text": "a" }
+        ]
+      },
+      "expect": {
+        "error": "path_refused",
+        "details": { "paths": [{ "path": "../up.md", "rule": "path_dot_segment" }] }
+      }
+    },
+    {
+      "name": "a name that is not UTF-8",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "nameHex": "636166e92e6d64", "text": "a" }
+        ]
+      },
+      "expect": { "error": "path_refused", "details": { "paths": [{ "path": "caf�.md", "rule": "path_not_utf8" }] } }
+    },
+    {
+      "name": "two names that differ by case",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "A.md", "text": "a" },
+          { "name": "a.md", "text": "b" }
+        ]
+      },
+      "expect": {
+        "error": "path_refused",
+        "details": {
+          "paths": [{ "path": "A.md", "rule": "path_collision" }, { "path": "a.md", "rule": "path_collision" }]
+        }
+      }
+    },
+    {
+      "name": "a file that is also a folder",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a", "text": "a" },
+          { "name": "a/b.md", "text": "b" }
+        ]
+      },
+      "expect": {
+        "error": "path_refused",
+        "details": {
+          "paths": [
+            { "path": "a", "rule": "path_file_and_folder" },
+            { "path": "a/b.md", "rule": "path_file_and_folder" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "files of the operating system",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          {
+            "name": "tidy-notes/SKILL.md",
+            "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n"
+          },
+          { "name": "tidy-notes/.DS_Store", "text": "x" },
+          { "name": "__MACOSX/tidy-notes/._SKILL.md", "text": "x" }
+        ]
+      },
+      "expect": {
+        "error": "junk_files",
+        "details": { "paths": ["__MACOSX/tidy-notes/._SKILL.md", "tidy-notes/.DS_Store"] }
+      }
+    },
+    {
+      "name": "a git folder",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": ".git/config", "text": "x" }
+        ]
+      },
+      "expect": { "error": "junk_files", "details": { "paths": [".git/config"] } }
+    },
+    {
+      "name": "two files for one instruction",
+      "use": "create",
+      "kind": "instructions",
+      "recipe": { "entries": [{ "name": "AGENTS.md", "text": "a" }, { "name": "CLAUDE.md", "text": "b" }] },
+      "expect": { "error": "kind_refused", "details": { "kind": "instructions", "rule": "not_one_file" } }
+    },
+    {
+      "name": "data descriptor of 12 bytes",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a.md", "text": "0123456789", "method": "deflate", "descriptor": 12 }
+        ]
+      },
+      "expect": { "files": [{ "path": "SKILL.md", "executable": false }, { "path": "a.md", "executable": false }] }
+    },
+    {
+      "name": "data descriptor of 16 bytes",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a.md", "text": "0123456789", "method": "deflate", "descriptor": 16 }
+        ]
+      },
+      "expect": { "files": [{ "path": "SKILL.md", "executable": false }, { "path": "a.md", "executable": false }] }
+    },
+    {
+      "name": "data descriptor of 20 bytes",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a.md", "text": "0123456789", "method": "deflate", "descriptor": 20 }
+        ]
+      },
+      "expect": { "files": [{ "path": "SKILL.md", "executable": false }, { "path": "a.md", "executable": false }] }
+    },
+    {
+      "name": "data descriptor of 24 bytes",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a.md", "text": "0123456789", "method": "deflate", "descriptor": 24 }
+        ]
+      },
+      "expect": { "files": [{ "path": "SKILL.md", "executable": false }, { "path": "a.md", "executable": false }] }
+    },
+    {
+      "name": "every entry has a data descriptor",
+      "use": "create",
+      "kind": "skill",
+      "recipe": {
+        "entries": [
+          { "name": "tidy-notes/", "mode": "40755" },
+          {
+            "name": "tidy-notes/SKILL.md",
+            "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n",
+            "method": "deflate",
+            "descriptor": 16
+          },
+          { "name": "tidy-notes/a.md", "text": "a", "method": "deflate", "descriptor": 16 }
+        ]
+      },
+      "expect": { "files": [{ "path": "SKILL.md", "executable": false }, { "path": "a.md", "executable": false }] }
+    },
+    {
+      "name": "data descriptor with another checksum",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a.md", "text": "0123456789", "method": "deflate", "descriptor": 16, "descriptorCrc": 1 }
+        ]
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "broken", "path": "a.md" } }
+    },
+    {
+      "name": "bytes after a data descriptor",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a.md", "text": "0123456789", "method": "deflate", "descriptor": 16, "gapHex": "0000" }
+        ]
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "broken", "path": "a.md" } }
+    },
+    {
+      "name": "ZIP64 records",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a.md", "text": "0123456789" }
+        ],
+        "zip64": true
+      },
+      "expect": { "files": [{ "path": "SKILL.md", "executable": false }, { "path": "a.md", "executable": false }] }
+    },
+    {
+      "name": "the directory has another order",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a.md", "text": "0123456789" }
+        ],
+        "reversedDirectory": true
+      },
+      "expect": { "files": [{ "path": "SKILL.md", "executable": false }, { "path": "a.md", "executable": false }] }
+    },
+    {
+      "name": "a comment",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a.md", "text": "0123456789" }
+        ],
+        "comment": "made by hand"
+      },
+      "expect": { "files": [{ "path": "SKILL.md", "executable": false }, { "path": "a.md", "executable": false }] }
+    },
+    {
+      "name": "front header with another checksum",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a.md", "text": "0123456789", "localWrong": "crc" }
+        ]
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "broken", "path": "a.md" } }
+    },
+    {
+      "name": "front header with another packed size",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a.md", "text": "0123456789", "localWrong": "packed" }
+        ]
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "broken", "path": "a.md" } }
+    },
+    {
+      "name": "front header with another size",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a.md", "text": "0123456789", "localWrong": "size" }
+        ]
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "broken", "path": "a.md" } }
+    },
+    {
+      "name": "Unicode path field after a date field",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a.md", "text": "0123456789", "timestamp": true, "unicodeName": "../up.md" }
+        ]
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "broken", "path": "a.md" } }
+    },
+    {
+      "name": "Unicode path field in the front header only",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a.md", "text": "0123456789", "unicodeName": "../up.md", "unicodeIn": "local" }
+        ]
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "broken", "path": "a.md" } }
+    },
+    {
+      "name": "Unicode path field with the same name",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a.md", "text": "0123456789", "timestamp": true, "unicodeName": "a.md" }
+        ]
+      },
+      "expect": { "files": [{ "path": "SKILL.md", "executable": false }, { "path": "a.md", "executable": false }] }
+    },
+    {
+      "name": "bytes between two entries",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          {
+            "name": "SKILL.md",
+            "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n",
+            "gapHex": "2321"
+          },
+          { "name": "a.md", "text": "a" }
+        ]
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "broken", "path": "a.md" } }
+    },
+    {
+      "name": "bytes before the directory",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a.md", "text": "0123456789", "gapHex": "2321" }
+        ]
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "broken" } }
+    },
+    {
+      "name": "bytes after the end record",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a.md", "text": "0123456789" }
+        ],
+        "suffixHex": "2321"
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "not_a_zip" } }
+    },
+    {
+      "name": "bytes after the packed data",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a.md", "text": "0123456789", "method": "deflate", "packedTailHex": "2321" }
+        ]
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "broken", "path": "a.md" } }
+    },
+    {
+      "name": "a wrong size, and bytes after the packed data",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a.md", "text": "0123456789", "method": "deflate", "packedTailHex": "2321", "claimSize": 11 }
+        ]
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "size_mismatch", "path": "a.md" } }
+    },
+    {
+      "name": "a zip in several parts",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a.md", "text": "0123456789" }
+        ],
+        "disk": 1
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "not_a_zip" } }
+    },
+    {
+      "name": "two counts in the end record",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a.md", "text": "0123456789" }
+        ],
+        "diskCountClaim": 1
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "not_a_zip" } }
+    },
+    {
+      "name": "end record claims fewer entries",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a.md", "text": "0123456789" }
+        ],
+        "entryCountClaim": 1
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "not_a_zip" } }
+    },
+    {
+      "name": "DOS folder bit without a slash",
+      "use": "create",
+      "recipe": {
+        "entries": [
+          { "name": "SKILL.md", "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n" },
+          { "name": "a.md", "text": "0123456789", "dosFolder": true }
+        ]
+      },
+      "expect": { "error": "archive_refused", "details": { "rule": "special_file", "path": "a.md" } }
+    }
+  ]
+}

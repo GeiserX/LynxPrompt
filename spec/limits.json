@@ -1,0 +1,96 @@
+{
+  "about": "Every number in version 5, once. Code, tests and docs read it from here. `from: design` is a number the design fixes, `from: contract` is a number this contract adds. Bytes are decimal, characters are Unicode code points.",
+  "limits": {
+    "filesPerVersion": { "value": 100, "unit": "files", "from": "design" },
+    "unpackedBytesPerVersion": {
+      "value": 5000000,
+      "unit": "bytes",
+      "from": "design",
+      "note": "Sum of the real sizes of all files, not the sizes a zip header claims."
+    },
+    "pathBytes": { "value": 1024, "unit": "bytes", "from": "design", "note": "UTF-8 bytes of one whole path." },
+    "pathSegmentBytes": {
+      "value": 255,
+      "unit": "bytes",
+      "from": "contract",
+      "note": "UTF-8 bytes between two slashes. Longer names cannot be written on common file systems."
+    },
+    "rawZipEntries": { "value": 250, "unit": "entries", "from": "design", "note": "Folder entries count too." },
+    "requestBytes": {
+      "value": 6000000,
+      "unit": "bytes",
+      "from": "design",
+      "note": "The whole body, multipart framing included."
+    },
+    "storedBytesPerUser": {
+      "value": 100000000,
+      "unit": "bytes",
+      "from": "design",
+      "note": "Sum over all kept versions of max(unpacked bytes, countedBytesPerVersion)."
+    },
+    "countedBytesPerVersion": {
+      "value": 4096,
+      "unit": "bytes",
+      "from": "design",
+      "note": "The least a version counts towards storedBytesPerUser."
+    },
+    "storedBytesPerInstance": {
+      "value": 10000000000,
+      "unit": "bytes",
+      "from": "contract",
+      "note": "Default. The operator sets another value with INSTANCE_STORAGE_BYTES. Counted like storedBytesPerUser."
+    },
+    "itemsPerUser": { "value": 1000, "unit": "items", "from": "design" },
+    "collectionsPerUser": { "value": 50, "unit": "collections", "from": "design", "note": "Personal is one of them." },
+    "tokensPerUser": {
+      "value": 100,
+      "unit": "tokens",
+      "from": "contract",
+      "note": "Live tokens and read links together. Expired and revoked ones do not count."
+    },
+    "nameCharacters": {
+      "value": 200,
+      "unit": "characters",
+      "from": "design",
+      "note": "Item, collection, token, account and machine names."
+    },
+    "descriptionCharacters": { "value": 1024, "unit": "characters", "from": "design" },
+    "noteCharacters": { "value": 500, "unit": "characters", "from": "design" },
+    "searchCharacters": {
+      "value": 200,
+      "unit": "characters",
+      "from": "contract",
+      "note": "The `q` parameter. As long as a name."
+    },
+    "pageSizeDefault": { "value": 50, "unit": "rows", "from": "contract" },
+    "pageSizeMax": { "value": 100, "unit": "rows", "from": "contract" },
+    "mailLinkMinutes": { "value": 15, "unit": "minutes", "from": "design" },
+    "tokenDaysDefault": { "value": 30, "unit": "days", "from": "design" },
+    "tokenDaysMax": { "value": 365, "unit": "days", "from": "design" },
+    "cliCodeCharacters": {
+      "value": 8,
+      "unit": "characters",
+      "from": "design",
+      "note": "Without the hyphen the terminal shows in the middle."
+    },
+    "cliLoginMinutes": { "value": 5, "unit": "minutes", "from": "design" },
+    "cliCodeWrongTries": {
+      "value": 3,
+      "unit": "tries",
+      "from": "design",
+      "note": "The login ends at the third wrong try."
+    },
+    "cliPollSeconds": {
+      "value": 2,
+      "unit": "seconds",
+      "from": "contract",
+      "note": "How long a client waits between two polls."
+    },
+    "oldDataDays": {
+      "value": 14,
+      "unit": "days",
+      "from": "design",
+      "note": "The frozen 4.x copy, its dumps and the exports are deleted this long after the cutover."
+    }
+  }
+}

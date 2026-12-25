@@ -1,0 +1,147 @@
+{
+  "about": "Tables and columns of version 5, so that the import rules, the sealed columns and the server name the same things. Types are neutral; `?` means null is allowed. Timestamps keep milliseconds. Sealed columns hold bytes.",
+  "tables": {
+    "User": {
+      "columns": {
+        "id": { "type": "string" },
+        "name": { "type": "string?" },
+        "email": { "type": "string?", "note": "Unique. Trimmed and in lower case" },
+        "emailVerified": { "type": "timestamp?" },
+        "role": { "type": "user | admin" },
+        "canPublish": { "type": "boolean", "note": "False for every new account" },
+        "termsAcceptedAt": { "type": "timestamp?" },
+        "termsVersion": { "type": "string?" },
+        "privacyAcceptedAt": { "type": "timestamp?" },
+        "privacyVersion": { "type": "string?" },
+        "lastLoginAt": { "type": "timestamp?" },
+        "createdAt": { "type": "timestamp" },
+        "updatedAt": { "type": "timestamp" }
+      }
+    },
+    "Account": {
+      "columns": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "type": { "type": "string" },
+        "provider": { "type": "string" },
+        "providerAccountId": { "type": "string" },
+        "providerEmail": { "type": "string?" },
+        "providerUsername": { "type": "string?" }
+      },
+      "unique": [["provider", "providerAccountId"]]
+    },
+    "Session": {
+      "columns": {
+        "id": { "type": "string" },
+        "tokenHash": { "type": "string", "note": "SHA-256 of the cookie value, hex. Unique" },
+        "userId": { "type": "string" },
+        "expires": { "type": "timestamp" },
+        "createdAt": { "type": "timestamp" }
+      }
+    },
+    "VerificationToken": {
+      "columns": {
+        "identifier": { "type": "string" },
+        "tokenHash": { "type": "string", "note": "SHA-256, hex" },
+        "expires": { "type": "timestamp" }
+      },
+      "unique": [["identifier", "tokenHash"]]
+    },
+    "CliSession": {
+      "columns": {
+        "id": { "type": "string" },
+        "codeHash": { "type": "string", "note": "Hex of the keyed hash in `sealing.md`, never of the code alone" },
+        "codeChallenge": { "type": "string" },
+        "machine": { "type": "string" },
+        "address": { "type": "string", "note": "From the configured proxy" },
+        "requestedRole": { "type": "read | write" },
+        "requestedScope": { "type": "all | collection" },
+        "requestedCollectionId": { "type": "string?", "note": "Set exactly when the scope is `collection`" },
+        "requestedDays": { "type": "integer" },
+        "status": { "type": "pending | approved | denied | collected" },
+        "wrongTries": { "type": "integer" },
+        "userId": { "type": "string?", "note": "The account that approved or denied it. Null before" },
+        "apiTokenId": { "type": "string?" },
+        "token": { "type": "string?", "sealed": true, "note": "The token, until it is collected" },
+        "createdAt": { "type": "timestamp" },
+        "expiresAt": { "type": "timestamp" }
+      }
+    },
+    "ApiToken": {
+      "columns": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "tokenHash": { "type": "string", "note": "SHA-256 of the whole token string, hex. Unique" },
+        "lastFour": { "type": "string" },
+        "role": { "type": "read | write | read_link" },
+        "scope": { "type": "all | collection" },
+        "collectionId": {
+          "type": "string?",
+          "note": "Null for scope `all`, and after the collection of a revoked token was deleted"
+        },
+        "createdAt": { "type": "timestamp" },
+        "expiresAt": { "type": "timestamp" },
+        "lastUsedAt": { "type": "timestamp?" },
+        "revokedAt": { "type": "timestamp?" }
+      }
+    },
+    "Collection": {
+      "columns": {
+        "id": { "type": "string" },
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "description": { "type": "string?" },
+        "visibility": { "type": "private | public" },
+        "isPersonal": { "type": "boolean", "note": "True exactly once per account" },
+        "repositoryRoot": { "type": "string?", "sealed": true },
+        "createdAt": { "type": "timestamp" },
+        "updatedAt": { "type": "timestamp" }
+      }
+    },
+    "Item": {
+      "columns": {
+        "id": { "type": "string" },
+        "collectionId": { "type": "string" },
+        "kind": { "type": "skill | instructions | agent | mcp" },
+        "name": { "type": "string" },
+        "description": { "type": "string?" },
+        "currentVersion": { "type": "integer", "note": "The number of the newest version" },
+        "repositoryPath": {
+          "type": "string?",
+          "sealed": true,
+          "note": "The folder in the repository, without the file name. Empty text is the root. Null is unknown, and always so for a skill"
+        },
+        "createdAt": { "type": "timestamp" },
+        "updatedAt": { "type": "timestamp" }
+      }
+    },
+    "Version": {
+      "columns": {
+        "id": { "type": "string" },
+        "itemId": { "type": "string" },
+        "number": { "type": "integer" },
+        "size": { "type": "integer", "note": "Unpacked bytes" },
+        "fileCount": { "type": "integer" },
+        "archive": { "type": "bytes", "sealed": true },
+        "manifest": { "type": "bytes", "sealed": true },
+        "note": { "type": "string?", "sealed": true },
+        "createdAt": { "type": "timestamp" }
+      },
+      "unique": [["itemId", "number"]]
+    },
+    "Instance": {
+      "columns": {
+        "id": { "type": "string", "note": "Always `instance`: one row" },
+        "keyCheck": { "type": "string", "sealed": true },
+        "signupOpen": { "type": "boolean" },
+        "startedAs": { "type": "fresh | import" },
+        "readyAt": {
+          "type": "timestamp?",
+          "note": "Null until a fresh start or an import has finished. The app serves nothing while it is null"
+        },
+        "importReport": { "type": "json?", "note": "Counts only: rows per rule, never content, names or digests" }
+      }
+    }
+  }
+}

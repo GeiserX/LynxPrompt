@@ -1,0 +1,601 @@
+{
+  "about": "The rules that need more than one column, with worked examples. All rows are made up.",
+  "source": {
+    "rule": [
+      "The only source is the last 4.x release. `migrations` pins the finished migrations of each store. A list that differs in any way stops the job with `upgrade_first`, which names the store and says: upgrade to the last 4.x release first, and check the address.",
+      "`users` is always named. `app`, `blog` and `support` are each named or declared absent. A store that is neither stops the job.",
+      "`_prisma_migrations` belongs to the migration tool. It is read for this check, on both sides, and never counted as rows. Any other table, column or enum value without a rule stops the job.",
+      "The target has the version 5 schema and no row in any of its tables, and it is not the same database as any source, whatever the address looks like.",
+      "One import runs at a time. The job takes a lock in the target before it reads anything and holds it until the end."
+    ],
+    "migrations": {
+      "users": [
+        "0_init",
+        "20261028065500_drop_subscription_plan",
+        "20261028120000_add_skill_and_mcp_types",
+        "20261028120000_recount_template_counters",
+        "20261028130000_clear_private_blueprint_team",
+        "20261028160000_add_agent_definition_type",
+        "20261028190148_drop_device_tracking"
+      ],
+      "app": ["0_init", "20261028120000_add_skill_and_mcp_types", "20261028160000_add_agent_definition_type"],
+      "blog": ["0_init"],
+      "support": ["0_init", "20261028065500_drop_user_plan"]
+    },
+    "examples": [
+      { "name": "the last release, with its migration table", "expect": "go" },
+      {
+        "name": "app, blog and support are declared absent",
+        "change": { "app": "absent", "blog": "absent", "support": "absent" },
+        "expect": "go"
+      },
+      { "name": "nobody said anything about blog", "change": { "blog": null }, "expect": "source_unreachable" },
+      { "name": "users cannot be absent", "change": { "users": "absent" }, "expect": "source_unreachable" },
+      { "name": "support does not answer", "change": { "support": "unreachable" }, "expect": "source_unreachable" },
+      {
+        "name": "the users address points to the app store",
+        "change": { "users": { "migrationsOf": "app" } },
+        "expect": "upgrade_first"
+      },
+      {
+        "name": "an older release",
+        "change": { "users": { "without": "20261028190148_drop_device_tracking" } },
+        "expect": "upgrade_first"
+      },
+      {
+        "name": "a newer migration",
+        "change": { "app": { "plus": "20270101000000_later" } },
+        "expect": "upgrade_first"
+      },
+      {
+        "name": "a migration that failed",
+        "change": { "users": { "unfinished": "20261028190148_drop_device_tracking" } },
+        "expect": "upgrade_first"
+      },
+      {
+        "name": "a table that has no rule",
+        "change": { "users": { "extraTable": "Notes" } },
+        "expect": "unknown_schema"
+      },
+      { "name": "a row in the target", "change": { "target": { "rows": 1 } }, "expect": "target_not_empty" },
+      {
+        "name": "the target is a source under another address",
+        "change": { "target": { "sameAs": "users" } },
+        "expect": "target_not_empty"
+      },
+      { "name": "another import is running", "change": { "target": { "locked": true } }, "expect": "import_running" }
+    ]
+  },
+  "ids": {
+    "rule": "A row that 4.x did not have gets the id `hex(HMAC-SHA-256(data key, \"lynxprompt import 1:<what>:<source>\"))`, cut to 32 characters. It cannot be guessed, and a second import from the same copy gives the same id.",
+    "what": { "personal": "<user id>", "public": "<user id>", "version": "<item id>:<number>" },
+    "examples": [
+      {
+        "testKey": "one",
+        "what": "personal",
+        "source": "usr0000000000000000000001",
+        "id": "17f3aa02f6613a279fc2fcdfbbff4873"
+      },
+      {
+        "testKey": "one",
+        "what": "public",
+        "source": "usr0000000000000000000001",
+        "id": "f977953fb567dab76f24055d96ef1a1d"
+      },
+      {
+        "testKey": "one",
+        "what": "version",
+        "source": "tpl0000000000000000000001:4",
+        "id": "aeb48ca6d31ac2851650b7cb2e7009cc"
+      }
+    ]
+  },
+  "versions": {
+    "rule": [
+      "The job stops when the pointer or a stored number is below 1 or above `highestNumber`, or when two rows of one item have the same number.",
+      "Every stored row is copied with its id, number, date and exact text. Gaps stay.",
+      "When the current text equals the text of the row with the highest number, byte for byte, nothing is added and that row is current.",
+      "Otherwise the current text is added as one version. Its number is the pointer when the pointer is above every stored number, and the highest stored number plus one when it is not.",
+      "The added version is current. Its date is the latest of `updatedAt` of the item and the dates of all its stored rows, whatever their numbers. Its note is null.",
+      "When the pointer is not the number that ends up current, the report counts it and the owner export keeps the old pointer.",
+      "Only persisted 4.x version row numbers are reserved. A higher pointer without a row is only in the owner export, and version 5 may give that number to a new version later.",
+      "Text is compared as stored. Line ends, spaces and Unicode forms are never changed. Variables are not compared: they go to the owner export."
+    ],
+    "highestNumber": 2000000000,
+    "examples": [
+      {
+        "name": "history agrees",
+        "pointer": 2,
+        "text": "B",
+        "stored": [{ "id": "ver-1", "version": 1, "text": "A" }, { "id": "ver-2", "version": 2, "text": "B" }],
+        "expect": { "versions": [["ver-1", 1, "A"], ["ver-2", 2, "B"]], "current": 2, "pointerDiffers": false }
+      },
+      {
+        "name": "no history",
+        "pointer": 1,
+        "text": "A",
+        "stored": [],
+        "expect": {
+          "versions": [["14088f0dbdf709ecdfd18b1b24c28499", 1, "A"]],
+          "current": 1,
+          "pointerDiffers": false
+        }
+      },
+      {
+        "name": "no history, pointer further on",
+        "pointer": 3,
+        "text": "C",
+        "stored": [],
+        "expect": {
+          "versions": [["e545b0299e2e04574e73ced2e0d526ae", 3, "C"]],
+          "current": 3,
+          "pointerDiffers": false
+        }
+      },
+      {
+        "name": "gap, and other current text",
+        "pointer": 3,
+        "text": "D",
+        "stored": [{ "id": "ver-1", "version": 1, "text": "A" }, { "id": "ver-3", "version": 3, "text": "C" }],
+        "expect": {
+          "versions": [["ver-1", 1, "A"], ["ver-3", 3, "C"], ["aeb48ca6d31ac2851650b7cb2e7009cc", 4, "D"]],
+          "current": 4,
+          "pointerDiffers": true
+        }
+      },
+      {
+        "name": "gap, and the same current text",
+        "pointer": 3,
+        "text": "C",
+        "stored": [{ "id": "ver-1", "version": 1, "text": "A" }, { "id": "ver-3", "version": 3, "text": "C" }],
+        "expect": { "versions": [["ver-1", 1, "A"], ["ver-3", 3, "C"]], "current": 3, "pointerDiffers": false }
+      },
+      {
+        "name": "pointer ahead, other text",
+        "pointer": 5,
+        "text": "E",
+        "stored": [{ "id": "ver-1", "version": 1, "text": "A" }, { "id": "ver-3", "version": 3, "text": "C" }],
+        "expect": {
+          "versions": [["ver-1", 1, "A"], ["ver-3", 3, "C"], ["0f4e93bd2da97894f0b300508ccf649f", 5, "E"]],
+          "current": 5,
+          "pointerDiffers": false
+        }
+      },
+      {
+        "name": "pointer ahead, same text",
+        "pointer": 5,
+        "text": "C",
+        "stored": [{ "id": "ver-1", "version": 1, "text": "A" }, { "id": "ver-3", "version": 3, "text": "C" }],
+        "expect": {
+          "versions": [["ver-1", 1, "A"], ["ver-3", 3, "C"]],
+          "current": 3,
+          "pointerDiffers": true,
+          "nextSave": 4
+        }
+      },
+      {
+        "name": "pointer behind, text of the newest row",
+        "pointer": 2,
+        "text": "C",
+        "stored": [
+          { "id": "ver-1", "version": 1, "text": "A" },
+          { "id": "ver-2", "version": 2, "text": "B" },
+          { "id": "ver-3", "version": 3, "text": "C" }
+        ],
+        "expect": {
+          "versions": [["ver-1", 1, "A"], ["ver-2", 2, "B"], ["ver-3", 3, "C"]],
+          "current": 3,
+          "pointerDiffers": true
+        }
+      },
+      {
+        "name": "pointer behind, text of the row it names",
+        "pointer": 2,
+        "text": "B",
+        "stored": [
+          { "id": "ver-1", "version": 1, "text": "A" },
+          { "id": "ver-2", "version": 2, "text": "B" },
+          { "id": "ver-3", "version": 3, "text": "C" }
+        ],
+        "expect": {
+          "versions": [
+            ["ver-1", 1, "A"],
+            ["ver-2", 2, "B"],
+            ["ver-3", 3, "C"],
+            ["aeb48ca6d31ac2851650b7cb2e7009cc", 4, "B"]
+          ],
+          "current": 4,
+          "pointerDiffers": true
+        }
+      },
+      {
+        "name": "only the line ends differ",
+        "pointer": 1,
+        "text": "A\r\n",
+        "stored": [{ "id": "ver-1", "version": 1, "text": "A\n" }],
+        "expect": {
+          "versions": [["ver-1", 1, "A\n"], ["ccf90c6eb1bc602ac56132c036141cc6", 2, "A\r\n"]],
+          "current": 2,
+          "pointerDiffers": true
+        }
+      },
+      {
+        "name": "empty text",
+        "pointer": 1,
+        "text": "",
+        "stored": [{ "id": "ver-1", "version": 1, "text": "" }],
+        "expect": { "versions": [["ver-1", 1, ""]], "current": 1, "pointerDiffers": false }
+      },
+      { "name": "pointer is zero", "pointer": 0, "text": "A", "stored": [], "expect": { "stop": "version_number" } },
+      {
+        "name": "stored number is zero",
+        "pointer": 1,
+        "text": "A",
+        "stored": [{ "id": "ver-0", "version": 0, "text": "A" }],
+        "expect": { "stop": "version_number" }
+      },
+      {
+        "name": "two rows with one number",
+        "pointer": 1,
+        "text": "A",
+        "stored": [{ "id": "ver-1", "version": 1, "text": "A" }, { "id": "ver-1b", "version": 1, "text": "B" }],
+        "expect": { "stop": "version_number" }
+      },
+      {
+        "name": "pointer above the highest number",
+        "pointer": 2000000001,
+        "text": "A",
+        "stored": [],
+        "expect": { "stop": "version_number" }
+      },
+      {
+        "name": "stored number above the highest number",
+        "pointer": 1,
+        "text": "A",
+        "stored": [{ "id": "ver-big", "version": 2147483647, "text": "B" }],
+        "expect": { "stop": "version_number" }
+      }
+    ],
+    "dateExamples": [
+      {
+        "itemUpdatedAt": "2026-01-05T10:00:00.000Z",
+        "storedAt": ["2026-01-03T10:00:00.000Z"],
+        "addedAt": "2026-01-05T10:00:00.000Z"
+      },
+      {
+        "itemUpdatedAt": "2026-01-02T10:00:00.000Z",
+        "storedAt": ["2026-01-03T10:00:00.000Z"],
+        "addedAt": "2026-01-03T10:00:00.000Z"
+      },
+      { "itemUpdatedAt": "2026-01-02T10:00:00.000Z", "storedAt": [], "addedAt": "2026-01-02T10:00:00.000Z" },
+      {
+        "itemUpdatedAt": "2026-01-05T10:00:00.000Z",
+        "storedAt": ["2026-01-09T10:00:00.000Z", "2026-01-04T10:00:00.000Z"],
+        "addedAt": "2026-01-09T10:00:00.000Z",
+        "why": "The row with the highest number is not the latest one."
+      }
+    ]
+  },
+  "visibility": {
+    "rule": "An item stays public only when `visibility` is PUBLIC, `isPublic` is true, it is in no team, its type may stay public, it fits, and its file name was public before. Everything else is private.",
+    "examples": [
+      { "visibility": "PUBLIC", "isPublic": true, "teamId": null, "type": "AGENTS_MD", "fits": true, "public": true },
+      {
+        "visibility": "PUBLIC",
+        "isPublic": false,
+        "teamId": null,
+        "type": "AGENTS_MD",
+        "fits": true,
+        "public": false
+      },
+      {
+        "visibility": "PRIVATE",
+        "isPublic": true,
+        "teamId": null,
+        "type": "AGENTS_MD",
+        "fits": true,
+        "public": false
+      },
+      {
+        "visibility": "TEAM",
+        "isPublic": false,
+        "teamId": "team00000000000000000001",
+        "type": "AGENTS_MD",
+        "fits": true,
+        "public": false
+      },
+      {
+        "visibility": "PUBLIC",
+        "isPublic": true,
+        "teamId": "team00000000000000000001",
+        "type": "AGENTS_MD",
+        "fits": true,
+        "public": false
+      },
+      {
+        "visibility": "PUBLIC",
+        "isPublic": true,
+        "teamId": null,
+        "type": "CLAUDE_COMMAND",
+        "fits": true,
+        "public": true
+      },
+      {
+        "visibility": "PUBLIC",
+        "isPublic": true,
+        "teamId": null,
+        "type": "GITHUB_ACTIONS",
+        "fits": true,
+        "public": false
+      },
+      {
+        "visibility": "PUBLIC",
+        "isPublic": true,
+        "teamId": null,
+        "type": "AGENT_SKILL",
+        "fits": false,
+        "public": false
+      }
+    ],
+    "fileName": {
+      "rule": [
+        "Version 5 shows the file name of a public item. 4.x showed a public path instead: `publicRepositoryPath` in `src/lib/repository-path.ts` of the last 4.x release. The importer keeps its own copy of that function.",
+        "When the public path is not null, the new file name must equal its last segment.",
+        "When it is null, 4.x showed the default name of the type. The new file name must then be the `file` of the type, or for a type without one the item id with `ext`. An old name that only starts with the item id does not count.",
+        "Otherwise the item becomes private with its folder and file name, and counts as `public_path_changed`. A name is never changed to keep an item public."
+      ],
+      "examples": [
+        {
+          "type": "AGENTS_MD",
+          "oldPath": "work/Acquisition-Orchid.md",
+          "publicPath": null,
+          "file": "Acquisition-Orchid.md",
+          "wasPublic": false
+        },
+        {
+          "type": "AGENTS_MD",
+          "oldPath": "work/AGENTS.md",
+          "publicPath": "AGENTS.md",
+          "file": "AGENTS.md",
+          "wasPublic": true
+        },
+        {
+          "type": "COPILOT_INSTRUCTIONS",
+          "oldPath": ".github/Copilot-Instructions.md",
+          "publicPath": ".github/copilot-instructions.md",
+          "file": "Copilot-Instructions.md",
+          "wasPublic": false
+        },
+        {
+          "type": "CLAUDE_COMMAND",
+          "oldPath": "work/.claude/commands/deploy.md",
+          "publicPath": ".claude/commands/deploy.md",
+          "file": "deploy.md",
+          "wasPublic": true
+        },
+        {
+          "type": "AGENT_SKILL",
+          "oldPath": ".claude/skills/tidy-notes/SKILL.md",
+          "publicPath": null,
+          "file": "SKILL.md",
+          "wasPublic": true
+        },
+        { "type": "CLAUDE_MD", "oldPath": null, "publicPath": null, "file": "CLAUDE.md", "wasPublic": true },
+        {
+          "type": "CURSOR_RULES",
+          "oldPath": null,
+          "publicPath": null,
+          "file": "tpl0000000000000000000001.mdc",
+          "wasPublic": true
+        },
+        {
+          "type": "AGENTS_MD",
+          "oldPath": "work/tpl0000000000000000000001-Orchid.md",
+          "publicPath": null,
+          "file": "tpl0000000000000000000001-Orchid.md",
+          "wasPublic": false
+        },
+        {
+          "type": "CURSOR_RULES",
+          "oldPath": "work/tpl0000000000000000000001-Orchid.mdc",
+          "publicPath": null,
+          "file": "tpl0000000000000000000001-Orchid.mdc",
+          "wasPublic": false
+        }
+      ],
+      "itemId": "tpl0000000000000000000001"
+    }
+  },
+  "collections": {
+    "rule": [
+      "Every account gets Personal: private, with a new id and the dates of the account.",
+      "Every hierarchy becomes a private collection with its id, name, description, root and dates, also when it is empty. When its name equals its root, the name stays and counts as `root_as_name`. The page that makes a read link shows the name that its reader will see.",
+      "An account with an item that stays public gets one public collection named `Public`: new id, no description, no root. All its public items go there, from hierarchies or not. So the name and root of a hierarchy never become public.",
+      "Both dates of `Public` are the cutover time: everyone can read them, and the date of the account is private.",
+      "A private item goes to the collection of its hierarchy when both have the same owner. Otherwise it goes to Personal of its own owner.",
+      "An item always stays with the account in its `userId`.",
+      "`canPublish` is true when at least one item of the account is still public after all these rules."
+    ],
+    "names": { "personal": "Personal", "public": "Public" }
+  },
+  "tokens": {
+    "rule": [
+      "The scope is `all`: every collection of the owner. Items of a team that others wrote are no longer in reach.",
+      "A revoked token keeps its date. An expired one keeps its expiry. Nothing becomes live again and no expiry moves.",
+      "`revoked at the cutover` sets `revokedAt` to the cutover time, unless it is set already."
+    ],
+    "roles": {
+      "BLUEPRINTS_READONLY": { "role": "read" },
+      "BLUEPRINTS_FULL": { "role": "write" },
+      "FULL": { "role": "write" },
+      "PROFILE_FULL": { "role": "read", "revoked": true, "why": "It never gave access to files." }
+    },
+    "handoffs": {
+      "rule": [
+        "A login row (`CliSession`) with a token text that is not null may hold a token that nobody received. The ApiToken it names is revoked at the cutover, also when the token was used since, and counts as `handoff_unresolved`.",
+        "The token is found by `apiTokenId` and nothing else. Names, dates and a missing row prove nothing.",
+        "A row whose `apiTokenId` is null, or names a token that is gone, counts as `handoff_token_missing`.",
+        "A row that names a token of another account stops the job with `handoff_owner_mismatch`."
+      ],
+      "examples": [
+        {
+          "name": "delivered: 4.x deleted the row",
+          "logins": [],
+          "tokens": [{ "id": "tok-1", "userId": "usr-1" }],
+          "expect": { "revoked": [], "missing": 0 }
+        },
+        {
+          "name": "waiting",
+          "logins": [{ "userId": "usr-1", "apiTokenId": "tok-1", "token": "sealed" }],
+          "tokens": [{ "id": "tok-1", "userId": "usr-1" }],
+          "expect": { "revoked": ["tok-1"], "missing": 0 }
+        },
+        {
+          "name": "used, but the row is still there",
+          "logins": [{ "userId": "usr-1", "apiTokenId": "tok-1", "token": "sealed" }],
+          "tokens": [{ "id": "tok-1", "userId": "usr-1", "lastUsedAt": "2026-01-02T10:00:00.000Z" }],
+          "expect": { "revoked": ["tok-1"], "missing": 0 }
+        },
+        {
+          "name": "not approved yet",
+          "logins": [{ "userId": null, "apiTokenId": null, "token": null }],
+          "tokens": [],
+          "expect": { "revoked": [], "missing": 0 }
+        },
+        {
+          "name": "the token is gone",
+          "logins": [
+            { "userId": "usr-1", "apiTokenId": "tok-9", "token": "sealed" },
+            { "userId": "usr-1", "apiTokenId": null, "token": "sealed" }
+          ],
+          "tokens": [],
+          "expect": { "revoked": [], "missing": 2 }
+        },
+        {
+          "name": "a token of another account",
+          "logins": [{ "userId": "usr-1", "apiTokenId": "tok-2", "token": "sealed" }],
+          "tokens": [{ "id": "tok-2", "userId": "usr-2" }],
+          "expect": { "stop": "handoff_owner_mismatch" }
+        }
+      ]
+    }
+  },
+  "roles": { "USER": "user", "ADMIN": "user", "SUPERADMIN": "admin" },
+  "signIn": {
+    "rule": [
+      "Before and after are judged alike, each with its own configuration: the source configuration as it was at the copy, and the configuration that the new instance starts with.",
+      "A linked account of a provider is a way in when that configuration has the provider switched on. It signs in by its provider account id, whatever the state of its mail address. The rule about a verified primary address applies only when GitHub creates an account or is matched to one by mail.",
+      "An email address is a way in when that configuration sends mail links and the trimmed, lower-case address belongs to one account only.",
+      "Single sign-on of a team is a way in before, for an account whose address is unique. Version 5 does not have it.",
+      "An account with a way in before and none after is `lost`. The job stops with `sign_in_lost`, gives the number and the ids, and goes on only when the operator names exactly that number.",
+      "An account without a way in before does not stop the job. It counts as `unreachable_before`."
+    ],
+    "examples": [
+      {
+        "name": "mail on both sides",
+        "account": { "mail": "unique", "providers": [] },
+        "source": { "mail": true, "providers": ["github"], "sso": false },
+        "target": { "mail": true, "providers": ["github"] },
+        "result": "ok"
+      },
+      {
+        "name": "linked GitHub account without an address",
+        "account": { "mail": null, "providers": ["github"] },
+        "source": { "mail": true, "providers": ["github"], "sso": false },
+        "target": { "mail": true, "providers": ["github"] },
+        "result": "ok"
+      },
+      {
+        "name": "linked account, mail is off now",
+        "account": { "mail": "unique", "providers": ["google"] },
+        "source": { "mail": true, "providers": ["google"], "sso": false },
+        "target": { "mail": false, "providers": ["google"] },
+        "result": "ok"
+      },
+      {
+        "name": "the provider is not offered any more",
+        "account": { "mail": null, "providers": ["google"] },
+        "source": { "mail": true, "providers": ["google"], "sso": false },
+        "target": { "mail": true, "providers": ["github"] },
+        "result": "lost"
+      },
+      {
+        "name": "mail is off now",
+        "account": { "mail": "unique", "providers": [] },
+        "source": { "mail": true, "providers": ["github"], "sso": false },
+        "target": { "mail": false, "providers": ["github"] },
+        "result": "lost"
+      },
+      {
+        "name": "only team sign-on before",
+        "account": { "mail": "unique", "providers": [] },
+        "source": { "mail": false, "providers": [], "sso": true },
+        "target": { "mail": false, "providers": ["github"] },
+        "result": "lost"
+      },
+      {
+        "name": "the provider was already off before",
+        "account": { "mail": null, "providers": ["google"] },
+        "source": { "mail": true, "providers": ["github"], "sso": false },
+        "target": { "mail": true, "providers": ["github"] },
+        "result": "unreachable_before"
+      },
+      {
+        "name": "two accounts share the address",
+        "account": { "mail": "shared", "providers": [] },
+        "source": { "mail": true, "providers": ["github"], "sso": false },
+        "target": { "mail": true, "providers": ["github"] },
+        "result": "unreachable_before"
+      },
+      {
+        "name": "nothing at all",
+        "account": { "mail": null, "providers": [] },
+        "source": { "mail": true, "providers": ["github"], "sso": false },
+        "target": { "mail": true, "providers": ["github"] },
+        "result": "unreachable_before"
+      }
+    ],
+    "accepting": [
+      { "lost": 0, "accepted": null, "expect": "go" },
+      { "lost": 2, "accepted": null, "expect": "stop" },
+      { "lost": 2, "accepted": 2, "expect": "go" },
+      { "lost": 2, "accepted": 1, "expect": "stop" },
+      { "lost": 1, "accepted": 2, "expect": "stop" }
+    ],
+    "addresses": {
+      "rule": "`User.email` is the old address, trimmed and in lower case. When several accounts have the same address after that, it is null in all of them, and so is `emailVerified`: nobody can say whose it is. They count as `address_shared`. The owner export keeps the old values.",
+      "cases": [
+        { "old": [" ONE@example.com "], "new": ["one@example.com"] },
+        { "old": ["one@example.com", "One@example.com", "two@example.com"], "new": [null, null, "two@example.com"] },
+        { "old": [null, null], "new": [null, null] }
+      ]
+    }
+  },
+  "limits": "No limit of limits.json stops, cuts or drops a row. Names, notes, texts and counts above a limit are copied whole and counted in the report. From then on the account can read, export and delete, and new writes follow the limits.",
+  "report": {
+    "about": "Counts in `Instance.importReport`, besides the rows of every table. A list of ids per count stays with the operator and never enters the database.",
+    "kind_not_kept": "The item did not fit its kind.",
+    "public_path_changed": "The item was public and its file name was not.",
+    "version_added": "The current text was in no version row.",
+    "pointer_differs": "The old pointer is not the number that is current now.",
+    "root_as_name": "The name of a hierarchy equals its root.",
+    "handoff_unresolved": "A token was revoked because its login row was still there.",
+    "handoff_token_missing": "A login row without a token to find.",
+    "sign_in_lost": "Accepted by the operator.",
+    "unreachable_before": "The account had no way in before.",
+    "address_shared": "The address of the account belongs to another account too, once both are in lower case.",
+    "above_limit": "A name, note, text or count is above a limit."
+  },
+  "stops": {
+    "upgrade_first": "The finished migrations of a source are not the pinned list of its store.",
+    "unknown_schema": "A table, column or enum value has no rule in tables.json or types.json.",
+    "source_unreachable": "A named source cannot be read, or holds no 4.x tables. `users` is not named, or another store is neither named nor declared absent. It is never taken for a fresh install.",
+    "target_not_empty": "The new database has rows, or is the same database as a source.",
+    "import_running": "Another import holds the lock.",
+    "version_number": "A version number is below 1, above `highestNumber`, or used twice.",
+    "sign_in_lost": "Accounts would lose their only way to sign in, and the operator did not name exactly their number.",
+    "missing_owner": "A required account, item or project of a row does not exist. Other references that lead nowhere (team, hierarchy, parent, author, favourite) are kept as raw values in the exports.",
+    "handoff_owner_mismatch": "A CLI login names a token of another account.",
+    "comparison_failed": "The new database or an export differs from what the rules give: a missing, extra, repeated or misplaced record, or another value."
+  }
+}

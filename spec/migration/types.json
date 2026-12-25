@@ -1,0 +1,444 @@
+{
+  "about": "What each of the 53 values of TemplateType becomes. Applies to UserTemplate. GeneratedFile and SystemTemplate keep the old value in their exports.",
+  "fileName": [
+    "All of this is decided from the old repository path and the current text, before any name is made up. An empty old path counts as none: 4.x wrote it when it refused a path.",
+    "A skill that fits: `SKILL.md`, and no folder.",
+    "With an old path that passes `paths.json` and holds no junk segment: its last segment, and the rest as the folder.",
+    "Without an old path: `file`, or the item id with `ext` when `file` is null.",
+    "An item that does not fit never gets a name that a client could install. With a refused or junk path the folder is null and the name is the last segment, when that is a good path by itself. When the install list allows the name for `instructions`, at the root of a project or in the folder of the item, the folder is null and the name is the item id with `.txt`. Only a Codex agent file at its own place keeps it, because the list has a group for it.",
+    "All versions of an item get the same file name. It is not executable."
+  ],
+  "fits": {
+    "about": "Judged once per item. An item that does not fit becomes private `instructions` for download only. Older versions follow the item and are not judged.",
+    "any kind": "An old path passes `paths.json` and holds no junk segment.",
+    "skill": "The text passes `skill_frontmatter_invalid` of kinds.json.",
+    "agent": "The file name ends in `.md`. Without an old path: the text starts with YAML frontmatter that has a `name`.",
+    "mcp": "`install-paths.json` allows the old path for `mcp`, and the text passes `not_mcp_json` of kinds.json. A settings file that several programs share, or a missing path, never becomes `mcp`, whatever its text looks like."
+  },
+  "public": {
+    "may stay": "Stays public when the item passes the visibility rule.",
+    "becomes private": "Never public, because no agent reads this file as instructions. It stays for download."
+  },
+  "types": {
+    "AGENTS_MD": { "group": "instructions", "kind": "instructions", "public": "may stay", "file": "AGENTS.md" },
+    "CLAUDE_MD": { "group": "instructions", "kind": "instructions", "public": "may stay", "file": "CLAUDE.md" },
+    "COPILOT_INSTRUCTIONS": {
+      "group": "instructions",
+      "kind": "instructions",
+      "public": "may stay",
+      "file": "copilot-instructions.md"
+    },
+    "GEMINI_MD": { "group": "instructions", "kind": "instructions", "public": "may stay", "file": "GEMINI.md" },
+    "CODEX_MD": { "group": "instructions", "kind": "instructions", "public": "may stay", "file": null, "ext": ".md" },
+    "AIDER_MD": { "group": "instructions", "kind": "instructions", "public": "may stay", "file": "CONVENTIONS.md" },
+    "OPENHANDS_MD": {
+      "group": "instructions",
+      "kind": "instructions",
+      "public": "may stay",
+      "file": null,
+      "ext": ".md"
+    },
+    "JUNIE_GUIDELINES": {
+      "group": "instructions",
+      "kind": "instructions",
+      "public": "may stay",
+      "file": "guidelines.md"
+    },
+    "ZED_INSTRUCTIONS": { "group": "instructions", "kind": "instructions", "public": "may stay", "file": ".rules" },
+    "CURSORRULES": { "group": "instructions", "kind": "instructions", "public": "may stay", "file": ".cursorrules" },
+    "CURSOR_RULES": {
+      "group": "instructions",
+      "kind": "instructions",
+      "public": "may stay",
+      "file": null,
+      "ext": ".mdc"
+    },
+    "CURSOR_MDC": {
+      "group": "instructions",
+      "kind": "instructions",
+      "public": "may stay",
+      "file": null,
+      "ext": ".mdc"
+    },
+    "WINDSURF_RULES": {
+      "group": "instructions",
+      "kind": "instructions",
+      "public": "may stay",
+      "file": ".windsurfrules"
+    },
+    "CLINE_RULES": {
+      "group": "instructions",
+      "kind": "instructions",
+      "public": "may stay",
+      "file": null,
+      "ext": ".md"
+    },
+    "TRAE_RULES": {
+      "group": "instructions",
+      "kind": "instructions",
+      "public": "may stay",
+      "file": null,
+      "ext": ".md"
+    },
+    "IDX_CONFIG": {
+      "group": "instructions",
+      "kind": "instructions",
+      "public": "may stay",
+      "file": null,
+      "ext": ".md"
+    },
+    "ROO_RULES": { "group": "instructions", "kind": "instructions", "public": "may stay", "file": null, "ext": ".md" },
+    "AMAZONQ_RULES": {
+      "group": "instructions",
+      "kind": "instructions",
+      "public": "may stay",
+      "file": null,
+      "ext": ".md"
+    },
+    "AUGMENT_RULES": {
+      "group": "instructions",
+      "kind": "instructions",
+      "public": "may stay",
+      "file": null,
+      "ext": ".md"
+    },
+    "KILOCODE_RULES": {
+      "group": "instructions",
+      "kind": "instructions",
+      "public": "may stay",
+      "file": null,
+      "ext": ".md"
+    },
+    "KIRO_STEERING": {
+      "group": "instructions",
+      "kind": "instructions",
+      "public": "may stay",
+      "file": null,
+      "ext": ".md"
+    },
+    "GOOSEHINTS": { "group": "instructions", "kind": "instructions", "public": "may stay", "file": ".goosehints" },
+    "WARP_MD": { "group": "instructions", "kind": "instructions", "public": "may stay", "file": "WARP.md" },
+    "CURSOR_COMMAND": { "group": "command", "kind": "instructions", "public": "may stay", "file": null, "ext": ".md" },
+    "CLAUDE_COMMAND": { "group": "command", "kind": "instructions", "public": "may stay", "file": null, "ext": ".md" },
+    "WINDSURF_WORKFLOW": {
+      "group": "command",
+      "kind": "instructions",
+      "public": "may stay",
+      "file": null,
+      "ext": ".md"
+    },
+    "COPILOT_PROMPT": { "group": "command", "kind": "instructions", "public": "may stay", "file": null, "ext": ".md" },
+    "CONTINUE_PROMPT": {
+      "group": "command",
+      "kind": "instructions",
+      "public": "may stay",
+      "file": null,
+      "ext": ".md"
+    },
+    "OPENCODE_COMMAND": {
+      "group": "command",
+      "kind": "instructions",
+      "public": "may stay",
+      "file": null,
+      "ext": ".md"
+    },
+    "VOID_CONFIG": {
+      "group": "settings",
+      "kind": "instructions",
+      "public": "becomes private",
+      "file": null,
+      "ext": ".txt"
+    },
+    "CONTINUE_CONFIG": {
+      "group": "settings",
+      "kind": "instructions",
+      "public": "becomes private",
+      "file": null,
+      "ext": ".txt"
+    },
+    "CODY_CONFIG": {
+      "group": "settings",
+      "kind": "instructions",
+      "public": "becomes private",
+      "file": null,
+      "ext": ".txt"
+    },
+    "TABNINE_CONFIG": {
+      "group": "settings",
+      "kind": "instructions",
+      "public": "becomes private",
+      "file": null,
+      "ext": ".txt"
+    },
+    "OPENCODE_JSON": {
+      "group": "settings",
+      "kind": "instructions",
+      "public": "becomes private",
+      "file": "opencode.json"
+    },
+    "AGENT_SKILL": { "group": "skill", "kind": "skill", "public": "may stay", "file": "SKILL.md" },
+    "AGENT_DEFINITION": { "group": "agent", "kind": "agent", "public": "may stay", "file": null, "ext": ".md" },
+    "MCP_CONFIG": { "group": "mcp", "kind": "mcp", "public": "may stay", "file": "mcp.json" },
+    "LICENSE": { "group": "file", "kind": "instructions", "public": "becomes private", "file": "LICENSE" },
+    "FUNDING": { "group": "file", "kind": "instructions", "public": "becomes private", "file": "FUNDING.yml" },
+    "GITIGNORE": { "group": "file", "kind": "instructions", "public": "becomes private", "file": ".gitignore" },
+    "README": { "group": "file", "kind": "instructions", "public": "becomes private", "file": "README.md" },
+    "CONTRIBUTING": {
+      "group": "file",
+      "kind": "instructions",
+      "public": "becomes private",
+      "file": "CONTRIBUTING.md"
+    },
+    "CODE_OF_CONDUCT": {
+      "group": "file",
+      "kind": "instructions",
+      "public": "becomes private",
+      "file": "CODE_OF_CONDUCT.md"
+    },
+    "SECURITY": { "group": "file", "kind": "instructions", "public": "becomes private", "file": "SECURITY.md" },
+    "DOCKERFILE": { "group": "file", "kind": "instructions", "public": "becomes private", "file": "Dockerfile" },
+    "DOCKER_COMPOSE": {
+      "group": "file",
+      "kind": "instructions",
+      "public": "becomes private",
+      "file": null,
+      "ext": ".yml"
+    },
+    "GITHUB_ACTIONS": {
+      "group": "file",
+      "kind": "instructions",
+      "public": "becomes private",
+      "file": null,
+      "ext": ".yml"
+    },
+    "GITLAB_CI": { "group": "file", "kind": "instructions", "public": "becomes private", "file": ".gitlab-ci.yml" },
+    "EDITORCONFIG": { "group": "file", "kind": "instructions", "public": "becomes private", "file": ".editorconfig" },
+    "PRETTIER": { "group": "file", "kind": "instructions", "public": "becomes private", "file": null, "ext": ".txt" },
+    "ESLINT": { "group": "file", "kind": "instructions", "public": "becomes private", "file": null, "ext": ".txt" },
+    "PRE_COMMIT": {
+      "group": "file",
+      "kind": "instructions",
+      "public": "becomes private",
+      "file": ".pre-commit-config.yaml"
+    },
+    "CUSTOM": { "group": "file", "kind": "instructions", "public": "becomes private", "file": null, "ext": ".txt" }
+  },
+  "fitExamples": [
+    {
+      "type": "AGENT_SKILL",
+      "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n",
+      "oldPath": ".claude/skills/tidy-notes/SKILL.md",
+      "kind": "skill",
+      "file": "SKILL.md",
+      "folder": null,
+      "fits": true
+    },
+    {
+      "type": "AGENT_SKILL",
+      "text": "Steps without frontmatter.\n",
+      "oldPath": null,
+      "kind": "instructions",
+      "file": "SKILL.md",
+      "folder": null,
+      "fits": false
+    },
+    {
+      "type": "AGENT_SKILL",
+      "text": "Steps without frontmatter.\n",
+      "oldPath": "notes/original.md",
+      "kind": "instructions",
+      "file": "original.md",
+      "folder": "notes",
+      "fits": false
+    },
+    {
+      "type": "AGENT_SKILL",
+      "text": "Steps without frontmatter.\n",
+      "oldPath": "work/CLAUDE.md",
+      "kind": "instructions",
+      "file": "tpl0000000000000000000001.txt",
+      "folder": null,
+      "fits": false,
+      "why": "The kept name would be installed as instructions."
+    },
+    {
+      "type": "AGENT_DEFINITION",
+      "text": "---\nname: reviewer\n---\nReview.\n",
+      "oldPath": ".claude/agents/reviewer.md",
+      "kind": "agent",
+      "file": "reviewer.md",
+      "folder": ".claude/agents",
+      "fits": true
+    },
+    {
+      "type": "AGENT_DEFINITION",
+      "text": "---\nname: reviewer\n---\nReview.\n",
+      "oldPath": null,
+      "kind": "agent",
+      "file": "tpl0000000000000000000001.md",
+      "folder": null,
+      "fits": true
+    },
+    {
+      "type": "AGENT_DEFINITION",
+      "text": "name = \"reviewer\"\n",
+      "oldPath": ".codex/agents/reviewer.toml",
+      "kind": "instructions",
+      "file": "reviewer.toml",
+      "folder": ".codex/agents",
+      "fits": false,
+      "why": "Its own place in the install list."
+    },
+    {
+      "type": "AGENT_DEFINITION",
+      "text": "name = \"reviewer\"\n",
+      "oldPath": null,
+      "kind": "instructions",
+      "file": "tpl0000000000000000000001.txt",
+      "folder": null,
+      "fits": false,
+      "why": "A made-up `.md` name would hide that this is TOML."
+    },
+    {
+      "type": "MCP_CONFIG",
+      "text": "{\"mcpServers\":{}}",
+      "oldPath": ".mcp.json",
+      "kind": "mcp",
+      "file": ".mcp.json",
+      "folder": "",
+      "fits": true
+    },
+    {
+      "type": "MCP_CONFIG",
+      "text": "{\"mcpServers\":{}}",
+      "oldPath": ".gemini/settings.json",
+      "kind": "instructions",
+      "file": "settings.json",
+      "folder": ".gemini",
+      "fits": false,
+      "why": "A shared settings file. The same keys can mean something else there."
+    },
+    {
+      "type": "MCP_CONFIG",
+      "text": "{\"mcpServers\":{}}",
+      "oldPath": null,
+      "kind": "instructions",
+      "file": "mcp.json",
+      "folder": null,
+      "fits": false,
+      "why": "Nothing says which program reads it."
+    },
+    {
+      "type": "MCP_CONFIG",
+      "text": "{\"servers\":{}}",
+      "oldPath": ".vscode/mcp.json",
+      "kind": "instructions",
+      "file": "mcp.json",
+      "folder": ".vscode",
+      "fits": false
+    },
+    {
+      "type": "MCP_CONFIG",
+      "text": "[mcp_servers.docs]\n",
+      "oldPath": ".codex/config.toml",
+      "kind": "instructions",
+      "file": "config.toml",
+      "folder": ".codex",
+      "fits": false
+    },
+    {
+      "type": "CLAUDE_COMMAND",
+      "text": "Deploy.\n",
+      "oldPath": ".claude/commands/deploy.md",
+      "kind": "instructions",
+      "file": "deploy.md",
+      "folder": ".claude/commands",
+      "fits": true
+    },
+    {
+      "type": "CLAUDE_MD",
+      "text": "Use tabs.\n",
+      "oldPath": "dir\\CLAUDE.md",
+      "kind": "instructions",
+      "file": "tpl0000000000000000000001.txt",
+      "folder": null,
+      "fits": false,
+      "why": "The place is unknown, so it must not land at the root."
+    },
+    {
+      "type": "CLAUDE_MD",
+      "text": "Use tabs.\n",
+      "oldPath": "",
+      "kind": "instructions",
+      "file": "CLAUDE.md",
+      "folder": null,
+      "fits": true,
+      "why": "An empty old path counts as none."
+    },
+    {
+      "type": "AGENTS_MD",
+      "text": "Use tabs.\n",
+      "oldPath": "../AGENTS.md",
+      "kind": "instructions",
+      "file": "tpl0000000000000000000001.txt",
+      "folder": null,
+      "fits": false
+    },
+    {
+      "type": "AGENTS_MD",
+      "text": "Use tabs.\n",
+      "oldPath": ".git/notes.md",
+      "kind": "instructions",
+      "file": "notes.md",
+      "folder": null,
+      "fits": false
+    },
+    {
+      "type": "CUSTOM",
+      "text": "x",
+      "oldPath": ".DS_Store",
+      "kind": "instructions",
+      "file": "tpl0000000000000000000001.txt",
+      "folder": null,
+      "fits": false
+    },
+    {
+      "type": "CUSTOM",
+      "text": "x",
+      "oldPath": "../outside.sh",
+      "kind": "instructions",
+      "file": "outside.sh",
+      "folder": null,
+      "fits": false
+    },
+    {
+      "type": "CUSTOM",
+      "text": "x",
+      "oldPath": "AGENTS.md",
+      "kind": "instructions",
+      "file": "AGENTS.md",
+      "folder": "",
+      "fits": true,
+      "why": "Private, and still installable: that is what the name means."
+    },
+    {
+      "type": "CURSOR_RULES",
+      "text": "Use tabs.\n",
+      "oldPath": null,
+      "kind": "instructions",
+      "file": "tpl0000000000000000000001.mdc",
+      "folder": null,
+      "fits": true
+    },
+    {
+      "type": "GITHUB_ACTIONS",
+      "text": "on: push\n",
+      "oldPath": ".github/workflows/build.yml",
+      "kind": "instructions",
+      "file": "build.yml",
+      "folder": ".github/workflows",
+      "fits": true
+    }
+  ],
+  "fitExamplesItemId": "tpl0000000000000000000001"
+}

@@ -1,0 +1,825 @@
+{
+  "about": "What happens to every table and column of 4.x. The job stops when it finds a table, a column or an enum value that is not here.",
+  "ends": {
+    "copied": "Rows go into the new database.",
+    "exported": "Rows leave the database and stay in a private file.",
+    "dropped": "Rows end. The report says how many there were."
+  },
+  "to": {
+    "<Table>.<column>": "The column of `database.json` that takes the value. Without `how` the value is unchanged.",
+    "owner export": "One private file per account, for that person.",
+    "operator export": "One private file for the operator. It can hold names and addresses of several people, so it is never published or handed on as a whole.",
+    "dropped": "The value ends, for the reason in `how`.",
+    "relation": "Not a column. The key column next to it carries the link."
+  },
+  "exports": {
+    "format": "A zip with one `<Table>.jsonl` per table: one JSON object per source row, with every column that goes to that export and nothing else, under its 4.x name. Dates are ISO 8601 in UTC, big integers are text, lists keep their order.",
+    "json": "SQL NULL is `null`. The value of a JSON or JSONB column is `{ \"jsonText\": \"<the text PostgreSQL gives for column::text>\" }`, so a JSON null is `{ \"jsonText\": \"null\" }` and no number is rounded.",
+    "owner": {
+      "User": "id",
+      "UserTemplateVersion": "templateId, then UserTemplate.userId",
+      "GeneratedFile": "projectId, then Project.userId",
+      "every other table": "userId"
+    },
+    "keys": "Every row carries its id and the key that leads to its owner. Rows are joined by these keys, never by name, date or position.",
+    "secrets": "Password, token and key columns are never exported. Text that a person saved is exported as it is and may hold a secret. The operator says so when handing it on.",
+    "examples": [
+      {
+        "table": "UserTemplateVersion",
+        "to": "owner export",
+        "source": {
+          "id": "ver-1",
+          "templateId": "tpl-1",
+          "version": 1,
+          "content": "A",
+          "changelog": null,
+          "variables": "{\"NAME\": \"one\"}",
+          "isPublished": false,
+          "createdBy": "usr-1",
+          "createdAt": "2026-01-01T10:00:00.000Z"
+        },
+        "row": {
+          "id": "ver-1",
+          "templateId": "tpl-1",
+          "version": 1,
+          "variables": { "jsonText": "{\"NAME\": \"one\"}" },
+          "isPublished": false,
+          "createdBy": "usr-1"
+        }
+      },
+      {
+        "table": "UserTemplateVersion",
+        "to": "owner export",
+        "why": "Same number and date as the row above. Only the keys tell them apart.",
+        "source": {
+          "id": "ver-2",
+          "templateId": "tpl-2",
+          "version": 1,
+          "content": "A",
+          "changelog": null,
+          "variables": "null",
+          "isPublished": false,
+          "createdBy": null,
+          "createdAt": "2026-01-01T10:00:00.000Z"
+        },
+        "row": {
+          "id": "ver-2",
+          "templateId": "tpl-2",
+          "version": 1,
+          "variables": { "jsonText": "null" },
+          "isPublished": false,
+          "createdBy": null
+        }
+      },
+      {
+        "table": "UserTemplateVersion",
+        "to": "owner export",
+        "source": {
+          "id": "ver-3",
+          "templateId": "tpl-2",
+          "version": 2,
+          "content": "B",
+          "changelog": null,
+          "variables": null,
+          "isPublished": true,
+          "createdBy": null,
+          "createdAt": "2026-01-01T10:00:00.000Z"
+        },
+        "row": {
+          "id": "ver-3",
+          "templateId": "tpl-2",
+          "version": 2,
+          "variables": null,
+          "isPublished": true,
+          "createdBy": null
+        }
+      },
+      {
+        "table": "WizardDraft",
+        "to": "owner export",
+        "source": {
+          "id": "dra-1",
+          "userId": "usr-1",
+          "name": "Draft",
+          "step": 2,
+          "config": "{\"count\": 9007199254740993}",
+          "createdAt": "2026-01-01T10:00:00.000Z",
+          "updatedAt": "2026-01-02T10:00:00.000Z"
+        },
+        "row": {
+          "id": "dra-1",
+          "userId": "usr-1",
+          "name": "Draft",
+          "step": 2,
+          "config": { "jsonText": "{\"count\": 9007199254740993}" },
+          "createdAt": "2026-01-01T10:00:00.000Z",
+          "updatedAt": "2026-01-02T10:00:00.000Z"
+        }
+      }
+    ],
+    "place": "Outside the web root and the new database, readable by the operator only. The operator hands an owner export to its owner on request.",
+    "end": "Deleted `oldDataDays` days after the cutover.",
+    "uploads": "Uploaded images (avatars, logos, blog pictures) are files and not rows. All of them, used or not, go into the operator export, with a list `uploads.jsonl`: `root` (which upload folder), `path` below it, and `size` in bytes. A file that cannot be read stops the job."
+  },
+  "enums": {
+    "about": "Where the rule for every enum value is. A value that is missing here stops the job. `copied as text` means that the export keeps the old value.",
+    "TemplateType": { "rule": "types.json" },
+    "ApiTokenRole": { "rule": "rules.json, tokens" },
+    "UserRole": { "rule": "rules.json, roles" },
+    "BlueprintVisibility": { "rule": "rules.json, visibility", "values": ["PRIVATE", "TEAM", "PUBLIC"] },
+    "TeamRole": { "rule": "copied as text", "values": ["ADMIN", "MEMBER"] },
+    "TeamInvitationStatus": { "rule": "copied as text", "values": ["PENDING", "ACCEPTED", "EXPIRED", "REVOKED"] },
+    "SSOProvider": { "rule": "copied as text", "values": ["SAML", "OIDC", "LDAP"] },
+    "TemplateTier": { "rule": "copied as text", "values": ["SHORT", "INTERMEDIATE", "LONG", "SUPERLONG"] },
+    "BlogStatus": { "rule": "copied as text", "values": ["DRAFT", "PUBLISHED"] },
+    "PostStatus": { "rule": "copied as text", "values": ["OPEN", "IN_PROGRESS", "COMPLETED", "CLOSED", "DUPLICATE"] },
+    "CliSessionStatus": { "rule": "dropped with the row", "values": ["PENDING", "COMPLETED"] }
+  },
+  "tables": {
+    "User": {
+      "schema": "users",
+      "end": "copied",
+      "fields": {
+        "id": { "to": ["User.id", "owner export"] },
+        "name": { "to": "User.name" },
+        "email": {
+          "to": ["User.email", "owner export"],
+          "how": "Trimmed and in lower case. Null when several accounts share it. See `signIn.addresses` in rules.json."
+        },
+        "emailVerified": { "to": ["User.emailVerified", "owner export"], "how": "Null when the address is." },
+        "role": {
+          "to": "User.role",
+          "how": "SUPERADMIN becomes `admin`. ADMIN and USER become `user`: the 4.x ADMIN role never opened the user list."
+        },
+        "createdAt": { "to": "User.createdAt" },
+        "updatedAt": { "to": "User.updatedAt" },
+        "termsAcceptedAt": { "to": "User.termsAcceptedAt" },
+        "termsVersion": { "to": "User.termsVersion" },
+        "privacyAcceptedAt": { "to": "User.privacyAcceptedAt" },
+        "privacyVersion": { "to": "User.privacyVersion" },
+        "lastLoginAt": { "to": "User.lastLoginAt" },
+        "image": { "to": "owner export" },
+        "displayName": { "to": "owner export" },
+        "persona": { "to": "owner export" },
+        "skillLevel": { "to": "owner export" },
+        "profileCompleted": { "to": "owner export" },
+        "isProfilePublic": { "to": "owner export" },
+        "showJobTitle": { "to": "owner export" },
+        "showSkillLevel": { "to": "owner export" },
+        "socialGithub": { "to": "owner export" },
+        "socialTwitter": { "to": "owner export" },
+        "socialLinkedin": { "to": "owner export" },
+        "socialWebsite": { "to": "owner export" },
+        "socialYoutube": { "to": "owner export" },
+        "socialBluesky": { "to": "owner export" },
+        "socialMastodon": { "to": "owner export" },
+        "socialDiscord": { "to": "owner export" },
+        "aiTokensUsedThisPeriod": { "to": "dropped", "how": "Counters of a removed feature." },
+        "aiUsageResetAt": { "to": "dropped", "how": "Counters of a removed feature." },
+        "aiLastRequestAt": { "to": "dropped", "how": "Counters of a removed feature." },
+        "aiRequestsThisMinute": { "to": "dropped", "how": "Counters of a removed feature." },
+        "accounts": { "to": "relation" },
+        "sessions": { "to": "relation" },
+        "preferences": { "to": "relation" },
+        "templates": { "to": "relation" },
+        "hierarchies": { "to": "relation" },
+        "projects": { "to": "relation" },
+        "authenticators": { "to": "relation" },
+        "favorites": { "to": "relation" },
+        "downloads": { "to": "relation" },
+        "teamMemberships": { "to": "relation" },
+        "apiTokens": { "to": "relation" },
+        "wizardDrafts": { "to": "relation" },
+        "cliSessions": { "to": "relation" }
+      },
+      "fills": { "User.canPublish": "True when at least one item of the account stays public. False otherwise." }
+    },
+    "Account": {
+      "schema": "users",
+      "end": "copied",
+      "fields": {
+        "id": { "to": "Account.id" },
+        "userId": { "to": "Account.userId" },
+        "type": { "to": "Account.type" },
+        "provider": { "to": "Account.provider" },
+        "providerAccountId": { "to": "Account.providerAccountId" },
+        "providerEmail": { "to": "Account.providerEmail" },
+        "providerUsername": { "to": "Account.providerUsername" },
+        "refresh_token": { "to": "dropped", "how": "Tokens of sign-in providers are not kept." },
+        "access_token": { "to": "dropped", "how": "Tokens of sign-in providers are not kept." },
+        "expires_at": { "to": "dropped", "how": "Tokens of sign-in providers are not kept." },
+        "token_type": { "to": "dropped", "how": "Tokens of sign-in providers are not kept." },
+        "scope": { "to": "dropped", "how": "Tokens of sign-in providers are not kept." },
+        "id_token": { "to": "dropped", "how": "Tokens of sign-in providers are not kept." },
+        "session_state": { "to": "dropped", "how": "Tokens of sign-in providers are not kept." },
+        "user": { "to": "relation" }
+      }
+    },
+    "Session": {
+      "schema": "users",
+      "end": "dropped",
+      "fields": {
+        "id": { "to": "dropped", "how": "Everyone signs in again." },
+        "sessionToken": { "to": "dropped", "how": "Everyone signs in again." },
+        "userId": { "to": "dropped", "how": "Everyone signs in again." },
+        "expires": { "to": "dropped", "how": "Everyone signs in again." },
+        "passkeyVerified": { "to": "dropped", "how": "Everyone signs in again." },
+        "passkeyVerifiedAt": { "to": "dropped", "how": "Everyone signs in again." },
+        "user": { "to": "relation" }
+      }
+    },
+    "VerificationToken": {
+      "schema": "users",
+      "end": "dropped",
+      "fields": {
+        "identifier": { "to": "dropped", "how": "Open mail links end at the cutover." },
+        "token": { "to": "dropped", "how": "Open mail links end at the cutover." },
+        "expires": { "to": "dropped", "how": "Open mail links end at the cutover." }
+      }
+    },
+    "Authenticator": {
+      "schema": "users",
+      "end": "dropped",
+      "count": true,
+      "fields": {
+        "id": {
+          "to": "dropped",
+          "how": "Passkeys were a second step after sign-in. The report counts them and the accounts that had one."
+        },
+        "userId": {
+          "to": "dropped",
+          "how": "Passkeys were a second step after sign-in. The report counts them and the accounts that had one."
+        },
+        "credentialID": {
+          "to": "dropped",
+          "how": "Passkeys were a second step after sign-in. The report counts them and the accounts that had one."
+        },
+        "credentialPublicKey": {
+          "to": "dropped",
+          "how": "Passkeys were a second step after sign-in. The report counts them and the accounts that had one."
+        },
+        "counter": {
+          "to": "dropped",
+          "how": "Passkeys were a second step after sign-in. The report counts them and the accounts that had one."
+        },
+        "credentialDeviceType": {
+          "to": "dropped",
+          "how": "Passkeys were a second step after sign-in. The report counts them and the accounts that had one."
+        },
+        "credentialBackedUp": {
+          "to": "dropped",
+          "how": "Passkeys were a second step after sign-in. The report counts them and the accounts that had one."
+        },
+        "transports": {
+          "to": "dropped",
+          "how": "Passkeys were a second step after sign-in. The report counts them and the accounts that had one."
+        },
+        "name": {
+          "to": "dropped",
+          "how": "Passkeys were a second step after sign-in. The report counts them and the accounts that had one."
+        },
+        "createdAt": {
+          "to": "dropped",
+          "how": "Passkeys were a second step after sign-in. The report counts them and the accounts that had one."
+        },
+        "lastUsedAt": {
+          "to": "dropped",
+          "how": "Passkeys were a second step after sign-in. The report counts them and the accounts that had one."
+        },
+        "user": { "to": "relation" }
+      }
+    },
+    "CliSession": {
+      "schema": "users",
+      "end": "dropped",
+      "fields": {
+        "id": { "to": "dropped", "how": "Open logins end at the cutover." },
+        "sessionId": { "to": "dropped", "how": "Open logins end at the cutover." },
+        "status": { "to": "dropped", "how": "Open logins end at the cutover." },
+        "userId": { "to": "dropped", "how": "Open logins end at the cutover." },
+        "token": { "to": "dropped", "how": "Open logins end at the cutover." },
+        "codeChallenge": { "to": "dropped", "how": "Open logins end at the cutover." },
+        "expiresAt": { "to": "dropped", "how": "Open logins end at the cutover." },
+        "createdAt": { "to": "dropped", "how": "Open logins end at the cutover." },
+        "apiTokenId": {
+          "to": "dropped",
+          "how": "Finds the token of a login that may never have been collected. See `handoffs` in rules.json."
+        },
+        "user": { "to": "relation" },
+        "apiToken": { "to": "relation" }
+      }
+    },
+    "ApiToken": {
+      "schema": "users",
+      "end": "copied",
+      "fields": {
+        "id": { "to": ["ApiToken.id", "owner export"] },
+        "userId": { "to": ["ApiToken.userId", "owner export"] },
+        "name": { "to": "ApiToken.name" },
+        "tokenHash": { "to": "ApiToken.tokenHash", "how": "Unchanged, so the same token keeps working." },
+        "lastFourChars": { "to": "ApiToken.lastFour" },
+        "role": {
+          "to": ["ApiToken.role", "ApiToken.revokedAt", "owner export"],
+          "how": "See `tokens` in rules.json."
+        },
+        "expiresAt": { "to": "ApiToken.expiresAt", "how": "Never later than before." },
+        "lastUsedAt": { "to": "ApiToken.lastUsedAt" },
+        "createdAt": { "to": "ApiToken.createdAt" },
+        "revokedAt": { "to": "ApiToken.revokedAt" },
+        "user": { "to": "relation" },
+        "cliSessions": { "to": "relation" }
+      },
+      "fills": { "ApiToken.scope": "`all`", "ApiToken.collectionId": "null" }
+    },
+    "Team": {
+      "schema": "users",
+      "end": "exported",
+      "fields": {
+        "id": { "to": "operator export" },
+        "name": { "to": "operator export" },
+        "slug": { "to": "operator export" },
+        "logo": { "to": "operator export" },
+        "createdAt": { "to": "operator export" },
+        "updatedAt": { "to": "operator export" },
+        "maxSeats": { "to": "dropped", "how": "Billing leftover." },
+        "members": { "to": "relation" },
+        "invitations": { "to": "relation" },
+        "ssoConfig": { "to": "relation" },
+        "blueprints": { "to": "relation" }
+      }
+    },
+    "TeamMember": {
+      "schema": "users",
+      "end": "exported",
+      "fields": {
+        "id": { "to": "operator export" },
+        "teamId": { "to": "operator export" },
+        "userId": { "to": "operator export" },
+        "role": { "to": "operator export" },
+        "joinedAt": { "to": "operator export" },
+        "lastActiveAt": { "to": "operator export" },
+        "isActiveThisCycle": { "to": "dropped", "how": "Billing leftover." },
+        "team": { "to": "relation" },
+        "user": { "to": "relation" }
+      }
+    },
+    "TeamInvitation": {
+      "schema": "users",
+      "end": "exported",
+      "fields": {
+        "id": { "to": "operator export" },
+        "teamId": { "to": "operator export" },
+        "email": { "to": "operator export" },
+        "role": { "to": "operator export" },
+        "expiresAt": { "to": "operator export" },
+        "status": { "to": "operator export" },
+        "invitedBy": { "to": "operator export" },
+        "createdAt": { "to": "operator export" },
+        "acceptedAt": { "to": "operator export" },
+        "token": { "to": "dropped", "how": "A credential." },
+        "team": { "to": "relation" }
+      }
+    },
+    "TeamSSOConfig": {
+      "schema": "users",
+      "end": "exported",
+      "fields": {
+        "id": { "to": "operator export" },
+        "teamId": { "to": "operator export" },
+        "provider": { "to": "operator export" },
+        "enabled": { "to": "operator export" },
+        "allowedDomains": { "to": "operator export" },
+        "verifiedDomains": { "to": "operator export" },
+        "createdAt": { "to": "operator export" },
+        "updatedAt": { "to": "operator export" },
+        "lastSyncAt": { "to": "operator export" },
+        "config": { "to": "dropped", "how": "Holds credentials." },
+        "domainVerificationToken": { "to": "dropped", "how": "A credential." },
+        "team": { "to": "relation" }
+      }
+    },
+    "WizardDraft": {
+      "schema": "users",
+      "end": "exported",
+      "fields": {
+        "id": { "to": "owner export" },
+        "userId": { "to": "owner export" },
+        "name": { "to": "owner export" },
+        "step": { "to": "owner export" },
+        "config": { "to": "owner export" },
+        "createdAt": { "to": "owner export" },
+        "updatedAt": { "to": "owner export" },
+        "user": { "to": "relation" }
+      }
+    },
+    "Preference": {
+      "schema": "users",
+      "end": "exported",
+      "fields": {
+        "id": { "to": "owner export" },
+        "userId": { "to": "owner export" },
+        "category": { "to": "owner export" },
+        "key": { "to": "owner export" },
+        "value": { "to": "owner export" },
+        "isDefault": { "to": "owner export" },
+        "usageCount": { "to": "owner export" },
+        "createdAt": { "to": "owner export" },
+        "updatedAt": { "to": "owner export" },
+        "user": { "to": "relation" }
+      }
+    },
+    "Hierarchy": {
+      "schema": "users",
+      "end": "copied",
+      "fields": {
+        "id": { "to": "Collection.id" },
+        "userId": { "to": "Collection.userId" },
+        "name": { "to": "Collection.name" },
+        "repositoryRoot": { "to": "Collection.repositoryRoot" },
+        "description": { "to": "Collection.description" },
+        "createdAt": { "to": "Collection.createdAt" },
+        "updatedAt": { "to": "Collection.updatedAt" },
+        "user": { "to": "relation" },
+        "blueprints": { "to": "relation" }
+      },
+      "fills": {
+        "Collection.visibility": "`private`, always. See `collections` in rules.json.",
+        "Collection.isPersonal": "false"
+      }
+    },
+    "UserTemplate": {
+      "schema": "users",
+      "end": "copied",
+      "fields": {
+        "id": { "to": ["Item.id", "owner export"] },
+        "userId": {
+          "to": ["Item.collectionId", "owner export"],
+          "how": "Picks the owner's collection. See `collections` in rules.json."
+        },
+        "name": { "to": "Item.name" },
+        "description": { "to": "Item.description" },
+        "type": { "to": ["Item.kind", "Version.manifest", "owner export"], "how": "See types.json." },
+        "content": {
+          "to": ["Version.archive", "Version.manifest", "Version.size"],
+          "how": "See `versions` in rules.json."
+        },
+        "variables": { "to": "owner export" },
+        "visibility": { "to": ["Collection.visibility", "owner export"], "how": "See `visibility` in rules.json." },
+        "isPublic": { "to": ["Collection.visibility", "owner export"], "how": "See `visibility` in rules.json." },
+        "teamId": { "to": "owner export", "how": "Access through a team ends. The item stays with its author." },
+        "currentVersion": { "to": ["Item.currentVersion", "owner export"], "how": "See `versions` in rules.json." },
+        "hierarchyId": { "to": ["Item.collectionId", "owner export"], "how": "See `collections` in rules.json." },
+        "repositoryPath": {
+          "to": ["Item.repositoryPath", "Version.manifest", "owner export"],
+          "how": "The folder goes to the first and the file name to the second. A skill gets no folder, because its place comes from its name. A path that `paths.json` refuses is only in the owner export."
+        },
+        "createdAt": { "to": "Item.createdAt" },
+        "updatedAt": {
+          "to": ["Item.updatedAt", "Version.createdAt"],
+          "how": "Also the date of a version that the repair adds."
+        },
+        "isOfficial": { "to": "owner export" },
+        "publishedVersion": { "to": "owner export" },
+        "tier": { "to": "owner export" },
+        "targetPlatform": { "to": "owner export" },
+        "compatibleWith": { "to": "owner export" },
+        "tags": { "to": "owner export" },
+        "category": { "to": "owner export" },
+        "difficulty": { "to": "owner export" },
+        "sensitiveFields": { "to": "owner export" },
+        "aiAssisted": { "to": "owner export" },
+        "showcaseUrl": { "to": "owner export" },
+        "parentId": { "to": "owner export" },
+        "downloads": { "to": "dropped", "how": "Ranking counters." },
+        "favorites": { "to": "dropped", "how": "Ranking counters." },
+        "contentChecksum": { "to": "dropped", "how": "Computed from the text." },
+        "user": { "to": "relation" },
+        "team": { "to": "relation" },
+        "hierarchy": { "to": "relation" },
+        "versions": { "to": "relation" },
+        "parent": { "to": "relation" },
+        "children": { "to": "relation" }
+      },
+      "fills": { "Version.fileCount": "1" }
+    },
+    "UserTemplateVersion": {
+      "schema": "users",
+      "end": "copied",
+      "fields": {
+        "id": { "to": ["Version.id", "owner export"] },
+        "templateId": { "to": ["Version.itemId", "owner export"] },
+        "version": { "to": ["Version.number", "owner export"] },
+        "content": { "to": ["Version.archive", "Version.manifest", "Version.size"], "how": "Exact bytes." },
+        "changelog": { "to": "Version.note", "how": "All of it, also when it is longer than `noteCharacters`." },
+        "createdAt": { "to": "Version.createdAt" },
+        "variables": { "to": "owner export" },
+        "isPublished": { "to": "owner export" },
+        "createdBy": { "to": "owner export" },
+        "template": { "to": "relation" }
+      }
+    },
+    "Project": {
+      "schema": "users",
+      "end": "exported",
+      "fields": {
+        "id": { "to": "owner export" },
+        "userId": { "to": "owner export" },
+        "name": { "to": "owner export" },
+        "description": { "to": "owner export" },
+        "config": { "to": "owner export" },
+        "persona": { "to": "owner export" },
+        "languages": { "to": "owner export" },
+        "frameworks": { "to": "owner export" },
+        "createdAt": { "to": "owner export" },
+        "updatedAt": { "to": "owner export" },
+        "user": { "to": "relation" },
+        "generatedFiles": { "to": "relation" }
+      }
+    },
+    "GeneratedFile": {
+      "schema": "users",
+      "end": "exported",
+      "fields": {
+        "id": { "to": "owner export" },
+        "projectId": { "to": "owner export" },
+        "type": { "to": "owner export" },
+        "filename": { "to": "owner export" },
+        "filepath": { "to": "owner export" },
+        "content": { "to": "owner export" },
+        "createdAt": { "to": "owner export" },
+        "project": { "to": "relation" }
+      }
+    },
+    "TemplateFavorite": {
+      "schema": "users",
+      "end": "exported",
+      "fields": {
+        "id": { "to": "owner export", "how": "Also when the target is gone." },
+        "userId": { "to": "owner export", "how": "Also when the target is gone." },
+        "templateId": { "to": "owner export", "how": "Also when the target is gone." },
+        "templateType": { "to": "owner export", "how": "Also when the target is gone." },
+        "createdAt": { "to": "owner export", "how": "Also when the target is gone." },
+        "user": { "to": "relation" }
+      }
+    },
+    "TemplateDownload": {
+      "schema": "users",
+      "end": "dropped",
+      "count": true,
+      "fields": {
+        "id": { "to": "dropped", "how": "Download events. Only their number is in the report." },
+        "userId": { "to": "dropped", "how": "Download events. Only their number is in the report." },
+        "templateId": { "to": "dropped", "how": "Download events. Only their number is in the report." },
+        "templateType": { "to": "dropped", "how": "Download events. Only their number is in the report." },
+        "platform": { "to": "dropped", "how": "Download events. Only their number is in the report." },
+        "ipHash": { "to": "dropped", "how": "Download events. Only their number is in the report." },
+        "createdAt": { "to": "dropped", "how": "Download events. Only their number is in the report." },
+        "user": { "to": "relation" }
+      }
+    },
+    "SystemTemplate": {
+      "schema": "app",
+      "end": "exported",
+      "fields": {
+        "id": { "to": "operator export" },
+        "name": { "to": "operator export" },
+        "description": { "to": "operator export" },
+        "type": { "to": "operator export" },
+        "content": { "to": "operator export" },
+        "variables": { "to": "operator export" },
+        "downloads": { "to": "operator export" },
+        "favorites": { "to": "operator export" },
+        "tier": { "to": "operator export" },
+        "targetPlatform": { "to": "operator export" },
+        "compatibleWith": { "to": "operator export" },
+        "tags": { "to": "operator export" },
+        "category": { "to": "operator export" },
+        "difficulty": { "to": "operator export" },
+        "sensitiveFields": { "to": "operator export" },
+        "createdAt": { "to": "operator export" },
+        "updatedAt": { "to": "operator export" }
+      }
+    },
+    "WizardStep": {
+      "schema": "app",
+      "end": "exported",
+      "fields": {
+        "id": { "to": "operator export" },
+        "order": { "to": "operator export" },
+        "name": { "to": "operator export" },
+        "title": { "to": "operator export" },
+        "description": { "to": "operator export" },
+        "icon": { "to": "operator export" },
+        "isRequired": { "to": "operator export" },
+        "isActive": { "to": "operator export" },
+        "conditions": { "to": "operator export" },
+        "config": { "to": "operator export" },
+        "createdAt": { "to": "operator export" },
+        "updatedAt": { "to": "operator export" }
+      }
+    },
+    "DecisionRule": {
+      "schema": "app",
+      "end": "exported",
+      "fields": {
+        "id": { "to": "operator export" },
+        "name": { "to": "operator export" },
+        "description": { "to": "operator export" },
+        "priority": { "to": "operator export" },
+        "isActive": { "to": "operator export" },
+        "condition": { "to": "operator export" },
+        "action": { "to": "operator export" },
+        "category": { "to": "operator export" },
+        "createdAt": { "to": "operator export" },
+        "updatedAt": { "to": "operator export" }
+      }
+    },
+    "AIPlatform": {
+      "schema": "app",
+      "end": "exported",
+      "fields": {
+        "id": { "to": "operator export" },
+        "name": { "to": "operator export" },
+        "displayName": { "to": "operator export" },
+        "description": { "to": "operator export" },
+        "configFile": { "to": "operator export" },
+        "configPath": { "to": "operator export" },
+        "website": { "to": "operator export" },
+        "docsUrl": { "to": "operator export" },
+        "icon": { "to": "operator export" },
+        "isActive": { "to": "operator export" },
+        "templateStructure": { "to": "operator export" },
+        "createdAt": { "to": "operator export" },
+        "updatedAt": { "to": "operator export" }
+      }
+    },
+    "Language": {
+      "schema": "app",
+      "end": "exported",
+      "fields": {
+        "id": { "to": "operator export" },
+        "name": { "to": "operator export" },
+        "displayName": { "to": "operator export" },
+        "icon": { "to": "operator export" },
+        "category": { "to": "operator export" },
+        "isPopular": { "to": "operator export" },
+        "suggestions": { "to": "operator export" },
+        "createdAt": { "to": "operator export" },
+        "updatedAt": { "to": "operator export" },
+        "frameworks": { "to": "relation" }
+      }
+    },
+    "Framework": {
+      "schema": "app",
+      "end": "exported",
+      "fields": {
+        "id": { "to": "operator export" },
+        "name": { "to": "operator export" },
+        "displayName": { "to": "operator export" },
+        "languageId": { "to": "operator export" },
+        "icon": { "to": "operator export" },
+        "category": { "to": "operator export" },
+        "isPopular": { "to": "operator export" },
+        "suggestions": { "to": "operator export" },
+        "createdAt": { "to": "operator export" },
+        "updatedAt": { "to": "operator export" },
+        "language": { "to": "relation" }
+      }
+    },
+    "FederatedInstance": {
+      "schema": "app",
+      "end": "exported",
+      "fields": {
+        "id": { "to": "operator export" },
+        "domain": { "to": "operator export" },
+        "name": { "to": "operator export" },
+        "version": { "to": "operator export" },
+        "logoUrl": { "to": "operator export" },
+        "publicBlueprintCount": { "to": "operator export" },
+        "verified": { "to": "operator export" },
+        "lastSeenAt": { "to": "operator export" },
+        "registeredAt": { "to": "operator export" },
+        "createdAt": { "to": "operator export" },
+        "updatedAt": { "to": "operator export" }
+      }
+    },
+    "BlogPost": {
+      "schema": "blog",
+      "end": "exported",
+      "fields": {
+        "id": { "to": "operator export" },
+        "slug": { "to": "operator export" },
+        "title": { "to": "operator export" },
+        "excerpt": { "to": "operator export" },
+        "content": { "to": "operator export" },
+        "coverImage": { "to": "operator export" },
+        "coverImageCaption": { "to": "operator export" },
+        "authorId": { "to": "operator export" },
+        "authorName": { "to": "operator export" },
+        "status": { "to": "operator export" },
+        "publishedAt": { "to": "operator export" },
+        "createdAt": { "to": "operator export" },
+        "updatedAt": { "to": "operator export" },
+        "tags": { "to": "operator export" }
+      }
+    },
+    "SupportCategory": {
+      "schema": "support",
+      "end": "exported",
+      "fields": {
+        "id": { "to": "operator export" },
+        "name": { "to": "operator export" },
+        "slug": { "to": "operator export" },
+        "description": { "to": "operator export" },
+        "icon": { "to": "operator export" },
+        "color": { "to": "operator export" },
+        "order": { "to": "operator export" },
+        "isActive": { "to": "operator export" },
+        "createdAt": { "to": "operator export" },
+        "updatedAt": { "to": "operator export" },
+        "posts": { "to": "relation" }
+      }
+    },
+    "SupportTag": {
+      "schema": "support",
+      "end": "exported",
+      "fields": {
+        "id": { "to": "operator export" },
+        "name": { "to": "operator export" },
+        "slug": { "to": "operator export" },
+        "color": { "to": "operator export" },
+        "isActive": { "to": "operator export" },
+        "createdAt": { "to": "operator export" },
+        "updatedAt": { "to": "operator export" },
+        "posts": { "to": "relation" }
+      }
+    },
+    "SupportPost": {
+      "schema": "support",
+      "end": "exported",
+      "fields": {
+        "id": { "to": "operator export" },
+        "categoryId": { "to": "operator export" },
+        "userId": { "to": "operator export" },
+        "userName": { "to": "operator export" },
+        "userImage": { "to": "operator export" },
+        "title": { "to": "operator export" },
+        "content": { "to": "operator export" },
+        "status": { "to": "operator export" },
+        "isPinned": { "to": "operator export" },
+        "voteCount": { "to": "operator export" },
+        "commentCount": { "to": "operator export" },
+        "createdAt": { "to": "operator export" },
+        "updatedAt": { "to": "operator export" },
+        "resolvedAt": { "to": "operator export" },
+        "category": { "to": "relation" },
+        "tags": { "to": "relation" },
+        "votes": { "to": "relation" },
+        "comments": { "to": "relation" }
+      }
+    },
+    "SupportPostTag": {
+      "schema": "support",
+      "end": "exported",
+      "fields": {
+        "id": { "to": "operator export" },
+        "postId": { "to": "operator export" },
+        "tagId": { "to": "operator export" },
+        "createdAt": { "to": "operator export" },
+        "post": { "to": "relation" },
+        "tag": { "to": "relation" }
+      }
+    },
+    "SupportVote": {
+      "schema": "support",
+      "end": "exported",
+      "fields": {
+        "id": { "to": "operator export" },
+        "postId": { "to": "operator export" },
+        "userId": { "to": "operator export" },
+        "createdAt": { "to": "operator export" },
+        "post": { "to": "relation" }
+      }
+    },
+    "SupportComment": {
+      "schema": "support",
+      "end": "exported",
+      "fields": {
+        "id": { "to": "operator export" },
+        "postId": { "to": "operator export" },
+        "parentId": { "to": "operator export" },
+        "userId": { "to": "operator export" },
+        "userName": { "to": "operator export" },
+        "userImage": { "to": "operator export" },
+        "userRole": { "to": "operator export" },
+        "content": { "to": "operator export" },
+        "isOfficial": { "to": "operator export" },
+        "createdAt": { "to": "operator export" },
+        "updatedAt": { "to": "operator export" },
+        "post": { "to": "relation" },
+        "parent": { "to": "relation" },
+        "replies": { "to": "relation" }
+      }
+    }
+  }
+}

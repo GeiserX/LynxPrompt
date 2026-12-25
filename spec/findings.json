@@ -1,0 +1,150 @@
+{
+  "about": "The facts that a review shows, so that every server finds the same ones. A fact is no verdict, and no finding does not mean that a file is safe. One finding per file, line and fact.",
+  "facts": {
+    "script": "The name ends in one of `scriptEndings`, in any case, or the file starts with `#!`. Whole file.",
+    "executable": "The execute bit is set. Whole file.",
+    "binary": "The file is not UTF-8 text, or it holds a NUL character. Whole file. No other fact is looked for in its content.",
+    "hook": "The YAML frontmatter of a `.md` file has `hooks` as a top-level key. Whole file.",
+    "mcp_command": "A server under `mcpServers` in an `mcp` file has a `command`, or the frontmatter of a `.md` file has `mcpServers` or `mcp-servers` as a top-level key. Whole file.",
+    "shell_line": "The line holds an exclamation mark directly before a backtick or an opening brace, or opens a code fence that has an exclamation mark directly after it.",
+    "hidden_character": "The line holds a character of `hiddenInText`. Joined emoji and accents are not hidden.",
+    "secret_like_text": "The line matches one of `secretPatterns`."
+  },
+  "scriptEndings": [
+    ".sh",
+    ".bash",
+    ".zsh",
+    ".fish",
+    ".ps1",
+    ".psm1",
+    ".bat",
+    ".cmd",
+    ".py",
+    ".rb",
+    ".pl",
+    ".php",
+    ".lua",
+    ".js",
+    ".mjs",
+    ".cjs",
+    ".ts",
+    ".mts",
+    ".cts",
+    ".jar",
+    ".exe",
+    ".dll",
+    ".so",
+    ".dylib"
+  ],
+  "hiddenInText": "[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f\\u00ad\\u180e\\u200b\\u200c\\u200e\\u200f\\u2028-\\u202e\\u2060-\\u2069\\ufeff\\u{e0000}-\\u{e007f}]",
+  "shellLine": "![`{]|^\\s*(`{3,}|~{3,})!",
+  "secretPatterns": [
+    "-----BEGIN [A-Z ]*PRIVATE KEY-----",
+    "\\b(gh[opsu]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{40,})",
+    "\\bAKIA[0-9A-Z]{16}\\b",
+    "\\bsk-[A-Za-z0-9_-]{20,}",
+    "\\bxox[abeprs]-[A-Za-z0-9-]{10,}",
+    "\\blpr?_[0-9a-f]{64}\\b"
+  ],
+  "cases": [
+    {
+      "kind": "skill",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "text": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nWow! Use `ls`. \ud83d\udc69\u200d\ud83d\udcbb\n"
+        }
+      ],
+      "findings": []
+    },
+    {
+      "kind": "skill",
+      "files": [{ "path": "scripts/run.PY", "text": "print(1)\n" }],
+      "findings": [{ "path": "scripts/run.PY", "line": null, "fact": "script" }]
+    },
+    {
+      "kind": "skill",
+      "files": [{ "path": "run", "text": "#!/bin/sh\n" }],
+      "findings": [{ "path": "run", "line": null, "fact": "script" }]
+    },
+    {
+      "kind": "skill",
+      "files": [{ "path": "tool", "text": "a\n", "executable": true }],
+      "findings": [{ "path": "tool", "line": null, "fact": "executable" }]
+    },
+    {
+      "kind": "skill",
+      "files": [{ "path": "logo.png", "hex": "89504e470021600a" }],
+      "findings": [{ "path": "logo.png", "line": null, "fact": "binary" }]
+    },
+    {
+      "kind": "skill",
+      "files": [{ "path": "SKILL.md", "text": "---\nname: a\ndescription: b\nhooks:\n  Stop: []\n---\n" }],
+      "findings": [{ "path": "SKILL.md", "line": null, "fact": "hook" }]
+    },
+    {
+      "kind": "skill",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "text": "---\nname: a\ndescription: The word hooks alone is nothing.\n---\nhooks: none\n"
+        }
+      ],
+      "findings": []
+    },
+    {
+      "kind": "mcp",
+      "files": [{ "path": "mcp.json", "text": "{\"mcpServers\":{\"docs\":{\"command\":\"docs-server\"}}}" }],
+      "findings": [{ "path": "mcp.json", "line": null, "fact": "mcp_command" }]
+    },
+    {
+      "kind": "mcp",
+      "files": [{ "path": "mcp.json", "text": "{\"mcpServers\":{\"docs\":{\"url\":\"https://docs.example\"}}}" }],
+      "findings": []
+    },
+    {
+      "kind": "agent",
+      "files": [{ "path": "a.md", "text": "---\nname: a\nmcpServers:\n  docs: {}\n---\n" }],
+      "findings": [{ "path": "a.md", "line": null, "fact": "mcp_command" }]
+    },
+    {
+      "kind": "skill",
+      "files": [{ "path": "SKILL.md", "text": "one\nNow: !`date`\n```!\ndate\n```\n" }],
+      "findings": [
+        { "path": "SKILL.md", "line": 2, "fact": "shell_line" },
+        { "path": "SKILL.md", "line": 3, "fact": "shell_line" }
+      ]
+    },
+    {
+      "kind": "instructions",
+      "files": [{ "path": "plan.toml", "text": "prompt = \"!{date}\"\r\n" }],
+      "findings": [{ "path": "plan.toml", "line": 1, "fact": "shell_line" }]
+    },
+    {
+      "kind": "skill",
+      "files": [{ "path": "a.md", "text": "one\r\ntwo\u202e\r\nthree\u200b\u200b\r\n" }],
+      "findings": [
+        { "path": "a.md", "line": 2, "fact": "hidden_character" },
+        { "path": "a.md", "line": 3, "fact": "hidden_character" }
+      ]
+    },
+    {
+      "kind": "skill",
+      "files": [{ "path": "a.md", "repeat": { "before": "key = lp_", "text": "0", "times": 64 } }],
+      "findings": [{ "path": "a.md", "line": 1, "fact": "secret_like_text" }]
+    },
+    {
+      "kind": "skill",
+      "why": "Sorted by path, then line, with null first, then fact.",
+      "files": [{ "path": "b.sh", "text": "!`x`\n", "executable": true }, { "path": "a.md", "text": "!`x`\n" }],
+      "findings": [
+        { "path": "a.md", "line": 1, "fact": "shell_line" },
+        { "path": "b.sh", "line": null, "fact": "executable" },
+        { "path": "b.sh", "line": null, "fact": "script" },
+        { "path": "b.sh", "line": 1, "fact": "shell_line" }
+      ]
+    },
+    { "kind": "instructions", "files": [{ "path": "a.md", "text": "---\nplain\n---\n" }], "findings": [] },
+    { "kind": "mcp", "files": [{ "path": "mcp.json", "text": "{\"mcpServers\":{\"docs\":null}}" }], "findings": [] }
+  ]
+}

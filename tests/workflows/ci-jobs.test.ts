@@ -91,7 +91,7 @@ describe("CLI test jobs on pull requests", () => {
     expect(build).toContain("cli: ${{ steps.changes.outputs.cli }}");
     expect(build).not.toMatch(/\n    if:/);
     expect(job(workflow, "public-tests")).toContain("if: ${{ needs.build-test.outputs.cli == 'true' }}");
-    expect(job(workflow, "authenticated-tests")).toContain("if: ${{ !inputs.release && needs.build-test.outputs.cli == 'true' }}");
+    expect(job(workflow, "authenticated-tests")).toContain("if: ${{ !inputs.release && needs.build-test.outputs.cli == 'true' && github.base_ref != 'v5' }}");
   });
 });
 

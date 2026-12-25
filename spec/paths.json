@@ -1,0 +1,319 @@
+{
+  "about": "The path rules, and examples that server, importer and clients all run. A path is checked against `rules` in order and the first one that fails is its `rule`. Then the whole set is checked against `setRules`, and every path that takes part in a clash is named.",
+  "rules": [
+    { "id": "path_not_utf8", "refuses": "Bytes that are not valid UTF-8, or a string with a lone surrogate." },
+    { "id": "path_empty", "refuses": "The empty string." },
+    { "id": "path_too_long", "refuses": "More than `pathBytes` UTF-8 bytes." },
+    { "id": "path_control_character", "refuses": "U+0000 to U+001F and U+007F to U+009F." },
+    {
+      "id": "path_hidden_character",
+      "refuses": "A character that nobody sees: the Unicode category Cf (joiners, direction marks, the byte order mark, the soft hyphen), U+2028 and U+2029, variation selectors (U+FE00 to U+FE0F, U+E0100 to U+E01EF), the fillers U+115F, U+1160, U+3164 and U+FFA0, the empty Braille pattern U+2800, and every space other than U+0020."
+    },
+    { "id": "path_backslash", "refuses": "A backslash." },
+    { "id": "path_absolute", "refuses": "A first character `/`." },
+    { "id": "path_drive_letter", "refuses": "One ASCII letter and a colon at the start." },
+    { "id": "path_empty_segment", "refuses": "Two slashes in a row, or a slash at the end." },
+    { "id": "path_dot_segment", "refuses": "A segment that is `.` or `..`." },
+    { "id": "path_segment_too_long", "refuses": "A segment of more than `pathSegmentBytes` UTF-8 bytes." },
+    { "id": "path_reserved_character", "refuses": "Any of `<`, `>`, `:`, `\"`, `|`, `?`, `*`." },
+    { "id": "path_trailing_dot_or_space", "refuses": "A segment that ends in a dot or a space." },
+    {
+      "id": "path_reserved_name",
+      "refuses": "A segment whose part before the first dot, without spaces at its end and without regard to case, is a Windows device: CON, PRN, AUX, NUL, CONIN$, CONOUT$, COM or LPT followed by 0 to 9 or by a superscript 1, 2 or 3."
+    },
+    {
+      "id": "path_not_nfc",
+      "refuses": "A path that is not in Unicode form NFC. Clients turn names into NFC before they send them."
+    }
+  ],
+  "setRules": [
+    { "id": "path_duplicate", "refuses": "The same path twice." },
+    { "id": "path_file_and_folder", "refuses": "A file whose key is also the key of a folder of another path." },
+    { "id": "path_collision", "refuses": "Two files or two folders with the same key and a different spelling." }
+  ],
+  "key": "The key of a path or folder is `p.normalize(\"NFD\").toUpperCase().toLowerCase().normalize(\"NFC\")`, with the Unicode rules of the language and never those of a locale. The folders of a path are all its proper prefixes that end before a slash.",
+  "junk": {
+    "about": "Not a path rule. A file is junk when any segment equals one of these, compared by key. The server refuses it with `junk_files`. A client lists it, and leaves it out when the person agrees.",
+    "segments": [".DS_Store", "__MACOSX", ".git"],
+    "junk": [
+      ".DS_Store",
+      "docs/.DS_Store",
+      "__MACOSX/._SKILL.md",
+      ".git/config",
+      "sub/.git/hooks/pre-commit",
+      ".GIT/config",
+      "sub/.git"
+    ],
+    "notJunk": [".gitignore", ".github/copilot-instructions.md", "docs/git.md", "DS_Store", "a.git"]
+  },
+  "accepted": [
+    "SKILL.md",
+    "AGENTS.md",
+    "scripts/run.sh",
+    "a",
+    ".hidden",
+    "...three",
+    "a..b.md",
+    "deep/er/and/deeper/file.txt",
+    "with space.md",
+    " leading-space.md",
+    "café.md",
+    "日本語/説明.md",
+    "\ud83d\ude80.md",
+    "console.md",
+    "com10.md",
+    "nul-values.md",
+    "my.con",
+    "auxiliary/file.md",
+    "(1) [a] {b} #c %20 & ;.md",
+    "~tilde.md",
+    "-dash.md",
+    "$HOME.md"
+  ],
+  "acceptedGenerated": [
+    { "segments": [{ "repeat": "a", "times": 255 }], "why": "255 bytes in one segment" },
+    {
+      "segments": [
+        { "repeat": "a", "times": 255 },
+        { "repeat": "a", "times": 255 },
+        { "repeat": "a", "times": 255 },
+        { "repeat": "a", "times": 255 }
+      ],
+      "why": "1,023 bytes in all"
+    },
+    {
+      "segments": [
+        { "repeat": "a", "times": 204 },
+        { "repeat": "a", "times": 204 },
+        { "repeat": "a", "times": 204 },
+        { "repeat": "a", "times": 204 },
+        { "repeat": "a", "times": 204 }
+      ],
+      "why": "1,024 bytes in all"
+    }
+  ],
+  "refused": [
+    { "path": "", "rule": "path_empty" },
+    { "path": "/etc/hosts", "rule": "path_absolute" },
+    { "path": "/", "rule": "path_absolute" },
+    { "path": "//server/share", "rule": "path_absolute" },
+    { "path": "C:/file.md", "rule": "path_drive_letter" },
+    { "path": "c:file.md", "rule": "path_drive_letter" },
+    { "path": "C:\\file.md", "rule": "path_backslash", "why": "The backslash rule comes first." },
+    { "path": "dir\\file.md", "rule": "path_backslash" },
+    { "path": "..\\up.md", "rule": "path_backslash" },
+    { "path": "../up.md", "rule": "path_dot_segment" },
+    { "path": "a/../b.md", "rule": "path_dot_segment" },
+    { "path": "./a.md", "rule": "path_dot_segment" },
+    { "path": "a/./b.md", "rule": "path_dot_segment" },
+    { "path": "..", "rule": "path_dot_segment" },
+    { "path": ".", "rule": "path_dot_segment" },
+    { "path": "a//b.md", "rule": "path_empty_segment" },
+    { "path": "folder/", "rule": "path_empty_segment" },
+    { "path": "line\nbreak.md", "rule": "path_control_character" },
+    { "path": "nul\u0000byte.md", "rule": "path_control_character" },
+    { "path": "del\u007f.md", "rule": "path_control_character" },
+    { "path": "next\u0085line.md", "rule": "path_control_character" },
+    { "path": "zero\u200bwidth.md", "rule": "path_hidden_character" },
+    { "path": "right\u202etfel.md", "rule": "path_hidden_character" },
+    { "path": "\ufeffSKILL.md", "rule": "path_hidden_character" },
+    { "path": "soft\u00adhyphen.md", "rule": "path_hidden_character" },
+    { "path": "line\u2028separator.md", "rule": "path_hidden_character" },
+    { "path": "ab:c.md", "rule": "path_reserved_character" },
+    { "path": "a:b.md", "rule": "path_drive_letter" },
+    { "path": "notes.md:stream", "rule": "path_reserved_character" },
+    { "path": "what?.md", "rule": "path_reserved_character" },
+    { "path": "a*.md", "rule": "path_reserved_character" },
+    { "path": "a|b", "rule": "path_reserved_character" },
+    { "path": "<a>", "rule": "path_reserved_character" },
+    { "path": "\"a\"", "rule": "path_reserved_character" },
+    { "path": "CON", "rule": "path_reserved_name" },
+    { "path": "con.md", "rule": "path_reserved_name" },
+    { "path": "docs/Nul.txt", "rule": "path_reserved_name" },
+    { "path": "aux/file.md", "rule": "path_reserved_name" },
+    { "path": "COM1", "rule": "path_reserved_name" },
+    { "path": "lpt9.tar.gz", "rule": "path_reserved_name" },
+    { "path": "COM¹.md", "rule": "path_reserved_name" },
+    { "path": "CONIN$", "rule": "path_reserved_name" },
+    { "path": "prn .md", "rule": "path_reserved_name" },
+    { "path": "file.", "rule": "path_trailing_dot_or_space" },
+    { "path": "folder./a.md", "rule": "path_trailing_dot_or_space" },
+    { "path": "file ", "rule": "path_trailing_dot_or_space" },
+    { "path": "con ", "rule": "path_trailing_dot_or_space" },
+    { "path": "cafe\u0301.md", "rule": "path_not_nfc" },
+    { "path": "Ångstrom.md", "rule": "path_not_nfc", "why": "U+212B turns into U+00C5 in NFC." },
+    { "path": "bad\ud800.md", "rule": "path_not_utf8" },
+    { "path": "SKILL\ufe0f.md", "rule": "path_hidden_character" },
+    { "path": "file\udb40\udd00.md", "rule": "path_hidden_character" },
+    { "path": "AGENTS\u3164.md", "rule": "path_hidden_character" },
+    { "path": "a\u2800b.md", "rule": "path_hidden_character" },
+    { "path": "AGENTS.md\u00a0", "rule": "path_hidden_character" },
+    { "path": "docs/con\u00a0.md", "rule": "path_hidden_character" },
+    { "path": "wide\u3000space.md", "rule": "path_hidden_character" },
+    { "path": "\u115fa.md", "rule": "path_hidden_character" }
+  ],
+  "refusedBytes": [
+    { "hex": "636166e92e6d64", "rule": "path_not_utf8", "why": "A name in Latin-1." },
+    { "hex": "c0ae2f61", "rule": "path_not_utf8", "why": "An overlong form." }
+  ],
+  "refusedGenerated": [
+    { "segments": [{ "repeat": "a", "times": 256 }], "rule": "path_segment_too_long" },
+    {
+      "segments": [
+        { "repeat": "a", "times": 205 },
+        { "repeat": "a", "times": 204 },
+        { "repeat": "a", "times": 204 },
+        { "repeat": "a", "times": 204 },
+        { "repeat": "a", "times": 204 }
+      ],
+      "rule": "path_too_long"
+    },
+    {
+      "segments": [{ "repeat": "é", "times": 128 }],
+      "rule": "path_segment_too_long",
+      "why": "128 characters are 256 bytes."
+    }
+  ],
+  "sets": [
+    { "paths": ["SKILL.md", "docs/a.md", "docs/b.md"], "refused": [] },
+    { "paths": ["a.md", "a.txt", "a/b.md"], "refused": [] },
+    { "paths": ["a.md", "a.md"], "refused": [{ "path": "a.md", "rule": "path_duplicate" }] },
+    {
+      "paths": ["Read.md", "read.md"],
+      "refused": [{ "path": "Read.md", "rule": "path_collision" }, { "path": "read.md", "rule": "path_collision" }]
+    },
+    {
+      "paths": ["Docs/a.md", "docs/b.md"],
+      "refused": [
+        { "path": "Docs/a.md", "rule": "path_collision" },
+        { "path": "docs/b.md", "rule": "path_collision" }
+      ],
+      "why": "The folders differ only by case."
+    },
+    {
+      "paths": ["straße.md", "STRASSE.md"],
+      "refused": [
+        { "path": "straße.md", "rule": "path_collision" },
+        { "path": "STRASSE.md", "rule": "path_collision" }
+      ]
+    },
+    {
+      "paths": ["σ.md", "ς.md"],
+      "refused": [{ "path": "σ.md", "rule": "path_collision" }, { "path": "ς.md", "rule": "path_collision" }],
+      "why": "Two small forms of one Greek letter."
+    },
+    {
+      "paths": ["a", "a/b.md"],
+      "refused": [
+        { "path": "a", "rule": "path_file_and_folder" },
+        { "path": "a/b.md", "rule": "path_file_and_folder" }
+      ]
+    },
+    {
+      "paths": ["A", "a/b.md"],
+      "refused": [
+        { "path": "A", "rule": "path_file_and_folder" },
+        { "path": "a/b.md", "rule": "path_file_and_folder" }
+      ]
+    },
+    {
+      "paths": ["x/y", "x/y/z/w.md", "ok.md"],
+      "refused": [
+        { "path": "x/y", "rule": "path_file_and_folder" },
+        { "path": "x/y/z/w.md", "rule": "path_file_and_folder" }
+      ]
+    }
+  ],
+  "edits": {
+    "about": "The set that is checked is the result of the edit: base, minus `deleted`, plus the files in the zip.",
+    "cases": [
+      {
+        "base": ["SKILL.md", "docs"],
+        "deleted": [],
+        "zip": ["docs/a.md"],
+        "refused": [
+          { "path": "docs", "rule": "path_file_and_folder" },
+          { "path": "docs/a.md", "rule": "path_file_and_folder" }
+        ],
+        "why": "Each side is fine alone."
+      },
+      { "base": ["SKILL.md", "docs"], "deleted": ["docs"], "zip": ["docs/a.md"], "result": ["SKILL.md", "docs/a.md"] },
+      {
+        "base": ["SKILL.md", "readme.md"],
+        "deleted": [],
+        "zip": ["README.md"],
+        "refused": [
+          { "path": "README.md", "rule": "path_collision" },
+          { "path": "readme.md", "rule": "path_collision" }
+        ]
+      },
+      {
+        "base": ["SKILL.md", "readme.md"],
+        "deleted": ["readme.md"],
+        "zip": ["README.md"],
+        "result": ["README.md", "SKILL.md"]
+      },
+      {
+        "base": ["SKILL.md", "a.md", "b.md"],
+        "deleted": [],
+        "zip": ["a.md"],
+        "result": ["SKILL.md", "a.md", "b.md"],
+        "why": "A file that the zip does not hold stays."
+      },
+      {
+        "base": ["SKILL.md", "a.md"],
+        "deleted": ["b.md"],
+        "zip": [],
+        "editRefused": { "rule": "delete_unknown", "paths": ["b.md"] }
+      },
+      {
+        "base": ["SKILL.md", "a.md"],
+        "deleted": ["A.md"],
+        "zip": [],
+        "editRefused": { "rule": "delete_unknown", "paths": ["A.md"] },
+        "why": "Names are exact."
+      },
+      {
+        "base": ["SKILL.md", "a.md"],
+        "deleted": ["a.md"],
+        "zip": ["a.md"],
+        "editRefused": { "rule": "delete_and_upload", "paths": ["a.md"] }
+      }
+    ],
+    "limits": {
+      "about": "The zip keeps its own limits. The version that results has the same limits for files and bytes, counted after `deleted` and replaced files are gone. `path` is not given then.",
+      "cases": [
+        {
+          "base": { "files": 100, "bytesEach": 1 },
+          "deleted": [],
+          "zip": [{ "path": "new.md", "size": 1 }],
+          "refused": { "limit": "filesPerVersion", "max": 100, "actual": 101 }
+        },
+        {
+          "base": { "files": 100, "bytesEach": 1 },
+          "deleted": [],
+          "zip": [{ "path": "f1.md", "size": 1 }],
+          "result": { "files": 100, "bytes": 100 }
+        },
+        {
+          "base": { "files": 100, "bytesEach": 1 },
+          "deleted": ["f1.md"],
+          "zip": [{ "path": "new.md", "size": 1 }],
+          "result": { "files": 100, "bytes": 100 }
+        },
+        {
+          "base": { "files": 5, "bytesEach": 1000000 },
+          "deleted": [],
+          "zip": [{ "path": "new.md", "size": 1 }],
+          "refused": { "limit": "unpackedBytesPerVersion", "max": 5000000, "actual": 5000001 }
+        },
+        {
+          "base": { "files": 5, "bytesEach": 1000000 },
+          "deleted": [],
+          "zip": [{ "path": "f1.md", "size": 999999 }],
+          "result": { "files": 5, "bytes": 4999999 }
+        }
+      ]
+    }
+  }
+}
