@@ -66,7 +66,7 @@ npx vitest run             # one pass (npm test is watch mode)
 npm run typecheck
 npm run build
 cd cli && npm run build && npm run typecheck
-npx vitest run tests/client             # the built CLI against the server; needs `cli/dist` and MIGRATE_TEST_DATABASE_URL
+npx vitest run tests/client             # the built CLI against the server; build it first, and set MIGRATE_TEST_DATABASE_URL
 bash cli/test/package.sh /tmp/packed    # packs the npm package, installs it and uses it
 ```
 

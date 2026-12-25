@@ -25,7 +25,10 @@ export type Approval = { receive?: true; send?: true; agreed?: number };
 export type Approvals = { format: 1; places: Record<string, Record<string, Record<string, Approval>>> };
 
 export function homeFolder(env: Env = process.env, platform: NodeJS.Platform = process.platform): string | null {
-  const home = (platform === "win32" ? env.USERPROFILE : env.HOME) || homedir();
+  let home = platform === "win32" ? env.USERPROFILE : env.HOME;
+  try {
+    home ||= homedir();
+  } catch { /* Without USERPROFILE, Windows may know none */ }
   return home && isAbsolute(home) ? home : null;
 }
 
