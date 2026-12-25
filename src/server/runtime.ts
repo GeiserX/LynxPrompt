@@ -3,7 +3,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { checkInstance, MAKE_ADMIN } from "./instance";
 import { logError } from "./log";
-import { readAddress, selectSchema } from "./schema";
+import { readAddress, selectSchema, tlsOf } from "./schema";
 import { readKeys, type Keys } from "./sealing";
 import { readSettings, SettingError, type Settings } from "./settings";
 
@@ -20,9 +20,8 @@ export async function makeRuntime(env: Record<string, string | undefined> = proc
   const keys = readKeys(env);
   const settings = readSettings(env);
   if (!URL.canParse(env.DATABASE_URL ?? "")) throw new SettingError("DATABASE_URL has to be the address of the database");
-  const ssl = env.DB_SSL === "true" ? { ssl: { rejectUnauthorized: env.DB_SSL_REJECT_UNAUTHORIZED !== "false" } } : {};
   const { connectionString, schema } = readAddress(env.DATABASE_URL!);
-  const pool = new pg.Pool({ connectionString, max: 10, ...ssl, onConnect: (client) => selectSchema(client, schema) });
+  const pool = new pg.Pool({ connectionString, max: 10, ...tlsOf(env), onConnect: (client) => selectSchema(client, schema) });
   // Without a listener, one lost idle connection would end the process
   pool.on("error", (error) => logError("database connection", error));
   try {

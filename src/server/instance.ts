@@ -1,6 +1,6 @@
 import type { ClientBase } from "pg";
 import sealing from "../../spec/sealing.json";
-import { mayNot, seeAllOrFail, targetProblem } from "./schema";
+import { isMigrated, mayNot, seeAllOrFail, targetProblem } from "./schema";
 import { open, seal, sealedPrefix, SEALED_COLUMNS, type Keys, type SealedColumn } from "./sealing";
 
 type Queryable = Pick<ClientBase, "query">;
@@ -9,7 +9,7 @@ const CHECK = sealing.keyCheck;
 
 /** Why this server may not serve, or why a command stopped. */
 export class InstanceError extends Error {
-  constructor(readonly code: "not_started" | "import_unfinished" | "wrong_key" | "unknown_schema" | "not_empty" | "busy" | "old_key_left", message: string) {
+  constructor(readonly code: "not_migrated" | "not_started" | "import_unfinished" | "wrong_key" | "unknown_schema" | "not_empty" | "busy" | "old_key_left", message: string) {
     super(message);
     this.name = "InstanceError";
   }
@@ -19,8 +19,9 @@ export const sealKeyCheck = (keys: Keys) => seal(keys, "Instance.keyCheck", CHEC
 
 /** The one row of `Instance`, after the stored test value has opened. */
 async function openInstance(db: Queryable, keys: Keys): Promise<{ keyCheck: Buffer; readyAt: Date | null }> {
+  if (!(await isMigrated(db))) throw new InstanceError("not_migrated", "This database lacks tables of this version. For a new installation run the command `fresh` or `import` once. After an update run `migrate`.");
   const { rows } = await db.query(`SELECT "keyCheck", "readyAt" FROM "Instance"`);
-  if (!rows[0]) throw new InstanceError("not_started", "This database was never started. Run the fresh start or the import once.");
+  if (!rows[0]) throw new InstanceError("not_started", "This database was never started. Run the command `fresh` or `import` once.");
   let text: string;
   try {
     text = open(keys, "Instance.keyCheck", CHECK.rowId, rows[0].keyCheck).toString("utf8");
@@ -42,19 +43,19 @@ async function openReady(db: Queryable, keys: Keys): Promise<{ keyCheck: Buffer 
   return { keyCheck };
 }
 
-/** One fresh start, import or rewrap at a time. The lock ends with the connection, and whoever holds it sees every row or fails. */
+/** One fresh start, import, migration or rewrap at a time. The lock ends with the connection, and whoever holds it sees every row or fails. */
 export async function lockTarget(db: Queryable): Promise<boolean> {
   await seeAllOrFail(db);
   return (await db.query("SELECT pg_try_advisory_lock(hashtext('lynxprompt'), 5) AS locked")).rows[0].locked;
 }
 
-const busy = () => new InstanceError("busy", "Another start, import or rewrap is running on this database.");
+const busy = () => new InstanceError("busy", "Another start, import, migration or rewrap is running on this database.");
 
 /** Makes an empty database ready for a new installation. */
 export async function freshStart(db: Queryable, keys: Keys, signupOpen: boolean): Promise<void> {
   if (!(await lockTarget(db))) throw busy();
   const problem = await targetProblem(db);
-  if (problem === "unknown_schema") throw new InstanceError(problem, "This database does not have the schema of version 5, or this role may not read all of it. Run db:migrate on an empty one, and use its owner.");
+  if (problem === "unknown_schema") throw new InstanceError(problem, "This database does not have the schema of version 5, or this role may not read all of it. Name an empty one, and use its owner.");
   if (problem) throw new InstanceError(problem, "This database has rows. A fresh start needs an empty one.");
   await db.query(
     `INSERT INTO "Instance" ("id", "keyCheck", "signupOpen", "startedAs", "readyAt") VALUES ($1, $2, $3, 'fresh', now())`,

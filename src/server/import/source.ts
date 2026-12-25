@@ -1,4 +1,4 @@
-import pg from "pg";
+import pg, { type ClientConfig } from "pg";
 import tablesSpec from "../../../spec/migration/tables.json";
 import rules from "../../../spec/migration/rules.json";
 import { readAddress, readSchema, sameNames, seeAllOrFail, selectSchema, targetProblem, type Column } from "../schema";
@@ -30,9 +30,9 @@ const targets = (field: Field) => [field.to].flat();
 export const goesTo = (table: OldTable, place: string) => Object.keys(TABLES[table].fields).filter((f) => targets(TABLES[table].fields[f]).includes(place));
 
 /** A connection that honours the `schema` of a Prisma address, and never leaves out a row in silence. */
-export async function connect(address: string): Promise<pg.Client> {
+export async function connect(address: string, tls: Pick<ClientConfig, "ssl"> = {}): Promise<pg.Client> {
   const { connectionString, schema } = readAddress(address);
-  const client = new pg.Client({ connectionString, connectionTimeoutMillis: 10_000 });
+  const client = new pg.Client({ connectionString, connectionTimeoutMillis: 10_000, ...tls });
   // A connection that breaks between two queries: the next query says so
   client.on("error", () => {});
   await client.connect();
@@ -108,7 +108,7 @@ async function readStore(db: pg.Client, store: Store, columns: Column[], into: S
 /** The new database: the schema of version 5 from its migrations, and no row. */
 async function checkTarget(db: pg.Client): Promise<void> {
   const problem = await targetProblem(db);
-  if (problem === "unknown_schema") throw new ImportStop(problem, "The new database does not have the schema of version 5, or this role may not read all of it. Run db:migrate on an empty one, and use its owner.");
+  if (problem === "unknown_schema") throw new ImportStop(problem, "The new database does not have the schema of version 5, or this role may not read all of it. Name an empty one, and use its owner.");
   if (problem) throw new ImportStop("target_not_empty", "The new database has rows.");
 }
 

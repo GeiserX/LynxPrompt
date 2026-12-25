@@ -1,4 +1,4 @@
-import { escapeIdentifier, type ClientBase } from "pg";
+import { escapeIdentifier, type ClientBase, type ClientConfig } from "pg";
 import database from "../../spec/database.json";
 import sealing from "../../spec/sealing.json";
 
@@ -39,9 +39,25 @@ export function readAddress(address: string): { connectionString: string; schema
   url.searchParams.delete("schema");
   return { connectionString: url.toString(), schema };
 }
+/** TLS to the one database, for the server and for its commands. */
+export const tlsOf = (env: Record<string, string | undefined>): Pick<ClientConfig, "ssl"> =>
+  env.DB_SSL === "true" ? { ssl: { rejectUnauthorized: env.DB_SSL_REJECT_UNAUTHORIZED !== "false" } } : {};
 /** Every name without a schema means this one, for as long as the connection lives. */
 export async function selectSchema(db: Queryable, schema: string): Promise<void> {
   await db.query(`SET search_path TO ${escapeIdentifier(schema)}`);
+}
+
+/** The finished migrations by name, or null when there are none to trust. */
+async function readMigrations(db: Queryable): Promise<string[] | null> {
+  const { rows } = await db.query(`SELECT "migration_name" AS name, "finished_at" IS NOT NULL AS finished FROM "${TOOL}" WHERE "rolled_back_at" IS NULL`);
+  return rows.every((r) => r.finished) ? rows.map((r) => r.name) : null;
+}
+
+/** Whether every migration of this version has run here. A newer database is fine: only it knows whether this version still fits. */
+export async function isMigrated(db: Queryable): Promise<boolean> {
+  if (!(await db.query(`SELECT to_regclass('"${TOOL}"') AS "table"`)).rows[0].table) return false;
+  const migrations = await readMigrations(db);
+  return migrations !== null && MIGRATIONS.every((m) => migrations.includes(m));
 }
 
 /** What the schema of this connection holds. */
@@ -61,11 +77,7 @@ export async function readSchema(db: Queryable): Promise<Schema> {
   const enums: Schema["enums"] = {};
   for (const { name, value } of labels) (enums[name] ??= []).push(value);
 
-  let migrations: string[] | null = null;
-  if (tables.some((t) => t.name === TOOL)) {
-    const { rows } = await db.query(`SELECT "migration_name" AS name, "finished_at" IS NOT NULL AS finished FROM "${TOOL}" WHERE "rolled_back_at" IS NULL`);
-    if (rows.every((r) => r.finished)) migrations = rows.map((r) => r.name);
-  }
+  const migrations = tables.some((t) => t.name === TOOL) ? await readMigrations(db) : null;
   return { tables: tables.map((t) => t.name as string).filter((t) => t !== TOOL), columns, enums, migrations };
 }
 

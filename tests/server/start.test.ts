@@ -38,6 +38,12 @@ describe("the start of the server", () => {
     expect(await refused({ ...good, [name]: "" })).toContain(name);
   });
 
+  it.each(["DATABASE_URL_USERS", "DB_USERS_HOST"])("points to the upgrade guide when %s says that the settings are of 4.x", async (name) => {
+    expect(await refused({ ...good, DATA_ENCRYPTION_KEY: "" })).not.toContain("4.x");
+    vi.stubEnv(name, "postgres");
+    expect(await refused({ ...good, DATA_ENCRYPTION_KEY: "" })).toMatch(/4\.x.*changed nothing.*UPGRADING\.md/);
+  });
+
   it.each(["oops", "-1", "0", "65536", "25.5"])("ends with SMTP_PORT=%s, and names it", async (port) => {
     vi.stubEnv("SMTP_PORT", port);
     expect(await refused(good)).toContain("SMTP_PORT");

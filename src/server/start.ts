@@ -6,6 +6,8 @@ import { runtime } from "./runtime";
 import { KeyError } from "./sealing";
 import { SettingError } from "./settings";
 
+const UPGRADE_GUIDE = "https://github.com/GeiserX/LynxPrompt/blob/main/UPGRADING.md";
+
 /** Runs once before the first request. A server that may not serve ends here. */
 export async function start(): Promise<void> {
   noteConnections();
@@ -14,6 +16,7 @@ export async function start(): Promise<void> {
   } catch (error) {
     // These name a setting or a state of the database, never a value
     if (error instanceof SettingError || error instanceof KeyError || error instanceof InstanceError) console.error(`[lynxprompt] ${error.message}`);
+    if (process.env.DATABASE_URL_USERS || process.env.DB_USERS_HOST) console.error(`[lynxprompt] These are the settings of 4.x. Version 5 has changed nothing. How to bring your data over, or go back: ${UPGRADE_GUIDE}`);
     logError("the server does not start", error);
     process.exit(1);
   }

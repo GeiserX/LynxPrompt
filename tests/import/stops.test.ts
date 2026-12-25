@@ -343,12 +343,14 @@ describe("the settings of the import", () => {
 
   it("reads all of them", () => {
     expect(readSettings(good)).toEqual({
+      tls: {},
       sources: { users: "postgresql://localhost/old", app: "absent", blog: undefined, support: undefined }, target: "postgresql://localhost/new",
       uploads: [{ root: "images", folder: "/data/uploads" }, { root: "blog", folder: "/data/blog=1" }], cutoverAt: "2026-02-01T00:00:00.000Z",
       signIn: { source: { mail: true, sso: true, providers: ["google"] }, target: { mail: false, sso: false, providers: ["github"] } },
       signupOpen: true, acceptedLost: null, exportFolder: "/tmp/x",
     });
     expect(readSettings({ ...good, IMPORT_UPLOADS: "absent", IMPORT_ACCEPT_LOST: "0", IMPORT_NEW_SIGN_IN: "none" })).toMatchObject({ uploads: [], acceptedLost: 0, signIn: { target: { mail: false, providers: [] } } });
+    expect(readSettings({ ...good, DB_SSL: "true" }).tls).toEqual({ ssl: { rejectUnauthorized: true } });
   });
 
   it.each([
