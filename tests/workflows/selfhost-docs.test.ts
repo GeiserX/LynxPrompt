@@ -17,6 +17,7 @@ function variablesRead(): string[] {
     if (!/\.tsx?$/.test(file) || /^(generated|server\/import)\//.test(file)) continue;
     const text = read(join("src", file));
     for (const m of text.matchAll(/(?:\benv\.|need\("|runtimeEnv\(")([A-Z][A-Z0-9_]+)/g)) vars.add(m[1]);
+    if (/\btmpdir\(\)/.test(text)) vars.add("TMPDIR"); // Node reads it
   }
   vars.delete("NEXT_PUBLIC_"); // a prefix in a comment
   for (const m of read("src/server/settings.ts").matchAll(/legalText\(env, "([A-Z]+)"\)/g)) for (const part of ["FILE", "VERSION"]) vars.add(`${m[1]}_${part}`);
