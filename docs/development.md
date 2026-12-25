@@ -12,7 +12,7 @@ cd LynxPrompt
 npm install
 npm run db:generate
 docker run -d --name lynxprompt-dev -p 127.0.0.1:5432:5432 -e POSTGRES_PASSWORD=postgres postgres:18.6-alpine3.23
-docker exec lynxprompt-dev sh -c 'until pg_isready -q; do sleep 1; done'
+docker exec lynxprompt-dev sh -c 'until pg_isready -q -h 127.0.0.1; do sleep 1; done'
 docker run -d --name lynxprompt-mail -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 axllent/mailpit:v1.31.3
 
 export DATABASE_OWNER_URL=postgresql://postgres:postgres@127.0.0.1:5432/postgres
@@ -26,6 +26,10 @@ npm run dev
 ```
 
 The sign-in links arrive at <http://localhost:8025>.
+
+Without `DATABASE_URL` or `DATA_ENCRYPTION_KEY` the server does not start, and `fresh` runs once for a new database. A new terminal needs the `export` lines again, with the same key.
+
+To work with data of 4.x, import a copy of it into a new database: [Import from 4.x](https://github.com/GeiserX/LynxPrompt/blob/main/src/server/README.md#import-from-4x).
 
 ## Test
 

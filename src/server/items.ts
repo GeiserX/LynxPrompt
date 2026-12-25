@@ -7,7 +7,7 @@ import {
 import { isMine, may, need, type Action, type Place, type Who } from "./access";
 import { ApiError, fromRefused, invalid, overLimit } from "./api/errors";
 import { checkRepositoryPath, name as nameRule } from "./api/input";
-import { change, checkRoom, later, newId } from "./change";
+import { change, checkRoom, later, look, newId } from "./change";
 import { reviewOf, type Review } from "./findings";
 import { holdsWords, page, type Key, type Page, type Paging } from "./pages";
 import type { Db, Runtime } from "./runtime";
@@ -91,8 +91,8 @@ async function detail(rt: Runtime, db: Db, who: Who, row: FullRow, manifest?: Ma
 }
 
 /**
- * Reads the item and its file list. A version that went between the two reads
- * was replaced by a newer one, so the second try finds that.
+ * Reads an item and its files before the lock. A version that went between the
+ * two reads was replaced by a newer one, so the second try finds that.
  */
 async function again<T>(read: () => Promise<T>): Promise<T> {
   try {
@@ -104,7 +104,7 @@ async function again<T>(read: () => Promise<T>): Promise<T> {
 }
 
 export const getItem = (rt: Runtime, who: Who, itemId: string) =>
-  again(async () => detail(rt, rt.db, who, await itemFor(rt.db, who, "item.read", itemId)));
+  look(rt, who, async (db) => detail(rt, db, who, await itemFor(db, who, "item.read", itemId)));
 
 export type ItemFilter = { collection?: string; kind?: ItemKind; q?: string; sort: "updated" | "name" };
 const TEXTS = [Prisma.sql`i."name"`, Prisma.sql`i."description"`];
@@ -112,19 +112,20 @@ const byId: Key = { by: Prisma.sql`i."id"`, type: "text" };
 const byUpdate: Key[] = [{ by: Prisma.sql`i."updatedAt"`, down: true, type: "timestamptz" }, byId];
 const ofKind = (kind?: ItemKind) => (kind ? [Prisma.sql`i."kind"::text = ${kind}`] : []);
 
-export async function listItems(rt: Runtime, who: Who, filter: ItemFilter, paging: Paging): Promise<Page<ReturnType<typeof summary>>> {
-  const where = [...ofKind(filter.kind), ...holdsWords(TEXTS, filter.q)];
-  if (filter.collection) {
-    need(who, "item.list", await collectionPlace(rt.db, filter.collection));
-    where.push(Prisma.sql`c."id" = ${filter.collection}`);
-  } else {
-    if (who.kind === "nobody") throw new ApiError("sign_in_required");
-    where.push(Prisma.sql`c."userId" = ${who.userId}`);
-    if (who.kind !== "session" && who.scope === "collection") where.push(Prisma.sql`c."id" = ${who.collectionId}`);
-  }
-  const order: Key[] = filter.sort === "name" ? [{ by: Prisma.sql`lower(i."name")`, type: "text" }, byId] : byUpdate;
-  return page<Row, ReturnType<typeof summary>>(rt.db, ["items", filter], paging, { columns: COLUMNS, from: FROM, where, order }, (row) => summary(who, row));
-}
+export const listItems = (rt: Runtime, who: Who, filter: ItemFilter, paging: Paging): Promise<Page<ReturnType<typeof summary>>> =>
+  look(rt, who, async (db) => {
+    const where = [...ofKind(filter.kind), ...holdsWords(TEXTS, filter.q)];
+    if (filter.collection) {
+      need(who, "item.list", await collectionPlace(db, filter.collection));
+      where.push(Prisma.sql`c."id" = ${filter.collection}`);
+    } else {
+      if (who.kind === "nobody") throw new ApiError("sign_in_required");
+      where.push(Prisma.sql`c."userId" = ${who.userId}`);
+      if (who.kind !== "session" && who.scope === "collection") where.push(Prisma.sql`c."id" = ${who.collectionId}`);
+    }
+    const order: Key[] = filter.sort === "name" ? [{ by: Prisma.sql`lower(i."name")`, type: "text" }, byId] : byUpdate;
+    return page<Row, ReturnType<typeof summary>>(db, ["items", filter], paging, { columns: COLUMNS, from: FROM, where, order }, (row) => summary(who, row));
+  });
 
 export function searchPublic(rt: Runtime, filter: { kind?: ItemKind; q?: string }, paging: Paging) {
   type PublicRow = Row & { collectionName: string };
@@ -152,17 +153,17 @@ export async function filesOf(rt: Runtime, db: Db, version: { id: string; size: 
     path: entry.shown, executable: entry.executable, data: entry.unpack(version.size)!,
   }));
 }
-const currentFiles = (rt: Runtime, row: Row) => filesOf(rt, rt.db, { id: row.versionId, size: row.size });
+const currentFiles = (rt: Runtime, db: Db, row: Row) => filesOf(rt, db, { id: row.versionId, size: row.size });
 
 export const downloadItem = (rt: Runtime, who: Who, itemId: string) =>
-  again(async () => {
-    const row = await itemFor(rt.db, who, "item.download", itemId);
-    return { zip: await archiveOf(rt, rt.db, row.versionId), version: row.currentVersion };
+  look(rt, who, async (db) => {
+    const row = await itemFor(db, who, "item.download", itemId);
+    return { zip: await archiveOf(rt, db, row.versionId), version: row.currentVersion };
   });
 
-export const reviewItem = (rt: Runtime, who: Who, itemId: string) => again(async () => reviewRow(rt, await itemFor(rt.db, who, "item.review", itemId)));
-const reviewRow = async (rt: Runtime, row: Row): Promise<Review> =>
-  reviewOf(row.kind, await currentFiles(rt, row), { itemId: row.id, version: row.currentVersion });
+export const reviewItem = (rt: Runtime, who: Who, itemId: string) => look(rt, who, async (db) => reviewRow(rt, db, await itemFor(db, who, "item.review", itemId)));
+const reviewRow = async (rt: Runtime, db: Db, row: Row): Promise<Review> =>
+  reviewOf(row.kind, await currentFiles(rt, db, row), { itemId: row.id, version: row.currentVersion });
 
 /** Runs the file rules and turns what they refuse into an answer. */
 function rules<T>(work: () => T): T {
@@ -258,16 +259,18 @@ type NewContent = Required<Base> & { note?: string; publicReviewed: boolean };
 /** Adds `files` as the next version, unless they equal the current one. `sourceId` is the version that they come from. */
 async function addVersion(rt: Runtime, who: Who, action: "item.save" | "item.restore", row: FullRow, meta: NewContent, files: FileContent[], sourceId?: string) {
   const manifest = manifestOf(files);
-  if (manifestText(manifest) === manifestText(await manifestFor(rt, rt.db, row.versionId))) {
-    return { created: false, item: await detail(rt, rt.db, who, row, manifest) };
+  let version: ReturnType<typeof newVersion> | undefined;
+  if (manifestText(manifest) !== manifestText(await manifestFor(rt, rt.db, row.versionId))) {
+    rules(() => checkKind(row.kind, files));
+    version = newVersion(rt, row.id, row.currentVersion + 1, files, manifest, meta.note);
   }
-  rules(() => checkKind(row.kind, files));
-  const version = newVersion(rt, row.id, row.currentVersion + 1, files, manifest, meta.note);
 
-  return change(rt, who, row.userId, { bytes: true }, async (db) => {
+  return change(rt, who, row.userId, { bytes: version !== undefined }, async (db) => {
     const now = await basedItem(db, who, action, row.id, meta);
     // Its files were read before the lock, and it can be deleted since
     if (sourceId && !(await db.version.count({ where: { id: sourceId } }))) throw new ApiError("not_found");
+    // Compared with the current version of `row`, which still is the current one: the base says so
+    if (!version) return { created: false, item: await detail(rt, db, who, now, manifest) };
     await checkRoom(rt, db, now.userId, version.size);
     if (now.visibility === "public" && !meta.publicReviewed) {
       throw new ApiError("review_required", { reviews: [reviewOf(row.kind, files, { itemId: row.id, version: null })] });
@@ -283,7 +286,7 @@ export const saveVersion = (rt: Runtime, who: Who, itemId: string, meta: NewCont
   again(async () => {
     const row = await basedItem(rt.db, who, "item.save", itemId, meta);
     // The base is the current version, and a version never changes, so its files can be read before the lock
-    const base = await currentFiles(rt, row);
+    const base = await currentFiles(rt, rt.db, row);
     const files = rules(() => editFiles(base, meta.deleted, archive ? readZip(archive, "edit") : []));
     return addVersion(rt, who, "item.save", row, meta, files);
   });
@@ -361,7 +364,7 @@ export async function moveItems(rt: Runtime, who: Who, move: Move) {
   if (unseen.length) {
     // Read outside the lock, one after the other: it can be the whole library
     const reviews: Review[] = [];
-    for (const row of unseen) reviews.push(await reviewRow(rt, row));
+    for (const row of unseen) reviews.push(await reviewRow(rt, rt.db, row));
     throw new ApiError("review_required", { reviews });
   }
   return { items };
@@ -375,35 +378,38 @@ const versionSummary = ({ id, number, size, fileCount, hasNote, current, created
 const VERSION = Prisma.sql`v."id", v."number", v."size", v."fileCount", v."note" IS NOT NULL AS "hasNote", v."number" = i."currentVersion" AS "current", v."createdAt"`;
 const VERSIONS = Prisma.sql`"Version" v JOIN "Item" i ON i."id" = v."itemId"`;
 
-export async function listVersions(rt: Runtime, who: Who, itemId: string, paging: Paging) {
-  await itemFor(rt.db, who, "history.list", itemId);
-  return page<VersionRow, ReturnType<typeof versionSummary>>(
-    rt.db, ["versions", itemId], paging,
-    {
-      columns: VERSION, from: VERSIONS, where: [Prisma.sql`v."itemId" = ${itemId}`], order: [{ by: Prisma.sql`v."number"`, down: true, type: "int" }],
-    },
-    versionSummary
-  );
-}
+export const listVersions = (rt: Runtime, who: Who, itemId: string, paging: Paging) =>
+  look(rt, who, async (db) => {
+    await itemFor(db, who, "history.list", itemId);
+    return page<VersionRow, ReturnType<typeof versionSummary>>(
+      db, ["versions", itemId], paging,
+      {
+        columns: VERSION, from: VERSIONS, where: [Prisma.sql`v."itemId" = ${itemId}`], order: [{ by: Prisma.sql`v."number"`, down: true, type: "int" }],
+      },
+      versionSummary
+    );
+  });
 
-export async function getVersion(rt: Runtime, who: Who, itemId: string, number: number) {
-  await itemFor(rt.db, who, "history.read", itemId);
-  const [v] = await rt.db.$queryRaw<(VersionRow & { note: Uint8Array | null; manifest: Uint8Array })[]>`
-    SELECT ${VERSION}, v."note", v."manifest" FROM ${VERSIONS} WHERE v."itemId" = ${itemId} AND v."number" = ${number}`;
-  if (!v) throw new ApiError("not_found");
-  return {
-    ...versionSummary(v),
-    note: v.note && open(rt.keys, "Version.note", v.id, v.note).toString("utf8"),
-    manifest: openManifest(rt, v.id, v.manifest),
-  };
-}
+export const getVersion = (rt: Runtime, who: Who, itemId: string, number: number) =>
+  look(rt, who, async (db) => {
+    await itemFor(db, who, "history.read", itemId);
+    const [v] = await db.$queryRaw<(VersionRow & { note: Uint8Array | null; manifest: Uint8Array })[]>`
+      SELECT ${VERSION}, v."note", v."manifest" FROM ${VERSIONS} WHERE v."itemId" = ${itemId} AND v."number" = ${number}`;
+    if (!v) throw new ApiError("not_found");
+    return {
+      ...versionSummary(v),
+      note: v.note && open(rt.keys, "Version.note", v.id, v.note).toString("utf8"),
+      manifest: openManifest(rt, v.id, v.manifest),
+    };
+  });
 
-export async function downloadVersion(rt: Runtime, who: Who, itemId: string, number: number) {
-  await itemFor(rt.db, who, "history.download", itemId);
-  const v = await rt.db.version.findUnique({ where: { itemId_number: { itemId, number } }, select: { id: true, archive: true } });
-  if (!v) throw new ApiError("not_found");
-  return { zip: open(rt.keys, "Version.archive", v.id, v.archive), version: number };
-}
+export const downloadVersion = (rt: Runtime, who: Who, itemId: string, number: number) =>
+  look(rt, who, async (db) => {
+    await itemFor(db, who, "history.download", itemId);
+    const v = await db.version.findUnique({ where: { itemId_number: { itemId, number } }, select: { id: true, archive: true } });
+    if (!v) throw new ApiError("not_found");
+    return { zip: open(rt.keys, "Version.archive", v.id, v.archive), version: number };
+  });
 
 export async function deleteVersion(rt: Runtime, who: Who, itemId: string, number: number, base: Base): Promise<void> {
   const { userId } = await itemFor(rt.db, who, "history.delete", itemId);

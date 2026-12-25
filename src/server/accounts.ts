@@ -1,12 +1,15 @@
 import { may, need, ownId, type Who } from "./access";
 import { LIMITS } from "../../packages/core/src";
 import { invalid } from "./api/errors";
-import { change, later, storedBytes } from "./change";
+import { change, later, look, storedBytes } from "./change";
 import type { Db, Runtime } from "./runtime";
 import { endExpiredLogins } from "./tokens";
 
-export async function getMe(rt: Runtime, who: Who, db: Db = rt.db) {
+export async function getMe(rt: Runtime, who: Who) {
   need(who, "account.read");
+  return look(rt, who, (db) => meNow(who, db));
+}
+async function meNow(who: Who, db: Db) {
   const userId = ownId(who);
   if (who.kind === "read_link") {
     const { expiresAt } = await db.apiToken.findUniqueOrThrow({ where: { id: who.id } });
@@ -34,7 +37,7 @@ export async function updateMe(rt: Runtime, who: Who, name: string) {
     const { updatedAt } = await db.user.findUniqueOrThrow({ where: { id: userId } });
     await db.user.update({ where: { id: userId }, data: { name, updatedAt: later(updatedAt) } });
     // Made before the commit: when it fails, nothing was saved
-    return getMe(rt, who, db);
+    return meNow(who, db);
   });
 }
 

@@ -2,8 +2,14 @@
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { writeZip } from "../../packages/core/src";
-import { sha256, whoAsks } from "@/server/access";
-import { getVersion, listVersions, saveVersion } from "@/server/items";
+import { sha256, whoAsks, type Who } from "@/server/access";
+import { getMe } from "@/server/accounts";
+import { getSettings, listUsers } from "@/server/admin";
+import { getCliLogin } from "@/server/cli-logins";
+import { getCollection, listCollections } from "@/server/collections";
+import { exportMe } from "@/server/export";
+import { downloadItem, downloadVersion, getItem, getVersion, listItems, listVersions, restoreVersion, reviewItem, saveVersion } from "@/server/items";
+import { listTokens } from "@/server/tokens";
 import type { Runtime } from "@/server/runtime";
 import { base, dropDatabases, urlOf, withClient } from "./databases";
 import { call, collection, endWorld, file, item, person, request, signIn, skill, token, world, type Answer, type As, type Person } from "./world";
@@ -167,13 +173,14 @@ describe.runIf(base)("a request that waits", () => {
     });
   });
 
-  describe("a history that is read while a version is saved", () => {
-    /** The runtime, where `work` runs after the first query of a request. */
-    function between(work: () => Promise<unknown>): Runtime {
-      let first = true;
-      const db = new Proxy(rt.db, {
+  /** The runtime, where `work` runs after the first query of a request that reads items. */
+  function between(work: () => Promise<unknown>): Runtime {
+    let first = true;
+    const hooked = <T extends object>(db: T): T =>
+      new Proxy(db, {
         get(target, key) {
           const real = Reflect.get(target, key) as any;
+          if (key === "$transaction") return (inside: (tx: object) => unknown, options: object) => real.call(target, (tx: object) => inside(hooked(tx)), options);
           if (key !== "$queryRaw") return typeof real === "function" ? real.bind(target) : real;
           return async (...args: unknown[]) => {
             const rows = await real.apply(target, args);
@@ -182,17 +189,132 @@ describe.runIf(base)("a request that waits", () => {
           };
         },
       });
-      return { ...rt, db };
+    return { ...rt, db: hooked(rt.db) };
+  }
+  const whoIs = (as: As) => whoAsks(rt.db, request(as, "GET", "/"));
+  const instructions = async (text: string) => (await item(owner.session, owner.personal, writeZip([file("a.md", text)]), "instructions")).id;
+  const save = (who: Who, id: string, number: number, text: string, on = rt) =>
+    saveVersion(on, who, id, { baseVersion: number, baseCollectionId: owner.personal, deleted: [], publicReviewed: false }, writeZip([file("a.md", text)]));
+
+  it("a history that is read while a version is saved shows one moment", async () => {
+    const id = await instructions("0");
+    const who = await whoIs(owner.session);
+    const list = await listVersions(between(() => save(who, id, 1, "1")), who, id, { limit: 50 });
+    expect(list.data.map((v) => [v.number, v.current])).toEqual([[1, true]]);
+    expect(await getVersion(between(() => save(who, id, 2, "2")), who, id, 2)).toMatchObject({ number: 2, current: true });
+    expect((await listVersions(rt, who, id, { limit: 50 })).data.map((v) => [v.number, v.current])).toEqual([[3, true], [2, false], [1, false]]);
+  });
+
+  describe("a save or restore that would change nothing", () => {
+    const same = { save: (who: Who, id: string, on: Runtime) => save(who, id, 1, "one", on),
+      restore: (who: Who, id: string, on: Runtime) => restoreVersion(on, who, id, 1, { baseVersion: 1, baseCollectionId: owner.personal, publicReviewed: false }) };
+
+    it.each(["save", "restore"] as const)("%s: says so only while its bases and its credential hold", async (what) => {
+      const id = await instructions("one");
+      const as = await signIn(rt, owner.id);
+      const [who, other] = [await whoIs(as), await whoIs(owner.session)];
+      const ask = (work: () => Promise<unknown>) => same[what](who, id, between(work));
+      expect(await ask(async () => {})).toMatchObject({ created: false, item: { version: 1, collectionId: owner.personal } });
+
+      const place = await collection(rt, owner.id);
+      const move = (collectionId: string) => rt.db.item.update({ where: { id }, data: { collectionId } });
+      await expect(ask(() => move(place))).rejects.toMatchObject({ code: "changed_since_read" });
+      await move(owner.personal);
+      await expect(ask(() => rt.db.session.deleteMany({ where: { tokenHash: sha256(as.cookie!) } }))).rejects.toMatchObject({ code: "invalid_credential" });
+      await expect(same[what](other, id, between(() => save(other, id, 1, "two")))).rejects.toMatchObject({ code: "version_conflict", details: { currentVersion: 2 } });
+    });
+  });
+
+  describe("a read shows one moment", () => {
+    /** Asks, and does `then` when the request waits for this table: after its check, before it reads there. */
+    async function whileItWaits(table: string, ask: () => Promise<Answer>, then: string[]): Promise<Answer> {
+      const db = await rt.pool.connect();
+      try {
+        await db.query(`BEGIN; LOCK TABLE "${table}"`);
+        const answer = ask();
+        const queued = async () => (await rt.pool.query(`SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)).rowCount;
+        await vi.waitFor(async () => expect(await queued()).toBe(1), { timeout: 10_000, interval: 10 });
+        for (const sql of then) await db.query(sql);
+        await db.query("COMMIT");
+        return await answer;
+      } finally {
+        await db.query("ROLLBACK");
+        db.release();
+      }
     }
 
-    it("names the version current that is", async () => {
-      const { id } = await item(owner.session, owner.personal, writeZip([file("a.md", "0")]), "instructions");
-      const who = await whoAsks(rt.db, request(owner.session, "GET", "/"));
-      const save = (number: number) => () =>
-        saveVersion(rt, who, id, { baseVersion: number, baseCollectionId: owner.personal, deleted: [], publicReviewed: false }, writeZip([file("a.md", `${number}`)]));
-      const list = await listVersions(between(save(1)), who, id, { limit: 50 });
-      expect(list.data.map((v) => [v.number, v.current])).toEqual([[2, true], [1, false]]);
-      expect(await getVersion(between(save(2)), who, id, 2)).toMatchObject({ number: 2, current: false });
+    it("a list has nothing that came after its collection was closed", async () => {
+      const place = await collection(rt, owner.id, { visibility: "public" });
+      const secret = await item(owner.session, owner.personal);
+      const answer = await whileItWaits("Version", () => call({}, "GET", "/items", { query: { collection: place } }), [
+        `UPDATE "Collection" SET "visibility" = 'private' WHERE "id" = '${place}'`,
+        `UPDATE "Item" SET "collectionId" = '${place}' WHERE "id" = '${secret.id}'`,
+      ]);
+      expect([answer.status, answer.body.data]).toEqual([200, []]);
+      expect((await call({}, "GET", "/items", { query: { collection: place } })).error).toBe("not_found");
+    });
+
+    it("a collection that was never open is not seen while two switches change", async () => {
+      const place = await collection(rt, owner.id, { visibility: "public", name: "Never open" });
+      await rt.db.user.update({ where: { id: owner.id }, data: { canPublish: false } });
+      const answer = await whileItWaits("User", () => call({}, "GET", `/collections/${place}`), [
+        `UPDATE "Collection" SET "visibility" = 'private' WHERE "id" = '${place}'`,
+        `UPDATE "User" SET "canPublish" = true WHERE "id" = '${owner.id}'`,
+      ]);
+      expect(answer.error).toBe("not_found");
+    });
+
+    type Read = (who: Who, at: { id: string; place: string; login: string }) => Promise<unknown>;
+    const page = { limit: 50 };
+    /** What a read link may ask too. */
+    const READS: Record<string, Read> = {
+      getMe: (who) => getMe(rt, who),
+      getCollection: (who, { place }) => getCollection(rt, who, place),
+      listItems: (who, { place }) => listItems(rt, who, { collection: place, sort: "name" }, page),
+      getItem: (who, { id }) => getItem(rt, who, id),
+      downloadItem: (who, { id }) => downloadItem(rt, who, id),
+    };
+    const OWN: Record<string, Read> = {
+      ...READS,
+      listCollections: (who) => listCollections(rt, who, page),
+      listTokens: (who) => listTokens(rt, who, false, page),
+      reviewItem: (who, { id }) => reviewItem(rt, who, id),
+      listVersions: (who, { id }) => listVersions(rt, who, id, page),
+      getVersion: (who, { id }) => getVersion(rt, who, id, 1),
+      downloadVersion: (who, { id }) => downloadVersion(rt, who, id, 1),
+      getCliLogin: (who, { login }) => getCliLogin(rt, who, login),
+      exportMe: (who) => new Response(exportMe(rt, who, "all")).arrayBuffer(),
+    };
+    const ADMIN: Record<string, Read> = { listUsers: (who) => listUsers(rt, who, undefined, page), getSettings: (who) => getSettings(rt, who) };
+    const things = async () => {
+      const place = await collection(rt, owner.id);
+      return { place, id: (await item(owner.session, place)).id, login: (await startLogin()).loginId };
+    };
+
+    it.each(Object.entries({ ...OWN, ...ADMIN }))("%s: not for a session that ended meanwhile", async (_name, read) => {
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      const at = await things();
+      const who = await whoIs(await signIn(rt, owner.id));
+      await read(who, at);
+      await rt.db.session.delete({ where: { id: (who as { id: string }).id } });
+      await expect(read(who, at)).rejects.toMatchObject({ code: "invalid_credential" });
+      log.mockRestore();
+    });
+
+    it.each(Object.entries(READS))("%s: not for a read link that was revoked meanwhile", async (_name, read) => {
+      const at = await things();
+      const link = await token(rt, owner.id, "read_link", at.place);
+      const who = await whoIs(link);
+      await read(who, at);
+      await rt.db.apiToken.update({ where: { id: link.id }, data: { revokedAt: new Date() } });
+      await expect(read(who, at)).rejects.toMatchObject({ code: "invalid_credential" });
+    });
+
+    it.each(Object.entries(ADMIN))("%s: not for an account that is no admin any more", async (_name, read) => {
+      const who = await whoIs(owner.session);
+      await read(who, { id: "", place: "", login: "" });
+      await rt.db.user.update({ where: { id: owner.id }, data: { role: "user" } });
+      await expect(read(who, { id: "", place: "", login: "" })).rejects.toMatchObject({ code: "not_found" });
     });
   });
 

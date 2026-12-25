@@ -11,9 +11,9 @@ From 3.0.0 the web app and the CLI share one version and one release: the `vX.Y.
 
 ### Upgrade notes
 
-**Version 5 is a new installation next to 4.x.** Do not raise the version in your compose file or Helm release. [UPGRADING.md](https://github.com/GeiserX/LynxPrompt/blob/main/UPGRADING.md#50) has the steps, and your 4.x databases do not change.
+**Version 5 is a new installation next to 4.x.** Do not raise the version in your compose file or Helm release. [UPGRADING.md](https://github.com/GeiserX/LynxPrompt/blob/main/UPGRADING.md#50) has the steps. It needs a new database and a data key, `DATA_ENCRYPTION_KEY`, and the blueprints of 4.x come into it with one offline import. Your 4.x databases do not change.
 
-Remove `ENABLE_AI`, `AI_MODEL` and `ANTHROPIC_API_KEY` from your environment and `app.enableAi`, `ai.anthropicApiKey` and `ai.model` from your Helm values. Revoke the Anthropic key if nothing else uses it. Existing blueprints need no migration. Upgrade the CLI alongside the server because older clients still offer the `ai:` shortcut and receive a 404 when they use it.
+Remove `ENABLE_AI`, `AI_MODEL` and `ANTHROPIC_API_KEY` from your environment and `app.enableAi`, `ai.anthropicApiKey` and `ai.model` from your Helm values. Revoke the Anthropic key if nothing else uses it. Upgrade the CLI alongside the server because older clients still offer the `ai:` shortcut and receive a 404 when they use it.
 
 ### Added
 - **The server of version 5:** API v2 for collections, items, versions, tokens and accounts, as `spec/openapi.yaml` describes it, on the one new database. Sign-in is by mail link, GitHub or Google. A mail link opens a page with a button, and only the button signs in. The CLI signs in with a code and PKCE. The command `admin <user id>` gives the admin role, and `docs/configuration.md` lists every setting. The pages of version 5 are not built yet, and the pages of 4.x are no longer served.

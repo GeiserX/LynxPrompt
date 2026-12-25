@@ -79,7 +79,8 @@ export function read<T extends z.ZodType>(schema: T, source: unknown): z.output<
 }
 
 export function readQuery<T extends z.ZodType>(schema: T, query: URLSearchParams): z.output<T> {
-  const twice = new Set([...query.keys()].filter((key) => query.getAll(key).length > 1));
+  const [seen, twice] = [new Set<string>(), new Set<string>()];
+  for (const key of query.keys()) (seen.has(key) ? twice : seen).add(key);
   const { data, fields } = judge(schema, Object.fromEntries(query));
   const wrong = [...[...twice].map((field) => ({ field, reason: "value" as const })), ...(fields ?? []).filter((f) => !twice.has(f.field))];
   if (wrong.length) throw invalid(...wrong);

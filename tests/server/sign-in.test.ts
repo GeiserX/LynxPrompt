@@ -122,7 +122,10 @@ describe.runIf(base)("the sign-in", () => {
   it("makes one account with one personal collection when the first two sign-ins of an address run together", async () => {
     const email = someone();
     const links = [await byMail(email), await byMail(email)];
-    await Promise.all(links.map(({ browser, link }) => follow(browser, link!)));
+    const ends = await Promise.all(links.map(({ browser, link }) => follow(browser, link!)));
+    expect(ends.map((end) => end.to)).toEqual([`${ORIGIN}/library`, `${ORIGIN}/library`]);
+    const people = await Promise.all(links.map(async ({ browser }) => (await call(browser.session, "GET", "/me")).body.account.id));
+    expect(people[0]).toBe(people[1]);
     expect(await rt.db.user.count({ where: { email } })).toBe(1);
     expect((await accountOf(email))!.collections.filter((c) => c.isPersonal)).toHaveLength(1);
     expect(await rt.db.user.count({ where: { collections: { none: { isPersonal: true } } } })).toBe(0);
@@ -371,9 +374,10 @@ describe.runIf(base)("the sign-in", () => {
 
   it("limits the steps of one network address", async () => {
     const browser = new Browser(at, "192.0.2.77");
-    const seen: number[] = [];
-    for (let i = 0; i <= LIMITS.signInsPerMinute; i++) seen.push((await browser.go(`${ORIGIN}/api/auth/callback/email?token=x&email=a@example.com`)).status);
-    expect(seen.slice(0, -1).every((s) => s === 302)).toBe(true);
+    const seen: string[] = [];
+    for (let i = 0; i <= LIMITS.signInsPerMinute; i++) seen.push((await browser.go(`${ORIGIN}/api/auth/callback/email?token=x&email=a@example.com`)).to);
+    const page = (error: string) => `${ORIGIN}/signin?error=${error}`;
+    expect(seen).toEqual([...Array(LIMITS.signInsPerMinute).fill(page("Verification")), page("TooManyTries")]);
     const asked = await browser.start("email", { email: someone() });
     expect([asked.status, asked.to]).toEqual([429, `${ORIGIN}/signin?error=TooManyTries`]);
     expect((await browser.go(`${ORIGIN}/api/auth/session`)).status).toBe(200);

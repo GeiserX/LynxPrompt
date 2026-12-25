@@ -1,7 +1,7 @@
 import { Prisma } from "@/generated/prisma/client";
 import { need, ownId, type Who } from "./access";
 import { ApiError, invalid } from "./api/errors";
-import { COUNTED, change, later, storedBytes } from "./change";
+import { COUNTED, change, later, look, storedBytes } from "./change";
 import { holds, page, type Paging } from "./pages";
 import type { Db, Runtime } from "./runtime";
 
@@ -24,14 +24,17 @@ const show = (row: Row) => ({
 export async function listUsers(rt: Runtime, who: Who, q: string | undefined, paging: Paging) {
   need(who, "admin.users");
   const part = q?.trim();
-  return page(
-    rt.db, ["users", part], paging,
-    {
-      columns: COLUMNS, from: Prisma.sql`"User" u`, where: part ? [holds([Prisma.sql`u."name"`, Prisma.sql`u."email"`], part)] : [],
-      order: [{ by: Prisma.sql`u."createdAt"`, down: true, type: "timestamptz" }, { by: Prisma.sql`u."id"`, type: "text" }],
-    },
-    show
-  );
+  return look(rt, who, async (db) => {
+    await stillAdmin(db, who);
+    return page(
+      db, ["users", part], paging,
+      {
+        columns: COLUMNS, from: Prisma.sql`"User" u`, where: part ? [holds([Prisma.sql`u."name"`, Prisma.sql`u."email"`], part)] : [],
+        order: [{ by: Prisma.sql`u."createdAt"`, down: true, type: "timestamptz" }, { by: Prisma.sql`u."id"`, type: "text" }],
+      },
+      show
+    );
+  });
 }
 
 export async function setCanPublish(rt: Runtime, who: Who, userId: string, canPublish: boolean) {
@@ -53,13 +56,17 @@ async function stillAdmin(db: Db, who: Who): Promise<void> {
 export const signupIsOpen = async (rt: Runtime, db: Db): Promise<boolean> =>
   !rt.signupClosedByOperator && (await db.instance.findFirstOrThrow({ select: { signupOpen: true } })).signupOpen;
 
-export async function getSettings(rt: Runtime, who: Who, db: Db = rt.db) {
+export async function getSettings(rt: Runtime, who: Who) {
   need(who, "admin.settings");
-  return {
-    signupOpen: await signupIsOpen(rt, db), signupClosedByOperator: rt.signupClosedByOperator,
-    storedBytes: await storedBytes(db), maxBytes: rt.maxInstanceBytes,
-  };
+  return look(rt, who, async (db) => {
+    await stillAdmin(db, who);
+    return settingsNow(rt, db);
+  });
 }
+const settingsNow = async (rt: Runtime, db: Db) => ({
+  signupOpen: await signupIsOpen(rt, db), signupClosedByOperator: rt.signupClosedByOperator,
+  storedBytes: await storedBytes(db), maxBytes: rt.maxInstanceBytes,
+});
 
 export async function updateSettings(rt: Runtime, who: Who, signupOpen: boolean) {
   need(who, "admin.settings");
@@ -68,6 +75,6 @@ export async function updateSettings(rt: Runtime, who: Who, signupOpen: boolean)
   return change(rt, who, ownId(who), { bytes: true }, async (db) => {
     await stillAdmin(db, who);
     await db.instance.updateMany({ data: { signupOpen } });
-    return getSettings(rt, who, db);
+    return settingsNow(rt, db);
   });
 }

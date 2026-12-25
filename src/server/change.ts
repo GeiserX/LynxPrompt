@@ -27,6 +27,20 @@ export function change<T>(rt: Runtime, who: Who, ownerId: string, what: { bytes:
   });
 }
 
+/**
+ * What a read shows comes from one moment: the credential, the access and the
+ * rows. So nobody sees what came to a collection after it was closed to them.
+ */
+export function look<T>(rt: Runtime, who: Who, work: (db: Db) => Promise<T>): Promise<T> {
+  return rt.db.$transaction(
+    async (db) => {
+      await stillLive(db, who);
+      return work(db);
+    },
+    { isolationLevel: "RepeatableRead" }
+  );
+}
+
 /** What a version counts towards the limits, in SQL. */
 export const COUNTED = Prisma.sql`GREATEST(v."size", ${LIMITS.countedBytesPerVersion})`;
 

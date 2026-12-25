@@ -63,8 +63,8 @@ function uploadPlace(who: Session | Token): () => void {
   return () => void uploads.splice(uploads.indexOf(who.userId), 1);
 }
 
-/** Credential, `Origin`, the shape of the request, and then the service with access and all the rest. */
-async function answer(request: Request): Promise<Response> {
+/** Credential, `Origin`, the shape of the request, and then the service with access and all the rest. `ended` is told when the credential is not live. */
+async function answer(request: Request, ended: () => void): Promise<Response> {
   const url = new URL(request.url);
   const { operation, params } = find(request.method, url.pathname);
   const rt = await runtime().catch((error) => {
@@ -77,7 +77,11 @@ async function answer(request: Request): Promise<Response> {
   try {
     who = await whoAsks(rt.db, request);
   } catch (error) {
-    if (error instanceof ApiError) byAddress();
+    if (error instanceof ApiError) {
+      // Before the count, whose answer can take the place of this one
+      ended();
+      byAddress();
+    }
     throw error;
   }
   if (who.kind === "nobody") byAddress();
@@ -114,14 +118,15 @@ function refused(error: unknown): Response {
 /** Answers every request below `/api/v2`. */
 export async function handle(request: Request): Promise<Response> {
   let response: Response;
+  let dead = false;
   try {
-    response = await answer(request);
+    response = await answer(request, () => (dead = true));
   } catch (error) {
     response = refused(error);
     if (response.status === 500) logError(`${request.method} failed`, error);
     // The browser stops sending a cookie that is not live, and is without a credential from then on
-    const dead = error instanceof ApiError && error.code === "invalid_credential" && !request.headers.has("authorization");
-    if (dead) response.headers.set("Set-Cookie", clearedCookie()["Set-Cookie"]);
+    dead ||= error instanceof ApiError && error.code === "invalid_credential";
+    if (dead && !request.headers.has("authorization")) response.headers.set("Set-Cookie", clearedCookie()["Set-Cookie"]);
   }
   response.headers.set("Cache-Control", "no-store");
   response.headers.set("X-Content-Type-Options", "nosniff");

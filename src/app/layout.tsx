@@ -131,7 +131,8 @@ export default async function RootLayout({
   // Per-request CSP nonce set by src/proxy.ts; every inline script needs it.
   const requestHeaders = await headers();
   const nonce = requestHeaders.get("x-nonce") ?? undefined;
-  const umamiWebsiteId = getUmamiWebsiteId(requestHeaders.get("host"));
+  // On the page of a mail link, whose address holds the token, no script of another server may run
+  const umamiWebsiteId = requestHeaders.get("x-own-only") === "1" ? null : getUmamiWebsiteId(requestHeaders.get("host"));
   return (
     <html lang="en" suppressHydrationWarning>
       <head>

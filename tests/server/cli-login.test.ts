@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { createHash } from "node:crypto";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import spec from "../../spec/changes.json";
 import { LIMITS } from "../../packages/core/src";
 import { tidyUp } from "@/server/cli-logins";
@@ -122,6 +122,18 @@ describe.runIf(base)("the CLI login", () => {
     expect(got.body.secret).toBe(secret);
     expect(got.body.token).toMatchObject({ name: "laptop", role: "write", scope: "collection", collectionId: login.place });
     expect((await call({ bearer: secret }, "GET", "/me")).status).toBe(200);
+  });
+
+  it("stays approved when its token cannot be opened, so time ends the token too", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const login = await inState("approved");
+    await rt.db.cliSession.update({ where: { id: login.id }, data: { token: new Uint8Array(60) } });
+    for (let i = 0; i < 2; i++) expect(byName(await collect(login))).toBe("500 internal");
+    log.mockRestore();
+    expect((await row(login))!.status).toBe("approved");
+    await passTime(login);
+    await tidyUp(rt.db);
+    expect((await row(login))!).toMatchObject({ token: null, apiToken: { revokedAt: expect.any(Date) } });
   });
 
   it("collects once, however many ask", async () => {
