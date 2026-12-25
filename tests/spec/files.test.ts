@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { createCipheriv } from "node:crypto";
+import { readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import YAML from "yaml";
 import { buildZip } from "../../spec/archive-build.mjs";
@@ -22,13 +23,22 @@ describe("paths.json", () => {
   const spec = readJson("paths.json");
   const make = (segments: { repeat: string; times: number }[]) => segments.map((s) => s.repeat.repeat(s.times)).join("/");
 
+  it("is a file that every JSON parser takes, like all others here", () => {
+    for (const name of readdirSync("spec", { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".json"))) {
+      JSON.parse(readText(name), (_, value) => {
+        if (typeof value === "string") expect(value, name).toBe(value.toWellFormed());
+        return value;
+      });
+    }
+  });
+
   it("accepts every accepted path", () => {
     const paths = [...spec.accepted, ...spec.acceptedGenerated.map((c: any) => make(c.segments))];
     expect(paths.map((p) => [p, pathRule(p)])).toEqual(paths.map((p) => [p, null]));
   });
 
   it("refuses every refused path with the rule it names", () => {
-    const cases = [...spec.refused, ...spec.refusedGenerated.map((c: any) => ({ ...c, path: make(c.segments) }))];
+    const cases = [...spec.refused, ...spec.refusedGenerated.map((c: any) => ({ ...c, path: c.utf16 ? String.fromCharCode(...c.utf16) : make(c.segments) }))];
     expect(cases.map((c) => [c.path, pathRule(c.path)])).toEqual(cases.map((c) => [c.path, c.rule]));
     for (const c of spec.refusedBytes) {
       const zip = buildZip({ entries: [{ nameHex: c.hex, text: "a" }] });

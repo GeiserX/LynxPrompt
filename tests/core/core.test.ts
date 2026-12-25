@@ -1,10 +1,13 @@
 // @vitest-environment node
-import { describe, expect, it } from "vitest";
+import { randomBytes } from "node:crypto";
+import { Readable } from "node:stream";
+import { describe, expect, it, vi } from "vitest";
 import {
   byBytes, checkKind, decodeUtf8, editFiles, frontmatter, isJunk, kindRule, LIMITS, manifestOf, manifestText, mayInstall, openZip, pathRule, readManifest, readZip, Refused, setProblems, writeZip, ZipWriter,
   type FileContent, type Manifest, type PathProblem,
 } from "../../packages/core/src";
 import { buildZip } from "../../spec/archive-build.mjs";
+import { setProblems as plainProblems } from "../spec/reference";
 import archive from "../../spec/archive.json";
 import installPaths from "../../spec/install-paths.json";
 import kinds from "../../spec/kinds.json";
@@ -30,7 +33,7 @@ it("takes every number from limits.json", () => {
 });
 
 describe("paths.json", () => {
-  const make = (c: any): string => c.path ?? c.segments.map((s: any) => s.repeat.repeat(s.times)).join("/");
+  const make = (c: any): string => c.path ?? (c.utf16 && String.fromCharCode(...c.utf16)) ?? c.segments.map((s: any) => s.repeat.repeat(s.times)).join("/");
 
   it("accepts and refuses single paths", () => {
     for (const p of [...spec.paths.accepted, ...spec.paths.acceptedGenerated.map(make)]) expect(pathRule(p), p).toBeNull();
@@ -40,6 +43,32 @@ describe("paths.json", () => {
 
   it("judges sets", () => {
     for (const c of spec.paths.sets) expect(byPath(setProblems(c.paths)), c.paths.join()).toEqual(byPath(c.refused));
+  });
+
+  it("judges a set like the plain comparison of all its folders", () => {
+    let seed = 1;
+    const below = (n: number) => Math.floor(((seed = (seed * 48_271) % 2_147_483_647) / 2_147_483_647) * n);
+    const one = <T>(of: T[]) => of[below(of.length)];
+    // Names that become one name, by case or by normal form, and names next to them
+    const names = ["a", "A", "b", "ss", "ß", "ẞ", "σ", "ς", "Σ", "aΣ", "é", "e\u0301", "\u0301", "\u0338", "i\u0307", "İ", "\u0345", ""];
+    const seen: Record<string, number> = {};
+    for (let i = 0; i < 20_000; i++) {
+      const paths = Array.from({ length: 2 + below(4) }, () => Array.from({ length: 1 + below(3) }, () => one(names) + one(["", "", "x", "Σ"])).join("/"));
+      const got = setProblems(paths);
+      expect(byPath(got), JSON.stringify(paths)).toEqual(byPath(plainProblems(paths)));
+      for (const { rule } of got) seen[rule] = (seen[rule] ?? 0) + 1;
+    }
+    for (const rule of ["path_duplicate", "path_file_and_folder", "path_collision"]) expect(seen[rule], rule).toBeGreaterThan(200);
+  });
+
+  it("judges a set in work that grows with the length of its paths only", () => {
+    // As deep as a path can be. A comparison of whole folders normalizes the start of each path hundreds of times
+    const paths = Array.from({ length: 100 }, (_, i) => `d${i}/${"a/".repeat(500)}b`);
+    const normalized = vi.spyOn(String.prototype, "normalize");
+    expect(setProblems(paths)).toEqual([]);
+    const characters = normalized.mock.contexts.reduce((sum: number, text) => sum + String(text).length, 0);
+    normalized.mockRestore();
+    expect(characters).toBeLessThan(10 * paths.join("").length);
   });
 
   it.each(spec.paths.edits.cases as any[])("edit $base - $deleted + $zip", (c) => {
@@ -143,6 +172,32 @@ describe("archive.json", () => {
     const zip = (wrongCrc: boolean) => buildZip({ entries: [{ name: "docs/", mode: "40755", wrongCrc }, { name: "docs/a.md", text: "a" }] });
     expect(result(() => readZip(zip(false), "edit")).error).toBeUndefined();
     expect(result(() => readZip(zip(true), "edit"))).toMatchObject({ details: { rule: "broken", path: "docs/" } });
+  });
+
+  it("keeps little more of an entry than its record", () => {
+    const zip = new ZipWriter();
+    for (let i = 0; i < 10_100; i++) zip.file(file(`f${i}`, "x"));
+    const pieces = zip.endPieces();
+    const kept = [...new Set(pieces.map((p) => p.buffer))].reduce((sum, b) => sum + b.byteLength, 0);
+    expect(Buffer.concat(pieces).length).toBeGreaterThan(500_000);
+    // Each record in its own small buffer would keep 80 MB
+    expect(kept).toBeLessThan(5_000_000);
+  });
+
+  it("writes a file that comes in pieces, next to whole ones", async () => {
+    const zip = new ZipWriter();
+    const pieces = [Buffer.from("a".repeat(100_000)), Buffer.alloc(0), randomBytes(200_000), Buffer.from("end")];
+    const parts = [zip.file(file("first", "1"))];
+    for (const [path, list] of [["dir/\u00e9.bin", pieces], ["empty", []]] as const) {
+      for await (const part of zip.stream(path, Readable.from(list))) parts.push(part);
+    }
+    parts.push(zip.file(file("last.sh", "2", true)), zip.end());
+    const files = Object.fromEntries(openZip(Buffer.concat(parts)).map((e) => [e.shown, e.unpack(1_000_000)!]));
+    expect(Object.keys(files)).toEqual(["first", "dir/\u00e9.bin", "empty", "last.sh"]);
+    expect(files["dir/\u00e9.bin"].equals(Buffer.concat(pieces))).toBe(true);
+    expect([files.empty.length, String(files.first), String(files["last.sh"])]).toEqual([0, "1", "2"]);
+    const failing = zip.stream("x", (async function* () { yield Buffer.from("a"); throw new Error("from the source"); })());
+    await expect((async () => { for await (const _ of failing); })()).rejects.toThrow("from the source");
   });
 
   it("uses ZIP64 when a size reads like the mark of the end record", () => {

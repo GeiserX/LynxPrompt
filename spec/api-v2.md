@@ -15,7 +15,7 @@ Every answer has `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` an
 | Read link | `Authorization: Bearer lpr_<64 hex>` | A person without an account |
 | None | | The public |
 
-- A request with an `Authorization` header is judged by that header alone. When it is not live, the answer is 401 `invalid_credential`. It never falls back to the cookie or to public access.
+- A request with an `Authorization` header is judged by that header alone. When it is not live, the answer is 401 `invalid_credential`. It never falls back to the cookie or to public access. A session cookie that is not live gives the same answer, which also clears the cookie. So the next request of that browser is one without a credential.
 - A token is 32 random bytes. The server keeps the SHA-256 of the whole string. Tokens of 4.x keep working, because their stored hash is copied.
 - A read link is the address `/share#lpr_…`. Browsers do not send the part after `#`. The page reads it and sends it in the header. It must not store it or put it in another address.
 - Every write with a session needs an `Origin` header that equals the configured origin exactly. A missing one is refused with 403 `origin_refused`. Requests with a token do not need it. `POST /cli/logins` and its `/token` accept a request without the header, and refuse another origin.
@@ -39,7 +39,7 @@ Checks run in this order: credential, `Origin`, shape of the request, access, `p
 { "error": "limit_exceeded", "message": "docs/big.bin makes this version larger than 5,000,000 bytes.", "details": { "limit": "unpackedBytesPerVersion", "max": 5000000, "actual": 5100000, "path": "docs/big.bin" } }
 ```
 
-Clients branch on `error`. The codes, their status, and the keys and shapes of `details` are in [errors.json](errors.json). `onEveryOperation` lists the codes that any operation can give, and `x-errors` lists the rest. A list in `details` names every problem of that code. When unpacking stops at a limit, `actual` is the count at that moment and `path` is the file it stopped in.
+Clients branch on `error`. The codes, their status, and the keys and shapes of `details` are in [errors.json](errors.json). `onEveryOperation` lists the codes that any operation can give, and `x-errors` lists the rest. A list in `details` names every problem of that code. For `invalid_request` that is every problem of the first part that is wrong: the ids in the address, then the query, then the body. When unpacking stops at a limit, `actual` is the count at that moment and `path` is the file it stopped in.
 
 A path in an answer or a message can hold any character that a zip can hold. Clients show control and hidden characters in a visible form.
 
@@ -133,6 +133,7 @@ The login ends after `limits.cliLoginMinutes`, or at wrong try number `limits.cl
 - The token waits sealed in the login row. It works only after it is collected, and is erased from the row then.
 - Until it is collected, an approved login can still end, and its token ends with it. That happens when time runs out, on "sign out everywhere", when the token is revoked, and when its collection or account is deleted. A token that was collected stays.
 - The network address comes from the connection, or from the proxy that the operator configured. A header that any client can send is not used.
+- Once an account has approved or denied a login, `GET`, `approve` and `deny` answer 404 to every other account.
 - A closed login answers with its `reason` until the server deletes its row, for at least `limits.cliLoginMinutes` more.
 
 ## Export
@@ -148,7 +149,7 @@ items/<item id>/versions/<number>/…   the files, with their execute bit
 
 The names on the right are schemas in [openapi.yaml](openapi.yaml). Everything comes from one snapshot, so a save during the export is in it completely or not at all. The server holds one version in memory at a time. With `versions=current` only the current version of each item is in it, files and entry alike.
 
-When something fails on the way, the server breaks the stream off before the end record. A client that finds no end record, or files that differ from a manifest, says that the export is incomplete. Tokens, sessions, linked sign-ins and hashes of credentials are never in it.
+When something fails on the way, the server breaks the stream off before the end record. It does the same when the client stops reading, or when the export takes too long. A client that finds no end record, or files that differ from a manifest, says that the export is incomplete. Tokens, sessions, linked sign-ins and hashes of credentials are never in it.
 
 ## Limits
 
@@ -156,7 +157,8 @@ When something fails on the way, the server breaks the stream off before the end
 
 - A name, description, note, search text, page size or token life over its limit gives `invalid_request` with the field.
 - Files, stored bytes, items, collections and tokens over their limit give `limit_exceeded`, with the file when one file is the reason.
-- `limits.requestBytes` gives 413 `request_too_large`. A full instance gives 507 `instance_full`.
+- Too many requests give 429 `rate_limited`. `limits.requestsPerMinute` counts per account, apart for its browsers, for its tokens and for each read link, so none of them can keep the owner from revoking it. Without a live credential it counts per network address. `limits.cliLoginsPerMinute` counts per network address too. An IPv6 address counts by its /64. The server works on `limits.uploadsAtOncePerUser` uploads of an account at once, and on `limits.uploadsAtOnce` of all accounts. One more gets the same answer. A client sends one after the other, or waits as `Retry-After` says.
+- `limits.requestBytes` for an upload and `limits.jsonRequestBytes` for every other body give 413 `request_too_large`. A body that takes too long to arrive gives `invalid_request` with the field `body`. So does a body on an operation that has none. A full instance gives 507 `instance_full`.
 
 How they are counted:
 
@@ -165,8 +167,9 @@ How they are counted:
 - Every transaction that changes counted bytes locks the `Instance` row first and the row of the owner second. So two accounts cannot both take the last room. The totals need 64 bits.
 - A save checks the limits of the version first. Then it compares the result with the current version, and an unchanged one costs nothing. Then come the account and the instance. When both are full, the answer names the account.
 - An import may leave an account above a limit. It can read, export, delete and move. New writes that would go above the limit are refused.
-- `limits.mailLinkMinutes` is for sign-in by mail and `limits.oldDataDays` for the operator. No operation uses them.
+- `limits.mailLinkMinutes`, `limits.mailLinksPerAddress` and `limits.signInsPerMinute` are for the sign-in, and `limits.oldDataDays` for the operator. No operation uses them.
 - Names are trimmed before they are counted. They hold no control characters and are not empty. A name taken from the files obeys the same rule.
+- No text in a request holds a NUL character or half of a surrogate pair: the database cannot keep either one as it was sent.
 - `fields` in [changes.json](changes.json) has a case for each rule on text.
 
 ## What is left of the 4.x API

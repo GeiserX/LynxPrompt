@@ -21,14 +21,6 @@ vi.mock("@/lib/network-security", async (importOriginal) => ({
 
 const PROXY_SEEN_IP = "203.0.113.9";
 
-function registerRequest(headers: Record<string, string>) {
-  return new NextRequest("https://lynxprompt.com/api/v1/federation/register", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...headers },
-    body: "{}",
-  });
-}
-
 // A current CLI's init: with a code_challenge, so the 2027 cutoff for
 // challenge-less logins never changes what this test sees.
 function initRequest(headers: Record<string, string>) {
@@ -47,24 +39,6 @@ describe("rate limits key on the proxy-written client address", () => {
     mockCliSessionCreate.mockResolvedValue({});
   });
 
-  it("federation register: spoofed headers still hit the exhausted bucket", async () => {
-    vi.stubEnv("ENABLE_FEDERATION", "true");
-    const { POST } = await import("@/app/api/v1/federation/register/route");
-
-    for (let i = 0; i < 10; i++) {
-      const res = await POST(registerRequest({ "x-forwarded-for": PROXY_SEEN_IP }));
-      expect(res.status).toBe(400); // missing domain, but counted
-    }
-
-    const spoofedXff = await POST(registerRequest({ "x-forwarded-for": `6.6.6.6, ${PROXY_SEEN_IP}` }));
-    expect(spoofedXff.status).toBe(429);
-
-    const spoofedCf = await POST(
-      registerRequest({ "cf-connecting-ip": "7.7.7.7", "x-forwarded-for": PROXY_SEEN_IP }),
-    );
-    expect(spoofedCf.status).toBe(429);
-  });
-
   it("cli-auth init: a spoofed X-Forwarded-For entry creates no extra session", async () => {
     const { POST } = await import("@/app/api/cli-auth/init/route");
 
@@ -81,16 +55,15 @@ describe("rate limits key on the proxy-written client address", () => {
   });
 
   it("TRUSTED_PROXY=cloudflare gives each Cloudflare client its own bucket", async () => {
-    vi.stubEnv("ENABLE_FEDERATION", "true");
     vi.stubEnv("TRUSTED_PROXY", "cloudflare");
-    const { POST } = await import("@/app/api/v1/federation/register/route");
+    const { POST } = await import("@/app/api/cli-auth/init/route");
 
     for (let i = 0; i < 11; i++) {
-      await POST(registerRequest({ "cf-connecting-ip": "198.51.100.1", "x-forwarded-for": "172.68.1.1" }));
+      await POST(initRequest({ "cf-connecting-ip": "198.51.100.1", "x-forwarded-for": "172.68.1.1" }));
     }
     const other = await POST(
-      registerRequest({ "cf-connecting-ip": "198.51.100.2", "x-forwarded-for": "172.68.1.1" }),
+      initRequest({ "cf-connecting-ip": "198.51.100.2", "x-forwarded-for": "172.68.1.1" }),
     );
-    expect(other.status).toBe(400);
+    expect(other.status).toBe(200);
   });
 });
