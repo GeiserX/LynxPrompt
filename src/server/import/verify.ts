@@ -8,7 +8,7 @@ import rules from "../../../spec/migration/rules.json";
 import tablesSpec from "../../../spec/migration/tables.json";
 import typesSpec from "../../../spec/migration/types.json";
 import sealing from "../../../spec/sealing.json";
-import { frontmatter, isJunk, kindRule, LIMITS, mayInstall, openZip, pathRule, type Kind, type Limit, type ZipEntry } from "../../../packages/core/src";
+import { frontmatter, isJunk, kindRule, LIMITS, mayInstall, openZip, pathKey, pathRule, type Kind, type Limit, type ZipEntry } from "../../../packages/core/src";
 import { open, SEALED_COLUMNS, type Keys, type SealedColumn } from "../sealing";
 import { publicPathBefore } from "./public-path";
 import type { ImportSettings } from "./settings";
@@ -140,6 +140,7 @@ function whatTheRulesGive(old: Old, key: Buffer, { cutoverAt, signIn }: ImportSe
   const Item: Row[] = [];
   const Version: Row[] = [];
   const publishers = new Set<string>();
+  const spots = new Map<string, string>();
   for (const t of old.UserTemplate) {
     const place = placeOf(t);
     const stored = versionsOf.get(t.id) ?? [];
@@ -159,6 +160,14 @@ function whatTheRulesGive(old: Old, key: Buffer, { cutoverAt, signIn }: ImportSe
     });
     count("kind_not_kept", !place.fits, t.id);
     count("public_path_changed", place.renamed, t.id);
+    const target = place.kind === "skill" ? `.agents/skills/${(frontmatter(t.content) as Row).name}/SKILL.md` : place.folder === null ? null : [place.folder, place.file].filter(Boolean).join("/");
+    if (target !== null) {
+      count("place_not_allowed", place.kind !== "skill" && !mayInstall("project", place.kind, target), t.id);
+      const spot = JSON.stringify([Item.at(-1)!.collectionId, pathKey(target)]);
+      const first = spots.get(spot) ?? t.id;
+      spots.set(spot, first);
+      if (first !== t.id) [first, t.id].forEach((i) => count("place_shared", true, i));
+    }
     count("version_added", !kept, t.id);
     count("pointer_differs", current !== t.currentVersion, t.id);
     const path = Buffer.from(t.repositoryPath ?? "");

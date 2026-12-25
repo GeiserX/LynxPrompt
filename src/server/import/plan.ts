@@ -1,5 +1,5 @@
 import rules from "../../../spec/migration/rules.json";
-import { LIMITS, type Limit } from "../../../packages/core/src";
+import { frontmatter, LIMITS, mayInstall, pathKey, type Limit } from "../../../packages/core/src";
 import type { ImportSettings } from "./settings";
 import { goesTo, TABLES, TABLE_NAMES, type OldTable, type Row, type Source } from "./source";
 import {
@@ -91,6 +91,7 @@ export function makePlan(source: Source, dataKey: Buffer, settings: PlanSettings
   const publicOwners = new Set<string>();
   const items: NewRow[] = [];
   const versions: NewVersion[] = [];
+  const places: { id: string; place: string }[] = [];
   for (const t of old("UserTemplate")) {
     const type = t.type as OldType;
     const { kind, file, folder, fits } = importedFile(type, t.content, t.repositoryPath, t.id);
@@ -112,11 +113,19 @@ export function makePlan(source: Source, dataKey: Buffer, settings: PlanSettings
     for (const v of mine) versions.push(v);
 
     const home = hierarchyOwner.get(t.hierarchyId) === t.userId ? t.hierarchyId : id("personal", t.userId);
+    const collectionId = isPublic ? id("public", t.userId) : home;
+    if (kind === "skill") places.push({ id: t.id, place: `${collectionId} .agents/skills/${(frontmatter(t.content) as { name: string }).name}` });
+    else if (folder !== null) {
+      const place = folder ? `${folder}/${file}` : file;
+      places.push({ id: t.id, place: `${collectionId} ${pathKey(place)}` });
+      count("place_not_allowed", !mayInstall("project", kind, place), t.id);
+    }
     items.push({
-      id: t.id, collectionId: isPublic ? id("public", t.userId) : home, kind, name: t.name, description: t.description,
+      id: t.id, collectionId, kind, name: t.name, description: t.description,
       currentVersion: current, repositoryPath: folder, createdAt: t.createdAt, updatedAt: t.updatedAt,
     });
   }
+  for (const same of groupBy(places, (p) => p.place).values()) same.forEach((p) => count("place_shared", same.length > 1, p.id));
 
   // Collections
   const { names } = rules.collections;

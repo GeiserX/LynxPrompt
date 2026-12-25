@@ -202,9 +202,9 @@ describe.runIf(base)("the import", () => {
 
     it("when the export folder exists already, also an empty one", async () => {
       const run = settings(sources, await target(), { exportFolder: newFolder() });
-      await expect(runImport(run, KEYS)).rejects.toThrow("IMPORT_EXPORT_FOLDER exists already");
+      await expect(runImport(run, KEYS)).rejects.toMatchObject({ code: "export_folder", message: "IMPORT_EXPORT_FOLDER exists already." });
       writeFileSync(join(run.exportFolder, "operator.zip"), "of another run");
-      await expect(runImport(run, KEYS)).rejects.toThrow("IMPORT_EXPORT_FOLDER exists already");
+      await expect(runImport(run, KEYS)).rejects.toMatchObject({ code: "export_folder", message: "IMPORT_EXPORT_FOLDER exists already." });
       expect(readFileSync(join(run.exportFolder, "operator.zip"), "utf8")).toBe("of another run");
       expect(await rowsIn(run.target)).toBe(0);
     });
@@ -212,7 +212,7 @@ describe.runIf(base)("the import", () => {
     it("when somebody makes the export folder after the check", async () => {
       const run = settings(sources, await target());
       const made = runImport(run, KEYS, async (step) => { if (step === "planned") mkdirSync(run.exportFolder); });
-      await expect(made).rejects.toThrow("IMPORT_EXPORT_FOLDER exists already");
+      await expect(made).rejects.toMatchObject({ code: "export_folder", message: "IMPORT_EXPORT_FOLDER exists already." });
       expect([await rowsIn(run.target), readdirSync(run.exportFolder)]).toEqual([0, []]);
     });
 
@@ -230,7 +230,7 @@ describe.runIf(base)("the import", () => {
         [join(outer, "uploads"), outer],
       ]) {
         const run = settings(sources, to, { uploads: [{ root: "images", folder: uploads }], exportFolder });
-        await expect(runImport(run, KEYS), exportFolder).rejects.toThrow("IMPORT_EXPORT_FOLDER and the folder images of IMPORT_UPLOADS lie in each other");
+        await expect(runImport(run, KEYS), exportFolder).rejects.toMatchObject({ code: "export_folder", message: "IMPORT_EXPORT_FOLDER and the folder images of IMPORT_UPLOADS lie in each other." });
         expect(existsSync(exportFolder)).toBe(false);
       }
       expect(await rowsIn(to)).toBe(0);

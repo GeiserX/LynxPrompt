@@ -1,7 +1,7 @@
 import { closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, writeSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { ZipWriter } from "../../../packages/core/src";
-import { SettingsError, type ImportSettings } from "./settings";
+import type { ImportSettings } from "./settings";
 import { ImportStop } from "./rules";
 import type { Plan } from "./plan";
 
@@ -42,14 +42,14 @@ function placeOf(path: string): string {
 }
 const holds = (folder: string, path: string) => path === folder || path.startsWith(folder.endsWith(sep) ? folder : folder + sep);
 
-const exists = () => new SettingsError("IMPORT_EXPORT_FOLDER exists already");
+const exists = () => new ImportStop("export_folder", "IMPORT_EXPORT_FOLDER exists already.");
 
 /** Refused before the import reads anything: what lies there may be the export of another run, and the copy of the uploads never changes. */
 export function checkExportFolder(folder: string, uploads: ImportSettings["uploads"]): void {
   if (lstatSync(folder, { throwIfNoEntry: false })) throw exists();
   const place = placeOf(folder);
   for (const { root, folder: copy } of uploads) {
-    if (holds(placeOf(copy), place) || holds(place, placeOf(copy))) throw new SettingsError(`IMPORT_EXPORT_FOLDER and the folder ${root} of IMPORT_UPLOADS lie in each other`);
+    if (holds(placeOf(copy), place) || holds(place, placeOf(copy))) throw new ImportStop("export_folder", `IMPORT_EXPORT_FOLDER and the folder ${root} of IMPORT_UPLOADS lie in each other.`);
   }
 }
 
