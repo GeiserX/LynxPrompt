@@ -28,6 +28,8 @@ Version 5 checks these when it starts, and ends with a message when one is not r
 | `TERMS_VERSION` or `PRIVACY_VERSION` | Set `TERMS_FILE` or `PRIVACY_FILE` too, with [your text](docs/configuration.md#the-website). The texts of 4.x are not in the image any more |
 | `DB_SSL=true` | Take `sslmode` and every other parameter that begins with `ssl` out of `DATABASE_URL` and `DATABASE_OWNER_URL` |
 
+**With Umami** the settings stay as they are. The website does not load the script any more, and the browser of a visitor sends each visit to `api/send` in the folder of `UMAMI_SCRIPT_URL`. So a proxy or firewall in front of Umami must let `api/send` through, with `POST` and `OPTIONS`. Visits go there also when your Umami names another address in `COLLECT_API_HOST` or `COLLECT_API_ENDPOINT`.
+
 **A container with a read-only file system** needs a writable `/data/tmp`, or `TMPDIR` with another folder. The compose file and the chart have it. Without it the server starts, but a large export fails.
 
 **A PostgreSQL of your own** needs two logins, one for the server and one for the commands. [The database and the disk](docs/configuration.md#the-database-and-the-disk) explains them. The commands and the server refuse a server login that may do more than read and write rows. Look at these three before you start:

@@ -68,7 +68,7 @@ The server needs at least one of these ways.
 | `CONTACT_EMAIL` | The address that the pages show, such as to people who ask to publish |
 | `TERMS_FILE`, `PRIVACY_FILE` | Markdown files with your texts. Only with them the server has the pages `/terms` and `/privacy` |
 | `TERMS_VERSION`, `PRIVACY_VERSION` | What a new sign-in agrees to, noted with the account. Each one needs its file |
-| `UMAMI_SCRIPT_URL`, `NEXT_PUBLIC_UMAMI_WEBSITE_ID` | Count visits with your own Umami. Only on the pages that are the same for everyone, and only for people without an account |
+| `UMAMI_SCRIPT_URL`, `NEXT_PUBLIC_UMAMI_WEBSITE_ID` | The address of the script of your own Umami, and the website id there. They count visits, only on the pages that are the same for everyone and only for people without an account. The website does not load the script. The browser sends one request for each visit to `api/send` in the folder of the script, and none when it asks not to be tracked |
 | `UMAMI_WEBSITE_IDS_BY_HOST` | A JSON object from host names to website ids, for a server with several names |
 
 The files have to be inside the container. Put them next to `compose.yml` in a folder `legal`, and write this into `compose.override.yml`:
