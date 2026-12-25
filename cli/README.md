@@ -62,6 +62,9 @@ lynxp wizard
 # Quick mode with defaults (generates AGENTS.md)
 lynxp wizard -y
 
+# Same, and replace files that already exist (without --force they are kept)
+lynxp wizard -y --force
+
 # Generate for specific format
 lynxp wizard -f cursor        # .cursor/rules/
 lynxp wizard -f agents        # AGENTS.md (universal)
@@ -192,9 +195,10 @@ you last pulled or pushed:
   Merge what you need into the file, delete `<file>.remote`, and run `lynxp sync` again.
   Until then sync and push leave that file alone.
 
-The first time a blueprint you do not own would replace a file, sync asks, because
-`.lynxprompt/blueprints.yml` comes with the repository. It does not ask for a file you pulled
-that blueprint into yourself. Without a terminal, pass `--yes`. Updates to a file that can run
+`.lynxprompt/blueprints.yml` comes with the repository, so sync asks once per file before it
+pushes the file to your blueprint, and before a blueprint you do not own replaces the file. It
+does not ask about a link you made on this computer with `pull`, `push`, `link` or the wizard.
+Without a terminal, pass `--yes`. Updates to a file that can run
 commands need a yes or `--allow-commands`, as in `lynxp pull`.
 
 Sync exits with code 1 when a file has a conflict or could not be synced.
@@ -219,7 +223,14 @@ lynxp push AGENTS.md \
 
 # Non-interactive mode
 lynxp push -y --name "My Config"
+
+# Make a blueprint that already exists private
+lynxp push AGENTS.md --visibility PRIVATE
 ```
+
+For a blueprint that already exists, push changes only the details you give as options. With
+`--all`, they apply to every file, except `--name`, which names the hierarchy. If you cancel a
+question, nothing is sent.
 
 ### Agent Skills, subagents and MCP servers
 

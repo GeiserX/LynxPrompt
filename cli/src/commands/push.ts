@@ -16,6 +16,7 @@ import {
   type TrackedBlueprint,
 } from "../utils/blueprint-tracker.js";
 import { chooseRepositoryRoot, repositoryRootKeys } from "../utils/repo-identity.js";
+import { approveLink } from "../utils/write-consent.js";
 import { withSensitiveDataAck, type SensitiveMatchInfo } from "../utils/sensitive-ack.js";
 import { blueprintContentOf, matchConfigFile, isAssetCopyOf, keepOneCopy, writeAssetCopies } from "../utils/blueprint-files.js";
 import { inferCommandType, isAgentsMdPointer, ruleFileLocations } from "../../../packages/shared/src/platforms.js";
@@ -67,6 +68,37 @@ function blueprintUrl(id: string): string {
 }
 
 const VISIBILITIES = ["PRIVATE", "TEAM", "PUBLIC"];
+
+const parseTags = (tags: string): string[] => tags.split(",").map((t) => t.trim()).filter(Boolean);
+
+/**
+ * The details given as options. An update sends only these, so what the user did
+ * not name stays as it is on the server. --name is left out: with --all it names
+ * the hierarchy.
+ */
+function givenDetails(options: PushOptions) {
+  return {
+    ...(options.description !== undefined ? { description: options.description } : {}),
+    ...(options.visibility ? { visibility: options.visibility as Blueprint["visibility"] } : {}),
+    ...(options.tags !== undefined ? { tags: parseTags(options.tags) } : {}),
+  };
+}
+
+/** Ask a list of questions. Null when one is cancelled, so no push runs on half the answers. */
+async function askAll(questions: prompts.PromptObject[]): Promise<prompts.Answers<string> | null> {
+  let cancelled = false;
+  const answers = await prompts(questions, {
+    onCancel: () => {
+      cancelled = true;
+      return false;
+    },
+  });
+  return cancelled ? null : answers;
+}
+
+function pushCancelled(): void {
+  console.log(chalk.yellow("Push cancelled."));
+}
 
 /**
  * Scan for AGENTS.md files only (used when pushing a single AGENTS.md).
@@ -446,7 +478,11 @@ async function updateBlueprint(
   const spinner = createSpinner("Pushing changes...").start();
 
   try {
-    const updateData: { content: string; expected_checksum?: string } = { content };
+    const updateData: Parameters<typeof api.updateBlueprint>[1] = {
+      content,
+      ...(options.name ? { name: options.name } : {}),
+      ...givenDetails(options),
+    };
     
     // Include expected checksum for optimistic locking (unless force)
     if (expectedChecksum && !options.force) {
@@ -465,11 +501,15 @@ async function updateBlueprint(
 
     // Update local tracking with new checksum
     await updateChecksum(cwd, file, content);
+    approveLink(cwd, file, blueprintId);
     await refreshCopies(cwd, file, content);
 
     console.log();
     console.log(chalk.green(`✅ Successfully updated ${chalk.bold(result.blueprint.name)}`));
     console.log(chalk.gray(`   ID: ${blueprintId}`));
+    if (result.blueprint.visibility) {
+      console.log(chalk.gray(`   Visibility: ${result.blueprint.visibility}`));
+    }
     if (result.blueprint.content_checksum) {
       console.log(chalk.gray(`   Checksum: ${result.blueprint.content_checksum}`));
     }
@@ -521,13 +561,14 @@ async function createOrLinkBlueprint(
       let shouldCreateHierarchy = options.yes; // Auto-create if -y flag
       
       if (!options.yes) {
-        const { createHierarchy } = await prompts({
+        const answer = await askAll([{
           type: "confirm",
           name: "createHierarchy",
           message: `Create a hierarchy with all ${discoveredFiles.length} AGENTS.md files?`,
           initial: true,
-        });
-        shouldCreateHierarchy = createHierarchy;
+        }]);
+        if (!answer) return pushCancelled();
+        shouldCreateHierarchy = answer.createHierarchy;
       } else {
         console.log(chalk.cyan(`Auto-creating hierarchy with ${discoveredFiles.length} files...`));
       }
@@ -558,10 +599,10 @@ async function createOrLinkBlueprint(
   let name = options.name;
   let description = options.description;
   let visibility = options.visibility || "PRIVATE";
-  let tags = options.tags ? options.tags.split(",").map((t) => t.trim()) : [];
+  let tags = options.tags ? parseTags(options.tags) : [];
 
   if (!options.yes) {
-    const responses = await prompts([
+    const responses = await askAll([
       {
         type: name ? null : "text",
         name: "name",
@@ -595,15 +636,12 @@ async function createOrLinkBlueprint(
       },
     ]);
 
-    if (!responses.name && !name) {
-      console.log(chalk.yellow("Push cancelled."));
-      return;
-    }
+    if (!responses || (!responses.name && !name)) return pushCancelled();
 
     name = name || responses.name;
     description = description || responses.description || "";
     visibility = responses.visibility || visibility;
-    tags = responses.tags ? responses.tags.split(",").map((t: string) => t.trim()).filter(Boolean) : tags;
+    tags = responses.tags ? parseTags(responses.tags) : tags;
   }
 
   if (!name) {
@@ -627,20 +665,20 @@ async function createOrLinkBlueprint(
 
   if (existingBlueprint) {
     console.log(chalk.cyan(`\nℹ Linked to existing blueprint "${existingBlueprint.name}" (${existingBlueprint.id}).`));
-    console.log(chalk.gray("   Pushing as an update."));
+    console.log(chalk.gray("   Pushing as an update. Only details given as options (--visibility, --tags...) change."));
 
-    // Re-link locally and update the existing blueprint
+    // Exits when the server refuses the upload. The link is recorded after it:
+    // a tracked checksum says the cloud took this content, and sync relies on it.
+    await updateBlueprint(cwd, file, existingBlueprint.id, content, options);
     await trackBlueprint(cwd, {
       id: existingBlueprint.id,
-      name: existingBlueprint.name,
+      name: options.name || existingBlueprint.name,
       file,
       content,
       source: "private",
       hierarchyId: hierarchyId || undefined,
       repositoryPath: hierarchyInfo.repositoryPath || undefined,
     });
-
-    await updateBlueprint(cwd, file, existingBlueprint.id, content, options);
     return;
   }
 
@@ -677,6 +715,7 @@ async function createOrLinkBlueprint(
       hierarchyId: hierarchyId || undefined,
       repositoryPath: hierarchyInfo.repositoryPath || undefined,
     });
+    approveLink(cwd, file, result.blueprint.id);
 
     await refreshCopies(cwd, file, content);
 
@@ -721,7 +760,7 @@ async function pushHierarchy(
   let visibility = options.visibility || "PRIVATE";
 
   if (!options.yes) {
-    const responses = await prompts([
+    const responses = await askAll([
       {
         type: "text",
         name: "name",
@@ -732,7 +771,7 @@ async function pushHierarchy(
       {
         type: options.visibility ? null : "select",
         name: "visibility",
-        message: "Visibility for all blueprints:",
+        message: "Visibility for new blueprints:",
         choices: [
           { title: "Private (only you)", value: "PRIVATE" },
           { title: "Team (your team members)", value: "TEAM" },
@@ -742,10 +781,7 @@ async function pushHierarchy(
       },
     ]);
 
-    if (!responses.name) {
-      console.log(chalk.yellow("Push cancelled."));
-      return;
-    }
+    if (!responses?.name) return pushCancelled();
 
     hierarchyName = responses.name;
     visibility = responses.visibility || visibility;
@@ -805,7 +841,7 @@ async function pushHierarchy(
           spinner.warn(`${file.path} → skipped: ${refusal}`);
           continue;
         }
-        const updateData: { content: string; expected_checksum?: string } = { content };
+        const updateData: Parameters<typeof api.updateBlueprint>[1] = { content, ...givenDetails(options) };
         if (tracked.checksum && !options.force) {
           updateData.expected_checksum = tracked.checksum;
         }
@@ -818,6 +854,7 @@ async function pushHierarchy(
           confirmSensitive(options, spinner)
         );
         await updateChecksum(cwd, file.path, content);
+        approveLink(cwd, file.path, tracked.id);
         await refreshCopies(cwd, file.path, content);
 
         if (file.isRoot) rootBlueprintId = tracked.id;
@@ -829,11 +866,12 @@ async function pushHierarchy(
       // 2. Check if exists on server with same repository_path → re-link & update
       const existing = await findExistingBlueprintOnServer(file.path, hierarchyId, serverBlueprints);
       if (existing) {
+        const updateData = { content, ...givenDetails(options) };
         await withSensitiveDataAck(
           (acknowledged) =>
             api.updateBlueprint(
               existing.id,
-              acknowledged ? { content, sensitive_data_acknowledged: true } : { content }
+              acknowledged ? { ...updateData, sensitive_data_acknowledged: true } : updateData
             ),
           confirmSensitive(options, spinner)
         );
@@ -847,6 +885,7 @@ async function pushHierarchy(
           hierarchyName,
           repositoryPath: file.path,
         });
+        approveLink(cwd, file.path, existing.id);
         await refreshCopies(cwd, file.path, content);
 
         if (file.isRoot) rootBlueprintId = existing.id;
@@ -869,10 +908,10 @@ async function pushHierarchy(
 
       const createData = {
         name: blueprintName,
-        description: "",
+        description: options.description ?? "",
         content,
         visibility: visibility as "PRIVATE" | "TEAM" | "PUBLIC",
-        tags: [],
+        tags: parseTags(options.tags ?? ""),
         type: file.type || inferBlueprintType(file.path),
         hierarchy_id: hierarchyId,
         parent_id: parentId,
@@ -896,6 +935,7 @@ async function pushHierarchy(
         hierarchyName,
         repositoryPath: file.path,
       });
+      approveLink(cwd, file.path, result.blueprint.id);
       await refreshCopies(cwd, file.path, content);
 
       spinner.succeed(`${file.path} → created (${result.blueprint.id})`);

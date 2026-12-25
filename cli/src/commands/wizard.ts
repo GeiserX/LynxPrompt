@@ -9,6 +9,7 @@ import { detectProject, detectFromRemoteUrl, isGitUrl } from "../utils/detect.js
 import { generateConfig, GenerateOptions, mergeAiderConfig, parseVariablesString, PLATFORM_FILES } from "../utils/generator.js";
 import { PLATFORMS, AGENTS_MD_POINTER, resolvePlatformId } from "../../../packages/shared/src/platforms.js";
 import { trackBlueprint } from "../utils/blueprint-tracker.js";
+import { approveLink } from "../utils/write-consent.js";
 import { rulesWritePath } from "../utils/blueprint-files.js";
 import { saveSyncedBlueprint } from "../utils/cloud-sync.js";
 import { buildPromptOverrides } from "../utils/prompt-overrides.js";
@@ -157,6 +158,7 @@ async function readMultilineInput(prompt: string): Promise<string> {
 }
 
 interface WizardOptions {
+  force?: boolean;
   name?: string;
   description?: string;
   stack?: string;
@@ -1350,8 +1352,17 @@ async function runWizardWithDraftProtection(options: WizardOptions): Promise<voi
         }
       }
 
-      // Ask to overwrite if exists and not in --yes mode
-      if (exists && !merged && !options.yes) {
+      // --yes answers the wizard's questions; only --force replaces a file that is there
+      if (exists && !merged && !options.force) {
+        if (options.yes) {
+          if ((await readFile(outputPath, "utf-8")) === content) {
+            console.log(chalk.gray(`     ✓ ${filename} (no change)`));
+            continue;
+          }
+          console.log(chalk.yellow(`     ⏭️  Kept: ${filename} already exists. Use --force to replace it.`));
+          process.exitCode = 1;
+          continue;
+        }
         const response = await prompts({
           type: "confirm",
           name: "overwrite",
@@ -1389,6 +1400,7 @@ async function runWizardWithDraftProtection(options: WizardOptions): Promise<voi
           localContent: content,
           source: "private",
         });
+        approveLink(process.cwd(), relative(process.cwd(), outputPath), savedBlueprintId);
       }
     }
 

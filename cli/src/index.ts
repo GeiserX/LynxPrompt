@@ -46,6 +46,7 @@ program
   .option("--persona <persona>", "AI persona (fullstack, backend, frontend, devops, data, security)")
   .option("--boundaries <level>", "Boundary preset (conservative, standard, permissive)")
   .option("-y, --yes", "Skip prompts, use defaults (generates AGENTS.md)")
+  .option("--force", "Replace files that already exist")
   // New arguments
   .option("-o, --output <dir>", "Output directory (default: current directory)")
   .option("--repo-url <url>", "Analyze remote repository URL (GitHub/GitLab supported)")
@@ -186,7 +187,7 @@ program
   .command("sync [file]")
   .description("Pull cloud changes and push local ones for tracked files; conflicts go to <file>.remote")
   .option("--dry-run", "Show what would change without writing or pushing")
-  .option("-y, --yes", "Update files from blueprints you do not own without asking")
+  .option("-y, --yes", "Trust the links in this project: push, and update from blueprints you do not own, without asking")
   .option("--allow-commands", "Update files that can run commands (MCP configs, hooks, tool settings) without asking")
   .action(syncCommand);
 

@@ -209,6 +209,7 @@ Basic Options:
   --persona <persona>       AI persona (fullstack, backend, frontend, etc.)
   --boundaries <level>      Boundary preset (conservative, standard, permissive)
   -y, --yes                 Skip prompts, use defaults
+  --force                   Replace files that already exist
 
 Advanced Options:
   -o, --output <dir>        Output directory
@@ -809,7 +810,7 @@ $ lynxp diff bp_newid123`}</code>
             <code>{`lynxp sync               # Sync all tracked files
 lynxp sync <file>        # Sync one tracked file
 lynxp sync --dry-run     # Show what would happen, change nothing
-lynxp sync --yes         # Take updates from blueprints you do not own without asking
+lynxp sync --yes         # Trust the links in this project without asking
 lynxp sync --allow-commands  # Update files that can run commands without asking`}</code>
           </pre>
         </div>

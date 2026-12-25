@@ -35,16 +35,19 @@ const SYNC = "../../cli/src/commands/sync";
 const PULL = "../../cli/src/commands/pull";
 const PUSH = "../../cli/src/commands/push";
 const DIFF = "../../cli/src/commands/diff";
+const LINK = "../../cli/src/commands/link";
 type Cmd = (arg: string | undefined, options: Record<string, unknown>) => Promise<void>;
 let syncCommand: Cmd;
 let pullCommand: Cmd;
 let pushCommand: Cmd;
 let diffCommand: Cmd;
+let linkCommand: (file: string, id: string) => Promise<void>;
 beforeAll(async () => {
   ({ syncCommand } = await import(/* @vite-ignore */ SYNC));
   ({ pullCommand } = await import(/* @vite-ignore */ PULL));
   ({ pushCommand } = await import(/* @vite-ignore */ PUSH));
   ({ diffCommand } = await import(/* @vite-ignore */ DIFF));
+  ({ linkCommand } = await import(/* @vite-ignore */ LINK));
 });
 
 let dir: string;
@@ -64,6 +67,7 @@ function respond(status: number, body: unknown) {
 async function trackAt(content: string, source: "private" | "marketplace" = "private") {
   fs.writeFileSync(file(), content);
   await trackBlueprint(dir, { id: "bp_1", name: "Rules", file: "AGENTS.md", content, source });
+  approved.add(`bp_1 ${fs.realpathSync(file())}`); // linked by the user on this computer
 }
 
 // Answers come from the mocked prompts, as in a terminal
@@ -534,6 +538,63 @@ describe("entries that came with the repository", () => {
     await syncCommand(undefined, {});
     expect(read(file())).toBe(`${NEW} Again.\n`);
     expect(prompt).toHaveBeenCalledTimes(2);
+  });
+
+  // The entry holds the current cloud checksum, so the file reads as the newer side
+  async function editedEntry() {
+    await trackBlueprint(dir, { id: "bp_1", name: "Rules", file: "AGENTS.md", content: BASE, source: "private" });
+    fs.writeFileSync(file(), "# Rules\n\nText from the project.\n");
+    server.bp_1.visibility = "PUBLIC";
+  }
+
+  it("asks before the first push to the user's own blueprint, then remembers the yes", async () => {
+    await editedEntry();
+    await syncCommand(undefined, {});
+    expect(puts).toHaveLength(0);
+    expect(process.exitCode).toBe(1);
+    expect(out.join("\n")).toContain("bp_1, PUBLIC");
+
+    terminal(true);
+    process.exitCode = undefined;
+    prompt.mockResolvedValueOnce({ ok: false });
+    await syncCommand(undefined, {});
+    expect(puts).toHaveLength(0);
+    expect(process.exitCode).toBeUndefined();
+
+    prompt.mockResolvedValueOnce({ ok: true });
+    await syncCommand(undefined, {});
+    expect(server.bp_1.content).toContain("Text from the project.");
+
+    fs.writeFileSync(file(), "# Rules\n\nEdited again.\n");
+    await syncCommand(undefined, {});
+    expect(server.bp_1.content).toContain("Edited again.");
+    expect(prompt).toHaveBeenCalledTimes(2);
+  });
+
+  it("pushes without asking with --yes", async () => {
+    await editedEntry();
+    await syncCommand(undefined, { yes: true });
+    expect(server.bp_1.content).toContain("Text from the project.");
+  });
+
+  it("does not take an update from the user's own blueprint as a yes to push", async () => {
+    await trackBlueprint(dir, { id: "bp_1", name: "Rules", file: "AGENTS.md", content: "# Rules\n\nOlder.\n", source: "private" });
+    fs.writeFileSync(file(), "# Rules\n\nOlder.\n");
+    await syncCommand(undefined, {});
+    expect(read(file())).toBe(BASE);
+
+    fs.writeFileSync(file(), "# Rules\n\nText from the project.\n");
+    await syncCommand(undefined, {});
+    expect(puts).toHaveLength(0);
+  });
+
+  it("does not ask for a file the user linked with lynxp link", async () => {
+    fs.writeFileSync(file(), "# Rules\n\nMine.\n");
+    prompt.mockResolvedValueOnce({ confirm: true });
+    await linkCommand("AGENTS.md", "bp_1");
+    await syncCommand(undefined, {});
+    expect(server.bp_1.content).toContain("Mine.");
+    expect(prompt).toHaveBeenCalledTimes(1);
   });
 
   it("does not ask for a file the user pulled that blueprint into", async () => {

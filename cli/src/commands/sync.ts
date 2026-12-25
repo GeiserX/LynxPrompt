@@ -15,8 +15,9 @@
  *   lynxp sync --dry-run    - show what would happen, change nothing
  *
  * .lynxprompt/blueprints.yml comes with the repository, so an entry there is not
- * the user's consent: the first time a blueprint they do not own would replace a
- * file, sync asks (unless they pulled it into that file themselves).
+ * the user's consent. Unless the user made the link on this computer (pull, push,
+ * link, wizard), sync asks once before it pushes the file to the blueprint, and
+ * before a blueprint they do not own replaces the file.
  */
 
 import chalk from "chalk";
@@ -138,6 +139,7 @@ async function syncOne(cwd: string, tracked: TrackedBlueprint, options: SyncOpti
 
   let remote: string;
   let name: string;
+  let visibility: string;
   try {
     const { blueprint } = await api.getBlueprint(tracked.id);
     if (!blueprint?.content) {
@@ -146,6 +148,7 @@ async function syncOne(cwd: string, tracked: TrackedBlueprint, options: SyncOpti
     }
     remote = blueprint.content;
     name = blueprint.name;
+    visibility = blueprint.visibility;
   } catch (error) {
     console.log(chalk.red(`✗ ${file}: could not fetch ${tracked.id}: ${errorText(error)}`));
     return "error";
@@ -189,12 +192,12 @@ async function syncOne(cwd: string, tracked: TrackedBlueprint, options: SyncOpti
           console.log(chalk.yellow(`● ${file}: kept as it is`));
           return process.stdin.isTTY ? "kept" : "error";
         }
+        approveFile(tracked.id, target.realPath);
       }
       if (!(await mayWriteCommands(target, fileText, options.allowCommands))) {
         console.log(chalk.yellow(`● ${file}: kept as it is`));
         return process.stdin.isTTY ? "kept" : "error";
       }
-      approveFile(tracked.id, target.realPath);
       await writeFile(filePath, withFinalNewline(fileText), "utf-8");
       await record(cwd, tracked, remote, wanted);
       await writeAssetCopies(cwd, file, fileText, { onlyExisting: true });
@@ -219,6 +222,14 @@ async function syncOne(cwd: string, tracked: TrackedBlueprint, options: SyncOpti
     if (dry) {
       console.log(chalk.cyan(`↑ ${file}: would push local changes`));
       return "pushed";
+    }
+    if (!isFileApproved(tracked.id, target.realPath)) {
+      console.log(chalk.yellow(`⚠ ${file}: this project links it to your blueprint "${safeText(name)}" (${safeText(tracked.id)}, ${safeText(visibility)}).`));
+      if (!options.yes && !(await askYesNo(`Replace the blueprint with ${file}, now and on later syncs?`, "--yes"))) {
+        console.log(chalk.yellow(`● ${file}: local changes kept, not pushed`));
+        return process.stdin.isTTY ? "kept" : "error";
+      }
+      approveFile(tracked.id, target.realPath);
     }
     try {
       await api.updateBlueprint(tracked.id, { content: local, expected_checksum: tracked.checksum });
