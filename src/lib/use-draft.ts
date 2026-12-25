@@ -5,8 +5,8 @@ import type { Kept, Session } from "./drafts";
 // The one rule for what a person typed and has not saved. A page says what there
 // is to keep, and this keeps it, asks before the page goes, and says how it stands.
 
-/** `waiting`: not written yet. `removed`: another tab threw it away. `guest`: there is no account to keep it for. */
-export type DraftState = Kept | "waiting" | "removed" | "guest" | "nothing";
+/** `waiting`: not written yet. `removed`: another tab threw it away. `guest`: there is no account to keep it for. `stays`: there is nothing to lose, but the browser did not let go of the old draft. */
+export type DraftState = Kept | "waiting" | "removed" | "guest" | "nothing" | "stays";
 
 type Options = {
   /** False while the page reads what was kept before, and while a save holds everything still. */
@@ -18,10 +18,11 @@ type Options = {
 /** `now` is a new object with every change, and null when there is nothing to lose. */
 export function useDraft<T extends object>(session: Session<T> | null, now: T | null, { active, busy }: Options) {
   const [known, setKnown] = useState<{ what: T; how: Kept | "removed" } | null>(null);
+  const [stays, setStays] = useState(false);
   const leaving = useRef(false);
   const latest = useRef(now);
   useLayoutEffect(() => { latest.current = now; }, [now]);
-  const state: DraftState = now === null ? "nothing" : !session ? "guest" : known?.what === now ? known.how : "waiting";
+  const state: DraftState = now === null ? (stays ? "stays" : "nothing") : !session ? "guest" : known?.what === now ? known.how : "waiting";
 
   /** Writes it and reads it back. */
   const keep = useCallback(async (what: T): Promise<boolean> => {
@@ -38,7 +39,13 @@ export function useDraft<T extends object>(session: Session<T> | null, now: T | 
 
   useEffect(() => {
     if (!session || !active || leaving.current) return;
-    if (now === null) return void session.drop();
+    if (now === null) {
+      const drop = () => { if (!leaving.current) void session.drop().then((gone) => setStays(!gone)); };
+      drop();
+      // The next try, when the person leaves the tab or comes back to it. Without a draft it does nothing
+      document.addEventListener("visibilitychange", drop);
+      return () => document.removeEventListener("visibilitychange", drop);
+    }
     if (state !== "waiting") return;
     const write = () => { if (!leaving.current) void keep(now); };
     const timer = setTimeout(write, 700);
@@ -56,7 +63,7 @@ export function useDraft<T extends object>(session: Session<T> | null, now: T | 
     return () => document.removeEventListener("visibilitychange", back);
   }, [state]);
 
-  const safe = !busy && (state === "nothing" || state === "kept");
+  const safe = !busy && (state === "nothing" || state === "stays" || state === "kept");
   useEffect(() => {
     if (safe) return;
     const ask = (event: BeforeUnloadEvent) => { if (!leaving.current) event.preventDefault(); };
@@ -74,6 +81,7 @@ export function useDraft<T extends object>(session: Session<T> | null, now: T | 
   /** The person throws it away. It stays, and so does the page, when the browser does not let go of it. */
   const discard = useCallback(async () => {
     if (session && !(await session.drop())) throw new Refusal("draft_stays");
+    setStays(false);
     setKnown(null);
   }, [session]);
 
@@ -109,4 +117,5 @@ export const DRAFT_TEXT: Record<DraftState, string> = {
   elsewhere: "Your account is not signed in here any more, so no draft is kept. Sign in again in another tab before you leave.",
   removed: "The draft of this page was thrown away in another tab, so this is not kept. Save before you leave.",
   guest: "",
+  stays: "This browser did not let go of your last draft, so it can come back when you load this page again.",
 };

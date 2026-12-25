@@ -38,12 +38,37 @@ describe("the end of a session", () => {
     expect(await rows()).toEqual({ account: "" });
   });
 
-  it.each(["out", "everywhere", "remove"] as const)("%s takes the drafts away although its answer got lost", async (how) => {
+  it("takes the drafts away although the answer to the sign-out got lost", async () => {
     const ann = await page("ann");
-    for (const address of [OUT, "/api/v2/me/sessions", "/api/v2/me/delete"]) server.lost.add(address);
+    server.lost.add(OUT);
+    await ann.out();
+    expect([await rows(), ann.went()]).toEqual([{ account: "" }, ["/"]]);
+  });
+
+  it.each([["everywhere", "/api/v2/me/sessions", "other browsers"], ["remove", "/api/v2/me/delete", "account was deleted"]] as const)("%s is never called done when its answer got lost, also when this session is over", async (how, address, about) => {
+    const ann = await page("ann");
+    // It did not reach the server, and the session ended by itself
+    server.down.add(address);
+    server.signedIn = null;
+    const unclear = { code: "unclear", message: expect.stringMatching(new RegExp(`not clear whether .*${about}`)) };
+    await expect(ann[how]()).rejects.toMatchObject(unclear);
+    expect([await rows(), ann.went()]).toEqual([{ account: "" }, []]);
+    await expect(ann[how]()).rejects.toMatchObject(unclear);
+    expect(ann.went()).toEqual([]);
+    // Once the person has signed in again it can be done
+    server.down.clear();
+    server.signedIn = "ann";
     await ann[how]();
-    expect(await rows()).toEqual({ account: "" });
-    expect(ann.went()).toHaveLength(1);
+    expect([server.signedIn, ann.went().length]).toEqual([null, 1]);
+  });
+
+  it("does not forget the doubt while the browser does not let go of the drafts", async () => {
+    const ann = await page("ann");
+    server.lost.add("/api/v2/me/delete");
+    failsOnce();
+    await expect(ann.remove()).rejects.toMatchObject({ code: "drafts_left" });
+    await expect(ann.remove()).rejects.toMatchObject({ code: "unclear" });
+    expect([await rows(), ann.went()]).toEqual([{ account: "" }, []]);
   });
 
   it.each([["out", "offline"], ["everywhere", "unclear"], ["remove", "unclear"]] as const)("%s takes the drafts away with the second try when nothing was heard of the first", async (how, code) => {
@@ -54,9 +79,9 @@ describe("the end of a session", () => {
     expect([server.signedIn, await kept(), ann.went()]).toEqual([null, ["ann"], []]);
     server.lost.clear();
     server.down.clear();
-    await ann[how]();
-    expect(await rows()).toEqual({ account: "" });
-    expect(ann.went()).toHaveLength(1);
+    if (how === "out") await ann.out();
+    else await expect(ann[how]()).rejects.toMatchObject({ code });
+    expect([await rows(), ann.went()]).toEqual([{ account: "" }, how === "out" ? ["/"] : []]);
   });
 
   it("does so too when only the question about the session got lost", async () => {
@@ -98,6 +123,16 @@ describe("the end of a session", () => {
     server.signedIn = "ann";
     await ann.out();
     expect([server.signedIn, await rows(), ann.went()]).toEqual([null, { account: "" }, ["/"]]);
+  });
+
+  it("does not take a question without an answer for a session that is over", async () => {
+    const ann = await page("ann");
+    failsOnce();
+    await expect(ann.out()).rejects.toMatchObject({ code: "drafts_left" });
+    server.signedIn = "ann";
+    server.down.add(SESSION);
+    await expect(ann.out()).rejects.toMatchObject({ code: "offline" });
+    expect([server.signedIn, await kept(), ann.went()]).toEqual(["ann", ["ann"], []]);
   });
 
   it("ends a new session too when the browser brings the old page back", async () => {
@@ -148,11 +183,11 @@ describe("the end of a session", () => {
     expect([await kept(), ann.went()]).toEqual([["ann"], []]);
   });
 
-  it("leaves the drafts of every account alone on a page that names none", async () => {
+  it("does nothing on a page that names no account, because the server refuses it", async () => {
     const ann = await page("ann");
     document.body.innerHTML = "";
-    await ann.everywhere();
-    expect([await kept(), ann.went()]).toEqual([["ann"], ["/signin"]]);
+    await expect(ann.everywhere()).rejects.toMatchObject({ code: "invalid_request" });
+    expect([server.signedIn, await kept(), ann.went()]).toEqual(["ann", ["ann"], []]);
   });
 
   it("passes on what is no answer of the server", async () => {

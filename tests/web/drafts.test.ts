@@ -115,6 +115,35 @@ describe("a page of an account", () => {
     expect(await rows()).toEqual({ account: "ann" });
   });
 
+  it.each(["writes a draft", "opens a page"])("takes nothing from the one before it who comes back and %s until the answer is here", async (what) => {
+    const cat = await signedIn("cat");
+    await cat.keep("cat's");
+    server.signedIn = "ann";
+    const ann = await page("ann");
+    server.before = async () => {
+      server.before = async () => {};
+      server.signedIn = "cat";
+      if (what === "writes a draft") await cat.keep("cat's new one");
+      else await signedIn("cat");
+    };
+    const before = Object.keys(await rows());
+    await ann.tidy();
+    expect(Object.keys(await rows())).toEqual(before);
+    expect((await rows()).account).toBe("cat");
+    expect(await cat.keep("and on")).toBe("kept");
+  });
+
+  it("asks again when an old page of the one before it wrote meanwhile", async () => {
+    const cat = await signedIn("cat");
+    await cat.keep("cat's");
+    server.signedIn = "ann";
+    const ann = await page("ann");
+    server.before = async () => { server.before = async () => {}; await cat.keep("typed too late"); };
+    server.asked.length = 0;
+    await ann.tidy();
+    expect([await rows(), server.asked.length]).toEqual([{ account: "ann" }, 2]);
+  });
+
   it("looks again after the answer: somebody can sign in until then", async () => {
     const cat = await signedIn("cat");
     await cat.keep("cat's");

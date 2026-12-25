@@ -13,6 +13,7 @@ import type { Found } from "./files";
 //
 // The rows of the store, by the first word of their key:
 //   account                  the account whose drafts may lie here, "" for none
+//   turn                     a new value whenever that was written, or a draft
 //   edit <account> <about> <tab>   one draft. `about` is an item, or NEW
 //   sent <account> <about> <tab>   what became of its parts while they were sent
 //   new <name>               files that wait for one sign-in
@@ -88,6 +89,12 @@ channel?.addEventListener("message", ({ data }) => {
 
 // ---- the account
 
+/** Who the store belongs to from now on. The new turn says so also when the name is the same as before. */
+function claim(store: IDBObjectStore, account: string): void {
+  store.put(account, "account");
+  store.put(random(), "turn");
+}
+
 /** Every row of one kind that belongs to the account. */
 const rowsOf = (kind: "edit" | "sent", account: string) => IDBKeyRange.bound(`${kind} ${account} `, `${kind} ${account} \uffff`);
 
@@ -105,7 +112,7 @@ export async function forgetDrafts(account: string): Promise<void> {
       if (marked.result !== undefined && marked.result !== account) return;
       if (marked.result === account) store.clear();
       else for (const kind of ["edit", "sent"] as const) store.delete(rowsOf(kind, account));
-      store.put("", "account");
+      claim(store, "");
       give(true);
     };
   });
@@ -142,35 +149,49 @@ let tidied: Promise<void> = Promise.resolve();
 export const tidyDrafts = (account: string | null): Promise<void> => (tidied = tidy(account).catch(() => undefined));
 
 async function tidy(account: string | null): Promise<void> {
-  const gone: string[] = [];
   const left = account !== null || !onTheWay() ? memory.get(WAITS) : null;
   if (left) memory.drop(WAITS);
-  const before = account === null ? undefined : await within<string | undefined>("readonly", undefined, (store, give) => { const marked = store.get("account"); marked.onsuccess = () => give(marked.result); });
-  // The page of somebody who was signed in here earlier can come this far late, and then nothing here is its own
-  if (account !== null && before !== undefined && before !== account && !(await isHere(account))) return;
-  await within("readwrite", undefined, (store) => {
-    const marked = store.get("account");
-    marked.onsuccess = () => {
+  // Again when something happened here while the server was asked: its answer can be too old then
+  for (let tries = 0; tries < 3; tries++) {
+    const before = account === null ? {} : await within<Owner>("readonly", {}, (store, give) => ownerIn(store, give));
+    // The page of somebody who was signed in here earlier can come this far late, and then nothing here is its own
+    if (account !== null && before.name !== undefined && before.name !== account && !(await isHere(account))) return;
+    if (await sweep(account, before, left)) return;
+  }
+}
+
+type Owner = { name?: string; turn?: string };
+function ownerIn(store: IDBObjectStore, then: (owner: Owner) => void): void {
+  const [name, turn] = [store.get("account"), store.get("turn")];
+  turn.onsuccess = () => then({ name: name.result, turn: turn.result });
+}
+
+/** False, and nothing is changed, when the store is not as `before` any more and belongs to somebody else. */
+async function sweep(account: string | null, before: Owner, left: string | null): Promise<boolean> {
+  const gone: string[] = [];
+  const swept = await within("readwrite", false, (store, give) => {
+    ownerIn(store, (owner) => {
       // After a sign-out, also in a tab that did not hear of it
-      if (account === null) { if (marked.result === "") forgetTab(); }
-      // Somebody else has signed in or out since the server was asked
-      else if (marked.result !== before && marked.result !== account) return;
-      else store.put(account, "account");
+      if (account === null) { if (owner.name === "") forgetTab(); }
+      else if (owner.name !== account && (owner.name !== before.name || owner.turn !== before.turn)) return;
+      else claim(store, account);
+      give(true);
       const cursor = store.openCursor();
       cursor.onsuccess = () => {
         const at = cursor.result;
         if (!at) return;
         const [kind, owner] = String(at.key).split(" ");
-        if (kind === "new" ? isOver(at.value) || (owner !== arrived && (account !== null || owner === left)) : kind !== "account" && account !== null && owner !== account) {
+        if (kind === "new" ? isOver(at.value) || (owner !== arrived && (account !== null || owner === left)) : (kind === "edit" || kind === "sent") && account !== null && owner !== account) {
           at.delete();
           gone.push(String(at.key));
         }
         at.continue();
       };
-    };
+    });
   });
   // A page of the other account that is still open must not go on saying that its draft is kept
   gone.forEach(tell);
+  return swept;
 }
 const isOver = ({ savedAt }: { savedAt?: number }) => !savedAt || Math.abs(Date.now() - savedAt) > NEW_MINUTES * 60_000;
 
@@ -262,6 +283,7 @@ export class Session<T extends object> {
           }
           const to = known.result && known.result.rev !== this.rev ? fresh : this.id;
           store.put({ ...draft, rev, savedAt: Date.now() }, `edit ${this.start}${to}`);
+          store.put(random(), "turn");
           // The new state says for itself what is unclear
           store.delete(`sent ${this.start}${to}`);
           give(to);

@@ -40,6 +40,21 @@ describe("what a person types", () => {
     expect([page.state(), await texts()]).toEqual(["nothing", []]);
   });
 
+  it("is said to stay when it was taken back and the browser did not let go of it, until it does", async () => {
+    const page = await editor();
+    page.type("a");
+    await page.wait(800);
+    const broken = vi.spyOn(IDBObjectStore.prototype, "delete").mockImplementation(() => { throw new DOMException("disk", "UnknownError"); });
+    page.show(null);
+    await page.wait(0);
+    await page.wait(0);
+    expect([page.state(), leaves(), await texts()]).toEqual(["stays", true, ["a"]]);
+    broken.mockRestore();
+    await page.does(async () => hidden(true));
+    await page.wait(0);
+    expect([page.state(), await texts()]).toEqual(["nothing", []]);
+  });
+
   it("is kept at once when the page is hidden", async () => {
     const page = await editor();
     page.type("on a phone");

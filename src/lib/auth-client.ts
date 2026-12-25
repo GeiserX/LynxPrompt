@@ -28,45 +28,59 @@ export async function startSignIn(provider: "email" | "github" | "google", to: s
   location.assign(next);
 }
 
-const sessionIsOver = async (): Promise<boolean> => !Object.keys((await (await fetch("/api/auth/session", { cache: "no-store" })).json()) ?? {}).length;
+const sessionIsOver = async (): Promise<boolean> => {
+  const session = await fetch("/api/auth/session", { cache: "no-store" }).then((answer) => answer.json()).catch(() => { throw new Refusal("offline"); });
+  return !Object.keys(session ?? {}).length;
+};
 
-/** The step after which the session of this page was over, and the one of which nobody knows that yet. */
-let over = "";
-let unsure = "";
+/** The step after which the session of this page was over. `doubt`: nobody heard whether the server did the rest of it. */
+let over: { step: string; doubt: Refusal | null } | null = null;
+/** The step that went out while nobody knew whether the session was over. */
+let unsure: { step: string; why: Refusal | null } | null = null;
 
 /**
  * Ends the session with `end`, takes the drafts of its account out of this
  * browser, and goes to `to`. The drafts go only when the server says that the
  * session is over, also when the answer to `end` got lost. When the browser does
  * not let go of them, the next try is about them alone.
+ *
+ * A session that is over is all that a sign-out wants. It does not prove that an
+ * account was deleted or that other browsers were signed out: this one can have
+ * ended by itself. Then the page stays, and says that it is not clear.
  */
 async function endSession(name: "out" | "everywhere" | "delete", end: () => Promise<unknown>, to: string): Promise<void> {
   // Before the first request: the drafts are those of this account, whoever signs in meanwhile
   const account = pageAccount() ?? NOBODY;
   const step = `${name} ${account}`;
+  let done = over;
   // Somebody can have signed in again since, and that session has to end too
-  if (over !== step || !(await sessionIsOver().catch(() => true))) {
-    over = "";
-    let why: unknown = null;
+  if (done?.step !== step || !(await sessionIsOver())) {
+    over = null;
+    let why: Refusal | null = null;
     try {
       await end();
     } catch (problem) {
-      const code = problem instanceof Refusal ? problem.code : "";
-      // The try before this one can have worked although nobody heard of it. Then there is no session to ask with
-      if (code !== "offline" && code !== "unclear" && !(code === "invalid_credential" && unsure === step)) throw problem;
-      why = problem;
+      if (!(problem instanceof Refusal)) throw problem;
+      if (problem.code === "offline" || problem.code === "unclear") why = problem;
+      // The try before this one ended the session, although nobody heard of it. So there is none to ask with
+      else if (problem.code === "invalid_credential" && unsure?.step === step) why = unsure.why;
+      else throw problem;
     }
-    unsure = step;
-    const ended = await sessionIsOver().catch(() => { throw why ?? new Refusal("offline"); });
-    unsure = "";
+    unsure = { step, why };
+    const ended = await sessionIsOver().catch((problem) => { throw why ?? problem; });
+    unsure = null;
     if (!ended) throw why ?? new Refusal("still_signed_in");
-    over = step;
+    over = done = { step, doubt: name === "out" ? null : why };
   }
   await forgetDrafts(account).catch(() => { throw new Refusal("drafts_left"); });
+  if (done.doubt) throw done.doubt;
   location.assign(to);
 }
 
+const LOST = "The answer of the server got lost, so it is not clear whether";
 export const signOut = () => endSession("out", () => post("signout", { callbackUrl: `${location.origin}/` }), "/");
-export const signOutEverywhere = () => endSession("everywhere", () => api("DELETE", "/me/sessions"), "/signin");
+export const signOutEverywhere = () =>
+  endSession("everywhere", () => api("DELETE", "/me/sessions", { unclear: `${LOST} the other browsers were signed out. Reload this page, sign in if it asks you to, and do it again.` }), "/signin");
 /** `confirm` is what the person typed to go on. */
-export const deleteAccount = (confirm: string) => endSession("delete", () => api("POST", "/me/delete", { json: { confirm } }), "/");
+export const deleteAccount = (confirm: string) =>
+  endSession("delete", () => api("POST", "/me/delete", { json: { confirm }, unclear: `${LOST} your account was deleted. Reload this page and try to sign in. When your items are still there, delete the account again.` }), "/");

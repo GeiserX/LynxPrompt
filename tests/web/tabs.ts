@@ -40,6 +40,7 @@ async function answer(address: string, { method = "GET", headers = {} }: { metho
     if (address === "/api/auth/session") return Response.json(now ? { user: { email: `${now}@example.com` } } : {});
     if (address.startsWith("/api/auth/signin/")) return Response.json({ url: `/provider/${address.split("/").pop()}` });
     if (now && account && account !== now) return Response.json({ error: "other_account" }, { status: 409 });
+    if (now && !account && method !== "GET") return Response.json({ error: "invalid_request", details: { fields: [{ field: "X-For-Account", reason: "missing" }] } }, { status: 400 });
     if (address === "/api/auth/signout") { server.signedIn = null; return Response.json({ url: "/" }); }
     if (!now) return Response.json({ error: "invalid_credential" }, { status: 401 });
     if (method !== "GET") { server.signedIn = null; return new Response(null, { status: 204 }); }
@@ -74,7 +75,7 @@ export async function openTab(address = "/library", from: Record<string, string>
   return { ...own, on, drafts, auth, hook };
 }
 
-/** The raw rows of the store. */
+/** The raw rows of the store, without the turn: it is another one each time. */
 export function rows(change?: (store: IDBObjectStore) => void): Promise<Record<string, unknown>> {
   return new Promise((done, failed) => {
     const request = indexedDB.open("lynxprompt-drafts", 1);
@@ -84,7 +85,7 @@ export function rows(change?: (store: IDBObjectStore) => void): Promise<Record<s
       const store = transaction.objectStore("drafts");
       change?.(store);
       const [keys, values] = [store.getAllKeys(), store.getAll()];
-      transaction.oncomplete = () => { request.result.close(); done(Object.fromEntries(keys.result.map((key, i) => [String(key), values.result[i]]))); };
+      transaction.oncomplete = () => { request.result.close(); done(Object.fromEntries(keys.result.map((key, i) => [String(key), values.result[i]]).filter(([key]) => key !== "turn"))); };
       transaction.onerror = () => failed(transaction.error);
     };
   });
