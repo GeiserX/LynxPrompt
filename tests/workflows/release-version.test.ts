@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
+import { job } from "./job";
 
 // The app and the CLI were released as app-v* and cli-v* with two version
 // lines. They now share one version and one v<version> tag, which must come out
@@ -115,14 +116,6 @@ describe("release version", () => {
     expect(version("package-lock.json")).toBe(version("package.json"));
   });
 });
-
-function job(workflow: string, name: string): string {
-  const start = workflow.indexOf(`\n  ${name}:\n`);
-  expect(start, `job ${name} not found`).toBeGreaterThan(-1);
-  const rest = workflow.slice(start + 1);
-  const next = rest.slice(1).search(/\n  [\w-]+:\n/);
-  return next === -1 ? rest : rest.slice(0, next + 1);
-}
 
 // Each step of the release job, keyed by its name.
 function steps(body: string): Record<string, string> {

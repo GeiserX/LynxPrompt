@@ -4,6 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { job } from "./job";
 
 // CI jobs waited for a free runner far longer than they ran: a 2-minute suite
 // sat up to 20 minutes in the queue while several PRs ran at once. So CI uses
@@ -12,14 +13,6 @@ import { afterEach, describe, expect, it } from "vitest";
 const workflows = resolve(process.cwd(), ".github/workflows");
 const read = (name: string) => readFileSync(resolve(workflows, name), "utf8");
 const dirs: string[] = [];
-
-function job(workflow: string, name: string): string {
-  const start = workflow.indexOf(`\n  ${name}:\n`);
-  expect(start, `job ${name} not found`).toBeGreaterThan(-1);
-  const rest = workflow.slice(start + 1);
-  const next = rest.slice(1).search(/\n  [\w-]+:\n/);
-  return next === -1 ? rest : rest.slice(0, next + 1);
-}
 
 // The run script of the build job's "Did the CLI change?" step.
 function changeScript(): string {
