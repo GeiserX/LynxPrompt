@@ -14,6 +14,9 @@ export class Problem extends Error {
 
 export const isProblem = (error: unknown, ...codes: string[]): error is Problem => error instanceof Problem && codes.includes(error.code);
 
+/** For an answer in a form that the contract does not know. */
+export const unreadable = (origin: string) => new Problem("answer_refused", line`${origin} sent an answer that this client does not understand. Check that the client and the server are up to date.`);
+
 const RULES: Record<string, string> = {
   path_not_utf8: "is not UTF-8", path_empty: "is empty", path_too_long: "is too long", path_control_character: "holds a control character",
   path_hidden_character: "holds a hidden character", path_backslash: "holds a backslash", path_absolute: "is absolute", path_drive_letter: "starts with a drive letter",
@@ -28,7 +31,7 @@ const RULES: Record<string, string> = {
 export const ruleText = (rule: string): Line => visible(RULES[rule] ?? rule);
 
 /** What a rule of the contract refused, in words. `of` names the item or folder. */
-export function refusedText(error: Refused, of: string): Line {
+function refusedText(error: Refused, of: string): Line {
   const { rule, path, paths, limit, max, actual } = error.details as { rule?: string; path?: string; paths?: (string | { path: string; rule: string })[]; limit?: string; max?: number; actual?: number };
   const names = (paths ?? []).map((p) => (typeof p === "string" ? p : `${p.path} ${ruleText(p.rule)}`));
   switch (error.code) {

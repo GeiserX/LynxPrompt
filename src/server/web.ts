@@ -3,7 +3,8 @@ import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { sessionCookieName } from "@/lib/auth-cookies";
 import { getClientIP } from "@/lib/client-ip";
-import { LIMITS, openZip, type FileContent } from "../../packages/core/src";
+import { isKind, type Kind } from "@/lib/kinds";
+import { LIMITS } from "../../packages/core/src";
 import { cookieOf, whoAsks, type Session, type Who } from "./access";
 import { getMe } from "./accounts";
 import { ApiError } from "./api/errors";
@@ -68,10 +69,6 @@ export async function signedIn(here: string): Promise<Visitor & { who: Session; 
   return v as Awaited<ReturnType<typeof signedIn>>;
 }
 
-/** Every file of a zip that the server wrote. */
-export const filesIn = (zip: Uint8Array, size: number): FileContent[] =>
-  openZip(zip, Infinity).map((entry) => ({ path: entry.shown, executable: entry.executable, data: entry.unpack(size)! }));
-
 export type Query = Record<string, string | string[] | undefined>;
 /** One value of the address, or nothing. */
 export const one = (query: Query, key: string): string | undefined => {
@@ -85,11 +82,14 @@ export const versionIn = (query: Query, key: string): number | undefined => {
   return text && /^[1-9]\d{0,8}$/.test(text) ? Number(text) : undefined;
 };
 
-/** The search words and the place in a list, as an address has them. The list judges the cursor, and one that is not its own leads to the 404 page. */
-export function page(query: Query): { q?: string; cursor?: string } {
+/** What an address asks of a list: search words, kind, order and place. The list judges the cursor, and one that is not its own leads to the 404 page. */
+export function listQuery(query: Query): { q?: string; kind?: Kind; sort: "updated" | "name"; cursor?: string } {
   const q = one(query, "q")?.trim();
+  const kind = one(query, "kind");
   return {
     q: q ? [...q.toWellFormed().replaceAll("\0", "")].slice(0, LIMITS.searchCharacters).join("") : undefined,
+    kind: isKind(kind) ? kind : undefined,
+    sort: one(query, "sort") === "name" ? "name" : "updated",
     cursor: one(query, "cursor"),
   };
 }

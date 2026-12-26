@@ -4,12 +4,12 @@ import { Email, Name, When } from "@/components/text";
 import { bytes, number } from "@/lib/format";
 import { visible } from "@/lib/hidden";
 import { getSettings, listUsers } from "@/server/admin";
-import { address, page, shown, signedIn } from "@/server/web";
+import { address, listQuery, shown, signedIn } from "@/server/web";
 import { LIMITS } from "../../../packages/core/src";
 
 export default async function Admin({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { rt, who } = await signedIn("/admin");
-  const { q, cursor } = page(await searchParams);
+  const { q, cursor } = listQuery(await searchParams);
   const [settings, users] = await shown(Promise.all([getSettings(rt, who), listUsers(rt, who, q, { limit: 50, cursor })]));
   const now = Date.now();
   return (

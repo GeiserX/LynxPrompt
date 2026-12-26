@@ -2,16 +2,12 @@ import { Filters } from "@/components/filters";
 import { ItemRow } from "@/components/list";
 import { Shell } from "@/components/shell";
 import { Empty } from "@/components/text";
-import { isKind } from "@/lib/kinds";
 import { searchPublic } from "@/server/items";
-import { address, one, page, shown, visitor } from "@/server/web";
+import { address, listQuery, shown, visitor } from "@/server/web";
 
 export default async function PublicPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const query = await searchParams;
   const { rt } = await visitor();
-  const { q, cursor } = page(query);
-  const wanted = one(query, "kind");
-  const kind = isKind(wanted) ? wanted : undefined;
+  const { q, kind, cursor } = listQuery(await searchParams);
   const { data, nextCursor } = await shown(searchPublic(rt, { q, kind }, { limit: 50, cursor }));
   const now = Date.now();
   return (

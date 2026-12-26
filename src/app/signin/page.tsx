@@ -93,7 +93,7 @@ export default async function SignIn({ searchParams }: { searchParams: Promise<R
   return (
     <Shell title="Sign in" current="signin" size="narrow">
       <h1>Sign in to {site.name}</h1>
-      {error && <Notice tone="error">{ERRORS[error] ?? FAILED}</Notice>}
+      {error && <Notice tone="error">{Object.hasOwn(ERRORS, error) ? ERRORS[error] : FAILED}</Notice>}
       {login && <Notice title="A terminal waits for you"><p>Sign in first. Then you see what it asks for.</p></Notice>}
       <p className="muted">{(await signupIsOpen(rt, rt.db)) ? "There is no password. The first sign-in makes your account." : "There is no password. This server takes no new accounts at the moment."}</p>
       {Object.values(ways).some(Boolean) ? <SignInForm ways={ways} to={to} again={again} siteKey={site.turnstileSiteKey} /> : <Notice tone="error">This server has no way to sign in yet. Its admin has to set one up.</Notice>}

@@ -8,8 +8,8 @@ import { overlap, samePlace, Workspace } from "./places";
 import { Problem, ruled } from "./problem";
 import type { Env } from "./settings";
 import { line, listed, type Line } from "./text";
-import { compare, localState, placeOf, readTracking, seen, serverState, type Entry, type FileState, type Local, type Server } from "./tracking";
-import { describe, linesOf, oldText, takeAll, titleOf, Work, type Where } from "./work";
+import { compare, placeOf, readTracking, seen, serverState, type Entry, type FileState, type Local, type Server } from "./tracking";
+import { describe, linesOf, oldText, takeAll, Work, type Where } from "./work";
 
 // Commands that change nothing: status, diff and check.
 
@@ -31,10 +31,7 @@ export async function status(context: Context, where: Where): Promise<Status> {
     const items: ItemStatus[] = [];
     for (const entry of work.entries) {
       const at = now.get(entry.id) ?? null;
-      const copies = work.copies(entry, true);
-      const same = copies.every((c) => JSON.stringify(seen(c.files)) === JSON.stringify(seen(copies[0].files)));
-      let local = localState(copies.map((c) => c.states), same);
-      if (local === "unchanged" && copies[0].states.some((s) => s.state === "new")) local = "changed";
+      const { copies, local } = work.state(entry, true);
       const server = serverState(entry, at);
       const notes: Line[] = [];
       if (server === "older") notes.push(line`The server went back, or somebody changed the tracking file. ${work.ws.command("pull", { at: entry.targets[0], keep: true })} links your files to version ${at!.version}, and ${takeAll(work.ws, entry)} takes the server's files.`);
@@ -136,11 +133,7 @@ export function check(options: Where & { what?: string[] }, env: Env = process.e
   const entries = tracking ? readTracking(Buffer.from(tracking.data).toString("utf8"), null, ws.tracking).items : [];
   const places = new Map<string, Kind>();
   for (const { kind, targets } of entries) for (const target of targets) places.set(target, kind);
-  const named = options.what?.map((typed) => {
-    const target = ws.target(typed);
-    if (target === null) throw new Problem("no_place", line`${typed} lies outside of ${ws.folder}.`);
-    return { typed, target };
-  }) ?? [];
+  const named = options.what?.map((typed) => ({ typed, target: ws.inside(typed) })) ?? [];
   for (const [target, kind] of find(ws, named.map((n) => n.target))) if (!places.has(target)) places.set(target, kind);
   let wanted = [...places];
   if (named.length) {
@@ -148,7 +141,7 @@ export function check(options: Where & { what?: string[] }, env: Env = process.e
       const below = [...places].filter(([p]) => samePlace(p, target) || p.startsWith(`${target}/`) || target.startsWith(`${p}/`));
       if (below.length) return below;
       if (!ws.root.exists(target)) throw new Problem("missing", line`${typed} does not exist.`);
-      const kind = ws.root.isFolder(target) ? "skill" : (["agent", "mcp", "instructions"] as const).find((k) => ws.what(k, target) !== null);
+      const kind = ws.root.isFolder(target) ? "skill" : ws.kindAt(target);
       if (!kind) throw new Problem("no_place", line`${typed} is not a place that an agent reads.`);
       return [[target, kind] as [string, Kind]];
     });
@@ -243,7 +236,7 @@ function findBelow(ws: Workspace, prefix: string, base: string, only: string[]):
         if (leads) walk(`${path}/`, inside, known);
         else if (!tool && ws.place === "project" && !e.name.startsWith(".")) walk(`${path}/`, "", anywhere);
       } else {
-        const kind = (["agent", "mcp", "instructions"] as const).find((k) => ws.what(k, prefix + path) !== null);
+        const kind = ws.kindAt(prefix + path);
         if (kind) out.push([prefix + path, kind]);
       }
     }
@@ -251,5 +244,3 @@ function findBelow(ws: Workspace, prefix: string, base: string, only: string[]):
   walk("", "", atRoot);
   return out;
 }
-
-export { titleOf };

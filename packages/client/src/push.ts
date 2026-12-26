@@ -1,6 +1,6 @@
 import { posix } from "node:path";
-import { asText, checkKind, editFiles, frontmatter, holdsSecret, kindRule, mayInstall, pathKey, type FileContent, type FileEntry, type Kind } from "../../core/src";
-import { isId, type Collection, type Item, type Summary } from "./api";
+import { checkKind, editFiles, headOf, holdsSecret, kindRule, LIMITS, mayInstall, pathKey, type FileContent, type FileEntry, type Kind } from "../../core/src";
+import { isId, type Api, type Collection, type Item, type Summary } from "./api";
 import { sha256 } from "./files";
 import type { Context } from "./login";
 import { skillName } from "./old";
@@ -8,7 +8,7 @@ import { samePlace } from "./places";
 import { Changes } from "./plan";
 import { isProblem, Problem, ruled } from "./problem";
 import { commandText, count, line, listed, type Line } from "./text";
-import { compare, decide, hasExecuteBit, localState, placeOf, seen, serverState, type Entry } from "./tracking";
+import { compare, decide, hasExecuteBit, placeOf, seen, serverState, type Entry } from "./tracking";
 import { describe, entriesOf, fileList, oldText, Question, takeAll, titleOf, Work, type Copy, type Where } from "./work";
 
 export type PushOptions = Where & {
@@ -95,9 +95,7 @@ class Push {
     this.work.noClash([...fresh].map(([id, paths]) => ({ id, paths })));
   }
   private targetOf(typed: string): string {
-    const target = this.work.ws.target(typed);
-    if (target === null) throw new Problem("no_place", line`${typed} lies outside of ${this.work.ws.folder}.`);
-    return target.replace(/\/SKILL\.md$/, "");
+    return this.work.ws.inside(typed).replace(/\/SKILL\.md$/, "");
   }
   /** One item that is refused does not keep the others from being saved. */
   private async unless(work: () => Promise<void>, goOn = true): Promise<void> {
@@ -132,11 +130,7 @@ class Push {
 
   private async linked(entry: Entry, now: Summary | null, named: string | null): Promise<void> {
     const { work, options } = this;
-    const copies = work.copies(entry, true);
-    const same = copies.every((c) => JSON.stringify(seen(c.files)) === JSON.stringify(seen(copies[0].files)));
-    // A file that the link does not know yet is a change to send
-    let local = localState(copies.map((c) => c.states), same);
-    if (local === "unchanged" && copies[0].states.some((s) => s.state === "new")) local = "changed";
+    const { copies, local } = work.state(entry, true);
     const copy = copies.find((c) => named !== null && samePlace(c.target, named)) ?? copies[0];
     const where = entry.targets[0];
     const compareThem = work.ws.command("diff", { at: where });
@@ -179,7 +173,7 @@ class Push {
     const { work, options } = this;
     const { ws, api } = work;
     const item = await api.item(entry.id);
-    if (item.kind !== entry.kind) throw new Problem("tracking", line`${item.name} is of the kind ${item.kind}, and the tracking file says ${entry.kind}. Repair ${ws.tracking}, or take it back from git.`);
+    work.sameKind(item, entry);
     if (!item.mine) throw new Problem("not_yours", line`${item.name} belongs to someone else, so it cannot be saved. Make a copy of your own under another name.`);
     const wanted = this.wanted(entry, copy);
     // The server may have the files of this copy already, from a push that ended before it was done here
@@ -238,12 +232,12 @@ class Push {
     await question.settle(work, isSent ? line`Save it?` : line`Bring the other copies up to date?`, [...about, ...others], options.yes, [...(added.length ? [line`New in ${titleOf(item)}, from ${copy.target}:`, ...describe(item.kind, added).lines] : []), ...others]);
 
     const main = send.find((f) => old.has(f.path) && (f.path === "SKILL.md" || item.kind === "agent"));
-    const before = main && headOf((await api.version(item.id)).files.find((f) => f.path === main.path) ?? main);
+    const before = main && textsOf((await api.version(item.id)).files.find((f) => f.path === main.path) ?? main);
     if (isSent) await work.maySend(entry.targets, entry, files.map((f) => placeOf(entry.kind, copy.target, f.path)));
     const { item: saved, created } = isSent
       ? await api.save(item.id, { baseVersion: item.version, baseCollectionId: item.collectionId }, { files: send, deleted, ...(options.note !== undefined && { note: options.note }) }, wanted).catch((e) => this.explain(e))
       : { item, created: false };
-    const final = main && before ? await this.follow(saved, before, headOf(main)) : saved;
+    const final = main && before ? await follow(work, saved, before, textsOf(main)) : saved;
 
     const { unconfirmed: _, ...kept } = entry;
     const local = new Map(entry.files.filter((f) => f.local !== undefined).map((f) => [f.path, f]));
@@ -270,20 +264,6 @@ class Push {
     }
   }
 
-  /** A name or description that came from the file follows the file. One that was given on the web page stays. */
-  private async follow(saved: Item, before: Head, head: Head): Promise<Item> {
-    const change: Head = {};
-    for (const key of ["name", "description"] as const) if (saved[key] === before[key] && head[key] !== undefined && head[key] !== before[key]) change[key] = head[key];
-    if (!Object.keys(change).length) return saved;
-    try {
-      return await this.work.api.update(saved.id, { baseUpdatedAt: saved.updatedAt, ...change });
-    } catch (error) {
-      if (!(error instanceof Problem)) throw error;
-      this.work.tell(line`${saved.name} is saved. Its name and description on the server stay as they were: ${error.line}`);
-      return saved;
-    }
-  }
-
   // ---- something new
 
   private async fresh(target: string): Promise<void> {
@@ -294,7 +274,7 @@ class Push {
     const { files: names, junk } = isSkill ? ws.root.list(target) : { files: [posix.basename(target)], junk: [] };
     const files = work.readAt(isSkill ? "skill" : "instructions", target, names);
     const skill = isSkill ? skillName(files) : undefined;
-    const kind = isSkill ? "skill" : (["agent", "mcp", "instructions"] as const).find((k) => ws.what(k, target) !== null);
+    const kind = isSkill ? "skill" : ws.kindAt(target);
     if (isSkill && !names.includes("SKILL.md")) throw new Problem("kind_refused", line`${target} has no SKILL.md, so it is not the folder of a skill. Name the folder of one skill, or a file.`);
     if (!kind) throw new Problem("no_place", line`${target} is not a place that an agent reads, so it cannot be linked. Move it to one, for example AGENTS.md or .claude/agents/, or upload it on the web page ${session.origin}/new.`);
     ruled(target, () => { editFiles([], [], files); checkKind(kind, files); });
@@ -311,7 +291,7 @@ class Push {
 
     const collection = options.collection === undefined ? await this.personal() : await this.collectionCalled(options.collection);
     this.notPublic(collection, target);
-    const head = headOf(files.find((f) => f.path === "SKILL.md") ?? files[0]);
+    const head = textsOf(files.find((f) => f.path === "SKILL.md") ?? files[0]);
     const question = new Question();
     const { lines, findings } = describe(kind, files);
     const name = skill ?? files[0].path;
@@ -430,11 +410,27 @@ class Push {
   }
 }
 
-type Head = { name?: string; description?: string };
-const headOf = (file: FileContent): Head => {
-  const head = frontmatter(asText(file.data) ?? "") as { name?: unknown; description?: unknown } | null;
-  return { ...(typeof head?.name === "string" && { name: head.name }), ...(typeof head?.description === "string" && { description: head.description }) };
-};
+type Head = ReturnType<typeof headOf>;
+/** `headOf` in the form that the server takes. The description of an agent has no limit in its file, and a YAML escape can write a character that the database does not keep. */
+export function textsOf(file: FileContent): Head {
+  const { description, ...name } = headOf(file);
+  const isKept = description?.isWellFormed() && !description.includes("\0");
+  return { ...name, ...(isKept && { description: [...description!].slice(0, LIMITS.descriptionCharacters).join("") }) };
+}
+/** A name or description that came from the file follows the file. One that was given on the web page stays. Only a skill has its name in the file. */
+export async function follow(work: { api: Api; tell(text: Line): void }, saved: Item, before: Head, head: Head): Promise<Item> {
+  const change: Head = {};
+  const keys = saved.kind === "skill" ? (["name", "description"] as const) : saved.kind === "agent" ? (["description"] as const) : [];
+  for (const key of keys) if (saved[key] === before[key] && head[key] !== undefined && head[key] !== before[key]) change[key] = head[key];
+  if (!Object.keys(change).length) return saved;
+  try {
+    return await work.api.update(saved.id, { baseUpdatedAt: saved.updatedAt, ...change });
+  } catch (error) {
+    if (!(error instanceof Problem)) throw error;
+    work.tell(line`${saved.name} is saved. The server did not confirm the new name or description from its file: ${error.line}`);
+    return saved;
+  }
+}
 const sameFiles = (a: FileEntry[], b: FileEntry[]) => a.length === b.length && a.every((f, i) => f.path === b[i].path && f.sha256 === b[i].sha256 && f.executable === b[i].executable);
 const plain = (files: Entry["files"]): FileEntry[] => files.map(({ path, size, sha256: digest, executable }) => ({ path, size, sha256: digest, executable }));
 const changedCopy = (copies: Copy[]) => (copies.find((c) => c.states.some((s) => s.state === "changed" || s.state === "new")) ?? copies[0]).target;

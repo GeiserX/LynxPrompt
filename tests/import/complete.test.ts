@@ -76,8 +76,7 @@ describe.runIf(base)("a complete 4.x installation", () => {
 
   it("copies every column that tables.json copies unchanged", () => {
     let compared = 0;
-    for (const [table, { end, fields }] of Object.entries(tableRules).filter(([, t]) => t.end === "copied")) {
-      expect(end).toBe("copied");
+    for (const [table, { fields }] of Object.entries(tableRules).filter(([, t]) => t.end === "copied")) {
       for (const old of before.rows[table]) {
         for (const [column, { to, how }] of Object.entries(fields)) {
           for (const place of [to].flat().filter((p) => /^[A-Z]\w+\.\w+$/.test(p))) {

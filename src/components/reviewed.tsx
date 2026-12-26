@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Refusal, textOf } from "@/lib/api";
 import type { Review } from "@/lib/types";
 import { Form } from "./controls";
-import { BeforePublic, ReviewItem } from "./review";
+import { BeforePublic, Looked, ReviewItem } from "./review";
 import { Notice } from "./text";
 
 type Props = {
@@ -62,7 +62,7 @@ export function Reviewed({ act, action, close, href, about = "", given, children
         <section ref={top} tabIndex={-1} aria-label="What becomes public">
           <BeforePublic links={href !== undefined} />
           {list.map((r, i) => <ReviewItem key={r.itemId ?? i} review={r} href={href?.(r.itemId)} />)}
-          <label className="check"><input type="checkbox" checked={seen} onChange={(e) => setSeen(e.target.checked)} /> I looked at the files, and everyone may read them</label>
+          <Looked checked={seen} set={setSeen} />
         </section>
       )}
       {error && <Notice tone="error">{error}</Notice>}

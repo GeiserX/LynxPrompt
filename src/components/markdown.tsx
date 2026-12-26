@@ -10,10 +10,10 @@ import { Shown } from "./text";
 // a React element here, so there is no HTML that a file could bring: tags are
 // shown as text, a picture as its words, and a link leads only to the web.
 
-const NAMED: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0", copy: "©", hellip: "…", mdash: "—", ndash: "–" };
+const NAMED = new Map(Object.entries({ amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0", copy: "©", hellip: "…", mdash: "—", ndash: "–" }));
 const decode = (text: string) =>
   text.replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z]+));/gi, (all, dec, hex, name) => {
-    if (name) return NAMED[name.toLowerCase()] ?? all;
+    if (name) return NAMED.get(name.toLowerCase()) ?? all;
     const code = parseInt(dec ?? hex, dec ? 10 : 16);
     return code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff) ? String.fromCodePoint(code) : all;
   });

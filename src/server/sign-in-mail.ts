@@ -1,6 +1,6 @@
 import { createTransport } from "nodemailer";
 import { LIMITS } from "../../packages/core/src";
-import type { Settings } from "./settings";
+import { siteName, type Settings } from "./settings";
 
 const escape = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -9,7 +9,7 @@ const escape = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCode
  * The page says the same in both cases, so only the owner of the address learns it.
  */
 export async function sendSignInMail(mail: NonNullable<Settings["signIn"]["mail"]>, origin: string, to: string, link: string | null): Promise<void> {
-  const app = process.env.APP_NAME || "LynxPrompt";
+  const app = siteName(process.env);
   const { host } = new URL(origin);
   const lines = link
     ? [`Open this link to sign in to ${host}:`, link, `It works once, for ${LIMITS.mailLinkMinutes} minutes.`]

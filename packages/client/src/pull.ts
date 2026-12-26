@@ -8,7 +8,7 @@ import { Changes, planAt } from "./plan";
 import { isProblem, Problem } from "./problem";
 import { originOf } from "./server";
 import { commandText, count, holdsAccess, line, listed, type Line, type Options } from "./text";
-import { changeOf, clashes, consentFor, decide, localState, pathsOf, placeOf, seen, serverState, withLocal, type Entry, type Tracked } from "./tracking";
+import { changeOf, clashes, consentFor, decide, pathsOf, placeOf, serverState, withLocal, type Entry, type Tracked } from "./tracking";
 import { fill, type Values } from "./variables";
 import { describe, fileList, oldText, orNull, placesNow, Question, resetText, takeAll, titleOf, Work, type Copy, type Old, type Where } from "./work";
 
@@ -128,9 +128,7 @@ class Pull {
     const refused: Line[] = [];
     for (const entry of entries) {
       const at = now.get(entry.id) ?? null;
-      const copies = work.copies(entry, false);
-      const same = copies.every((c) => JSON.stringify(seen(c.files)) === JSON.stringify(seen(copies[0].files)));
-      const local = localState(copies.map((c) => c.states), same);
+      const { copies, local } = work.state(entry, false);
       const server = serverState(entry, at);
       const isFilled = work.holder(entry.targets, entry) !== null;
       const say = (result: Pulled["result"]) => this.out.push({ id: entry.id, name: at?.name ?? null, kind: entry.kind, version: entry.version, targets: entry.targets, result, written: [], removed: [] });
@@ -210,7 +208,7 @@ class Pull {
       }
       if (options.keep) throw new Problem("usage", line`--keep is for a place that is linked already.`);
       const { item, files } = await this.exact(one);
-      const to = options.to?.map((typed) => this.typedTarget(typed));
+      const to = options.to?.map((typed) => work.ws.inside(typed));
       const skill = item.kind === "skill" ? skillName(files) : undefined;
       const leaves = to && entry ? entry.targets.filter((t) => !to.some((n) => samePlace(n, t)) && !work.ws.fits(item, files, t, skill)) : [];
       const linked = entry?.targets.filter((t) => !leaves.includes(t)) ?? [];
@@ -219,11 +217,6 @@ class Pull {
       const write = entry && entry.version !== item.version ? targets : wanted.targets.map((t) => targets.find((e) => samePlace(e, t))!);
       await this.add(one.id, entry, targets, write, one, { places: to, guessed: wanted.guessed, leaves });
     }
-  }
-  private typedTarget(typed: string): string {
-    const target = this.work.ws.target(typed);
-    if (target === null) throw new Problem("no_place", line`${typed} lies outside of ${this.work.ws.folder}.`);
-    return target;
   }
   /** Reads the item, and stops when the person named another version than the current one. */
   private async exact(found: Found) {
@@ -239,7 +232,7 @@ class Pull {
   private notShown(id: string): Problem {
     const { origin, token } = this.work.session;
     return new Problem("not_found", token === null
-      ? line`${origin} does not show ${id} without a login. If it is private, run npx lynxprompt login --server ${origin} first.`
+      ? line`${origin} does not show ${id} without a login. If it is private, run ${commandText("login", { server: origin })} first.`
       : line`${origin} does not show ${id} to you. It may be gone, or it needs another login.`);
   }
 
@@ -276,7 +269,7 @@ class Pull {
     more: { places?: string[]; guessed?: boolean; mayReplace?: boolean; fresh?: boolean; leaves?: string[]; bases?: Job["bases"] } = {}
   ): Promise<void> {
     const { item, files } = await this.version(id);
-    if (entry && entry.kind !== item.kind) throw new Problem("tracking", line`${item.name} is of the kind ${item.kind}, and the tracking file says ${entry.kind}. Repair ${this.work.ws.tracking}, or take it back from git.`);
+    if (entry) this.work.sameKind(item, entry);
     if (entry && !this.options.replace && serverState(entry, item) === "older") throw new Problem("conflict", olderText(this.work.ws, item, entry));
     const isFilled = this.work.holder(targets, entry) !== null;
     if (isFilled && !this.options.values && !this.options.replace) throw this.needsValues({ item, files }, targets);
@@ -424,7 +417,7 @@ class Pull {
         const changes = agreed.map((a) => changeOf(a.agreed ?? null, item.version));
         const change = changes.find((c) => c === "first") ?? changes.find((c) => c === "newer") ?? "none";
         const groups = new Set(write.flatMap((t) => files.map((f) => ws.what(item.kind, placeOf(item.kind, t, f.path), skill)!)));
-        const consent = [...groups].map((group) => consentFor({ mine, kind: item.kind, group, change, terminal: true, exact: named.version && Boolean(options.allowCommands) }));
+        const consent = [...groups].map((group) => consentFor({ mine, kind: item.kind, group, change, exact: named.version && Boolean(options.allowCommands) }));
         // Someone who agrees to files of others sees all of them, not only the new ones
         about.push(line`${title}${mine ? "" : `, from someone else on ${session.origin}`}, to ${listed(write)}:`, ...describe(item.kind, consent.includes("ask") ? files : fresh).lines);
         if (unknown.length) question.need(line`  ${title} is linked by a file of this folder. This machine never agreed that it writes to ${listed(unknown)}.`);

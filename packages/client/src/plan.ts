@@ -87,5 +87,5 @@ export class Changes {
     return plan;
   }
 }
-export const stayText = (paths: string[], keepThem: Line): Line =>
+const stayText = (paths: string[], keepThem: Line): Line =>
   line`${listed(paths)}: changed here, and the new version no longer has ${paths.length === 1 ? "it" : "them"}. Nothing was changed. Delete ${paths.length === 1 ? "it" : "them"} yourself, or ${keepThem}.`;

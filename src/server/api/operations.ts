@@ -214,10 +214,8 @@ export const OPERATIONS: Operation[] = [
   operation("getVersion", "GET /items/{itemId}/versions/{number}", { params: oneVersion }, ({ rt, who, params }) => ok(items.getVersion(rt, who, params.itemId, params.number))),
   operation("deleteVersion", "DELETE /items/{itemId}/versions/{number}", { params: oneVersion, query: z.strictObject({ baseVersion: is.fromText.number(is.version) }) }, ({ rt, who, params, query }) =>
     done(items.deleteVersion(rt, who, params.itemId, params.number, query))),
-  operation("downloadVersion", "GET /items/{itemId}/versions/{number}/archive", { params: oneVersion }, async ({ rt, who, params }) => {
-    const { zip: bytes, version } = await items.downloadVersion(rt, who, params.itemId, params.number);
-    return zip(new Uint8Array(bytes), `${params.itemId}-${version}`);
-  }),
+  operation("downloadVersion", "GET /items/{itemId}/versions/{number}/archive", { params: oneVersion }, async ({ rt, who, params }) =>
+    zip(new Uint8Array(await items.downloadVersion(rt, who, params.itemId, params.number)), `${params.itemId}-${params.number}`)),
   operation("restoreVersion", "POST /items/{itemId}/versions/{number}/restore", { params: oneVersion, body: z.strictObject({ ...based, ...newContent }) }, async ({ rt, who, params, body }) =>
     saved(await items.restoreVersion(rt, who, params.itemId, params.number, body))),
 

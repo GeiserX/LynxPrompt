@@ -1,7 +1,7 @@
-import { createInterface } from "node:readline";
 import { asText, checkKind, editFiles, holdsSecret, reviewOf, type FileContent } from "../../packages/core/src";
-import { commandText, isId, isKind, json, line, openSession, Problem, type Api, type Context } from "../../packages/client/src";
+import { commandText, isId, isKind, json, line, openSession, Problem, type Api, type Context, type Line } from "../../packages/client/src";
 import { ruled } from "../../packages/client/src/problem";
+import { follow, textsOf } from "../../packages/client/src/push";
 import { Whole } from "../../packages/client/src/text";
 import { entriesOf } from "../../packages/client/src/work";
 
@@ -18,6 +18,18 @@ const WHOLE_BYTES = 200_000;
 type Tool = { name: string; description: string; inputSchema: object; annotations: object; run(input: Record<string, unknown>): Promise<unknown> };
 class RpcError extends Error {
   constructor(readonly code: number, message: string, readonly data?: unknown) { super(message); }
+}
+
+/** The lines of a stream. Not with readline, which also ends a line at U+2028 and U+2029, and JSON may hold these as they are. */
+async function* linesOf(input: NodeJS.ReadStream): AsyncGenerator<string> {
+  let rest = "";
+  for await (const chunk of input.setEncoding("utf8")) {
+    const lines = String(chunk).split("\n");
+    lines[0] = rest + lines[0];
+    rest = lines.pop()!;
+    yield* lines;
+  }
+  yield rest;
 }
 
 const text = (about: string) => ({ type: "string", description: about });
@@ -112,6 +124,9 @@ function tools(api: Api, signedIn: boolean, write: boolean): Tool[] {
       if ([note ?? "", ...given.map((f) => f.path)].some(holdsSecret)) throw new Problem("secret_like_text", line`The note or a path looks like a secret, so nothing was saved. Take it out.`);
       const secret = findings.find((f) => f.fact === "secret_like_text");
       if (secret) throw new Problem("secret_like_text", line`${secret.path} line ${secret.line ?? 0} looks like a secret, so nothing was saved. Take it out. When it is no secret, the person can send the file with ${commandText("push", { what: ["<file or folder>"] })}.`);
+      // As the library shows it. YAML can write a secret in a way that the file itself does not show
+      const shown = sent.find((f) => Object.values(textsOf(f)).some(holdsSecret));
+      if (shown) throw new Problem("secret_like_text", line`The name or description in ${shown.path} looks like a secret, so nothing was saved. Take it out.`);
 
       if (!before) {
         const kind = field(input, "kind", isKind, "a kind");
@@ -119,7 +134,8 @@ function tools(api: Api, signedIn: boolean, write: boolean): Tool[] {
         ruled("The item", () => { editFiles([], [], sent); checkKind(kind, sent); });
         const collectionId = field(input, "collectionId", isId, "the id of a collection") ?? (await api.collections()).find((c) => c.personal)?.id;
         if (!collectionId) throw wrong("This login does not see a personal collection. Give collectionId.");
-        const made = await api.create({ collectionId, kind, ...(note !== undefined && { note }) }, sent);
+        const { description } = kind === "skill" || kind === "agent" ? textsOf(sent.find((f) => f.path === "SKILL.md") ?? sent[0]) : {};
+        const made = await api.create({ collectionId, kind, ...(description !== undefined && { description }), ...(note !== undefined && { note }) }, sent);
         return { id: made.id, name: made.name, version: made.version, created: true };
       }
       const { item } = before;
@@ -131,7 +147,11 @@ function tools(api: Api, signedIn: boolean, write: boolean): Tool[] {
         return all;
       });
       const done = await api.save(item.id, { baseVersion, baseCollectionId: item.collectionId }, { files: sent, deleted, ...(note !== undefined && { note }) }, entriesOf(files));
-      return { id: item.id, name: done.item.name, version: done.item.version, created: done.created };
+      const main = sent.find((f) => f.path === "SKILL.md" || item.kind === "agent");
+      const old = main && before.files.find((f) => f.path === main.path);
+      const told: Line[] = [];
+      const now = main && old ? await follow({ api, tell: (text) => told.push(text) }, done.item, textsOf(old), textsOf(main)) : done.item;
+      return { id: item.id, name: now.name, version: done.item.version, created: done.created, ...(told.length > 0 && { warning: told[0] }) };
     },
   }];
 }
@@ -220,7 +240,7 @@ export async function serveMcp(context: Context, options: { write: boolean; vers
     if (!request.isCancelled) send({ id, ...reply });
   }
 
-  for await (const textOfLine of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
+  for await (const textOfLine of linesOf(process.stdin)) {
     if (!textOfLine.trim()) continue;
     const work = take(textOfLine).finally(() => running.delete(work));
     running.add(work);

@@ -1,5 +1,6 @@
 import { asText } from "../../packages/core/src/kinds";
 import type { FileContent } from "../../packages/core/src/paths";
+import { isMarkdown } from "@/lib/files";
 import { count } from "@/lib/format";
 import { treeOf, type Branch } from "@/lib/tree";
 import { Lines } from "./lines";
@@ -40,7 +41,7 @@ export function FileView({ files, open, source, ...go }: Props) {
   const file = files.find((f) => f.path === open);
   if (!file) return <p>This version has no such file.</p>;
   const text = asText(file.data);
-  const markdown = /\.(md|mdc|markdown)$/i.test(open) && text !== null;
+  const markdown = isMarkdown(open) && text !== null;
   return (
     <div className={files.length > 1 ? "files" : "files single"}>
       {files.length > 1 && <nav className="tree" aria-label="Files"><Tree branches={treeOf(files)} open={open} go={go} /></nav>}
@@ -48,7 +49,7 @@ export function FileView({ files, open, source, ...go }: Props) {
         <header>
           <h3 className="mono"><Name>{open}</Name></h3>
           <span className="muted">
-            <Size>{file.data.length}</Size>{text !== null && `, ${count(text.split("\n").length - (text.endsWith("\n") ? 1 : 0), "line")}`}{file.executable && ", executable"}
+            <Size>{file.data.length}</Size>{text !== null && `, ${count(text === "" ? 0 : text.split("\n").length - (text.endsWith("\n") ? 1 : 0), "line")}`}{file.executable && ", executable"}
             {markdown && <> · {source ? <To go={go} to={{ file: open }}>Preview</To> : <To go={go} to={{ file: open, source: "1" }}>Source</To>}</>}
           </span>
         </header>

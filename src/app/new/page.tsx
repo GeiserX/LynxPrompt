@@ -2,7 +2,7 @@ import { NewItems } from "@/components/new-items";
 import { Shell } from "@/components/shell";
 import { asSkill, textsOf } from "@/lib/files";
 import { readItem } from "@/server/items";
-import { allCollections } from "@/server/lists";
+import { allCollections, placesOf } from "@/server/lists";
 import { one, shown, visitor } from "@/server/web";
 import { asText } from "../../../packages/core/src";
 
@@ -21,7 +21,7 @@ export default async function NewPage({ searchParams }: { searchParams: Promise<
   const { rt, who, me } = await visitor();
   const from = one(query, "convert");
   const ready = from && (await converted(from));
-  const places = me ? (await allCollections(rt, who)).map((c) => ({ id: c.id, name: c.name, public: c.visibility === "public" })) : [];
+  const places = me ? placesOf(await allCollections(rt, who)) : [];
   const wanted = one(query, "collection");
   return (
     <Shell title="New" current="new" size="narrow">

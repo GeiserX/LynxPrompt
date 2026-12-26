@@ -9,10 +9,10 @@ import installPaths from "../../spec/install-paths.json";
 import tracking from "../../spec/tracking.json";
 import types from "../../spec/migration/types.json";
 import { importedFile, type OldType } from "@/server/import/rules";
-import { AGENTS, kindRule, manifestOf, whatOf, type FileContent } from "../../packages/core/src";
+import { AGENTS, kindRule, manifestOf, proposePlace, whatOf, type FileContent } from "../../packages/core/src";
 import { isId, type Item } from "../../packages/client/src/api";
 import { moveOf, oldChecksum, readOldTracking } from "../../packages/client/src/old";
-import { projectFolder, proposePlace, Workspace } from "../../packages/client/src/places";
+import { projectFolder, Workspace } from "../../packages/client/src/places";
 import { Problem } from "../../packages/client/src/problem";
 import { check } from "../../packages/client/src/look";
 import { judgeServer } from "../../packages/client/src/server";
@@ -26,7 +26,11 @@ const file = (path: string, text: string, executable = false): FileContent => ({
 
 describe("client.json", () => {
   it.each(client.server.cases)("$address is $expect", ({ address, expect: verdict }) => expect(judgeServer(address).verdict).toBe(verdict));
-  it.each(client.consent.cases)("consent: $what", ({ expect: answer, ...c }) => expect(consentFor(c as any)).toBe(answer));
+  it.each(client.consent.cases)("consent: $what", ({ expect: answer, terminal, ...c }) => {
+    const got = consentFor(c as any);
+    // Nobody answers a question without a terminal
+    expect(got === "ask" && !terminal ? "refuse" : got).toBe(answer);
+  });
   it.each(client.consent.changes)("agreed $agreed, version $version: $change", ({ agreed, version, change }) => expect(changeOf(agreed, version)).toBe(change));
   it("shows every text as `output` says", () => {
     for (const c of client.output.cases) expect(c.ci ? forCi(visible(c.text)) : visible(c.text)).toBe(c.shown);

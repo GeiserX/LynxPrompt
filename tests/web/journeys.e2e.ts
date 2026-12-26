@@ -115,7 +115,7 @@ test("a mail link that is too old", async ({ visitor }) => {
 });
 
 test.describe("a way in that does not open", () => {
-  for (const [code, text] of [["TooManyTries", "Wait a minute"], ["SignupClosed", "takes no new ones"], ["Failed", "The server failed while it signed you in"], ["Other", "The sign-in did not work"]]) {
+  for (const [code, text] of [["TooManyTries", "Wait a minute"], ["SignupClosed", "takes no new ones"], ["Failed", "The server failed while it signed you in"], ["Other", "The sign-in did not work"], ["constructor", "The sign-in did not work"], ["__proto__", "The sign-in did not work"]]) {
     test(`says why: ${code}`, async ({ visitor }) => {
       const page = await visitor();
       await page.goto(`/signin?error=${code}`);

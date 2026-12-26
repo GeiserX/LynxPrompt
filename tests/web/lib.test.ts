@@ -3,22 +3,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api, apiAll, Refusal, textOf } from "@/lib/api";
+import { api } from "@/lib/api";
 import { everywhere, hasPlace, login, pull, pullShared } from "@/lib/commands";
 import { changesBetween, newFacts } from "@/lib/compare";
 import { readEntries, readPicked } from "@/lib/drop";
 import { analytics } from "@/lib/env";
-import { asSkill, headOf, problemsOf } from "@/lib/files";
+import { asSkill, problemsOf } from "@/lib/files";
 import { MOST_CHARACTERS, tokensOf } from "@/lib/markdown-tokens";
 import { fits, roomFor } from "@/lib/room";
 import { secretsIn, type Sending } from "@/lib/secrets";
 import { treeOf } from "@/lib/tree";
 import { useSecrets } from "@/lib/use-secrets";
 import { readSettings } from "@/server/settings";
-import { page } from "@/server/web";
-import { asText } from "../../packages/core/src/kinds";
+import { listQuery } from "@/server/web";
+import { asText, headOf } from "../../packages/core/src/kinds";
 import type { FileContent } from "../../packages/core/src/paths";
-import { Refused } from "../../packages/core/src/refused";
 
 const file = (path: string, text = "", executable = false): FileContent => ({ path, data: new TextEncoder().encode(text), executable });
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.restoreAllMocks(); document.body.innerHTML = ""; });
@@ -161,36 +160,6 @@ describe("requests to the API", () => {
     vi.stubGlobal("fetch", async (url: string) => (url.endsWith("/me") ? new Response("x") : Response.json({ error: "other_account" }, { status: 409 })));
     await expect(api("GET", "/items")).rejects.toMatchObject({ message: expect.stringMatching(/^Somebody else is signed in here now, and this page was opened before that/) });
   });
-  it("read a list to its end, page after page, with the same question", async () => {
-    const asked: string[] = [];
-    vi.stubGlobal("fetch", async (url: string) => { asked.push(url); return Response.json(asked.length < 3 ? { data: [asked.length], nextCursor: `c${asked.length}` } : { data: [3], nextCursor: null }); });
-    const parts: number[][] = [];
-    expect(await apiAll<number>("/items", { kind: "skill" }, { each: (rows) => { parts.push(rows); } })).toEqual([1, 2, 3]);
-    expect(parts).toEqual([[1], [2], [3]]);
-    expect(asked).toEqual(["", "&cursor=c1", "&cursor=c2"].map((more) => `/api/v2/items?kind=skill&limit=100${more}`));
-  });
-  it("send a read link alone, never beside the session", async () => {
-    const fetch = vi.fn(async () => Response.json({}));
-    vi.stubGlobal("fetch", fetch);
-    await api("GET", "/me", { bearer: "lpr_1" });
-    await api("GET", "/me");
-    expect(fetch.mock.calls.map(([, init]: any) => [init.credentials, init.headers.Authorization])).toEqual([["omit", "Bearer lpr_1"], ["same-origin", undefined]]);
-  });
-  it("say what went wrong, also without an answer or with a page of a proxy", async () => {
-    vi.stubGlobal("fetch", async () => { throw new TypeError("network"); });
-    await expect(api("GET", "/me")).rejects.toMatchObject({ code: "offline" });
-    vi.stubGlobal("fetch", async () => new Response("<html>", { status: 502 }));
-    await expect(api("GET", "/me")).rejects.toMatchObject({ code: "offline" });
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    expect(textOf(new Error("secret detail"))).not.toContain("secret");
-    // What the page itself refuses has the same words, and so has a proxy with limits of its own
-    expect(textOf(new Refused("limit_exceeded", { limit: "folders", max: 10_000, actual: 10_001 }))).toContain("10,000 folders and files");
-    expect(textOf(new Refused("limit_exceeded", { limit: "depth", max: 60, actual: 61 }))).toContain("60 folders inside each other");
-    vi.stubGlobal("fetch", async () => new Response("<html>", { status: 413 }));
-    await expect(api("POST", "/items", { json: {} })).rejects.toMatchObject({ code: "request_too_large" });
-    vi.stubGlobal("fetch", async () => new Response("<html>", { status: 403 }));
-    await expect(api("GET", "/me")).rejects.toMatchObject({ code: "" });
-  });
 });
 
 describe("the question about passwords", () => {
@@ -262,9 +231,13 @@ describe("Markdown that is taken apart", () => {
 
 describe("the place in a list", () => {
   it("goes on to the list as it stands in the address, and the search words within their limit", () => {
-    for (const cursor of ["abc", "%%%", "a b"]) expect(page({ cursor }).cursor).toBe(cursor);
-    expect([page({ cursor: "" }), page({ cursor: ["a", "b"] })]).toEqual([{}, {}]);
-    expect(page({ q: ` a\0\ud800${"b".repeat(5_000)} ` }).q).toMatch(/^a\ufffdb+$/);
-    expect(page({ q: "b".repeat(5_000) }).q!.length).toBeLessThan(1_000);
+    for (const cursor of ["abc", "%%%", "a b"]) expect(listQuery({ cursor }).cursor).toBe(cursor);
+    expect([listQuery({ cursor: "" }), listQuery({ cursor: ["a", "b"] })]).toEqual([{ sort: "updated" }, { sort: "updated" }]);
+    expect(listQuery({ q: ` a\0\ud800${"b".repeat(5_000)} ` }).q).toMatch(/^a\ufffdb+$/);
+    expect(listQuery({ q: "b".repeat(5_000) }).q!.length).toBeLessThan(1_000);
+  });
+  it("knows the kinds and the two orders, and takes nothing else for one", () => {
+    expect(listQuery({ kind: "mcp", sort: "name" })).toEqual({ kind: "mcp", sort: "name" });
+    for (const other of ["", "toString", ["mcp", "name"]]) expect(listQuery({ kind: other, sort: other })).toEqual({ sort: "updated" });
   });
 });

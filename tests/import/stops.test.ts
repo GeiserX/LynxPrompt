@@ -136,7 +136,7 @@ describe.runIf(base)("the import", () => {
       alias.hostname = alias.hostname === "localhost" ? "127.0.0.1" : "localhost";
       alias.searchParams.set("application_name", "other");
       expect((await stopOf(settings(sources, alias.toString()), -1)).code).toBe("target_not_empty");
-      expect((await stopOf(settings({ ...sources, blog: sources.blog }, sources.blog), -1)).code).toBe("target_not_empty");
+      expect((await stopOf(settings(sources, sources.blog), -1)).code).toBe("target_not_empty");
 
       const bare = await target();
       await using(bare, (db) => db.query(`DROP TABLE "Session"`));

@@ -7,14 +7,13 @@ export type ItemSummary = {
   id: string; collectionId: string; kind: Kind; name: string; description: string | null; version: number; size: number; fileCount: number;
   createdAt: When; updatedAt: When; mine?: boolean;
 };
-export type PublicItem = ItemSummary & { collectionName: string };
 export type FileEntry = { path: string; size: number; sha256: string; executable: boolean };
 export type ItemDetail = ItemSummary & { manifest: { files: FileEntry[] }; repositoryPath?: string | null };
 export type CollectionSummary = {
   id: string; name: string; description: string | null; visibility: string; personal: boolean; itemCount: number; createdAt: When; updatedAt: When;
 };
 export type CollectionDetail = CollectionSummary & { mine: boolean; repositoryRoot?: string | null };
-export type { Finding, ItemState, Review } from "../../packages/core/src/findings";
+export type { Finding, Review } from "../../packages/core/src/findings";
 export type Token = {
   id: string; name: string; role: "read" | "write" | "read_link"; scope: "all" | "collection"; collectionId: string | null; lastFour: string;
   createdAt: When; expiresAt: When; lastUsedAt: When | null; revokedAt: When | null;

@@ -22,9 +22,9 @@ import { Confirm, Waiting, useFocusBack, usePatience, useStarted } from "./contr
 import { DropZone } from "./drop-zone";
 import { Fold, Lines } from "./lines";
 import { MoreDrafts } from "./more-drafts";
-import { Findings, SecretTexts } from "./review";
+import { Findings, Looked, SecretTexts } from "./review";
 import { SecretsAsk } from "./secrets";
-import { KindMark, Name, Notice, Outside, Shown, Size } from "./text";
+import { KindMark, Name, Notice, Outside, Problems, Shown, Size } from "./text";
 
 type Place = { id: string; name: string; public: boolean; items?: number };
 /** What a person typed for a name or a description. The other ones follow the files. */
@@ -387,7 +387,7 @@ export function NewItems({ accountId, places: first, place, ready, home, title }
                 {toPublic && (
                   <Notice title="This collection is public">
                     <p>Everyone will be able to read these files, names and descriptions. Look at each one above, first of all for passwords and private names. After a change you are asked again.</p>
-                    <label className="check"><input type="checkbox" checked={seen} disabled={busy || settled !== entries} onChange={(e) => setAgreed(e.target.checked ? { entries, to } : null)} /> I looked at the files, and everyone may read them</label>
+                    <Looked checked={seen} disabled={busy || settled !== entries} set={(on) => setAgreed(on ? { entries, to } : null)} />
                   </Notice>
                 )}
               </div>
@@ -434,7 +434,6 @@ type CardProps = { entry: Entry; /** The entry that the findings are about. It f
 const Card = memo(function Card({ entry, checked, asPublic, disabled, change }: CardProps) {
   const id = useId();
   const { kind, files } = entry;
-  const problems = problemsIn(entry);
   const onChange = (more: Partial<Entry>) => change(entry.key, more);
   const only = files.length === 1 ? files[0] : undefined;
   // The field stays, whatever is typed or pasted into it: only there it can be mended
@@ -463,11 +462,7 @@ const Card = memo(function Card({ entry, checked, asPublic, disabled, change }: 
         </Notice>
       )}
       {entry.error && <Notice tone="error">{entry.error}</Notice>}
-      {problems.length > 0 && (
-        <Notice tone="error" title="This cannot be saved yet">
-          <ul>{problems.slice(0, 20).map((p, i) => <li key={i}>{p.path !== undefined && <><code><Name>{p.path}</Name></code>: </>}{p.text}</li>)}</ul>
-        </Notice>
-      )}
+      <Problems problems={problemsIn(entry)} />
       {asPublic && <SecretTexts texts={sendingOf(entry).texts} />}
       <div className="stack">
         {only && (

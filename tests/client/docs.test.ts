@@ -31,6 +31,11 @@ describe("the pages of the client", () => {
     expect(unknown("lynxp wizard\nlynxp push a --yes --nope # --more\n`lynxp check --json`\nnpx lynxprompt@5 sync")).toEqual(["wizard", "push --nope", "sync"]);
   });
 
+  it("offers --json for every command but mcp, which speaks JSON by itself", () => {
+    expect([...commands].filter(([, options]) => !options.has("--json")).map(([name]) => name)).toEqual(["mcp"]);
+    expect(run("mcp", "--json", "--help").status).toBe(0);
+  });
+
   it.each(PAGES)("%s names only commands and options that exist", (page) => {
     const text = readFileSync(page, "utf8");
     // "lynxp shows", "lynxp uses": a sentence about the program puts its name in code

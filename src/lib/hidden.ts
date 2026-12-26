@@ -3,7 +3,7 @@ import spec from "../../spec/findings.json";
 // Characters that nobody sees, as spec/findings.json lists them. Text from an
 // uploaded file or a name is shown through these pieces, so they become visible.
 
-const HIDDEN = new RegExp(spec.hiddenInText, "gu");
+export const HIDDEN = new RegExp(spec.hiddenInText, "gu");
 
 export type Piece = { text: string } | { hidden: string };
 

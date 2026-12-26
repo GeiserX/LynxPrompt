@@ -7,7 +7,7 @@ import { Client as OlderClient } from "@modelcontextprotocol/sdk/client/index.js
 import { StdioClientTransport as OlderStdio } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Runtime } from "@/server/runtime";
-import { writeZip } from "../../packages/core/src";
+import { LIMITS, writeZip } from "../../packages/core/src";
 import { base, dropDatabases } from "../server/databases";
 import { call, collection, endWorld, file, item, person, publicNow, skill, token, world, type Person } from "../server/world";
 import { CLI, Machine, put, serve, tree, type Served } from "./serve";
@@ -89,6 +89,46 @@ describe.skipIf(!base)("lynxp mcp", () => {
       expect((await call(me.session, "GET", `/items/${made.id}`)).body.version).toBe(2);
       await client.close();
     }, 30_000);
+
+    it("takes the name and description of a skill or an agent from its file, as a push does", async () => {
+      const client = await connect(["--write"]);
+      const save = async (more: object) => read(await client.callTool({ name: "save_item", arguments: more as Record<string, unknown> })).value;
+      const now = async (of: string) => (await call(me.session, "GET", `/items/${of}`)).body;
+      const text = (name: string, description: string) => `---\nname: ${name}\ndescription: ${description}\n---\nText\n`;
+      const files = (path: string, ...about: [string, string]) => ({ files: [{ path, text: text(...about) }] });
+      const made = await save({ kind: "skill", ...files("SKILL.md", "sorts", "Sorts things.") });
+      expect(await now(made.id)).toMatchObject({ name: "sorts", description: "Sorts things." });
+      expect(await save({ id: made.id, baseVersion: 1, ...files("SKILL.md", "orders", "Orders things.") })).toMatchObject({ name: "orders", version: 2 });
+      const second = await now(made.id);
+      expect(second).toMatchObject({ name: "orders", description: "Orders things." });
+      // One that was given on the page is left alone
+      await call(me.session, "PATCH", `/items/${made.id}`, { json: { baseUpdatedAt: second.updatedAt, description: "My own" } });
+      await save({ id: made.id, baseVersion: 2, ...files("SKILL.md", "orders", "Something else.") });
+      expect(await now(made.id)).toMatchObject({ version: 3, name: "orders", description: "My own" });
+
+      const agent = await save({ kind: "agent", ...files("reviewer.md", "reviewer", "Reviews.") });
+      expect(await now(agent.id)).toMatchObject({ name: "reviewer.md", description: "Reviews." });
+      const long = await save({ kind: "agent", ...files("long.md", "long", "é".repeat(LIMITS.descriptionCharacters + 1)) });
+      expect((await now(long.id)).description).toBe("é".repeat(LIMITS.descriptionCharacters));
+      const plain = await save({ kind: "instructions", ...files("AGENTS.md", "a", "Not one of the item.") });
+      expect((await now(plain.id)).description).toBeNull();
+
+      // YAML escapes: a character that the server refuses, and a secret that the file does not show
+      for (const escape of ["\\0", "\\uD800"]) {
+        const odd = await save({ kind: "agent", ...files("odd.md", "odd", `"a${escape}b"`) });
+        expect(await now(odd.id)).toMatchObject({ version: 1, description: null });
+      }
+      const hidden = { kind: "agent", ...files("hidden.md", "hidden", `"\\x67hp_${"a".repeat(36)}"`) };
+      expect(await save(hidden)).toMatchObject({ error: "secret_like_text", message: expect.stringContaining("description in hidden.md") });
+
+      // The files are saved, and the answer says that the description may not be
+      server.before = (request, response) => request.method === "PATCH" && Boolean(response.writeHead(503).end());
+      const half = await save({ id: agent.id, baseVersion: 1, ...files("reviewer.md", "reviewer", "Reviews more.") });
+      server.before = null;
+      expect(half).toMatchObject({ version: 2, created: true, warning: expect.stringContaining("did not confirm the new name or description") });
+      expect(await now(agent.id)).toMatchObject({ version: 2, description: "Reviews." });
+      await client.close();
+    }, 30_000);
   });
 
   it("gives the address of an item, which a terminal takes to the same server", async () => {
@@ -159,5 +199,28 @@ describe.skipIf(!base)("lynxp mcp", () => {
     expect(by(6)).toBeUndefined();
     expect(by(7).result.protocolVersion).toBe("2025-11-25");
     expect(by(8).result).toEqual({});
+  }, 30_000);
+
+  it("ends a message at a line feed only, however its bytes arrive", async () => {
+    const _meta = { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {} };
+    const text = "One\u2028two\u2029three é\n";
+    const ask = (id: number, method: string, params: object) => JSON.stringify({ jsonrpc: "2.0", id, method, params: { _meta, ...params } });
+    const child = spawn(process.execPath, [CLI, "mcp", "--write"], { env: { ...m.env, ...signedIn } as unknown as NodeJS.ProcessEnv, stdio: ["pipe", "pipe", "inherit"] });
+    let out = "";
+    const first = new Promise((done) => child.stdout.on("data", (d) => (out += d)).once("data", done));
+    // JSON.stringify leaves both separators as they are. The last message has no line feed
+    const save = Buffer.from(ask(2, "tools/call", { name: "save_item", arguments: { kind: "instructions", files: [{ path: "AGENTS.md", text }] } }));
+    const inside = save.indexOf("\u2028") + 1;
+    child.stdin.write(Buffer.concat([Buffer.from(`${ask(1, "tools/list", {})}\r\n`), save.subarray(0, inside)]));
+    await first;
+    child.stdin.end(save.subarray(inside));
+    expect(await new Promise((done) => child.on("close", done))).toBe(0);
+    const answers = out.trim().split("\n").map((l) => JSON.parse(l));
+    expect(answers.map((a) => [a.id, a.error])).toEqual([[1, undefined], [2, undefined]]);
+    const made = read(answers[1].result);
+    expect(made).toMatchObject({ failed: false, value: { version: 1, created: true } });
+    const client = await ways["2026-07-28"]([]);
+    expect(read(await client.callTool({ name: "get_item", arguments: { id: made.value.id } })).value.files[0].text).toBe(text);
+    await client.close();
   }, 30_000);
 });

@@ -2,13 +2,13 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import type pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { checkInstance, lockTarget } from "@/server/instance";
 import { migrate } from "@/server/migrate";
 import { MIGRATIONS, readSchema } from "@/server/schema";
-import { base, connect, database, dropDatabases, logins, migrated, prisma, serverOf, withClient, withSchema } from "./databases";
+import { base, connect, database, differs, dropDatabases, logins, migrated, prisma, serverOf, withClient, withSchema } from "./databases";
 
 vi.setConfig({ testTimeout: 60_000 });
 const KEY = "c1".repeat(32);
@@ -26,8 +26,6 @@ describe.runIf(base)("the command that makes the tables", () => {
   const command = (args: string[], env: Record<string, string>) =>
     spawnSync("node", [bundle, ...args], { encoding: "utf8", env: { PATH: process.env.PATH, ...env } as unknown as NodeJS.ProcessEnv });
   const history = (db: pg.Client) => db.query(`SELECT migration_name, checksum, applied_steps_count, finished_at IS NOT NULL AS finished, logs, rolled_back_at FROM "_prisma_migrations" ORDER BY 1`);
-  /** Everything that PostgreSQL knows about the tables, in the words of Prisma. */
-  const differs = (url: string) => prisma(["migrate", "diff", "--config=prisma/prisma.config.ts", "--from-config-datasource", "--to-schema", resolve("prisma/schema.prisma"), "--exit-code"], { DATABASE_URL: url });
 
   it("makes what the migration tool makes, and the tool sees nothing left to do", async () => {
     const [url, other] = [await database("mine"), await migrated("prisma")];
@@ -67,13 +65,13 @@ describe.runIf(base)("the command that makes the tables", () => {
   it.each([
     ["a database of 4.x", (label: string) => migrated(label, "users")],
     ["the blog of 4.x, whose first migration has the same name", (label: string) => migrated(label, "blog")],
-    ["tables without their foreign keys, as a restore leaves them that stopped", async (label: string) => made(await kept(label), NO_KEYS)],
-    ["tables of which one is gone", async (label: string) => made(await kept(label), `DROP TABLE "Version"`)],
+    ["tables without their foreign keys, as a restore leaves them that stopped", async (label: string) => made(await migrated(label), NO_KEYS)],
+    ["tables of which one is gone", async (label: string) => made(await migrated(label), `DROP TABLE "Version"`)],
     ["tables of another program", async (label: string) => made(label, `CREATE TABLE "Notes" (id int)`)],
     ["a type that somebody made", async (label: string) => made(label, `CREATE TYPE "UserRole" AS ENUM ('user')`)],
-    ["a migration that did not finish", async (label: string) => made(await kept(label), `UPDATE "_prisma_migrations" SET finished_at = NULL`)],
-    ["a failed migration and no table", async (label: string) => made(await kept(label), `UPDATE "_prisma_migrations" SET finished_at = NULL; DROP TABLE ${TABLES}; DROP TYPE ${TYPES}`)],
-    ["tables of a newer version", async (label: string) => made(await kept(label), NEWER)],
+    ["a migration that did not finish", async (label: string) => made(await migrated(label), `UPDATE "_prisma_migrations" SET finished_at = NULL`)],
+    ["a failed migration and no table", async (label: string) => made(await migrated(label), `UPDATE "_prisma_migrations" SET finished_at = NULL; DROP TABLE ${TABLES}; DROP TYPE ${TYPES}`)],
+    ["tables of a newer version", async (label: string) => made(await migrated(label), NEWER)],
   ])("refuses %s, and leaves it as it was", async (what, make) => {
     const url = await make(`refused_${what.replace(/\W/g, "").slice(0, 24).toLowerCase()}`);
     const all = (db: pg.Client) => db.query("SELECT c.relname, c.xmin::text FROM pg_class c WHERE c.relnamespace = current_schema()::regnamespace ORDER BY 1").then((r) => r.rows);
@@ -154,4 +152,3 @@ async function made(labelOrUrl: string, sql: string): Promise<string> {
   await withClient(url, (db) => db.query(sql));
   return url;
 }
-const kept = (label: string) => migrated(label);

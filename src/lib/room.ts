@@ -1,4 +1,4 @@
-import spec from "../../spec/findings.json";
+import { HIDDEN } from "./hidden";
 
 // How much text of files one view shows. Each line and each hidden character
 // costs an element, so a small file could otherwise become a page of many
@@ -7,7 +7,6 @@ import spec from "../../spec/findings.json";
 const MOST_CHARACTERS = 300_000;
 const MOST_LINES = 20_000;
 const MOST_HIDDEN = 5_000;
-const HIDDEN = new RegExp(spec.hiddenInText, "gu");
 
 /** The room of one view. Each call says how many characters of the next text still fit, and takes that room. */
 export function roomFor(): (text: string) => number {

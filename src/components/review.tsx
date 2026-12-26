@@ -51,6 +51,11 @@ export const BeforePublic = ({ links }: { links: boolean }) => (
   </Notice>
 );
 
+/** The consent, without which nothing becomes public. */
+export const Looked = ({ checked, disabled, set }: { checked: boolean; disabled?: boolean; set: (on: boolean) => void }) => (
+  <label className="check"><input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => set(e.target.checked)} /> I looked at the files, and everyone may read them</label>
+);
+
 /** Everything that strangers would see of one item. */
 export function ReviewItem({ review, href }: { review: Review; href?: string }) {
   return (

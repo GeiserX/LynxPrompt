@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import { dirname, join, posix, relative, resolve, sep } from "node:path";
 import spec from "../../../spec/install-paths.json";
-import { AGENTS, matches, mayInstall, pathKey, whatOf, type FileContent, type Kind, type Place, type What } from "../../core/src";
+import { AGENTS, matches, mayInstall, pathKey, proposePlace, whatOf, type FileContent, type Kind, type Place, type What } from "../../core/src";
 import type { Item } from "./api";
 import { Root } from "./files";
 import { skillName } from "./old";
@@ -74,6 +74,13 @@ export class Workspace {
     return null;
   }
 
+  /** The same, and a place outside is refused. */
+  inside(typed: string): string {
+    const target = this.target(typed);
+    if (target === null) throw new Problem("no_place", line`${typed} lies outside of ${this.folder}.`);
+    return target;
+  }
+
   /**
    * `commandText` for this place. `at` and `to` are targets, and a person types
    * them from the folder that they are in.
@@ -84,6 +91,8 @@ export class Workspace {
     return commandText(name, { user: this.place !== "project", what: [...what, ...(at === undefined ? [] : [typed(at)])], to: to?.map(typed), ...options });
   }
 
+  /** The kind of a single file by its place, or nothing where no agent reads one. */
+  kindAt(path: string): Exclude<Kind, "skill"> | undefined { return (["agent", "mcp", "instructions"] as const).find((kind) => this.what(kind, path) !== null); }
   what(kind: Kind, path: string, skill?: string): What | null { return whatOf(this.place, kind, path, skill); }
 
   private get claude(): boolean {
@@ -106,7 +115,7 @@ export class Workspace {
     return files.every(({ path }) => mayInstall(this.place, item.kind, item.kind === "skill" ? `${target}/${path}` : target, skill));
   }
 
-  /** The places of an item that nobody named. `ask` is set when the person has to agree to a guess. */
+  /** The places of an item that nobody named. `guessed` is set when the person has to agree to a guess. */
   defaults(item: Item, files: FileContent[], agent: string | undefined): { targets: string[]; guessed: boolean } {
     const skill = item.kind === "skill" ? skillName(files) : undefined;
     const name = files[0].path;
@@ -142,13 +151,6 @@ export class Workspace {
 
 /** The project around a folder, or the folder itself. The targets in every result start here. */
 export const projectFolder = (cwd: string, env?: Env): string => Workspace.open(cwd, false, env).folder;
-
-/** The place that a client proposes when the server does not know one. */
-export function proposePlace(kind: Kind, file: string): string | null {
-  const folders: Record<string, string[]> = { agent: [".claude/agents"], mcp: [], instructions: ["", ...spec.defaults.unknownInstructions.folders], skill: [] };
-  if (kind === "mcp") return ".mcp.json";
-  return folders[kind].map((folder) => posix.join(folder, file)).find((path) => mayInstall("project", kind, path)) ?? null;
-}
 
 /** Two targets are one place on some disk. */
 export const samePlace = (a: string, b: string): boolean => pathKey(a) === pathKey(b);

@@ -313,6 +313,6 @@ describe.skipIf(!base)("lynxp against the server of version 5", () => {
     put(place, { "AGENTS.md": "x\n" });
     // Something new goes to the one collection that this login has
     expect(await one.run(place, ["push", "AGENTS.md", "--json"])).toMatchObject({ status: 0, json: { items: [{ result: "created" }] } });
-    expect((await call(me.session, "GET", `/items?collection=${shared}`)).body.data.map((i: { name: string }) => i.name).sort()).toEqual(["AGENTS.md", "only-shared"]);
+    expect((await call(me.session, "GET", "/items", { query: { collection: shared } })).body.data.map((i: { name: string }) => i.name).sort()).toEqual(["AGENTS.md", "only-shared"]);
   }, 60_000);
 });

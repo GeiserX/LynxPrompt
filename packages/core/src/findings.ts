@@ -53,7 +53,7 @@ function runsServer(kind: Kind, text: string): boolean {
 }
 
 /** The frontmatter of a Markdown file. `unclear` when another program may see another one in it than this reader does. */
-function headOf(text: string): { value: unknown; unclear: boolean } {
+function frontmatterOf(text: string): { value: unknown; unclear: boolean } {
   if (!HEAD.test(text)) return { value: null, unclear: false };
   const head = readFrontmatter(text);
   const lines = text.split("\n").map((line) => line.replace(/\r$/, ""));
@@ -72,7 +72,7 @@ function findingsOf(kind: Kind, { path, data, executable }: FileContent): Findin
   add("binary", text === null);
   add("executable", executable);
   const name = path.toLowerCase();
-  const { value: head, unclear } = headOf(text !== null && name.endsWith(".md") ? text : "");
+  const { value: head, unclear } = frontmatterOf(text !== null && name.endsWith(".md") ? text : "");
   add("hook", has(head, "hooks"));
   add("mcp_command", has(head, "mcpServers") || has(head, "mcp-servers") || (text !== null && runsServer(kind, text)));
   add("unclear_frontmatter", unclear);

@@ -1,14 +1,12 @@
 // @vitest-environment node
-import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
-import { resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import example from "../../spec/migration/example.json";
 import { checkInstance } from "@/server/instance";
 import { runImport, type ImportStep } from "@/server/import/run";
 import type { ImportSettings } from "@/server/import/settings";
-import { base, database, logins, serverOf, withClient } from "../server/databases";
+import { base, database, logins, operate, serverOf, withClient } from "../server/databases";
 import { cleanUp, KEYS, newRows, rowsIn, settings, small, target, uploadFolder, using, type Sources } from "./fixture";
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -56,8 +54,7 @@ describe.runIf(base)("the import", () => {
   });
 
   describe("as a command", () => {
-    const command = (name: string, env: Record<string, string>) =>
-      spawnSync(resolve("node_modules/.bin/tsx"), ["src/server/command.ts", name], { encoding: "utf8", env: { PATH: process.env.PATH!, ...env } as unknown as NodeJS.ProcessEnv });
+    const command = (name: string, env: Record<string, string>) => operate([name], env);
     const DATA_ENCRYPTION_KEY = "c1".repeat(32);
 
     const envOf = (run: ImportSettings) => ({

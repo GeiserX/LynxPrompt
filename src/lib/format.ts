@@ -4,7 +4,8 @@ export const count = (n: number, one: string, many = `${one}s`) => `${number(n)}
 /** Decimal units, like the limits. */
 export function bytes(n: number): string {
   if (n < 1000) return count(n, "byte");
-  const [value, unit] = n < 1e6 ? [n / 1e3, "kB"] : n < 1e9 ? [n / 1e6, "MB"] : [n / 1e9, "GB"];
+  // What rounds up to 1,000 of a unit is 1 of the next one
+  const [value, unit] = n < 999.5e3 ? [n / 1e3, "kB"] : n < 999.5e6 ? [n / 1e6, "MB"] : [n / 1e9, "GB"];
   return `${value < 10 ? value.toFixed(1).replace(".0", "") : number(Math.round(value))} ${unit}`;
 }
 

@@ -19,8 +19,8 @@ export const sealKeyCheck = (keys: Keys) => seal(keys, "Instance.keyCheck", CHEC
 
 export const NEWER = "A newer version of LynxPrompt made these tables. Run that version, or a newer one.";
 
-/** The one row of `Instance`, after the stored test value has opened. */
-async function openInstance(db: Queryable, keys: Keys): Promise<{ keyCheck: Buffer; readyAt: Date | null }> {
+/** The one row of `Instance`, after the stored test value has opened and when the database is ready. */
+async function openInstance(db: Queryable, keys: Keys): Promise<{ keyCheck: Buffer }> {
   const state = await stateOf(db);
   if (state === "newer") throw new InstanceError("unknown_schema", NEWER);
   if (state === "other") throw new InstanceError("unknown_schema", "This database is not one of version 5, or it is not whole, as after a restore that stopped. Restore the backup into a new, empty database.");
@@ -34,18 +34,13 @@ async function openInstance(db: Queryable, keys: Keys): Promise<{ keyCheck: Buff
     throw new InstanceError("wrong_key", "DATA_ENCRYPTION_KEY is not the key that this database was written with. Put that key back.");
   }
   if (text !== CHECK.plainText) throw new InstanceError("wrong_key", "The stored test value holds another text.");
+  if (!rows[0].readyAt) throw new InstanceError("import_unfinished", "The import did not finish. Throw this database away and import again.");
   return rows[0];
 }
 
 /** Every start of the server runs this first, and serves nothing when it throws. */
 export async function checkInstance(db: Queryable, keys: Keys): Promise<void> {
-  await openReady(db, keys);
-}
-
-async function openReady(db: Queryable, keys: Keys): Promise<{ keyCheck: Buffer }> {
-  const { keyCheck, readyAt } = await openInstance(db, keys);
-  if (!readyAt) throw new InstanceError("import_unfinished", "The import did not finish. Throw this database away and import again.");
-  return { keyCheck };
+  await openInstance(db, keys);
 }
 
 /** One fresh start, import, migration or rewrap at a time. The lock ends with the connection, and whoever holds it sees every row or fails. */
@@ -54,7 +49,7 @@ export async function lockTarget(db: Queryable): Promise<boolean> {
   return (await db.query("SELECT pg_try_advisory_lock(hashtext('lynxprompt'), 5) AS locked")).rows[0].locked;
 }
 
-const busy = () => new InstanceError("busy", "Another start, import, migration or rewrap is running on this database.");
+export const busy = () => new InstanceError("busy", "Another start, import, migration or rewrap is running on this database.");
 
 /** Makes an empty database ready for a new installation. */
 export async function freshStart(db: Queryable, keys: Keys, signupOpen: boolean): Promise<void> {
@@ -83,7 +78,7 @@ export async function rewrap(db: Queryable, keys: Keys): Promise<Record<SealedCo
 }
 
 async function sealAgain(db: Queryable, keys: Keys): Promise<Record<SealedColumn, number>> {
-  const { keyCheck } = await openReady(db, keys);
+  const { keyCheck } = await openInstance(db, keys);
   const prefix = sealedPrefix(keys.current);
   const columns = SEALED_COLUMNS.filter((c) => c !== "Instance.keyCheck");
   const done = {} as Record<SealedColumn, number>;

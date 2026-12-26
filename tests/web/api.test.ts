@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Refused } from "../../packages/core/src/refused";
 import { writeZip } from "../../packages/core/src/zip";
-import { api, filesOf, filesOfVersion, Refusal, textOf } from "@/lib/api";
+import { api, apiAll, filesOf, filesOfVersion, Refusal, textOf } from "@/lib/api";
 import { explain } from "@/lib/problems";
 import { openZip } from "@/lib/zip";
 
@@ -25,7 +25,16 @@ describe("how a page asks the API", () => {
   it("sends a read link alone, without the session", async () => {
     const fetch = answers(() => Response.json({}));
     await api("GET", "/me", { bearer: "lpr_1" });
-    expect(fetch.mock.calls[0][1]).toMatchObject({ credentials: "omit", headers: { Authorization: "Bearer lpr_1" } });
+    await api("GET", "/me");
+    expect(fetch.mock.calls.map(([, init]: any) => [init.credentials, init.headers.Authorization])).toEqual([["omit", "Bearer lpr_1"], ["same-origin", undefined]]);
+  });
+  it("reads a list to its end, page after page, with the same question", async () => {
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => { asked.push(url); return Response.json(asked.length < 3 ? { data: [asked.length], nextCursor: `c${asked.length}` } : { data: [3], nextCursor: null }); });
+    const parts: number[][] = [];
+    expect(await apiAll<number>("/items", { kind: "skill" }, { each: (rows) => { parts.push(rows); } })).toEqual([1, 2, 3]);
+    expect(parts).toEqual([[1], [2], [3]]);
+    expect(asked).toEqual(["", "&cursor=c1", "&cursor=c2"].map((more) => `/api/v2/items?kind=skill&limit=100${more}`));
   });
   it("sends files as one zip, and none when nothing changed", async () => {
     const fetch = answers(() => new Response(null, { status: 204 }));
@@ -55,6 +64,8 @@ describe("how a page learns of a refusal", () => {
     expect(await refusal(() => { throw new TypeError("no network"); })).toMatchObject({ code: "offline" });
     // A proxy in front answers with a page
     expect(await refusal(() => new Response("<h1>Bad gateway</h1>", { status: 502 }))).toMatchObject({ code: "offline" });
+    // One that refuses by itself says nothing about the server
+    expect(await refusal(() => new Response("<html>", { status: 403 }))).toMatchObject({ code: "" });
   });
   it("does not know whether a write was done when its answer is lost, and says where to look", async () => {
     const lost: (() => Response)[] = [
@@ -86,6 +97,8 @@ describe("how a page learns of a refusal", () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     expect(textOf(new Refusal("not_found"))).toBe(explain("not_found"));
     expect(textOf(new Refused("archive_refused", { rule: "encrypted" }))).toBe("The zip has a password. Make one without.");
+    expect(textOf(new Refused("limit_exceeded", { limit: "folders", max: 10_000, actual: 10_001 }))).toContain("10,000 folders and files");
+    expect(textOf(new Refused("limit_exceeded", { limit: "depth", max: 60, actual: 61 }))).toContain("60 folders inside each other");
     expect(textOf(new Error("x is not a function"))).toBe(explain("no such code"));
     expect(log).toHaveBeenCalledOnce();
     log.mockRestore();

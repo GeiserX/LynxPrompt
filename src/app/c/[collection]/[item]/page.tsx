@@ -12,9 +12,9 @@ import { count } from "@/lib/format";
 import { ApiError } from "@/server/api/errors";
 import { getCollection } from "@/server/collections";
 import { reviewOf } from "../../../../../packages/core/src/findings";
-import { downloadVersion, getVersion, listVersions, readItem } from "@/server/items";
-import { allCollections } from "@/server/lists";
-import { address, filesIn, one, page, shown, versionIn, visitor, type Query } from "@/server/web";
+import { downloadVersion, filesIn, getVersion, listVersions, readItem } from "@/server/items";
+import { allCollections, placesOf } from "@/server/lists";
+import { address, listQuery, one, shown, versionIn, visitor, type Query } from "@/server/web";
 
 type Current = Awaited<ReturnType<typeof readItem>>;
 type Item = Current["item"];
@@ -24,7 +24,7 @@ async function filesAt({ item, files }: Current, number: number) {
   const { rt, who } = await visitor();
   if (number === item.version) return files;
   const { size } = await shown(getVersion(rt, who, item.id, number));
-  return filesIn((await shown(downloadVersion(rt, who, item.id, number))).zip, size);
+  return filesIn(await shown(downloadVersion(rt, who, item.id, number)), size);
 }
 
 export default async function ItemPage({ params, searchParams }: { params: Promise<{ collection: string; item: string }>; searchParams: Promise<Query> }) {
@@ -37,7 +37,7 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
   if (collection !== item.collectionId) redirect(address(here, Object.fromEntries(Object.keys(query).map((key) => [key, one(query, key)]))));
   const place = await shown(getCollection(rt, who, item.collectionId));
   const view = item.mine ? one(query, "view") : undefined;
-  const places = item.mine ? (await allCollections(rt, who)).map((c) => ({ id: c.id, name: c.name, public: c.visibility === "public" })) : [];
+  const places = item.mine ? placesOf(await allCollections(rt, who)) : [];
   const isPublic = place.visibility === "public";
   // The address of a success stays in the history of the browser. Later it says nothing about the version that is current then
   const done = (key: string) => (versionIn(query, key) === item.version && query.view === undefined ? item.version : undefined);
@@ -144,7 +144,7 @@ async function Files({ current, here, query, accountId }: { current: Current; he
 
 async function History({ item, here, query, now }: { item: Item; here: string; query: Query; now: number }) {
   const { rt, who } = await visitor();
-  const { data, nextCursor } = await shown(listVersions(rt, who, item.id, { limit: 25, cursor: page(query).cursor }));
+  const { data, nextCursor } = await shown(listVersions(rt, who, item.id, { limit: 25, cursor: listQuery(query).cursor }));
   // The version before the last one here stands on the next page
   const before = nextCursor ? (await shown(listVersions(rt, who, item.id, { limit: 1, cursor: nextCursor }))).data[0] : undefined;
   const older = (i: number) => (data[i + 1] ?? before)?.number;
