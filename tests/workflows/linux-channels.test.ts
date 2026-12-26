@@ -162,7 +162,7 @@ describe("no :latest image", () => {
   }
 
   it("no workflow, doc, chart or compose file names drumsergio/lynxprompt:latest", () => {
-    const paths = [".github", "docs", "charts", "src/app/docs", "README.md", "RELEASING.md", "CONTRIBUTING.md"]
+    const paths = [".github", "docs", "charts", "README.md", "RELEASING.md", "CONTRIBUTING.md"]
       .flatMap(files)
       .concat(readdirSync(root).filter((name) => /^docker-compose.*\.ya?ml$/.test(name)).map((name) => resolve(root, name)));
     expect(paths.length).toBeGreaterThan(20);

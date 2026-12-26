@@ -39,7 +39,6 @@
   "exclude": [
     "node_modules",
     "prisma/prisma.config-*.ts",
-    "cli",
-    "vscode"
+    "cli"
   ]
 }
