@@ -1,4 +1,3 @@
-import { createInterface } from "node:readline";
 import { asText, checkKind, editFiles, holdsSecret, reviewOf, type FileContent } from "../../packages/core/src";
 import { commandText, isId, isKind, json, line, openSession, Problem, type Api, type Context } from "../../packages/client/src";
 import { ruled } from "../../packages/client/src/problem";
@@ -18,6 +17,18 @@ const WHOLE_BYTES = 200_000;
 type Tool = { name: string; description: string; inputSchema: object; annotations: object; run(input: Record<string, unknown>): Promise<unknown> };
 class RpcError extends Error {
   constructor(readonly code: number, message: string, readonly data?: unknown) { super(message); }
+}
+
+/** The lines of a stream. Not with readline, which also ends a line at U+2028 and U+2029, and JSON may hold these as they are. */
+async function* linesOf(input: NodeJS.ReadStream): AsyncGenerator<string> {
+  let rest = "";
+  for await (const chunk of input.setEncoding("utf8")) {
+    const lines = String(chunk).split("\n");
+    lines[0] = rest + lines[0];
+    rest = lines.pop()!;
+    yield* lines;
+  }
+  yield rest;
 }
 
 const text = (about: string) => ({ type: "string", description: about });
@@ -220,7 +231,7 @@ export async function serveMcp(context: Context, options: { write: boolean; vers
     if (!request.isCancelled) send({ id, ...reply });
   }
 
-  for await (const textOfLine of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
+  for await (const textOfLine of linesOf(process.stdin)) {
     if (!textOfLine.trim()) continue;
     const work = take(textOfLine).finally(() => running.delete(work));
     running.add(work);

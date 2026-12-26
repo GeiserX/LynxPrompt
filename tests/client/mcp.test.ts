@@ -160,4 +160,27 @@ describe.skipIf(!base)("lynxp mcp", () => {
     expect(by(7).result.protocolVersion).toBe("2025-11-25");
     expect(by(8).result).toEqual({});
   }, 30_000);
+
+  it("ends a message at a line feed only, however its bytes arrive", async () => {
+    const _meta = { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {} };
+    const text = "One\u2028two\u2029three é\n";
+    const ask = (id: number, method: string, params: object) => JSON.stringify({ jsonrpc: "2.0", id, method, params: { _meta, ...params } });
+    const child = spawn(process.execPath, [CLI, "mcp", "--write"], { env: { ...m.env, ...signedIn } as unknown as NodeJS.ProcessEnv, stdio: ["pipe", "pipe", "inherit"] });
+    let out = "";
+    const first = new Promise((done) => child.stdout.on("data", (d) => (out += d)).once("data", done));
+    // JSON.stringify leaves both separators as they are. The last message has no line feed
+    const save = Buffer.from(ask(2, "tools/call", { name: "save_item", arguments: { kind: "instructions", files: [{ path: "AGENTS.md", text }] } }));
+    const inside = save.indexOf("\u2028") + 1;
+    child.stdin.write(Buffer.concat([Buffer.from(`${ask(1, "tools/list", {})}\r\n`), save.subarray(0, inside)]));
+    await first;
+    child.stdin.end(save.subarray(inside));
+    expect(await new Promise((done) => child.on("close", done))).toBe(0);
+    const answers = out.trim().split("\n").map((l) => JSON.parse(l));
+    expect(answers.map((a) => [a.id, a.error])).toEqual([[1, undefined], [2, undefined]]);
+    const made = read(answers[1].result);
+    expect(made).toMatchObject({ failed: false, value: { version: 1, created: true } });
+    const client = await ways["2026-07-28"]([]);
+    expect(read(await client.callTool({ name: "get_item", arguments: { id: made.value.id } })).value.files[0].text).toBe(text);
+    await client.close();
+  }, 30_000);
 });
