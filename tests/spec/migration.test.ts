@@ -7,8 +7,7 @@ import {
   addedVersionDate, checkSource, dateFits, exportRow, handoffs, importedFile, importId, knownPlace, mayGoOn, mayInstall, nameWasPublic, newAddresses, pathKey, readJson, repairVersions, ROOT, signInResult, staysPublic,
 } from "./reference";
 
-// The schemas of 4.x and `publicRepositoryPath` above. When they leave the
-// tree, the importer keeps a copy of both: change this constant and the import.
+// spec/README.md says what changes here when the schemas of 4.x leave the tree
 const OLD_SCHEMAS = { folder: "prisma", names: ["users", "app", "blog", "support"] };
 
 const types = readJson("migration/types.json");
