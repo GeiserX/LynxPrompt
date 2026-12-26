@@ -108,6 +108,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # A version on npm cannot be replaced, so stop before a wrong one goes out
+      - name: Check the version
+        run: test "$(node -p "require('./package.json').version")" = "${{ needs.check.outputs.version }}"
+
       - name: Build
         run: npm run build
 

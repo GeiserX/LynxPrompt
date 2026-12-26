@@ -189,7 +189,8 @@ describe("what the chart makes", () => {
       return limit;
     };
     expect(budget()).toEqual({ minAvailable: 1 });
-    expect(budget("minAvailable=2")).toEqual({ minAvailable: 2 });
+    for (const minAvailable of [0, 2]) expect(budget(`minAvailable=${minAvailable}`)).toEqual({ minAvailable });
+    expect(budget("maxUnavailable=")).toEqual({ minAvailable: 1 });
     for (const maxUnavailable of [0, 1, "50%"]) expect(budget(`maxUnavailable=${maxUnavailable}`)).toEqual({ maxUnavailable });
   });
 
