@@ -5,6 +5,8 @@ You need two things to get everything back. Keep them in two different places:
 1. **A dump of the database.** It holds all accounts, items and versions. The contents in it are sealed.
 2. **`DATA_ENCRYPTION_KEY`** from `.env`. It opens the contents. Without it, nobody can read the contents of a dump. Anyone who has both can read everything.
 
+The commands here use the service names of our compose file: `postgres`, `lynxprompt` and `instance`. If yours has other names, use those.
+
 There is nothing else to save: LynxPrompt keeps no uploads, and the volume `tmp` holds only temporary files.
 
 ## Back up

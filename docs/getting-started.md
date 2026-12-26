@@ -47,6 +47,8 @@ curl -fsSL -o compose.trial.yml https://raw.githubusercontent.com/GeiserX/LynxPr
 docker compose -f compose.yml -f compose.trial.yml up -d --wait
 ```
 
+While the mailbox runs, other `docker compose` commands warn about "orphan containers". They mean the mailbox, and `--remove-orphans` would remove it.
+
 The server uses the test mailbox only when the start command names its file. The plain start command goes back to your own settings.
 
 Open <http://localhost:3000> and sign in with your email address. If the start fails, `docker compose logs lynxprompt` says why. [Troubleshooting](troubleshooting.md) explains the messages.
