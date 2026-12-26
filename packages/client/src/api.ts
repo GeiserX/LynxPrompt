@@ -144,7 +144,7 @@ export class Api {
     } catch (error) {
       if (!(error instanceof Problem) || !(error.code === "network" ? error.details.sent !== false : error.code === "unavailable" && error.details.sent)) throw error;
       const { origin } = this.connection;
-      const why = error.code === "network" ? error.line : line`A proxy answered in place of ${origin}.`;
+      const why = error.code === "network" ? error.line : line`A proxy answered in place of ${origin} (${String(error.details.status)}).`;
       throw new Problem(error.code, line`${why} Nobody knows whether the item was saved. Look at ${origin}/library before you try again.`, { ...error.details, unknown: true });
     }
   }

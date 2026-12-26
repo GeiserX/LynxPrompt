@@ -662,6 +662,16 @@ describe("a network that fails", () => {
     expect(await codeOf(Response.json({ error: "internal", message: "It failed." }, { status: 522 }))).toBe("internal");
   });
 
+  it("does not say that a new item may be saved when no byte of it was sent", async () => {
+    const s = await server(async () => new Response("<html>", { status: 504 }));
+    const create = () => new Api(new Connection(s.url, TOKEN, "test")).create({ collectionId: "c1", kind: "instructions" }, [text("AGENTS.md", "x")]).then(() => null, (error: Problem) => error);
+    expect(await create()).toMatchObject({ code: "unavailable", line: expect.stringContaining("(504). Nobody knows"), details: { unknown: true } });
+    await s.close();
+    const refused = await create();
+    expect(refused).toMatchObject({ code: "network", details: { sent: false } });
+    expect(refused!.line).not.toContain("Nobody knows");
+  });
+
   it("works without a home folder when the environment has all it needs", async () => {
     const s = await server(library([text("AGENTS.md", "x")]));
     const { m, folder } = machine(s.url);

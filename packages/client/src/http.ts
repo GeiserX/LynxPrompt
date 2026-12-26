@@ -86,7 +86,7 @@ export class Connection {
     if (status === 410 && code !== "login_closed") return new Problem("server_refused", line`${this.origin} no longer has this address. Install the newest version of this client.`);
     if (!code || typeof body.message !== "string") {
       // A page of a proxy in front, which may have given up waiting while the server went on. 520 to 530 are those of Cloudflare
-      if ((status >= 502 && status <= 504) || (status >= 520 && status <= 530)) return new Problem("unavailable", line`${this.origin} is not ready (${status}). Try again in a moment.`, { sent: true });
+      if ((status >= 502 && status <= 504) || (status >= 520 && status <= 530)) return new Problem("unavailable", line`${this.origin} is not ready (${status}). Try again in a moment.`, { sent: true, status });
       return new Problem("not_lynxprompt", line`${this.origin} did not answer like LynxPrompt 5 (${status}). Check the address, and that the server has version 5. A server with version 4 needs the client lynxprompt@4.`);
     }
     if (code === "invalid_credential") return new Problem(code, line`${this.origin} does not accept the login. It has expired or was revoked. Run ${commandText("login", { server: this.origin })}.`);
@@ -112,11 +112,13 @@ export class Connection {
         fail(new Problem(code, reason, details));
         request.destroy();
       };
+      // Before that nothing left this machine. `bytesWritten` of a socket counts bytes that still wait, too
+      let isConnected = false;
       const broken = (error: NodeJS.ErrnoException) => {
         const why = error.code ?? "";
         if (isCertificate(why)) return stop(line`The certificate of ${this.origin} is not trusted here (${why}). If your company uses its own certificates, set NODE_EXTRA_CA_CERTS to their file.`, "certificate");
         const proxy = this.proxy(url);
-        stop(line`Could not reach ${this.origin}: ${NETWORK[why] ?? visible(error.message || why)}${proxy ? `. The environment sets the proxy ${proxy}` : ""}. Check the network and the address.`, "network", { sent: request.reusedSocket || request.socket?.bytesWritten !== 0 });
+        stop(line`Could not reach ${this.origin}: ${NETWORK[why] ?? visible(error.message || why)}${proxy ? `. The environment sets the proxy ${proxy}` : ""}. Check the network and the address.`, "network", { sent: isConnected });
       };
       const request = (url.protocol === "https:" ? https : http).request(url, { method: ask.method ?? "GET", headers, agent: this.agent(url) }, (response) => {
         const parts: Buffer[] = [];
@@ -140,9 +142,13 @@ export class Connection {
           done({ status: response.statusCode ?? 0, body: value, bytes, headers: response.headers });
         });
       });
-      const deadline = setTimeout(() => stop(line`${this.origin} took too long to answer.`), DEADLINE_MS);
-      request.setTimeout(SILENCE_MS, () => stop(line`${this.origin} was silent for ${SILENCE_MS / 1000} seconds.`));
+      const deadline = setTimeout(() => stop(line`${this.origin} took too long to answer.`, "network", { sent: isConnected }), DEADLINE_MS);
+      request.setTimeout(SILENCE_MS, () => stop(line`${this.origin} was silent for ${SILENCE_MS / 1000} seconds.`, "network", { sent: isConnected }));
       request.on("error", broken);
+      request.on("socket", (socket) => {
+        if (!socket.connecting) isConnected = true;
+        else socket.once(url.protocol === "https:" ? "secureConnect" : "connect", () => { isConnected = true; });
+      });
       request.end(body);
     });
   }
