@@ -43,7 +43,7 @@ test("a note stays when somebody else saved another version", async ({ person })
   await expect(page.getByText(KEPT)).toBeVisible();
   await elsewhere(made, [file("other.md", "x\n")]);
   await page.reload();
-  await expect(page.getByText("Version 2 was saved in the meantime")).toBeVisible();
+  await expect(page.getByText("Version 2 was saved while you were editing")).toBeVisible();
   await expect(note).toHaveValue("Only a note");
   await expect(page.getByText(KEPT)).toBeVisible();
   await page.reload();
@@ -59,7 +59,7 @@ test("a draft that its tab changed since is not thrown away unseen", async ({ pe
   await expect(a.getByText(KEPT)).toBeVisible();
   const b = await context.newPage();
   await b.goto(address);
-  await b.getByRole("button", { name: /^Throw it away/ }).click();
+  await b.getByRole("button", { name: /^Discard the draft/ }).click();
   const kept = () => a.evaluate(() => new Promise<string>((done) => {
     const request = indexedDB.open("lynxprompt-drafts");
     request.onsuccess = () => {
@@ -69,12 +69,12 @@ test("a draft that its tab changed since is not thrown away unseen", async ({ pe
   }));
   await write(a, "BBB");
   await expect.poll(kept).toContain("AAABBB");
-  const sure = b.getByRole("dialog").getByRole("button", { name: "Throw it away" });
+  const sure = b.getByRole("dialog").getByRole("button", { name: "Discard", exact: true });
   await sure.click();
-  await expect(b.getByRole("dialog").getByRole("alert")).toContainText("The other tab changed this draft since you opened the page");
+  await expect(b.getByRole("dialog").getByRole("alert")).toContainText("The other tab changed this draft after you opened the page");
   expect(await kept()).toContain("AAABBB");
   await sure.click();
-  await expect(b.getByRole("button", { name: /^Throw it away/ })).toHaveCount(0);
+  await expect(b.getByRole("button", { name: /^Discard the draft/ })).toHaveCount(0);
   expect(await draftKeys(b)).toEqual([]);
 });
 
@@ -87,9 +87,9 @@ test("a draft that another tab threw away is not called kept any more", async ({
   await expect(a.getByText(KEPT)).toBeVisible();
   const b = await context.newPage();
   await b.goto(address);
-  await b.getByRole("button", { name: /^Throw it away/ }).click();
-  await b.getByRole("dialog").getByRole("button", { name: "Throw it away" }).click();
-  await expect(a.getByText("thrown away in another tab, so this is not kept")).toBeVisible();
+  await b.getByRole("button", { name: /^Discard the draft/ }).click();
+  await b.getByRole("dialog").getByRole("button", { name: "Discard", exact: true }).click();
+  await expect(a.getByText("discarded in another tab, so your changes are not kept")).toBeVisible();
   await expect(a.getByText(KEPT)).toHaveCount(0);
   // Leaving asks now
   let asked = "";
@@ -112,15 +112,15 @@ test("a browser that does not let go of a draft or cannot keep one says so", asy
   await expect(page.getByText(KEPT)).toBeVisible();
   await breakStorage(page);
   await page.getByRole("button", { name: "Discard" }).click();
-  await page.getByRole("button", { name: "Throw them away" }).click();
-  await expect(page.getByRole("dialog").getByRole("alert")).toContainText("did not let go of the draft");
+  await page.getByRole("dialog").getByRole("button", { name: "Discard changes" }).click();
+  await expect(page.getByRole("dialog").getByRole("alert")).toContainText("could not delete the draft");
   await expect(page).toHaveURL(address);
   await page.keyboard.press("Escape");
   await write(page, "More");
   await expect(page.getByText("This browser cannot keep a draft, so save before you leave.")).toBeVisible();
   await page.evaluate(() => (window as unknown as { mend: () => void }).mend());
   await page.getByRole("button", { name: "Discard" }).click();
-  await page.getByRole("button", { name: "Throw them away" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Discard changes" }).click();
   await expect(page).toHaveURL(`/c/${made.collectionId}/${made.id}`);
   expect(await draftKeys(page)).toEqual([]);
 });
@@ -133,7 +133,7 @@ const holdOn = (page: Page) => page.evaluate(() => {
 });
 /** The browser deletes again, and the person comes back to the tab. */
 const letGo = (page: Page) => page.evaluate(() => { (window as unknown as { mend: () => void }).mend(); document.dispatchEvent(new Event("visibilitychange")); });
-const STAYS = "This browser did not let go of your last draft, so it can come back when you load this page again.";
+const STAYS = "This browser could not delete your last draft, so it can come back when you load this page again.";
 
 test("a draft that stays although everything was taken back is told, and goes with the next try", async ({ person }) => {
   const { page, item, collection } = await person();
@@ -182,7 +182,7 @@ test("new items come back after the page was left, before a save and in the midd
   await page.route(/\/api\/v2\/items$/, (route) => (route.request().method() === "POST" ? route.fulfill(busy(30)) : route.fallback()));
   await text(page).fill("The last words\n");
   await save(page).click();
-  await expect(page.getByText("The server has too much to do at the moment")).toBeVisible();
+  await expect(page.getByText("The server is busy")).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL("/library");
   await page.goForward();
@@ -190,6 +190,12 @@ test("new items come back after the page was left, before a save and in the midd
   // It was on its way, so nobody sends it again without a look
   await expect(page.getByText("It is not clear whether this was saved.")).toBeVisible();
   await expect(save(page)).toBeDisabled();
+  // So no text calls it unsaved
+  await expect(page.getByText("Your draft is back")).toBeVisible();
+  await expect(page.getByText(/not saved yet/)).toHaveCount(0);
+  await page.getByRole("button", { name: "Start over", exact: true }).click();
+  await expect(page.getByText("1 item below may already be saved.")).toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).click();
   await page.unrouteAll();
   await page.getByRole("button", { name: /It is not there/ }).click();
   await save(page).click();
@@ -226,17 +232,17 @@ test("a collection whose answer got lost is chosen by the person, never by its n
   page.on("request", (r) => { if (r.method() === "POST" && r.url().endsWith("/api/v2/items")) sent.push(r.url()); });
   await page.route(/\/api\/v2\/collections$/, (route) => (route.request().method() === "POST" ? route.abort() : route.fallback()), { times: 1 });
   await save(page).click();
-  await expect(page.getByText("It is not clear whether the collection was made")).toBeVisible();
+  await expect(page.getByText("It is not clear whether the collection was created")).toBeVisible();
   await expect(page.getByLabel("Save in")).toHaveValue("");
   await expect(save(page)).toBeDisabled();
   await expect(page.getByRole("link", { name: /^Work/ })).toHaveAttribute("href", `/c/${other.id}`);
   expect(sent).toEqual([]);
   // The same after a reload
-  await expect(page.getByText("Choose first where to save.")).toBeVisible();
+  await expect(page.getByText("Choose where to save first.")).toBeVisible();
   await expect.poll(() => draftKeys(page)).toHaveLength(1);
   await page.waitForTimeout(1_000);
   await page.reload();
-  await expect(page.getByText("It is not clear whether the collection was made")).toBeVisible();
+  await expect(page.getByText("It is not clear whether the collection was created")).toBeVisible();
   await expect(page.getByLabel("Save in")).toHaveValue("");
   await page.getByLabel("Save in").selectOption({ label: "Personal" });
   await save(page).click();
@@ -255,7 +261,7 @@ test("a collection whose answer got lost is chosen by the person, never by its n
   await expect(save(page)).toBeDisabled();
   // To start over is a way out of it
   await page.getByRole("button", { name: "Start over" }).click();
-  await page.getByRole("button", { name: "Throw them away" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Discard them" }).click();
   await page.getByRole("button", { name: "Start with an instructions file" }).click();
   await expect(page.getByLabel("Save in")).not.toHaveValue("");
   await expect(save(page)).toBeEnabled();
@@ -367,7 +373,7 @@ test("files that wait for a sign-in come back to who dropped them, and to nobody
     await signIn("next@example.com");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await expect(dropped).toHaveCount(0);
-    await expect(page.getByText("The files are not here any more")).toHaveCount(next.includes("draft") ? 1 : 0);
+    await expect(page.getByText("The files are no longer here")).toHaveCount(next.includes("draft") ? 1 : 0);
     await page.context().clearCookies();
   }
 });
@@ -391,7 +397,7 @@ test("a batch that was saved does not come back as unclear", async ({ person }) 
 test("the question about a lost collection is over with the batch that it was about", async ({ person }) => {
   const { page } = await person();
   const start = page.getByRole("button", { name: "Start with an instructions file" });
-  const lost = page.getByText("It is not clear whether the collection was made");
+  const lost = page.getByText("It is not clear whether the collection was created");
   await page.goto("/new");
   await page.getByTestId("files").setInputFiles(["one", "two"].map((name) => ({ name: `${name}.zip`, mimeType: "application/zip", buffer: Buffer.from(writeZip(skill(name))) })));
   await page.getByLabel("Save in").selectOption({ label: "A new collection…" });

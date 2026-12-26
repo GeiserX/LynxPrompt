@@ -160,7 +160,7 @@ export function NewItems({ accountId, places: first, place, ready, home, title }
         setNewPlace(found.draft.newPlace);
         setLostPlace(lost);
         const gone = found.draft.entries.length - all.length;
-        if (!taken) setBack({ title: "Your draft is back", text: `It is what you had not saved ${ago(new Date(found.draft.savedAt), Date.now())}.${gone ? ` ${count(gone, "item")} of it ${gone === 1 ? "was" : "were"} saved already.` : ""}` });
+        if (!taken) setBack({ title: "Your draft is back", text: `You last changed it ${ago(new Date(found.draft.savedAt), Date.now())}.${gone ? ` ${count(gone, "item")} of it ${gone === 1 ? "was" : "were"} already saved.` : ""}` });
       }
       setSession(mine);
       setRead(true);
@@ -173,11 +173,17 @@ export function NewItems({ accountId, places: first, place, ready, home, title }
     setOver(false);
     setLeft({ junk: [...skipped, ...junk], rest });
     if (items.length) add(items.map(({ kind, files: some, repositoryPath }) => ({ kind, files: some, repositoryPath, typed: {} })));
-    else setError(files.length ? "No item was found. A skill is a folder with a file SKILL.md in it. A single file, such as AGENTS.md, can be dropped alone." : "There was no file in it.");
+    else setError(files.length ? "No item was found. A skill is a folder with a SKILL.md file in it. A single file, such as AGENTS.md, can be dropped alone." : "There was no file in it.");
   };
 
   const blocked = waiting.filter((e) => problemsIn(e).length > 0).length;
   const unclear = waiting.filter((e) => e.unclear).length;
+  // An item whose answer got lost can be on the server, so it is never called unsaved
+  const unsaved = waiting.length - unclear;
+  const standing = [
+    unsaved > 0 && `${count(unsaved, "item")} below ${unsaved === 1 ? "is" : "are"} not saved yet.`,
+    unclear > 0 && `${count(unclear, "item")} below may already be saved.`,
+  ].filter(Boolean).join(" ");
   const target = places.find((p) => p.id === to);
   const toPublic = target?.public ?? false;
   // While somebody types, the list of findings comes a moment later. Until then nobody can agree to it
@@ -219,7 +225,7 @@ export function NewItems({ accountId, places: first, place, ready, home, title }
 
   /** Makes the collection that was asked for. Null when nobody knows whether it was made. A name is no proof, so then the person says where to go on. */
   async function makePlace(sent: Sent): Promise<string | null> {
-    setState("Making the collection…");
+    setState("Creating the collection…");
     const known = places.map((p) => p.id);
     await session?.mark({ ...sent, [NEW_PLACE]: { is: "sent", place: known.join(" ") } });
     try {
@@ -281,7 +287,7 @@ export function NewItems({ accountId, places: first, place, ready, home, title }
         if (code === "review_required") {
           // Somebody published the collection meanwhile
           setPlaces((old) => old.map((p) => (p.id === collectionId ? { ...p, public: true } : p)));
-          setError("This collection has become public in the meantime. Look at the files once more below, or choose another collection.");
+          setError("This collection has become public. Look at the files once more below, or choose another collection.");
           break;
         }
         // The others would fail in the same way, and it says nothing about this one
@@ -310,7 +316,7 @@ export function NewItems({ accountId, places: first, place, ready, home, title }
       <Waiting wait={wait} />
       {session && <MoreDrafts session={session} others={others} setOthers={setOthers} what="of new items" now={today} busy={busy} open={goOn} />}
       {back && <Notice title={back.title}><p>{back.text}</p></Notice>}
-      {over && <Notice title="The files are not here any more"><p>They wait for the sign-in that was started for them, for {NEW_MINUTES} minutes, and are there once. Add them again.</p></Notice>}
+      {over && <Notice title="The files are no longer here"><p>This browser keeps them for one sign-in, for {NEW_MINUTES} minutes. Add them again.</p></Notice>}
       {!home && !entries.length && (
         <section className="panel">
           <h2>Or start from an example</h2>
@@ -327,7 +333,7 @@ export function NewItems({ accountId, places: first, place, ready, home, title }
 
       {saved.length > 0 && (
         <section aria-label="Saved">
-          <Notice tone="good" title={`${count(saved.length, "item")} saved`}>{waiting.length > 0 && !busy && <p>{count(waiting.length, "item")} below {waiting.length === 1 ? "is" : "are"} not saved yet.</p>}</Notice>
+          <Notice tone="good" title={`${count(saved.length, "item")} saved`}>{waiting.length > 0 && !busy && <p>{standing}</p>}</Notice>
           <ul className="list">
             {saved.map(({ key, saved: item }) => (
               <li key={key}>
@@ -338,7 +344,7 @@ export function NewItems({ accountId, places: first, place, ready, home, title }
           </ul>
           {!waiting.length && (
             <>
-              <p>The page of the collection says how to install all of it.</p>
+              <p>The page of the collection shows how to install everything in it.</p>
               <div className="actions">
                 <a className="button primary" href={`/c/${saved[0].saved!.collectionId}`}>Open the collection</a>
                 <button type="button" onClick={() => { setEntries([]); setLeft({ junk: [], rest: [] }); setLostPlace(null); }}>Add more</button>
@@ -353,12 +359,12 @@ export function NewItems({ accountId, places: first, place, ready, home, title }
           <form ref={form} id={`${ids}save`} onSubmit={(event) => { event.preventDefault(); if (signedIn) trySave(); else void alone(toSignIn); }}>
             {left.junk.length > 0 && (
               <Notice title={`${count(left.junk.length, "file or folder", "files and folders")} left out`}>
-                <p>The operating system, git or a package manager made them: <span className="mono small">{left.junk.slice(0, 20).map(visible).join(", ")}{left.junk.length > 20 && ` and ${left.junk.length - 20} more`}</span></p>
+                <p>Created by the operating system, git or a package manager: <span className="mono small">{left.junk.slice(0, 20).map(visible).join(", ")}{left.junk.length > 20 && ` and ${left.junk.length - 20} more`}</span></p>
               </Notice>
             )}
             {left.rest.length > 0 && (
               <Notice title={`${count(left.rest.length, "file")} not used`}>
-                <p>They lie in no skill, and no agent reads them where they are.</p>
+                <p>Not part of a skill, and in a place where no agent looks.</p>
                 <details><summary>Show them</summary><ul className="mono small">{left.rest.slice(0, 500).map((path) => <li key={path}><Name>{path}</Name></li>)}{left.rest.length > 500 && <li>and {left.rest.length - 500} more</li>}</ul></details>
               </Notice>
             )}
@@ -402,10 +408,10 @@ export function NewItems({ accountId, places: first, place, ready, home, title }
             <button type="submit" id={`${ids}go`} form={`${ids}save`} className="primary" disabled={!canSave}>
               {signedIn ? (waiting.length === 1 ? "Save" : `Save ${waiting.length} items`) : "Sign in and save"}
             </button>
-            <Confirm title="Start over?" open="Start over" disabled={busy} action="Throw them away" act={async () => { await draft.discard(); setEntries(saved); setLeft({ junk: [], rest: [] }); setNewPlace(""); setLostPlace(null); setTo((old) => old || (place ?? first[0]?.id ?? "")); }}>
-              <p>{count(waiting.length, "item")} below {waiting.length === 1 ? "is" : "are"} not saved, and what you wrote here goes away. Your own files on this computer stay as they are.</p>
+            <Confirm title="Start over?" open="Start over" disabled={busy} action="Discard them" act={async () => { await draft.discard(); setEntries(saved); setLeft({ junk: [], rest: [] }); setNewPlace(""); setLostPlace(null); setTo((old) => old || (place ?? first[0]?.id ?? "")); }}>
+              <p>{standing} This deletes what you wrote here. Your own files on this computer stay as they are.</p>
             </Confirm>
-            <span role="status" className="muted">{state ?? (blocked ? `${count(blocked, "item")} ${blocked === 1 ? "needs" : "need"} a change first.` : unclear ? "Say first what happened to the item above." : signedIn && to === "" ? "Choose first where to save." : DRAFT_TEXT[draft.state])}</span>
+            <span role="status" className="muted">{state ?? (blocked ? `${count(blocked, "item")} ${blocked === 1 ? "needs" : "need"} a change first.` : unclear ? "First say what happened to the item above." : signedIn && to === "" ? "Choose where to save first." : DRAFT_TEXT[draft.state])}</span>
           </div>
         </>
       )}
@@ -421,10 +427,10 @@ export function NewItems({ accountId, places: first, place, ready, home, title }
 /** After a collection whose answer got lost. The person says where to go on, because another one can have the same name. */
 function LostPlace({ name, fresh, chosen }: { name: string; fresh: Place[]; chosen: boolean }) {
   return (
-    <Notice tone="error" title="It is not clear whether the collection was made">
-      <p>The answer of the server got lost. No file was sent. {fresh.length ? "These collections are new since you opened this page:" : `No new collection was found. It can be that “${visible(name)}” was not made.`}</p>
+    <Notice tone="error" title="It is not clear whether the collection was created">
+      <p>The server&apos;s answer got lost. No file was sent. {fresh.length ? "These collections are new since you opened this page:" : `No new collection was found, so “${visible(name)}” may not have been created.`}</p>
       {fresh.length > 0 && <ul>{fresh.map((p) => <li key={p.id}><Outside href={`/c/${p.id}`}><Name>{p.name}</Name></Outside>{p.items !== undefined && `, ${count(p.items, "item")}`}{p.public && ", public"}</li>)}</ul>}
-      {!chosen && <p>Choose below where to save{fresh.length > 0 && ". Look into it first when you are not sure that it is yours from here"}.</p>}
+      {!chosen && <p>Choose below where to save{fresh.length > 0 && ". Open a collection first if you are not sure that it was created here"}.</p>}
     </Notice>
   );
 }
@@ -454,7 +460,7 @@ const Card = memo(function Card({ entry, checked, asPublic, disabled, change }: 
       </div>
       {entry.unclear && (
         <Notice tone="error" title="It is not clear whether this was saved.">
-          <p>The answer of the server got lost. <Outside href={`/c/${entry.unclear}`}>Look into the collection</Outside>, then say what you found.</p>
+          <p>The server&apos;s answer got lost. <Outside href={`/c/${entry.unclear}`}>Look into the collection</Outside>, then say what you found.</p>
           <div className="actions">
             <button type="button" className="small" onClick={() => onChange({ unclear: undefined, out: true, there: true })}>It is there, so leave it out here</button>
             <button type="button" className="small" onClick={() => onChange({ unclear: undefined })}>It is not there, so save it again</button>
@@ -509,7 +515,7 @@ const Card = memo(function Card({ entry, checked, asPublic, disabled, change }: 
                 <Findings findings={findingsOf(checked.kind, checked.files)} />
                 {files.map((f) => (
                   <Fold key={f.path} summary={<span className="mono small"><Name>{f.path}</Name> <span className="muted"><Size>{f.data.length}</Size>{f.executable && ", executable"}</span></span>}>
-                    {() => { const shown = asText(f.data); return shown === null ? <p className="muted">Not text.</p> : <Lines text={shown} label={visible(f.path)} rest="Open your own file to see the rest." />; }}
+                    {() => { const shown = asText(f.data); return shown === null ? <p className="muted">This is not a text file.</p> : <Lines text={shown} label={visible(f.path)} rest="Open your own file to see the rest." />; }}
                   </Fold>
                 ))}
               </>

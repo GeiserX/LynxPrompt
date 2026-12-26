@@ -221,7 +221,7 @@ export class Root {
         fs.mkdirSync(folder, { recursive: true });
         const lock = tryLock(folder);
         if (!("text" in lock)) return lock;
-        if (isEnough()) throw new Problem("busy", line`Another command writes in ${this.folder} right now. No file was changed. Try again in a moment. ${lock.text}`);
+        if (isEnough()) throw new Problem("busy", line`Another command is writing in ${this.folder} right now. No file was changed. Try again in a moment. ${lock.text}`);
       } catch (error) {
         if (error instanceof Problem) throw error;
         // The other command removed the folder that it had made

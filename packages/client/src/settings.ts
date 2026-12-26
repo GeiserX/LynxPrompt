@@ -37,7 +37,7 @@ export function settingsFolder(env: Env = process.env, platform: NodeJS.Platform
   const named = env.LYNXPROMPT_CONFIG_DIR;
   if (named) {
     if (isAbsolute(named)) return resolve(named);
-    throw new Problem("settings", line`LYNXPROMPT_CONFIG_DIR has to be an absolute path, and it is ${named}.`);
+    throw new Problem("settings", line`LYNXPROMPT_CONFIG_DIR has to be an absolute path, but it is ${named}.`);
   }
   const base = platform === "win32" ? env.APPDATA : env.XDG_CONFIG_HOME;
   if (base && isAbsolute(base)) return join(base, "lynxprompt");
@@ -99,7 +99,7 @@ export class Settings {
       for (const isEnough = patience(); !lock; ) {
         const got = tryLock(folder);
         if (!("text" in got)) lock = got;
-        else if (isEnough()) throw new Problem("settings", line`Another command changes the settings. ${got.text}`);
+        else if (isEnough()) throw new Problem("settings", line`Another command is changing the settings right now. ${got.text}`);
         else pause(nextTry());
       }
       const value = read();

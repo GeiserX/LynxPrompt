@@ -22,7 +22,7 @@ const STARTERS: Record<Kind, () => FileContent[]> = {
       "SKILL.md",
       `---
 name: release-notes
-description: Writes release notes from the commits since the last tag. Use it when somebody asks for release notes or a changelog entry.
+description: Writes release notes from the commits since the last tag. Use it when someone asks for release notes or a changelog entry.
 ---
 
 # Release notes

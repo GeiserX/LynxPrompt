@@ -9,7 +9,7 @@ import { Changes } from "./plan";
 import { isProblem, Problem, ruled } from "./problem";
 import { commandText, count, line, listed, type Line } from "./text";
 import { compare, decide, hasExecuteBit, placeOf, seen, serverState, type Entry } from "./tracking";
-import { describe, entriesOf, fileList, oldText, Question, takeAll, titleOf, Work, type Copy, type Where } from "./work";
+import { describe, entriesOf, fileList, olderText, oldText, Question, takeAll, titleOf, Work, type Copy, type Where } from "./work";
 
 export type PushOptions = Where & {
   /** Places that are linked, or new files and folders. None is everything that is linked and changed. */
@@ -66,7 +66,7 @@ class Push {
     if (options.item !== undefined && what.length !== 1) throw new Problem("usage", line`--item says which item one place belongs to. Name exactly one place.`);
     if (!what.length) {
       for (const { outcome, entry } of await work.takeOver()) if (outcome === "choose" || outcome === "settle") this.refused.push(new Problem("old_link", oldText(work.ws, entry.file, outcome)));
-      if (!work.entries.length && !this.refused.length) work.tell(line`Nothing is linked here. Name a folder of a skill or a file to push it for the first time.`);
+      if (!work.entries.length && !this.refused.length) work.tell(line`Nothing is linked here. Name the folder of a skill, or a file, to push it for the first time.`);
       const now = await work.now(work.entries);
       for (const entry of [...work.entries]) {
         this.at = entry.targets[0];
@@ -119,7 +119,7 @@ class Push {
     }
     const entry = linked();
     if (entry && (options.item === undefined || options.item === entry.id)) {
-      if (options.collection !== undefined) throw new Problem("usage", line`${target} is linked already, so --collection has no use here. Move an item to another collection on its web page.`);
+      if (options.collection !== undefined) throw new Problem("usage", line`${target} is linked already, so --collection cannot be used here. To move the item to another collection, open its web page.`);
       return this.linked(entry, (await work.now([entry])).get(entry.id) ?? null, target);
     }
     if (entry) throw new Problem("linked", line`${target} is linked to the item ${entry.id}, not to ${options.item!}.`);
@@ -144,7 +144,7 @@ class Push {
       case "refuse gone": throw new Problem("not_found", line`${where}: ${work.session.origin} does not show this item to you. It may be deleted, or it belongs to another account.`);
       case "refuse missing": throw new Problem("missing", line`${where}: every file is gone. That is not taken as a deletion. Get them back with ${work.ws.command("pull", { what: [entry.id], to: entry.targets })}, or remove the entry ${entry.id} from ${work.ws.tracking}.`);
       case "refuse copies": throw new Problem("copies_differ", line`${now!.name}: the copies ${listed(entry.targets)} differ. Name the one that is right: ${this.command(changedCopy(copies), entry.id)}.`);
-      case "refuse older": throw new Problem("conflict", line`${now!.name}: the server has version ${now!.version}, and this folder has version ${entry.version}. The server went back, or somebody changed ${work.ws.tracking}. Compare with ${compareThem}. Then ${keep} links your files to version ${now!.version}, and the next push saves them on top of it.`);
+      case "refuse older": throw new Problem("conflict", olderText(work.ws, now!, entry));
       case "refuse": {
         // An earlier push may have ended after the server had saved: then the server has these files, and the rest here is still to do
         if (sameFiles(this.wanted(entry, copy), (await work.api.item(entry.id)).files)) break;
@@ -204,7 +204,7 @@ class Push {
     const { lines, findings } = describe(item.kind, send);
     const about = [
       isSent ? line`${titleOf(item)}, on top of version ${item.version}, from ${copy.target} to ${work.session.origin}:` : line`${titleOf(item)}: the server has the files of ${copy.target} already.`,
-      ...lines, ...renamed.map((path) => line`    ${path} gets the name ${files.find((f) => pathKey(f.path) === pathKey(path))!.path}`), ...(more.base ? [more.base] : []),
+      ...lines, ...renamed.map((path) => line`    ${path} is renamed to ${files.find((f) => pathKey(f.path) === pathKey(path))!.path}`), ...(more.base ? [more.base] : []),
     ];
     const others = updated.length ? [line`  Written in the other copies: ${listed(updated)}.`] : [];
     const collection = await this.collection(item.collectionId);
@@ -212,18 +212,18 @@ class Push {
     if (item.collectionId !== entry.collectionId) question.need(line`  It was moved to the collection ${collection.name} since this folder read it last.`);
     if (more.base) question.need([]);
     if (isSent && !entry.unconfirmed && !more.byHand && !work.approval(item.id, copy.target).send) {
-      question.need(line`  ${titleOf(item)} is linked by a file of this folder. This machine never agreed to send ${copy.target} there.`, true);
+      question.need(line`  ${titleOf(item)} is linked in the tracking file of this folder. You have not allowed sending ${copy.target} there from this machine yet.`, true);
       id = item.id;
     }
     const unknown = touched.filter((target) => !work.approval(item.id, target).receive);
-    if (unknown.length && !entry.unconfirmed) question.need(line`  The same file links ${listed(unknown)}. This machine never agreed to write there.`, true);
+    if (unknown.length && !entry.unconfirmed) question.need(line`  The tracking file also links ${listed(unknown)}. You have not allowed writes there on this machine yet.`, true);
     if (entry.unconfirmed) question.need(line`  It was linked by version 4. This is the first push from that link.`, true);
-    if (gone.length) question.need(line`  Gone here, and gone from the new version: ${listed(gone)}.`);
+    if (gone.length) question.need(line`  Deleted here, so the new version will not have ${gone.length === 1 ? "it" : "them"}: ${listed(gone)}.`);
     this.secrets(question, findings);
     const added = send.filter((f) => !old.has(f.path) && !renamed.some((path) => pathKey(path) === pathKey(f.path)));
     const [replaces, bits, deletes] = [plans.flatMap((p) => p.replaces), plans.flatMap((p) => p.bits), plans.flatMap((p) => p.deletes)];
     if (replaces.length) question.need(line`  After that, this replaces your own files in the other copies: ${listed(replaces)}.`);
-    if (bits.length) question.need(line`  After that, this changes in the other copies who can execute: ${listed(bits)}.`);
+    if (bits.length) question.need(line`  After that, this changes the execute permission in the other copies: ${listed(bits)}.`);
     if (deletes.length) question.need(line`  After that, this deletes in the other copies: ${listed(deletes)}.`);
     this.leftOut(copy);
     // Only a pull agrees that this machine writes to a place. It also replaces there what this push would replace
@@ -309,10 +309,10 @@ class Push {
     try {
       item = await api.create({ collectionId: collection.id, kind, ...(kind !== "mcp" && kind !== "instructions" && head.description !== undefined && { description: head.description }), ...placed, ...(options.note !== undefined && { note: options.note }) }, files);
     } catch (error) {
-      if (isProblem(error, "network")) throw new Problem("network", line`${error.line} Nobody knows whether the item was saved. Look at ${session.origin}/library before you push again. When it is there, link it with ${this.command(target, "<id>")}.`, error.details);
+      if (error instanceof Problem && error.details.unknown) throw new Problem(error.code, line`${error.line} If it is there, link it with ${this.command(target, "<id>")}.`, error.details);
       return this.explain(error);
     }
-    if (!sameFiles(item.files, entriesOf(files))) throw new Problem("answer_refused", line`${session.origin} saved other files than the ones that were sent. Look at the item ${item.id} there.`);
+    if (!sameFiles(item.files, entriesOf(files))) throw new Problem("answer_refused", line`The files that ${session.origin} saved are not the ones that were sent. Look at the item ${item.id} there.`);
     const entry: Entry = { id: item.id, kind, version: item.version, collectionId: item.collectionId, updatedAt: item.updatedAt, targets, files: item.files };
     // The same push again would make a second item
     await this.record(entry, item.name, line`Then link it with ${this.command(target, item.id)}.`, null, () => {
@@ -334,7 +334,7 @@ class Push {
       return [];
     }
     if (JSON.stringify(seen(there)) === JSON.stringify(seen(files))) return [other];
-    this.work.tell(line`${other} holds other files, so it is not linked.`);
+    this.work.tell(line`${other} holds different files, so it is not linked.`);
     return [];
   }
 
@@ -353,7 +353,7 @@ class Push {
     const changed = again.states.filter((s) => s.state !== "unchanged");
     await this.save(entry, again, [again], {
       byHand: true,
-      base: known || !changed.length ? null : line`  This folder never had version ${item.version}. Its other files here: ${listed(changed.map((s) => `${s.path} (${s.state})`))}.`,
+      base: known || !changed.length ? null : line`  This folder never had version ${item.version}. These files here differ from it: ${listed(changed.map((s) => `${s.path} (${s.state})`))}.`,
     });
   }
 
@@ -371,7 +371,7 @@ class Push {
     const found = findings.filter((f) => f.fact === "secret_like_text");
     if (found.length) question.need(line`  ${count(found.length, "line looks", "lines look")} like a secret: ${listed(found.map((f) => `${f.path}:${f.line}`))}.`);
     const names = findings.filter((f) => f.fact === "secret_file_name");
-    if (names.length) question.need(line`  ${count(names.length, "file has a name", "files have names")} that mostly ${names.length === 1 ? "stands" : "stand"} for passwords or keys: ${listed(names.map((f) => f.path))}. Take ${names.length === 1 ? "it" : "them"} out of the folder when not everyone who reads the item may have ${names.length === 1 ? "it" : "them"}.`);
+    if (names.length) question.need(line`  ${count(names.length, "file has a name", "files have names")} that usually ${names.length === 1 ? "means" : "mean"} a password or key: ${listed(names.map((f) => f.path))}. Take ${names.length === 1 ? "it" : "them"} out of the folder if not everyone who reads the item may have ${names.length === 1 ? "it" : "them"}.`);
     if (this.options.note !== undefined && holdsSecret(this.options.note)) question.need(line`  The note looks like a secret.`);
   }
   private leftOut(copy: Copy): void {

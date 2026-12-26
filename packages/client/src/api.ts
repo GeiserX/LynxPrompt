@@ -102,7 +102,7 @@ export class Api {
   }
   async item(id: string): Promise<Item> {
     const got = await this.get(`/items/${this.id(id)}`, this.item_);
-    if (got.id !== id) throw new Problem("answer_refused", line`${this.connection.origin} sent another item than ${id}.`);
+    if (got.id !== id) throw new Problem("answer_refused", line`${this.connection.origin} sent another item instead of ${id}.`);
     return got;
   }
   items(filter: { collection?: string; q?: string; kind?: Kind }, most?: number): Promise<Summary[]> {
@@ -123,7 +123,7 @@ export class Api {
       if (answer.headers["x-item-version"] !== String(about.version) && tries < 3) continue;
       const files = ruled(about.name, () => readZip(answer.bytes, "edit"));
       if (manifestText(manifestOf(files)) !== manifestText({ format: 1, files: about.files })) {
-        throw new Problem("download_refused", line`The files of ${about.name} (${id}) are not the ones that the server lists. Nothing was used. Try again, and tell the operator of ${this.connection.origin} when it stays.`);
+        throw new Problem("download_refused", line`The files of ${about.name} (${id}) are not the ones that the server lists, so they were not used. Try again. If it happens again, tell the operator of ${this.connection.origin}.`);
       }
       // An import keeps old versions that break these rules, but never as the current one
       ruled(about.name, () => checkKind(about.kind, files));
@@ -137,8 +137,16 @@ export class Api {
     if (files.length) form.set("archive", new Blob([new Uint8Array(writeZip(files))]), "files.zip");
     return form;
   }
-  create(meta: { collectionId: string; kind: Kind; name?: string; description?: string; repositoryPath?: string; note?: string }, files: FileContent[]): Promise<Item> {
-    return this.write("/items", { method: "POST", form: this.form(meta, files) }, this.item_);
+  /** Two items may have the same name, so a create is never sent twice. When its answer got lost, the message says to look first. */
+  async create(meta: { collectionId: string; kind: Kind; name?: string; description?: string; repositoryPath?: string; note?: string }, files: FileContent[]): Promise<Item> {
+    try {
+      return await this.write("/items", { method: "POST", form: this.form(meta, files) }, this.item_);
+    } catch (error) {
+      if (!(error instanceof Problem) || !(error.code === "network" ? error.details.sent !== false : error.code === "unavailable" && error.details.sent)) throw error;
+      const { origin } = this.connection;
+      const why = error.code === "network" ? error.line : line`A proxy answered in place of ${origin} (${String(error.details.status)}).`;
+      throw new Problem(error.code, line`${why} Nobody knows whether the item was saved. Look at ${origin}/library before you try again.`, { ...error.details, unknown: true });
+    }
   }
   /**
    * Saves files on top of a version. `wanted` is the whole version that has to
@@ -166,10 +174,10 @@ export class Api {
           break;
         }
         if (!isLost) throw error;
-        throw new Problem("network", line`${error.line} An earlier answer of ${this.connection.origin} got lost, so nobody knows whether the item ${id} got a new version. Run the same command again later: it looks there first, and saves nothing twice.`, { ...error.details, id, unknown: true });
+        throw new Problem("network", line`${error.line} An earlier answer from ${this.connection.origin} got lost, so nobody knows whether the item ${id} got a new version. Run the same command again later. It checks there first and saves nothing twice.`, { ...error.details, id, unknown: true });
       }
     }
-    if (!same(saved.item)) throw new Problem("answer_refused", line`${this.connection.origin} saved other files than the ones that were sent. Compare that item with your files before you go on.`);
+    if (!same(saved.item)) throw new Problem("answer_refused", line`The files that ${this.connection.origin} saved are not the ones that were sent. Compare that item with your files before you go on.`);
     return saved;
   }
   async update(id: string, change: { baseUpdatedAt: string; name?: string; description?: string }): Promise<Item> {

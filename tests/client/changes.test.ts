@@ -158,7 +158,7 @@ describe.skipIf(!base)("changes to files", () => {
       expect([get(folder, `${B}/notes`), (await current(id)).version]).toEqual(["from A", 2]);
     });
 
-    it.skipIf(windows)("change who can execute only after a yes", async () => {
+    it.skipIf(windows)("change the execute permission only after a yes", async () => {
       await both(file("bin", "echo\n", true));
       fs.chmodSync(join(folder, A, "bin"), 0o644);
       const refused = await refusal(push(context(), { ...here(), what: [A] }));
@@ -789,7 +789,7 @@ describe.skipIf(!base)("changes to files", () => {
       expect([get(folder, `${A}/SKILL.md`), get(folder, `${next}/SKILL.md`)]).toEqual([head("tidy"), head("tidy2")]);
     });
 
-    it.skipIf(windows)("names who can execute what before it writes, also when it asks nothing", async () => {
+    it.skipIf(windows)("names each change of an execute permission before it writes, also when it asks nothing", async () => {
       const id = await make(skill(file("bin", "x\n", true)));
       await pull(context(), { ...here(), what: [id], to: [A] });
       await save(id, 1, [file("bin", "x\n")]);
@@ -1022,6 +1022,34 @@ describe.skipIf(!base)("changes to files", () => {
       posts = 0;
       expect((await push(context(), { ...here(), what: ["AGENTS.md"] })).pushed[0]).toMatchObject({ version: 3, result: "saved", sent: ["AGENTS.md"] });
       expect(tracked()[0].version).toBe(3);
+    });
+
+    it("says that nobody knows when the answer to a new item got lost", async () => {
+      put(folder, { "AGENTS.md": "a" });
+      const again = () => refusal(push(context(), { ...here(), what: ["AGENTS.md"] }));
+      const isPost = (request: { method?: string }) => request.method === "POST";
+      const saved = () => rt.db.item.count();
+      const told = (p: Awaited<ReturnType<typeof again>>) => [p.code, p.details.unknown === true, p.line.includes("Nobody knows whether the item was saved"), p.line.includes("--item")];
+
+      // The server is ready to answer, but not for this: nothing was saved
+      server.before = (request, response) => isPost(request) && (request.resume(), response.writeHead(503, { "content-type": "application/json" }).end('{"error":"unavailable","message":"Not ready."}'), true);
+      expect(told(await again())).toEqual(["unavailable", false, false, false]);
+      expect(await saved()).toBe(0);
+
+      // The page of a proxy that gave up waiting, while the server saved
+      server.before = (request, response) => {
+        const write = response.writeHead.bind(response);
+        if (isPost(request)) response.writeHead = (() => write(504, { "content-type": "text/html" })) as never;
+        return false;
+      };
+      expect(told(await again())).toEqual(["unavailable", true, true, true]);
+      expect(await saved()).toBe(1);
+
+      await rt.db.item.deleteMany();
+      server.before = null;
+      server.after = isPost;
+      expect(told(await again())).toEqual(["network", true, true, true]);
+      expect(await saved()).toBe(1);
     });
 
     it("tells what it saved when the network fails after that", async () => {

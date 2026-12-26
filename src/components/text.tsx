@@ -48,7 +48,7 @@ export const Problems = ({ problems }: { problems: Problem[] }) => problems.leng
 /** After a save, when the library did not take over the name or the description of the files. */
 export const OldTexts = () => (
   <Notice title="The library may still show the old name or description">
-    <p>The files say something else now. The library takes that over by itself only in a private collection, and only when nothing got in between. To change it, use Edit details on the page of the item.</p>
+    <p>The name or description in the files has changed. The library follows only in a private collection, and only if nothing else changed meanwhile. To update it, use Edit details on the item page.</p>
   </Notice>
 );
 
@@ -60,4 +60,4 @@ export const Empty = ({ title, children }: { title: string; children?: React.Rea
 );
 
 /** Every deletion says it: the server cannot reach into copies of its database. */
-export const BACKUPS = "Backups that were made before keep a copy, until the operator of this server deletes them.";
+export const BACKUPS = "Earlier backups keep a copy until the operator of this server deletes them.";

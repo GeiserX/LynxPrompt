@@ -15,7 +15,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
   return (
     <Shell title="Admin" current="admin">
       <h1>Admin</h1>
-      <p className="muted">Accounts and two switches. An admin sees no name and no content of an item.</p>
+      <p className="muted">Admins cannot see the names or contents of items.</p>
       <section className="panel" aria-labelledby="server">
         <h2 id="server">Server</h2>
         <p>{bytes(settings.storedBytes)} of {bytes(settings.maxBytes)} used by all accounts</p>
@@ -26,7 +26,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
       <section aria-labelledby="accounts">
         <h2 id="accounts">Accounts</h2>
         <form className="row" role="search">
-          <div className="grow"><input type="search" name="q" defaultValue={q} aria-label="Search names and mail addresses" placeholder="Search names and mail addresses" maxLength={LIMITS.searchCharacters} /></div>
+          <div className="grow"><input type="search" name="q" defaultValue={q} aria-label="Search names and email addresses" placeholder="Search names and email addresses" maxLength={LIMITS.searchCharacters} /></div>
           <button type="submit">Search</button>
         </form>
         {users.data.length ? (
@@ -36,7 +36,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
               <tbody>
                 {users.data.map((u) => (
                   <tr key={u.id}>
-                    <td>{u.name && <Name>{u.name}</Name>} {u.role === "admin" && <span className="kind">Admin</span>}<br /><small className="muted">{u.email ? <Email>{u.email}</Email> : "no mail address"}</small></td>
+                    <td>{u.name && <Name>{u.name}</Name>} {u.role === "admin" && <span className="kind">Admin</span>}<br /><small className="muted">{u.email ? <Email>{u.email}</Email> : "no email address"}</small></td>
                     <td>{number(u.itemCount)}</td>
                     <td className="nowrap">{bytes(u.storedBytes)}</td>
                     <td className="nowrap"><When at={u.createdAt} now={now} /></td>
@@ -47,7 +47,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
               </tbody>
             </table>
           </div>
-        ) : <p>{q ? "Nobody fits. Try a part of the name or address." : "That was the last one."}</p>}
+        ) : <p>{q ? "No matches. Try a part of the name or email address." : "There are no more."}</p>}
         {users.nextCursor && <p className="more"><a className="button" href={address("/admin", { q, cursor: users.nextCursor })}>Next page</a></p>}
       </section>
     </Shell>

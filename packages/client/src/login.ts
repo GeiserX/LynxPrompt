@@ -59,7 +59,7 @@ async function confirmed({ ui, settings }: Context, address: string, signal?: Ab
  * The server and the token of one command. They are read here once: a command
  * that runs keeps them when the saved server changes meanwhile. `address` is a
  * server that the person typed for this command. The environment wins over it,
- * and it does not become the saved one. `link` is the credential of a share
+ * and it does not become the saved one. `link` is the credential of a read
  * link to that server, and no login is used then.
  */
 export async function openSession(context: Context, address?: string, link?: string): Promise<Session> {
@@ -90,7 +90,7 @@ function saved(settings: Settings, origin: string): [string | null, From] {
 /** Every login of a server that this machine has, in the files of this version and of version 4. */
 const tokensOf = (settings: Settings, origin: string) => new Set([settings.logins().logins[origin]?.token, ...settings.old().all.filter((l) => l.origin === origin).map((l) => l.token)].filter(isToken));
 
-/** A share link names a server and holds its own credential. Both are for one command and are not saved. */
+/** A read link names a server and holds its own credential. Both are for one command and are not saved. */
 export function linkOf(address: string): { origin: string; token: string } | null {
   const match = /^(https?:\/\/[^/?#\s]+)\/share\/?#(lpr_[0-9a-f]{64})$/i.exec(address);
   // The scheme has no case, and a secret has one
@@ -110,7 +110,7 @@ export async function login(context: Context, options: LoginOptions = {}): Promi
   const { signal } = options;
   const { env } = settings;
   if (env.LYNXPROMPT_TOKEN) throw new Problem("settings", line`LYNXPROMPT_TOKEN is set, and it wins over a saved login. Remove it first.`);
-  if (options.days !== undefined && !(Number.isInteger(options.days) && options.days >= 1 && options.days <= LIMITS.tokenDaysMax)) throw new Problem("usage", line`A login lives 1 to ${LIMITS.tokenDaysMax} days.`);
+  if (options.days !== undefined && !(Number.isInteger(options.days) && options.days >= 1 && options.days <= LIMITS.tokenDaysMax)) throw new Problem("usage", line`A login can last 1 to ${LIMITS.tokenDaysMax} days.`);
   if (options.collection !== undefined && !isId(options.collection)) throw new Problem("bad_id", line`${options.collection} is not the id of a collection.`);
   if (signal?.aborted) throw new Problem("stopped", stoppedText);
   const current = settings.logins();
@@ -142,7 +142,7 @@ export async function login(context: Context, options: LoginOptions = {}): Promi
     const isSure = await Promise.race([isEnded(), wait(STOP_MS, false, { signal: over.signal })]);
     over.abort();
     used.forEach((one) => one.connection.close());
-    return new Problem("stopped", isSure ? stoppedText : line`${stoppedText} But ${origin} may have made a login that still counts. Look at ${origin}/settings, and revoke it there.`);
+    return new Problem("stopped", isSure ? stoppedText : line`${stoppedText} But ${origin} may have made a login that still works. Look at ${origin}/settings, and revoke it there.`);
   };
   const ask = async (path: string, json: object, givesToken = false): Promise<Answer> => {
     if (signal?.aborted) throw await stopped(null);
@@ -197,7 +197,7 @@ export async function login(context: Context, options: LoginOptions = {}): Promi
         continue;
       }
       if (!isProblem(error, "login_closed")) throw error;
-      const why: Record<string, string> = { denied: "It was denied in the browser.", expired: "Nobody approved it in time.", too_many_tries: "The code was wrong too often.", collected: "It was collected already." };
+      const why: Record<string, string> = { denied: "It was denied in the browser.", expired: "Nobody approved it in time.", too_many_tries: "The code was wrong too often.", collected: "Its token was already given out." };
       throw new Problem("login_closed", line`The login has ended. ${why[String(error.details.reason)] ?? "The server closed it."} Run ${commandText("login", { server: origin })} again.`, error.details);
     }
   }
@@ -216,7 +216,7 @@ export async function login(context: Context, options: LoginOptions = {}): Promi
   }
   for (const old of before) if (old !== fresh.token) {
     // The new login is saved already, so an old one that stays is worth a line and no failure
-    await revoke(connect(context, origin, old)).catch(() => ui.tell(line`An older login of this machine could not be revoked. Look at ${origin}/settings.`));
+    await revoke(connect(context, origin, old)).catch(() => ui.tell(line`An older login of this machine could not be revoked. Revoke it at ${origin}/settings.`));
   }
   if (settings.old().logins.has(origin)) {
     try {

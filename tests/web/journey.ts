@@ -82,7 +82,7 @@ export const test = base.extend<Fixtures>({
       await page.goto("/signin");
       await page.getByLabel("Email").fill(email);
       await page.getByRole("button", { name: "Send me a sign-in link" }).click();
-      await expect(page.getByRole("heading", { name: "Look into your mail" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
       await openMail(page, email);
       await expect(page).toHaveURL("/library");
       const headers = await asPage(page);

@@ -14,7 +14,7 @@
     <licenseUrl>https://github.com/GeiserX/LynxPrompt/blob/main/LICENSE</licenseUrl>
     <requireLicenseAcceptance>false</requireLicenseAcceptance>
     <iconUrl>https://lynxprompt.com/lynx-icon.png</iconUrl>
-    <description>lynxp keeps skills, instructions such as AGENTS.md, agents and MCP configurations on a LynxPrompt server. It sends them, brings them to other projects and machines, and shows what changed.</description>
+    <description>lynxp keeps skills, instructions such as AGENTS.md, agents and MCP configurations on a LynxPrompt server. It saves them there, installs them in other projects and on other machines, and shows what changed.</description>
     <summary>Keep, version and share the files that steer coding agents</summary>
     <releaseNotes>https://github.com/GeiserX/LynxPrompt/releases</releaseNotes>
     <tags>ai agents skills agents-md claude-code codex cursor copilot mcp cli developer-tools</tags>

@@ -25,7 +25,7 @@ export function judgeServer(address: string): Judged {
     return refused("it is not an address. It has to start with https://");
   }
   if (url.protocol !== "https:" && url.protocol !== "http:") return refused("it has to start with https://");
-  if (url.username || url.password) return refused("an address holds no name or password");
+  if (url.username || url.password) return refused("leave out the name and password");
   if (url.pathname !== "/" || url.search || url.hash) return refused("give the address of the server only, without a path");
   const { hostname: host, origin } = url;
   if (url.protocol === "https:" || isLoopback(host)) return { verdict: "ok", origin: SAME.get(origin) ?? origin };

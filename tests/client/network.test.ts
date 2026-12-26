@@ -127,7 +127,7 @@ describe("one server per command", () => {
     for (const what of [[here, there], [there, here], [there, "AGENTS.md", here], ["AGENTS.md", there, here]]) {
       expect(await m.run(folder, ["pull", ...what, "--json"]), what.join(" ")).toMatchObject({ status: 2, json: { error: { code: "other_server" } } });
     }
-    // A share link and the environment name a server too
+    // A read link and the environment name a server too
     const link = `${second.url}/share#lpr_${"c".repeat(64)}`;
     for (const [what, env] of [[[link, there], { LYNXPROMPT_API_URL: first.url }], [[link], { LYNXPROMPT_API_URL: first.url }], [[link, here], {}], [[there], { LYNXPROMPT_API_URL: first.url }]] as const) {
       const got = await m.run(folder, ["pull", ...what, "--json"], env);
@@ -284,7 +284,7 @@ describe("an answer of a server", () => {
   });
 });
 
-describe("the secret of a share link", () => {
+describe("the secret of a read link", () => {
   const secret = "c".repeat(64);
   it("is never printed and never sent to another server", async () => {
     const [here, there] = [await server(library([text("AGENTS.md", "x")])), await server(library([text("AGENTS.md", "x")]))];
@@ -369,7 +369,7 @@ describe("a login", () => {
       const signedIn = (options: LoginOptions, ask: Ui["ask"] = async () => null) => login({ settings: new Settings(m.env), userAgent: "test", ui: { ask, tell: (text) => { told.push(text); } } }, options)
         .then((done) => done.role, (error) => { if (error instanceof Problem) return error.line.replace("Stopped. Nothing was changed on this machine.", "stopped"); throw error; });
       const logins = () => [new Settings(m.env).logins().logins, tree(m.home)[oldSettings]];
-      const unsure = `stopped But ${s.url} may have made a login that still counts. Look at ${s.url}/settings, and revoke it there.`;
+      const unsure = `stopped But ${s.url} may have made a login that still works. Look at ${s.url}/settings, and revoke it there.`;
       return { s, m, told, signedIn, logins, before: logins(), unsure };
     };
     const isPoll = (request: { url?: string; method?: string }) => request.url!.endsWith("/token") && request.method === "POST";
@@ -617,7 +617,7 @@ describe("a network that fails", () => {
   it("names every problem that the server found, and what to do about a request that is too large", async () => {
     const answers: [number, object, string[]][] = [
       [422, { error: "invalid_request", message: "Something is wrong.", details: { fields: [{ field: "meta.name", reason: "limit", limit: "nameCharacters" }, { field: "archive", reason: "missing" }, { field: "meta.x\u001b[2J", reason: "unknown" }, { field: "baseUpdatedAt", reason: "value" }] } },
-        ["meta.name is over the limit nameCharacters", "archive is missing", "meta.x\\u{1b}[2J is not known there", "baseUpdatedAt has a value that does not count"]],
+        ["meta.name is over the limit nameCharacters", "archive is missing", "meta.x\\u{1b}[2J is not a known field", "baseUpdatedAt has a value that is not valid"]],
       [422, { error: "invalid_request", message: "Something is wrong.", details: { fields: [{ field: "body", reason: "value" }] } }, ["did not arrive whole or in time, so try again"]],
       [422, { error: "invalid_request", message: "Something is wrong.", details: { fields: [{ field: "body", reason: "unknown" }] } }, ["takes no body"]],
       [422, { error: "path_refused", message: "Not allowed.", details: { paths: [{ path: "a:b", rule: "path_reserved_character" }, { path: "nul", rule: "path_reserved_name" }] } }, ["a:b holds a character that Windows reserves", "nul holds a name that Windows reserves"]],
@@ -660,6 +660,16 @@ describe("a network that fails", () => {
     for (const status of [500, 505, 519, 531]) expect(await codeOf(page(status)), String(status)).toBe("not_lynxprompt");
     // The error of a LynxPrompt server counts, whatever the status
     expect(await codeOf(Response.json({ error: "internal", message: "It failed." }, { status: 522 }))).toBe("internal");
+  });
+
+  it("does not say that a new item may be saved when no byte of it was sent", async () => {
+    const s = await server(async () => new Response("<html>", { status: 504 }));
+    const create = () => new Api(new Connection(s.url, TOKEN, "test")).create({ collectionId: "c1", kind: "instructions" }, [text("AGENTS.md", "x")]).then(() => null, (error: Problem) => error);
+    expect(await create()).toMatchObject({ code: "unavailable", line: expect.stringContaining("(504). Nobody knows"), details: { unknown: true } });
+    await s.close();
+    const refused = await create();
+    expect(refused).toMatchObject({ code: "network", details: { sent: false } });
+    expect(refused!.line).not.toContain("Nobody knows");
   });
 
   it("works without a home folder when the environment has all it needs", async () => {
@@ -733,8 +743,8 @@ describe("the command line", () => {
     expect((await m.run(folder, ["check", "--json"])).json).toMatchObject({ clean: true, places: [{ target: place, problems: [], changes: null }] });
 
     put(folder, { [`${place}/bin`]: "y", [`${place}/new.md`]: "z" });
-    const note = `Differs from the linked version: bin (changed), new.md (new). Push it, or take the files of the server with \`lynxp pull ${ID} --to ${place} --replace\`.`;
-    expect(await m.run(folder, ["check"])).toMatchObject({ status: 1, out: `! ${place} (skill)\n    ${note}\n1 place checked, 1 problem place.\n` });
+    const note = `Differs from the linked version: bin (changed), new.md (new). Push it, or take the server's files with \`lynxp pull ${ID} --to ${place} --replace\`.`;
+    expect(await m.run(folder, ["check"])).toMatchObject({ status: 1, out: `! ${place} (skill)\n    ${note}\n1 place checked, 1 with problems or changes.\n` });
     const edited = await m.run(folder, ["check", "--json"]);
     expect(edited).toMatchObject({ status: 1, json: { clean: false } });
     expect(edited.json.places).toEqual([{ target: place, kind: "skill", problems: [], changes: { files: [{ path: "bin", state: "changed" }, { path: "new.md", state: "new" }], note }, notes: [] }]);
@@ -788,7 +798,7 @@ describe("the command line", () => {
     put(folder, { ".claude/skills/other/SKILL.md": "---\nname: good\ndescription: d\n---\n", ".mcp.json": "{" });
     const got = await m.run(folder, ["check"]);
     expect(got).toMatchObject({ status: 1 });
-    expect(got.out).toContain("The folder has to have the name that stands in SKILL.md");
+    expect(got.out).toContain("Give the folder the name from SKILL.md.");
     expect(got.out).toContain("mcpServers");
     expect(await m.run(folder, ["check", "AGENTS.md"])).toMatchObject({ status: 0 });
     fs.symlinkSync(join(folder, ".agents"), join(folder, ".cursor"), "junction");

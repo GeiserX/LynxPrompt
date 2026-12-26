@@ -6,7 +6,7 @@ import { accessible, asPage, database, expect, file, hold, KEPT, ORIGIN, PORT, s
 
 const KEY = `AKIA${"A".repeat(16)}`;
 const LOOKED = "I looked at the files, and everyone may read them";
-const ask = (page: Page) => page.getByRole("group", { name: "This may hold a password or a key" });
+const ask = (page: Page) => page.getByRole("group", { name: "This may contain a password or key" });
 const patch = async (page: Page, path: string, data: object) => {
   const answer = await page.request.patch(`/api/v2${path}`, { headers: await asPage(page), data });
   expect(answer.ok(), await answer.text()).toBe(true);
@@ -108,7 +108,7 @@ test("the question about passwords covers changed files and public texts, takes 
   await expect(ask(page)).toContainText(".env");
   await expect(ask(page)).toBeFocused();
   await page.keyboard.press("Tab");
-  const yes = ask(page).getByRole("button", { name: "It is no secret, save it" });
+  const yes = ask(page).getByRole("button", { name: "It is not a secret, save it" });
   await expect(yes).toBeFocused();
   // The answer holds after a wait that the person stopped
   await page.route(/\/versions$/, (route) => route.fulfill({ status: 429, headers: { "Retry-After": "30" }, json: { error: "rate_limited", message: "Too many requests.", details: { retryAfterSeconds: 30 } } }), { times: 1 });
@@ -136,7 +136,7 @@ test("the keyboard stays at the action that failed", async ({ person }) => {
   await page.route(/\/versions$/, (route) => route.fulfill({ status: 413, json: { error: "request_too_large", message: "Too large.", details: { limit: "requestBytes", max: 6_000_000 } } }), { times: 1 });
   const save = page.getByRole("button", { name: "Save as version 2" });
   await save.press("Enter");
-  await expect(page.getByText("The files are larger than 6 MB together.")).toBeVisible();
+  await expect(page.getByText("The files are larger than 6 MB in total.")).toBeVisible();
   await expect(save).toBeFocused();
   // The same in a dialog
   await page.goto(`/c/${made.collectionId}/${made.id}`);
@@ -171,14 +171,14 @@ test("what a page says about readers is what is so at that moment", async ({ per
   await page.goto(`/c/${place.id}?published=1`);
   await expect(page.getByText("This collection is public")).toBeVisible();
   await page.getByLabel("For whom").fill("Design team");
-  await page.getByRole("button", { name: "Make a read link" }).click();
+  await page.getByRole("button", { name: "Create a read link" }).click();
   await expect(page.getByRole("button", { name: "Revoke Design team" })).toBeVisible();
   await page.getByRole("button", { name: "Make private" }).click();
-  await expect(page.getByRole("dialog")).toContainText("1 read link to this collection goes on working");
+  await expect(page.getByRole("dialog")).toContainText("1 read link to this collection still works");
   await page.keyboard.press("Escape");
   await database((db) => db.query(`UPDATE "User" SET "canPublish" = false WHERE "email" = $1`, [email]));
   await page.reload();
-  await expect(page.getByText("Marked public, but nobody else sees it")).toBeVisible();
+  await expect(page.getByText("Marked public, but only you and people with a read link can see it")).toBeVisible();
   await expect(page.getByText("Everyone with this address can read it")).toHaveCount(0);
 });
 
@@ -188,7 +188,7 @@ test("a late answer does not replace the item that a guest has opened since", as
   const [slow] = [await item(place.id, skill("slow-one")), await item(place.id, skill("quick-one"))];
   await page.goto(`/c/${place.id}`);
   await page.getByLabel("For whom").fill("Guest");
-  await page.getByRole("button", { name: "Make a read link" }).click();
+  await page.getByRole("button", { name: "Create a read link" }).click();
   const guest = await visitor();
   // Going back and forth, or to the content, does not stop the page while it loads
   const list = await hold(guest, /\/api\/v2\/items\?/, "GET");
@@ -271,7 +271,7 @@ test("details that were written for a private item are not saved once everyone r
   await send(`/collections/${place.id}/publish`, { baseUpdatedAt: place.updatedAt, reviewed: [await seen(published.id)] });
   for (const tab of [one, two]) {
     await tab.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(tab.getByText("This was changed in the meantime")).toBeVisible();
+    await expect(tab.getByText("This has changed since you opened it")).toBeVisible();
   }
   const guest = await visitor();
   for (const [id, name] of [[published.id, "First"], [moved.id, "Second"]]) expect((await detail(guest, id)).name).toBe(name);
@@ -294,9 +294,9 @@ test("the answer about one item says nothing about what was typed into another o
   await expect(ask(page)).toContainText(".env");
   const about = page.getByLabel(/^Description/);
   await about.fill(`Use ${KEY}`);
-  const yes = ask(page).getByRole("button", { name: "It is no secret, save it" });
+  const yes = ask(page).getByRole("button", { name: "It is not a secret, save it" });
   await yes.click();
-  await expect(ask(page)).toContainText("A description looks like one.");
+  await expect(ask(page)).toContainText("A description looks like a password or key.");
   await expect(ask(page)).not.toContainText(".env");
   expect(sent).toEqual([]);
   // Nor does it save where the button would not

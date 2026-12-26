@@ -20,7 +20,7 @@ const GLOBAL = {
   json: { type: "boolean", about: "Print the result as JSON" },
   help: { type: "boolean", short: "h", about: "Show this help" },
 } as const satisfies Command["flags"];
-const USER = { user: { type: "boolean", short: "g", about: "The files of your own agents in your home folder, not a project" } } as const;
+const USER = { user: { type: "boolean", short: "g", about: "Use the agent files in your home folder, not a project" } } as const;
 const YES = { type: "boolean", short: "y" } as const;
 
 // ---- output
@@ -74,10 +74,10 @@ const COMMANDS: Record<string, Command> = {
   login: {
     about: "Sign in this machine", usage: "login [--server <address>]", noArguments: true,
     flags: {
-      server: { type: "string", value: "address", about: "The server, for example https://lynxprompt.example. It is kept for later commands" },
+      server: { type: "string", value: "address", about: "The server, for example https://lynxprompt.example. Later commands use it too" },
       "read-only": { type: "boolean", about: "This machine may only read" },
       collection: { type: "string", value: "id", about: "This machine may use one collection only" },
-      days: { type: "string", value: "number", about: "How long the login lives, 30 by default and 365 at most" },
+      days: { type: "string", value: "number", about: "Days until the login ends, 30 by default and 365 at most" },
       "no-browser": { type: "boolean", about: "Print the address and do not open a browser" },
     },
     async run(_, flags, out) {
@@ -98,8 +98,8 @@ const COMMANDS: Record<string, Command> = {
     },
   },
   logout: {
-    about: "End the login of this machine, on the server first", usage: "logout", noArguments: true,
-    flags: { local: { type: "boolean", about: "Forget the login here also when the server cannot be reached" } },
+    about: "Sign out this machine and revoke its login on the server", usage: "logout", noArguments: true,
+    flags: { local: { type: "boolean", about: "Forget the login here even if the server cannot be reached" } },
     async run(_, flags, out) {
       const done = await logout(contextOf(out), { local: flags.local === true });
       out.say(done.revoked ? line`Signed out of ${done.server}. The login no longer works.` : line`The login is forgotten on this machine, but it still works. Revoke it at ${done.server}/settings.`);
@@ -112,12 +112,12 @@ const COMMANDS: Record<string, Command> = {
     flags: {
       ...USER,
       to: { type: "string", multiple: true, value: "place", about: "Where the item goes: the folder of the skill, or the file. Repeat it for copies" },
-      for: { type: "string", value: "agent", about: "Take the place that this agent reads, for example claude-code, codex or cursor" },
+      for: { type: "string", value: "agent", about: "The agent to install for, such as claude-code, codex or cursor. The item goes where that agent reads it" },
       vars: { type: "string", multiple: true, value: "NAME=value", about: "Fill in [[NAME]] on this machine. Repeat it for more names" },
-      replace: { type: "boolean", about: "Take the server's files over the ones that are here" },
-      keep: { type: "boolean", about: "Keep the files that are here, as a change on top of the server's version" },
-      "allow-commands": { type: "boolean", about: "Together with <item>@<version>: install files of someone else without a question" },
-      yes: { ...YES, about: "Delete files that the new version no longer has, and move the link of a skill that got another name" },
+      replace: { type: "boolean", about: "Replace the files here with the server's" },
+      keep: { type: "boolean", about: "Keep the files here. The next push saves them on top of the server's version" },
+      "allow-commands": { type: "boolean", about: "Install someone else's files without asking. Name the exact version: <item>@<version>" },
+      yes: { ...YES, about: "Do not ask before deleting files that the new version no longer has, or before following a renamed skill" },
     },
     async run(what, flags, out) {
       const items = await pull(contextOf(out), {
@@ -145,7 +145,7 @@ const COMMANDS: Record<string, Command> = {
       collection: { type: "string", value: "name or id", about: "The collection for a new item, Personal by default" },
       item: { type: "string", value: "id", about: "The item that this place belongs to, when it is not linked" },
       note: { type: "string", short: "m", value: "text", about: "A note for the new version" },
-      yes: { ...YES, about: "Say yes to deleted files, to text and file names that look like a secret, to a moved item, and to changes in the other copies" },
+      yes: { ...YES, about: "Do not ask about deleted files, text or file names that look like a secret, a moved item, or changes in the other copies" },
     },
     async run(what, flags, out) {
       const { pushed, refused } = await push(contextOf(out), {
@@ -188,14 +188,14 @@ const COMMANDS: Record<string, Command> = {
       if (!places.length) throw new Problem("nothing", line`No agent reads anything here, so nothing was checked. Run it in the folder of a project, or name a place.`);
       const bad = places.filter(isBad);
       places.filter((p) => isBad(p) || p.notes.length).forEach((place) => sayChecked(place, out));
-      out.say(line`${count(places.length, "place", "places")} checked, ${count(bad.length, "problem place", "places with problems")}.`);
+      out.say(line`${count(places.length, "place", "places")} checked, ${bad.length} with problems or changes.`);
       out.result({ clean: !bad.length, places });
       return bad.length ? EXIT.differences : EXIT.clean;
     },
   },
   mcp: {
     about: "Serve your library to an agent over MCP, on stdin and stdout", usage: "mcp [--write]", noArguments: true,
-    flags: { write: { type: "boolean", about: "Also offer save_item" } },
+    flags: { write: { type: "boolean", about: "Also let the agent save items (save_item)" } },
     async run(_, flags, out) {
       await serveMcp(contextOf(out), { write: flags.write === true, version: VERSION });
       return EXIT.clean;
@@ -213,7 +213,7 @@ function sayPushed(pushed: Pushed[], out: Out): void {
 function sayStatus({ name, kind, targets, version, currentVersion, local, server, files, notes, clean }: ItemStatus, out: Out): void {
   const states: string[] = [];
   if (local === "copies differ") states.push("the copies differ");
-  else if (local !== "unchanged") states.push(local === "missing" ? "gone here" : "changed here");
+  else if (local !== "unchanged") states.push(local === "missing" ? "missing here" : "changed here");
   if (server === "newer") states.push(`version ${currentVersion} on the server, ${version} here`);
   if (server === "older") states.push(`only version ${currentVersion} on the server, ${version} here`);
   if (server === "gone") states.push("not shown by the server");
@@ -226,7 +226,7 @@ function sayDiff({ name, version, target, files, unavailable }: ItemDiff, out: O
   if (unavailable) return out.say(line`${target}: not compared, because the server does not show this item to you.`);
   out.say(colored("bold", line`${name!}, version ${version!} on the server against ${target} here`));
   for (const { path, state, facts, hunks } of files) {
-    out.say(line`${path}: ${state}`);
+    out.say(line`${path}: ${state === "execute bit" ? "only the execute permission differs" : state}`);
     if (facts) out.say(facts);
     if (state === "execute bit") continue;
     if (!hunks) out.say(line`    not text, or too different to show line by line`);
@@ -258,13 +258,13 @@ const OLD: Record<string, string> = {
   convert: "convert is gone. Most agents read AGENTS.md and .agents/skills, so one file is enough.",
   merge: "merge is gone. Bring the files together by hand, then send them with lynxp push <file>.",
   import: "import is now lynxp push <file or folder>.",
-  search: "search is now on the web page of your server, and for agents in lynxp mcp.",
-  list: "list is now lynxp status for what is linked here, and the library on the web page for the rest.",
+  search: "search is now on the website of your server, and for agents in lynxp mcp.",
+  list: "list is now lynxp status for what is linked here, and the library on the website for the rest.",
   hierarchies: "Hierarchies are collections now. Get a whole one with lynxp pull <collection>.",
   link: "link is now lynxp push <place> --item <id>, or lynxp pull <id> --to <place>.",
   unlink: "unlink is gone. Remove the entry from .lynxprompt/items.json.",
   sync: "sync is now lynxp pull, then lynxp push.",
-  whoami: "whoami is gone. lynxp status names the server and whether this machine is signed in.",
+  whoami: "whoami is gone. lynxp status shows the server and whether this machine is signed in.",
   config: "config is gone. Choose a server with lynxp login --server <address>.",
 };
 
@@ -286,8 +286,8 @@ Usage: lynxp <command> [options]
 ${rows(Object.entries(COMMANDS).map(([key, c]) => [key, c.about]))}
 
 lynxp <command> --help shows the options of a command. All commands but mcp take --json.
-Exit codes: 0 clean, 1 status found differences, or check found a problem or nothing to check, 2 failed or stopped at a question that nobody answered.
-Settings from the environment: LYNXPROMPT_API_URL with LYNXPROMPT_TOKEN, LYNXPROMPT_CONFIG_DIR.` as Line;
+Exit codes: 0 done, 1 status or check found differences, or check found a problem or nothing to check, 2 failed, or nobody answered a question.
+Environment variables: LYNXPROMPT_API_URL, LYNXPROMPT_TOKEN (only together with LYNXPROMPT_API_URL) and LYNXPROMPT_CONFIG_DIR.` as Line;
 }
 
 function sayHelp(name: string | undefined, out: Out): void {
@@ -301,7 +301,7 @@ async function main(argv: string[]): Promise<number> {
   const out = new Out(argv.includes("--json") && name !== "mcp");
   try {
     if (name === undefined || name === "help" || name === "--help" || name === "-h") {
-      if (name === undefined && out.json) throw new Problem("usage", line`No command was named. lynxp has ${listed(Object.keys(COMMANDS))}.`);
+      if (name === undefined && out.json) throw new Problem("usage", line`No command was named. The commands are ${listed(Object.keys(COMMANDS))}.`);
       sayHelp(rest[0] !== undefined && Object.hasOwn(COMMANDS, rest[0]) ? rest[0] : undefined, out);
       return name === undefined ? EXIT.failed : EXIT.clean;
     }
@@ -311,7 +311,7 @@ async function main(argv: string[]): Promise<number> {
       return EXIT.clean;
     }
     if (Object.hasOwn(OLD, name)) throw new Problem("old_command", visible(OLD[name]));
-    if (!Object.hasOwn(COMMANDS, name)) throw new Problem("usage", line`${name} is not a command. lynxp has ${listed(Object.keys(COMMANDS))}.`);
+    if (!Object.hasOwn(COMMANDS, name)) throw new Problem("usage", line`${name} is not a command. The commands are ${listed(Object.keys(COMMANDS))}.`);
     const command = COMMANDS[name];
     let parsed: { values: GivenFlags; positionals: string[] };
     try {
@@ -323,11 +323,11 @@ async function main(argv: string[]): Promise<number> {
       sayHelp(name, out);
       return EXIT.clean;
     }
-    if (command.noArguments && parsed.positionals.length) throw new Problem("usage", line`lynxp ${name} takes no ${parsed.positionals[0]}. See lynxp ${name} --help.`);
+    if (command.noArguments && parsed.positionals.length) throw new Problem("usage", line`lynxp ${name} takes no arguments, but got ${parsed.positionals[0]}. See lynxp ${name} --help.`);
     if (parsed.positionals.includes("")) throw new Problem("usage", line`An argument is empty. See lynxp ${name} --help.`);
     return await command.run(parsed.positionals, parsed.values, out);
   } catch (error) {
-    const problem = error instanceof Problem ? error : new Problem("internal", line`lynxp failed in a way that it did not expect: ${error instanceof Error ? error.message : String(error)}. Please report it at https://github.com/GeiserX/LynxPrompt/issues.`);
+    const problem = error instanceof Problem ? error : new Problem("internal", line`Unexpected error in lynxp: ${error instanceof Error ? error.message : String(error)}. Please report it at https://github.com/GeiserX/LynxPrompt/issues.`);
     // What was done before it stopped is part of the answer
     const partial = problem instanceof PushStopped ? { at: problem.at, items: problem.pushed, refused: problem.refused.map(errorOf) } : {};
     if (problem instanceof PushStopped) {

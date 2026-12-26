@@ -47,7 +47,7 @@ function Fields({ item, visibility, close }: { item: ItemDetail; visibility: str
           <div>
             <label htmlFor={`${id}w`}>Where it goes in a repository</label>
             <select id={`${id}w`} value={where} onChange={(e) => setWhere(e.target.value as typeof where)}>
-              <option value="unknown">Not said, the client proposes a place</option>
+              <option value="unknown">Not set, the CLI suggests a place</option>
               <option value="top">The top folder</option>
               <option value="folder">This folder</option>
             </select>
@@ -74,7 +74,7 @@ export const DeleteItem = ({ item, versions, accountId }: { item: ItemDetail; ve
     await dropDraftsOf(accountId, item.id);
     location.assign(`/c/${item.collectionId}`);
   }}>
-    <p>This deletes {count(item.fileCount, "file")} and {versions}. Nobody can bring them back. Copies that were installed on a computer stay there.</p>
+    <p>This deletes {count(item.fileCount, "file")} and {versions}. This cannot be undone. Copies that were installed on a computer stay there.</p>
     <p>{BACKUPS}</p>
   </Confirm>
 );
@@ -97,7 +97,7 @@ export const DeleteVersion = ({ item, number }: { item: ItemDetail; number: numb
     await api("DELETE", `/items/${item.id}/versions/${number}`, { query: { baseVersion: String(item.version) } });
     location.reload();
   }}>
-    <p>Its files and its note go, and nobody can bring them back. The other versions keep their numbers.</p>
+    <p>Its files and its note are deleted. This cannot be undone. The other versions keep their numbers.</p>
     <p>{BACKUPS}</p>
   </Confirm>
 );

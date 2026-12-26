@@ -127,7 +127,7 @@ export function Markdown({ children, whole = false }: { children: string; whole?
   if (!tokens) {
     return (
       <>
-        <p className="muted">This {whole ? "text" : "file"} {hides ? "has line ends that a formatted view would hide" : "is too long or too tangled for a formatted view"}, so here is its source.</p>
+        <p className="muted">This {whole ? "text" : "file"} {hides ? "has line endings that a formatted view would hide" : "is too long or too complex for a formatted view"}, so here is its source.</p>
         {whole ? <pre className="plain-text" tabIndex={0} aria-label="Source"><Shown>{children}</Shown></pre> : <Lines text={children} label="Source" />}
       </>
     );

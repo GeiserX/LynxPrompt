@@ -119,8 +119,8 @@ export const problemsOf = once((kind, files): Problem[] => {
   }
   for (const { path, rule } of setProblems(files.map((f) => f.path))) out.push({ path, text: pathText(rule) });
   const size = files.reduce((sum, f) => sum + f.data.length, 0);
-  if (files.length > LIMITS.filesPerVersion) out.push({ text: `These are ${files.length} files. One item takes ${LIMITS.filesPerVersion}.` });
-  if (size > LIMITS.unpackedBytesPerVersion) out.push({ text: `The files have ${count(size, "byte")} together. One item takes ${count(LIMITS.unpackedBytesPerVersion, "byte")}, so ${count(size - LIMITS.unpackedBytesPerVersion, "byte")} must go.` });
+  if (files.length > LIMITS.filesPerVersion) out.push({ text: `There are ${files.length} files. An item can have at most ${LIMITS.filesPerVersion}.` });
+  if (size > LIMITS.unpackedBytesPerVersion) out.push({ text: `The files are ${count(size, "byte")} in total. An item can have at most ${count(LIMITS.unpackedBytesPerVersion, "byte")}. Remove at least ${count(size - LIMITS.unpackedBytesPerVersion, "byte")}.` });
   const rule = kindRule(kind, files);
   if (rule) out.push({ text: ruleText(rule) });
   return out;

@@ -2,7 +2,7 @@
 
 > A place to keep, edit, version and share the files that steer coding agents: skills, instructions such as AGENTS.md, agents and MCP configs.
 
-An item is one skill, one instructions file, one agent or one MCP config. Every save makes a new version. Items lie in collections. A collection is private, or public for everyone.
+An item is one skill, one instructions file, one agent or one MCP config. Every save makes a new version. Items are kept in collections. A collection is private, or public for everyone.
 
 - `npx lynxprompt pull <id>` installs an item, or every item of a collection, into the project of the current folder.
 - `GET /api/v2/public/items` lists the public items. `GET /api/v2/items/<id>/archive` gives the current files of one as a zip. Neither needs an account.

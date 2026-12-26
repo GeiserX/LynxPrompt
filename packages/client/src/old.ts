@@ -14,7 +14,7 @@ export const OLD_TRACKING = ".lynxprompt/blueprints.yml";
 export type OldEntry = { id: string; file: string; checksum: string; localChecksum?: string; variables: boolean };
 
 export function readOldTracking(text: string): OldEntry[] {
-  const stop = () => new Problem("tracking", line`${OLD_TRACKING} of version 4 cannot be read. Nothing was changed. Repair it, or move it away when nothing in it is needed.`);
+  const stop = () => new Problem("tracking", line`${OLD_TRACKING} of version 4 cannot be read. Nothing was changed. Repair it, or move it away if you need nothing in it.`);
   const doc = parseDocument(text, { logLevel: "error", prettyErrors: false });
   if (doc.errors.length) throw stop();
   let value: any;

@@ -41,7 +41,7 @@ test("what looks like a password is asked about before it is sent, by its text a
   const key = `key: ${"AKIA" + "A".repeat(16)}`;
   const sent: string[] = [];
   page.on("request", (request) => { if (request.method() === "POST" && new URL(request.url()).pathname.startsWith("/api/v2/items")) sent.push(request.url()); });
-  const ask = page.getByRole("alert").filter({ hasText: "This may hold a password or a key" });
+  const ask = page.getByRole("alert").filter({ hasText: "This may contain a password or key" });
   await page.goto(`/new?collection=${place.id}`);
   await page.getByRole("button", { name: "Start with an instructions file" }).click();
   await page.getByLabel("Text of AGENTS.md").fill(`${key}\n`);
@@ -63,10 +63,10 @@ test("what looks like a password is asked about before it is sent, by its text a
   const zip = Buffer.from(writeZip([...skill("deploy"), file(".env", "A=1\n")]));
   await page.getByTestId("files").setInputFiles({ name: "deploy.zip", mimeType: "application/zip", buffer: zip });
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(ask).toContainText("Files whose names mostly stand for passwords or keys .env");
+  await expect(ask).toContainText("Files with names often used for passwords or keys .env");
   expect(sent).toHaveLength(1);
   await accessible(page);
-  await ask.getByRole("button", { name: "It is no secret, save it" }).click();
+  await ask.getByRole("button", { name: "It is not a secret, save it" }).click();
   await expect(page).toHaveURL(/saved=1/);
   expect(sent).toHaveLength(2);
 
@@ -77,14 +77,14 @@ test("what looks like a password is asked about before it is sent, by its text a
   const save = page.getByRole("button", { name: "Save as version 2" });
   await page.getByLabel("What did you change?").fill(key);
   await save.click();
-  await expect(ask).toContainText("The note looks like one.");
+  await expect(ask).toContainText("The note looks like a password or key.");
   await page.getByLabel("What did you change?").fill("");
   await write(page, `${key}\n`);
   await save.click();
   await expect(ask).toContainText("SKILL.md:");
   await expect(ask).not.toContainText(".env");
   expect(sent).toHaveLength(2);
-  await ask.getByRole("button", { name: "It is no secret, save it" }).click();
+  await ask.getByRole("button", { name: "It is not a secret, save it" }).click();
   await expect(page).toHaveURL(/saved=2/);
   expect((await files({ id }))["SKILL.md"]).toContain("AKIA");
 });
@@ -131,8 +131,8 @@ test("two tabs keep two drafts, and a later one offers what is there", async ({ 
   await expect(c.locator(".cm-content")).toContainText("First text.");
   await expect(c.locator(".cm-content")).not.toContainText(/AAA|BBB/);
   await expect(c.getByRole("button", { name: /^Open this draft/ })).toHaveCount(2);
-  await c.getByRole("button", { name: /^Throw it away/ }).first().click();
-  await c.getByRole("dialog").getByRole("button", { name: "Throw it away" }).click();
+  await c.getByRole("button", { name: /^Discard the draft/ }).first().click();
+  await c.getByRole("dialog").getByRole("button", { name: "Discard", exact: true }).click();
   await expect(c.getByRole("button", { name: /^Open this draft/ })).toHaveCount(1);
   await c.getByRole("button", { name: /^Open this draft/ }).click();
   await expect(c.locator(".cm-content")).toContainText(/AAA|BBB/);
@@ -173,7 +173,7 @@ test("throwing the changes away drops the draft and saves nothing", async ({ per
   await write(page, "Never mind");
   await expect(page.getByText(KEPT)).toBeVisible();
   await page.getByRole("button", { name: "Discard" }).click();
-  await page.getByRole("button", { name: "Throw them away" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Discard changes" }).click();
   await expect(page).toHaveURL(`/c/${made.collectionId}/${made.id}`);
   expect(await draftKeys(page)).toEqual([]);
   await page.goto(`/c/${made.collectionId}/${made.id}/edit`);
@@ -414,7 +414,7 @@ test("a sign-out that leaves drafts behind says so, and the next try takes them 
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   const sure = page.getByRole("button", { name: "Sign out and lose them" });
   await sure.click();
-  await expect(page.getByRole("dialog").getByRole("alert")).toContainText("You are signed out, but this browser did not let go of your drafts");
+  await expect(page.getByRole("dialog").getByRole("alert")).toContainText("You are signed out, but this browser could not delete your drafts");
   expect(await draftKeys(page)).toHaveLength(1);
   await sure.click();
   await expect(page).toHaveURL("/");
@@ -423,7 +423,7 @@ test("a sign-out that leaves drafts behind says so, and the next try takes them 
 
 for (const { what, method, path, start, sure, said } of [
   { what: "a sign-out everywhere", method: "DELETE", path: "/me/sessions", start: "Sign out everywhere", sure: "Sign out everywhere", said: "it is not clear whether the other browsers were signed out. Reload this page, sign in if it asks you to, and do it again." },
-  { what: "the end of an account", method: "POST", path: "/me/delete", start: "Delete the account…", sure: "Delete everything", said: "it is not clear whether your account was deleted. Reload this page and try to sign in. When your items are still there, delete the account again. If it was deleted, the sign-in can make a new, empty account." },
+  { what: "the end of an account", method: "POST", path: "/me/delete", start: "Delete the account…", sure: "Delete everything", said: "it is not clear whether your account was deleted. Reload this page and try to sign in. If your items are still there, delete the account again. If it was deleted, signing in can create a new, empty account." },
 ]) {
   test(`${what} whose answer got lost is not taken for done`, async ({ person }) => {
     const { email, page, item, collection } = await person();
@@ -512,8 +512,8 @@ test("a server that is busy: the page counts down, can be stopped, and loses not
   await page.goto(`/new?collection=${place.id}`);
   await page.getByTestId("files").setInputFiles(["one", "two", "three"].map((name) => ({ name: `${name}.zip`, mimeType: "application/zip", buffer: Buffer.from(writeZip(skill(name))) })));
   await page.getByRole("button", { name: "Save 3 items" }).click();
-  await expect(page.getByText("The server has too much to do at the moment")).toBeVisible();
-  await expect(page.getByText(/It goes on by itself in [12] seconds?/)).toBeVisible();
+  await expect(page.getByText("The server is busy")).toBeVisible();
+  await expect(page.getByText(/Saving continues by itself in [12] seconds?/)).toBeVisible();
   await expect(page.getByText("3 items saved")).toBeVisible();
   // One upload after the other: the server takes two at a time from one account
   expect(most).toBe(1);
@@ -537,9 +537,9 @@ test("a role that is gone changes nothing, and a terminal cannot be let in after
   await promote();
   await page.goto("/admin");
   await database((db) => db.query(`UPDATE "User" SET "role" = 'user' WHERE "email" = $1`, [email]));
-  const open = page.getByLabel("New people can make an account");
+  const open = page.getByLabel("Allow new accounts");
   await open.click();
-  await expect(page.getByText("You are no admin any more")).toBeVisible();
+  await expect(page.getByText("You are no longer an admin")).toBeVisible();
   await expect(open).toBeChecked();
 
   const login = await (await fetch(`${ORIGIN}/api/v2/cli/logins`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ codeChallenge: "a".repeat(43), machine: "laptop", role: "write", scope: "all", expiresInDays: 30 }) })).json();

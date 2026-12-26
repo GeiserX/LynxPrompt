@@ -15,7 +15,7 @@ export default async function Settings() {
       <h1>Settings</h1>
       <section className="panel" aria-labelledby="account">
         <h2 id="account">Account</h2>
-        <p className="muted">{me.email ? <Email>{me.email}</Email> : "No mail address"}, since {day(me.createdAt)}. {me.canPublish ? "You may publish collections." : "You may not publish yet."}</p>
+        <p className="muted">{me.email ? <Email>{me.email}</Email> : "No email address"}, since {day(me.createdAt)}. {me.canPublish ? "You can publish collections." : "You cannot publish."}</p>
         <NameForm name={me.name ?? ""} />
         <div className="actions"><SignOut className="" /><EverywhereOut /></div>
       </section>
@@ -32,14 +32,14 @@ export default async function Settings() {
       <section className="panel" aria-labelledby="export">
         <h2 id="export">Export</h2>
         <p>A zip with one folder per item, as plain files. You can take it anywhere.</p>
-        <p className="hint">Your copy is complete when the download has ended without an error and the zip opens. If it breaks off, start it again.</p>
+        <p className="hint">Your copy is complete when the download finishes without an error and the zip opens. If it stops early, start again.</p>
         <div className="actions">
           <Download account={me.id} first="/me" links={[{ path: "/me/export", label: "Export with all versions" }, { path: "/me/export", query: { versions: "current" }, label: "Export current versions" }]} />
         </div>
       </section>
       <section className="panel" aria-labelledby="delete">
         <h2 id="delete">Delete the account</h2>
-        <p>Your account and everything in it goes at once.</p>
+        <p>This deletes your account and everything in it immediately.</p>
         <DeleteAccount confirm={me.email ?? me.id} items={collections.reduce((sum, c) => sum + c.itemCount, 0)} />
       </section>
     </Shell>

@@ -158,7 +158,7 @@ describe("requests to the API", () => {
   it("say so to a guest too, and without a name when nobody knows it", async () => {
     document.body.innerHTML = '<main data-account="nobody"></main>';
     vi.stubGlobal("fetch", async (url: string) => (url.endsWith("/me") ? new Response("x") : Response.json({ error: "other_account" }, { status: 409 })));
-    await expect(api("GET", "/items")).rejects.toMatchObject({ message: expect.stringMatching(/^Somebody else is signed in here now, and this page was opened before that/) });
+    await expect(api("GET", "/items")).rejects.toMatchObject({ message: expect.stringMatching(/^Someone else is signed in here now, and this page was opened before that/) });
   });
 });
 

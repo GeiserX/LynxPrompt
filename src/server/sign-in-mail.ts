@@ -13,8 +13,8 @@ export async function sendSignInMail(mail: NonNullable<Settings["signIn"]["mail"
   const { host } = new URL(origin);
   const lines = link
     ? [`Open this link to sign in to ${host}:`, link, `It works once, for ${LIMITS.mailLinkMinutes} minutes.`]
-    : [`Somebody asked to sign in to ${host} with this address. There is no account for it, and this server takes no new ones.`];
-  lines.push("If this was not you, you can ignore this mail.");
+    : [`Someone tried to sign in to ${host} with this address. There is no account for it, and this server does not accept new ones.`];
+  lines.push("If this was not you, ignore this email.");
   const html = lines.map((line) => (line === link ? `<p><a href="${escape(line)}">Sign in to ${escape(app)}</a></p>` : `<p>${escape(line)}</p>`)).join("\n");
   await createTransport(mail.server).sendMail({ to, from: { name: app, address: mail.from }, subject: `Sign in to ${app}`, text: `${lines.join("\n\n")}\n`, html });
 }

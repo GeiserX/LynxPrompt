@@ -114,8 +114,8 @@ export const DRAFT_TEXT: Record<DraftState, string> = {
   nothing: "", waiting: "",
   kept: "A draft is kept in this browser.",
   failed: "This browser cannot keep a draft, so save before you leave.",
-  elsewhere: "Your account is not signed in here any more, so no draft is kept. Sign in again in another tab before you leave.",
-  removed: "The draft of this page was thrown away in another tab, so this is not kept. Save before you leave.",
+  elsewhere: "Your account is no longer signed in here, so no draft is kept. Sign in again in another tab before you leave.",
+  removed: "This draft was discarded in another tab, so your changes are not kept. Save before you leave.",
   guest: "",
-  stays: "This browser did not let go of your last draft, so it can come back when you load this page again.",
+  stays: "This browser could not delete your last draft, so it can come back when you load this page again.",
 };

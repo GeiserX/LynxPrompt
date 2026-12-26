@@ -11,20 +11,20 @@ export default async function Security() {
         <h2>What it protects you from</h2>
         <ul>
           <li><strong>A stolen copy of the database.</strong> File contents, file names, notes and repository paths are encrypted before they are stored (AES-256-GCM). The key is not in the database.</li>
-          <li><strong>Other accounts.</strong> What is private does not exist for others: an address that you may not see answers like one that was never used.</li>
+          <li><strong>Other accounts.</strong> What is private does not exist for others: an address that you cannot open answers like one that was never used.</li>
           <li><strong>A stolen token.</strong> A token ends after {LIMITS.tokenDaysDefault} days unless you choose otherwise, and after {LIMITS.tokenDaysMax} at the latest. It cannot publish, read old versions or change your settings.</li>
           <li><strong>Publishing by accident.</strong> Everything starts private. Before files become public, you see them with a list of what looks like a password.</li>
         </ul>
         <h2>What it does not protect you from</h2>
         <ul>
           <li><strong>Whoever runs this server.</strong> The running server holds the key, so its operator could read your files. Do not keep passwords or keys in them. If that is not enough for you, <a href={MANUAL}>run your own server</a>.</li>
-          <li><strong>What is stored in the clear.</strong> Names and descriptions of items and collections, sizes, dates and your mail address are not encrypted, because the search and the sign-in need them.</li>
+          <li><strong>What is stored in the clear.</strong> Names and descriptions of items and collections, sizes, dates and your email address are not encrypted, because the search and the sign-in need them.</li>
           <li><strong>What a skill does on your computer.</strong> Nobody has checked the files that others share. This site lists scripts, hooks, commands and hidden characters, and that list can miss something. Read a skill before you install it.</li>
         </ul>
         <h2>What leaves this server</h2>
-        <p>Your files go nowhere. No text is sent to an AI service. The server talks to others only to send sign-in mails and, where it is set up, to GitHub, Google or Cloudflare during a sign-in. Pages inside your account load nothing from other hosts.</p>
+        <p>Your files go nowhere. No text is sent to an AI service. The server talks to others only to send sign-in emails and, where it is set up, to GitHub, Google or Cloudflare during a sign-in. Pages inside your account load nothing from other hosts.</p>
         <h2>Deleting</h2>
-        <p>What you delete is gone from the running server at once. A backup of its operator can hold it for longer.</p>
+        <p>What you delete is gone from the running server at once. Earlier backups keep a copy until the operator deletes them.</p>
         <h2>Found a problem?</h2>
         <p>Report it in private through <a href={`${SOURCE}/security/policy`}>the security policy of the project</a>{rt.site.contact && <>, or write to <a href={`mailto:${rt.site.contact}`}>the operator of this server</a></>}.</p>
       </div>

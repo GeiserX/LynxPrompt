@@ -57,7 +57,7 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
             <li>{count(item.fileCount, "file")}, <Size>{item.size}</Size></li>
             <li>Changed <When at={item.updatedAt} now={now} /></li>
             {item.mine && <li>{isPublic ? "Public" : "Private"}</li>}
-            {typeof item.repositoryPath === "string" && <li>Goes to {item.repositoryPath ? <span className="mono"><Name>{item.repositoryPath}</Name></span> : "the top folder"}</li>}
+            {typeof item.repositoryPath === "string" && <li>Installs into {item.repositoryPath ? <span className="mono"><Name>{item.repositoryPath}</Name></span> : "the top folder"}</li>}
           </ul>
         </div>
         {item.mine && (
@@ -72,7 +72,7 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
       {saved && <Notice tone="good" title={saved === 1 ? "Saved" : `Saved as version ${saved}`} />}
       {restored && <Notice tone="good" title={`Version ${restored} is back, as version ${item.version}`} />}
       {done("texts") && <OldTexts />}
-      {same && <Notice title="Nothing changed"><p>Version {same}, the current one, has these files already, so no new version was made.</p></Notice>}
+      {same && <Notice title="Nothing changed"><p>The current version, {same}, already has these files, so no new version was saved.</p></Notice>}
 
       {view !== "history" && view !== "compare" && !versionIn(query, "v") && <Install current={current} isPublic={isPublic} accountId={me?.id} />}
 
@@ -109,9 +109,9 @@ async function Install({ current: { item, files }, isPublic, accountId }: { curr
               <Command what="the command for every project">{pull(rt.origin, item.collectionId, item.id, user)}</Command>
             </>
           )}
-          {!isPublic && <p className="hint">A computer that is new to this account needs <code>{login(rt.origin)}</code> once before.</p>}
+          {!isPublic && <p className="hint">On a new computer, run <code>{login(rt.origin)}</code> first.</p>}
         </>
-      ) : <p>No agent reads a file with this name by itself, so there is no command for it. Download it, and put it where your agent looks.{item.mine && " Or give it another name in the editor, or a folder under Edit details."}</p>}
+      ) : <p>No agent looks for a file with this name, so there is no install command. Download it and put it where your agent looks.{item.mine && " Or give it another name in the editor, or a folder under Edit details."}</p>}
       <details open={!item.mine && findings.length > 0}>
         <summary>{findings.length ? "What these files can do" : "Nothing special was found in these files"}</summary>
         <Findings findings={findings} />
@@ -201,7 +201,7 @@ async function Compare({ current, here, query, accountId }: { current: Current; 
         {choice("to", "Later version", to)}
         <button type="submit">Compare</button>
       </form>
-      {gone ? <Notice title={`There is no version ${gone}`}><p>It was deleted, or never saved. Choose two that are here.</p></Notice>
+      {gone ? <Notice title={`There is no version ${gone}`}><p>It was deleted, or never saved. Choose another version.</p></Notice>
         : <><Versions item={item} numbers={[from, to]} accountId={accountId} /><Changes kind={item.kind} before={await filesAt(current, from)} after={await filesAt(current, to)} /></>}
     </>
   );

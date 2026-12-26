@@ -82,7 +82,7 @@ export class Work {
 
   /** The kind of an item never changes, so another one in the link is a mistake in the tracking file. */
   sameKind(item: Item, entry: Entry): void {
-    if (item.kind !== entry.kind) throw new Problem("tracking", line`${item.name} is of the kind ${item.kind}, and the tracking file says ${entry.kind}. Repair ${this.ws.tracking}, or take it back from git.`);
+    if (item.kind !== entry.kind) throw new Problem("tracking", line`${item.name} is of the kind ${item.kind}, and the tracking file says ${entry.kind}. Repair ${this.ws.tracking}, or restore it from git.`);
   }
 
   /** The items of the links as they are now. One request per collection, and one for each item that is not in the list. */
@@ -179,9 +179,9 @@ export class Work {
         const read = other.root.read(other.tracking);
         by = read ? readTracking(Buffer.from(read.data).toString("utf8"), null, file).items.find((e) => e.filled?.some((f) => full.some((path) => overlap(plain(other.absolute(f)), plain(path))))) : undefined;
       } catch (error) {
-        throw stop(line`${file} may name them, and it cannot be read: ${error instanceof Problem ? error.line : String(error)}`);
+        throw stop(line`${file} may say more about this, but it cannot be read: ${error instanceof Problem ? error.line : String(error)}`);
       }
-      if (by) throw stop(line`${file} names them. In ${folder}: ${await this.withoutValues(by, other)}`);
+      if (by) throw stop(line`${file} says so. In ${folder}: ${await this.withoutValues(by, other)}`);
     }
   }
   /** Right before a request that sends `files`, which were read before. A pull names its places before it writes a value, so what they hold is known now. */
@@ -276,7 +276,7 @@ export class Work {
       this.entries = before;
       throw error;
     }
-    for (const [place, paths] of left) if (paths.length) this.tell(line`${place} may still hold values that were filled in, so nothing from there is sent. These files are not the ones of the server: ${listed(paths)}. Move them away, and run the same command again.${leftBehind(paths)}`);
+    for (const [place, paths] of left) if (paths.length) this.tell(line`${place} may still hold values that were filled in, so nothing from there is sent. ${paths.length === 1 ? "This file is" : "These files are"} not the server's: ${listed(paths)}. Move ${paths.length === 1 ? "it" : "them"} away, and run the same command again.${leftBehind(paths)}`);
     done();
     const paths = [...writes, ...removals].map((w) => w.path);
     if (stopped) throw new Problem("stopped", line`Stopped. What was running is complete${paths.length ? line`: ${listed(paths)}` : ""}.`, { done: paths });
@@ -304,7 +304,10 @@ export function placesNow({ targets }: Pick<Entry, "targets">, now?: Now): { to:
 }
 /** The command that takes the server's files at every copy. It names all places, so it also works where nobody agreed to them yet. */
 export const takeAll = (ws: Workspace, link: Linked, now?: Now): Line => ws.command("pull", { what: [link.id], ...placesNow(link, now), replace: true });
-export const resetText = (command: Line): Line => line`To go on without the values, run ${command}. It writes the files of the server over every copy. When the server no longer has a file that is here, it asks before it deletes that file, and \`--yes\` agrees to it.`;
+export const resetText = (command: Line): Line => line`To go on without the values, run ${command}. It replaces every copy with the server's files. If the server no longer has a file that is here, it asks before it deletes that file. \`--yes\` answers yes.`;
+
+export const olderText = (ws: Workspace, at: { name: string; version: number }, entry: Entry): Line =>
+  line`${at.name}: the server has version ${at.version}, and this folder has version ${entry.version}. The server went back to an older version, or someone changed the tracking file. Compare with ${ws.command("diff", { at: entry.targets[0] })}. Then ${ws.command("pull", { at: entry.targets[0], keep: true })} links your files to version ${at.version} for the next push, and ${takeAll(ws, entry)} takes the server's files.`;
 
 export const orNull = (error: unknown): null => {
   if (isProblem(error, "not_found")) return null;
@@ -319,7 +322,7 @@ export function oldText(ws: Workspace, file: string, outcome: Moved["outcome"]):
     place: () => line`${file}: a second place of an item that is linked already.`,
     pull: () => line`${file}: linked in version 4, and the server has a newer version. Get it with ${run("pull")}.`,
     choose: () => line`${file}: linked in version 4, and it differs from the server. Compare with ${run("diff")}. Then take the server's files with ${run("pull", { replace: true })}, or keep yours with ${run("pull", { keep: true })}.`,
-    settle: () => line`${file}: ${file}.remote is a conflict of version 4 that is not settled. Bring both together in ${file}, delete ${file}.remote, and run the command again.`,
+    settle: () => line`${file}: ${file}.remote holds a conflict of version 4 that nobody has resolved. Merge both files into ${file}, delete ${file}.remote, and run the command again.`,
     missing: () => line`${file}: linked in version 4, and the file is gone. To have it again, run ${run("pull")}.`,
     gone: () => line`${file}: the server does not show its item to you. The file stays as it is.`,
     retired: () => line`${file}: came from a built-in template of version 4. Those are gone, and the file stays as it is.`,
@@ -351,7 +354,7 @@ export class Question {
     const answer = await work.context.ui.ask(ask, [...context, ...this.about]);
     if (answer) return;
     if (answer === false) throw new Problem("declined", line`Nothing was changed.`);
-    throw new Problem("needs_answer", [...context, ...this.about, line`Nobody is here to answer, so nothing was changed.`, ...this.without].join("\n") as Line);
+    throw new Problem("needs_answer", [...context, ...this.about, line`Nobody answered, so nothing was changed.`, ...this.without].join("\n") as Line);
   }
 }
 
@@ -361,8 +364,8 @@ export function describe(kind: Kind, files: FileContent[], apart?: string): { li
   const findings = all.filter((f) => f.fact !== apart);
   const FACTS: Record<string, string> = {
     script: "a script", executable: "can be executed", binary: "not text", hook: "sets a hook", mcp_command: "starts an MCP server", shell_line: "runs a shell line",
-    hidden_character: "hidden characters", secret_like_text: "looks like a secret", secret_file_name: "a name that stands for passwords or keys",
-    unclear_frontmatter: "a frontmatter that other programs may read in another way",
+    hidden_character: "hidden characters", secret_like_text: "looks like a secret", secret_file_name: "a name that usually means a password or key",
+    unclear_frontmatter: "frontmatter that other programs may read differently",
   };
   const lines = files.map((file) => {
     const facts = [...new Set(findings.filter((f) => f.path === file.path).map((f) => f.fact))].map((fact) =>

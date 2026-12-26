@@ -50,20 +50,20 @@ const ZIPS: Record<string, string> = {
   duplicate_entry: "The zip holds two files with the same path.",
   size_mismatch: "A file in the zip has another size than the zip says. Make it again.",
 };
-export const ruleText = (rule: string) => RULES[rule] ?? ZIPS[rule] ?? "The files do not fit.";
+export const ruleText = (rule: string) => RULES[rule] ?? ZIPS[rule] ?? "These files cannot be saved.";
 
 const LIMIT: Partial<Record<Limit | "entries" | "bytes" | "folders" | "depth", (max: number, actual: number) => string>> = {
-  filesPerVersion: (max, n) => `These are ${number(n)} files. One item takes ${max}.`,
-  rawZipEntries: (max, n) => `The zip has ${number(n)} entries. One item takes ${max}.`,
-  unpackedBytesPerVersion: (max) => `The files are larger than ${bytes(max)} together.`,
-  storedBytesPerUser: (max) => `Your ${bytes(max)} are used up. Delete old versions or items you do not need.`,
+  filesPerVersion: (max, n) => `There are ${number(n)} files. An item can have at most ${max}.`,
+  rawZipEntries: (max, n) => `The zip has ${number(n)} entries. A zip can have at most ${max}.`,
+  unpackedBytesPerVersion: (max) => `The files are larger than ${bytes(max)} in total.`,
+  storedBytesPerUser: (max) => `This does not fit in your ${bytes(max)} of storage. Delete old versions or items you do not need.`,
   itemsPerUser: (max) => `You have ${number(max)} items, which is the most one account can keep. Delete some first.`,
   collectionsPerUser: (max) => `You have ${max} collections, which is the most one account can keep. Delete an empty one first.`,
-  tokensPerUser: (max) => `You have ${max} live tokens and read links, which is the most one account can have. Revoke some first.`,
-  entries: (max) => `The drop has more than ${number(max)} files. Drop fewer at a time.`,
-  folders: (max) => `The drop has more than ${number(max)} folders and files. Drop fewer at a time.`,
-  depth: (max) => `The drop has more than ${number(max)} folders inside each other. Drop one of the inner folders.`,
-  bytes: (max) => `The drop is larger than ${bytes(max)}. Drop fewer files at a time.`,
+  tokensPerUser: (max) => `You have ${max} active tokens and read links, which is the most one account can have. Revoke some first.`,
+  entries: (max) => `There are more than ${number(max)} files. Add fewer at a time.`,
+  folders: (max) => `There are more than ${number(max)} folders and files. Add fewer at a time.`,
+  depth: (max) => `There are more than ${number(max)} folders inside each other. Add one of the inner folders.`,
+  bytes: (max) => `The files are larger than ${bytes(max)} in total. Add fewer files at a time.`,
 };
 
 const FIELDS: Record<string, string> = {
@@ -86,9 +86,9 @@ function fieldText({ field, reason }: Field): string {
 
 const CLOSED: Record<string, string> = {
   expired: `Its ${LIMITS.cliLoginMinutes} minutes are over.`,
-  approved: "It was approved already.",
+  approved: "It was already approved.",
   denied: "It was denied.",
-  collected: "It was approved already, and the terminal has its token.",
+  collected: "It was already approved, and the terminal has its token.",
   too_many_tries: "The code was wrong too many times.",
 };
 
@@ -97,43 +97,43 @@ export type Details = Record<string, any> | undefined;
 /** `offline`, `unclear`, `link_gone`, `stopped`, `draft_stays`, `drafts_left`, `draft_not_kept` and `still_signed_in` are no codes of the server. */
 const TEXTS: Record<string, string | ((d: NonNullable<Details>) => string)> = {
   offline: "The server did not answer. Check your connection and try again. Nothing on this page is lost.",
-  unclear: (d) => d.text ?? "The answer of the server got lost, so it is not clear whether this was done. Look at it in another tab before you try again.",
-  link_gone: "This read link does not work any more. It has ended, or somebody revoked it. Ask for a new one.",
+  unclear: (d) => d.text ?? "The server's answer got lost, so it is not clear whether this was done. Check in another tab before you try again.",
+  link_gone: "This read link no longer works. It has expired or was revoked. Ask for a new one.",
   still_signed_in: "The server did not sign you out. Try again.",
   sign_in_required: "You are signed out. Sign in again in another tab, then try again here.",
   invalid_credential: "You are signed out. Sign in again in another tab, then try again here.",
-  other_account: (d) => `${d.who ? `${visible(d.who)} is signed in here now` : "Somebody else is signed in here now"}, and this page ${d.guest ? "was opened before that. Nothing was sent. Reload the page to see what this account may see" : "belongs to another account. Nothing was sent. What you wrote is still here. Sign in with the first account again in another tab, then try again here"}.`,
+  other_account: (d) => `${d.who ? `${visible(d.who)} is signed in here now` : "Someone else is signed in here now"}, and this page ${d.guest ? "was opened before that. Nothing was sent. Reload the page to see what this account can see" : "belongs to another account. Nothing was sent. What you wrote is still here. Sign in with the first account again in another tab, then try again here"}.`,
   draft_not_kept: "This browser cannot keep what you have here, so save or discard it first.",
-  draft_stays: "This browser did not let go of the draft, so it would come back later. Try again.",
-  drafts_left: "You are signed out, but this browser did not let go of your drafts, so they may still be here. Try again to remove them. If it fails again, delete the data of this site in the settings of the browser.",
-  origin_refused: "This page was opened under another address than the server knows. Open it under its own address.",
-  publishing_off: "Your account may not publish. An admin of this server can allow it.",
-  not_found: (d) => d.text ?? "It does not exist any more, or you may not see it.",
-  version_conflict: "Somebody saved a newer version in the meantime. Reload the page to see it.",
-  changed_since_read: "This was changed in the meantime. Reload the page to see it.",
+  draft_stays: "This browser could not delete the draft, so it would come back later. Try again.",
+  drafts_left: "You are signed out, but this browser could not delete your drafts, so they may still be here. Try again to remove them. If it fails again, delete the data of this site in the settings of the browser.",
+  origin_refused: "You opened this page at an address that the server does not know. Use its usual address.",
+  publishing_off: "Your account cannot publish. An admin of this server can allow it.",
+  not_found: (d) => d.text ?? "It no longer exists, or you do not have access to it.",
+  version_conflict: "Someone saved a newer version. Reload the page to see it.",
+  changed_since_read: "This has changed since you opened it. Reload the page to see it.",
   review_required: "Everyone will see these files. Look at them first.",
   review_outdated: "Something changed while you looked at it, so nothing was published. Look once more at what is there now.",
   collection_not_empty: (d) => `The collection still holds ${count(d.itemCount, "item")}. Move or delete them first.`,
   current_version: "The current version cannot be deleted. Save a new one first, or delete the item.",
   login_closed: (d) => `This login is closed. ${CLOSED[d.reason] ?? ""} Start again in the terminal.`,
   request_too_large: (d) =>
-    d.limit === "jsonRequestBytes" ? `This is more than the ${bytes(d.max)} that one request may have. Take less at a time.`
-      : d.max ? `The files are larger than ${bytes(d.max)} together.` : "This is larger than the server takes at once. Take less at a time.",
+    d.limit === "jsonRequestBytes" ? `This is more than the ${bytes(d.max)} that one request can have. Send less at a time.`
+      : d.max ? `The files are larger than ${bytes(d.max)} in total.` : "This is larger than the server accepts at once. Send less at a time.",
   stopped: "You stopped the wait. What is not saved yet is still here.",
   invalid_request: (d) => d.fields.map(fieldText).join(" "),
-  limit_exceeded: (d) => LIMIT[d.limit as Limit]?.(d.max, d.actual) ?? `This goes over a limit: ${number(d.actual)} of ${number(d.max)}.`,
+  limit_exceeded: (d) => LIMIT[d.limit as Limit]?.(d.max, d.actual) ?? `This goes over a limit: ${number(d.actual)}, and at most ${number(d.max)} are allowed.`,
   path_refused: (d) => d.paths.map((p: { path: string; rule: string }) => `${visible(p.path)}: ${pathText(p.rule)}`).join(" "),
   archive_refused: (d) => `${d.path ? `${visible(d.path)}: ` : ""}${ruleText(d.rule)}`,
-  junk_files: (d) => `Leave out the files that the system or git left: ${d.paths.map(visible).join(", ")}`,
+  junk_files: (d) => `Remove what the system or git created: ${d.paths.map(visible).join(", ")}`,
   kind_refused: (d) => ruleText(d.rule),
-  edit_refused: "The list of deleted files does not fit the version. Reload the page.",
+  edit_refused: "The list of deleted files does not match the version. Reload the page.",
   personal_collection: "Personal cannot be renamed, published, deleted or given a read link.",
   scope_widened: "This is more than the terminal asked for.",
   wrong_code: (d) => `The code is wrong. ${d.triesLeft === 1 ? "One try is" : `${d.triesLeft} tries are`} left.`,
   rate_limited: (d) => `Too many requests. Wait ${count(d.retryAfterSeconds, "second")} and try again.`,
   internal: "The server failed. Try again in a moment.",
   unavailable: "The server is not ready. Try again in a minute.",
-  instance_full: "This server has no room left. Tell its admin.",
+  instance_full: "This server is out of storage. Tell the operator.",
 };
 
 export function explain(code: string, details?: Details): string {

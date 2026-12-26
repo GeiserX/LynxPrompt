@@ -25,7 +25,7 @@ test("a long history: every version has one before it, and any two can be compar
   await expect(page.getByText("There is no version 99")).toBeVisible();
   await page.goto(`${here}?view=history`);
   await page.getByRole("button", { name: "Delete version 3", exact: true }).click();
-  await expect(page.getByText(/Backups that were made before keep a copy/)).toBeVisible();
+  await expect(page.getByText(/Earlier backups keep a copy until/)).toBeVisible();
 });
 
 test("a read link shows and downloads the same files, survives a reload, and says when it has ended", async ({ person, visitor }) => {
@@ -34,7 +34,7 @@ test("a read link shows and downloads the same files, survives a reload, and say
   const made = await item(place.id, skill("shared-skill"));
   await page.goto(`/c/${place.id}`);
   await page.getByLabel("For whom").fill("Design team");
-  await page.getByRole("button", { name: "Make a read link" }).click();
+  await page.getByRole("button", { name: "Create a read link" }).click();
   const link = await page.locator(".notice .command code").innerText();
 
   const guest = await visitor();
@@ -59,7 +59,7 @@ test("a read link shows and downloads the same files, survives a reload, and say
   await expect(page.locator("main")).not.toContainText(link);
   await expect(page.getByRole("heading", { name: "Read links" })).toBeFocused();
   await guest.getByRole("button", { name: "shared-skill" }).click();
-  await expect(guest.getByText("This read link does not work any more.")).toBeVisible();
+  await expect(guest.getByText("This read link no longer works.")).toBeVisible();
   await expect(guest.locator("main")).not.toContainText("signed out");
 });
 
@@ -142,7 +142,7 @@ test("a read link shows what is there now, and a second try does not get between
   const made = await item(place.id, skill("newest"));
   await page.goto(`/c/${place.id}`);
   await page.getByLabel("For whom").fill("A friend");
-  await page.getByRole("button", { name: "Make a read link" }).click();
+  await page.getByRole("button", { name: "Create a read link" }).click();
   const link = await page.locator(".notice .command code").innerText();
   const guest = await visitor();
   await guest.goto(link);
