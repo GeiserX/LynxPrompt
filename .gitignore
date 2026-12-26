@@ -73,6 +73,7 @@ ehthumbs.db
 
 # Docker
 compose.override.yml
+docker-compose.override.yml
 
 # Private configuration (contains secrets)
 AGENTS.md.old
