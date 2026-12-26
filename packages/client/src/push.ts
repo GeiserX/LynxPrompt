@@ -1,5 +1,5 @@
 import { posix } from "node:path";
-import { checkKind, editFiles, headOf, holdsSecret, kindRule, mayInstall, pathKey, type FileContent, type FileEntry, type Kind } from "../../core/src";
+import { checkKind, editFiles, headOf, holdsSecret, kindRule, LIMITS, mayInstall, pathKey, type FileContent, type FileEntry, type Kind } from "../../core/src";
 import { isId, type Api, type Collection, type Item, type Summary } from "./api";
 import { sha256 } from "./files";
 import type { Context } from "./login";
@@ -232,12 +232,12 @@ class Push {
     await question.settle(work, isSent ? line`Save it?` : line`Bring the other copies up to date?`, [...about, ...others], options.yes, [...(added.length ? [line`New in ${titleOf(item)}, from ${copy.target}:`, ...describe(item.kind, added).lines] : []), ...others]);
 
     const main = send.find((f) => old.has(f.path) && (f.path === "SKILL.md" || item.kind === "agent"));
-    const before = main && headOf((await api.version(item.id)).files.find((f) => f.path === main.path) ?? main);
+    const before = main && textsOf((await api.version(item.id)).files.find((f) => f.path === main.path) ?? main);
     if (isSent) await work.maySend(entry.targets, entry, files.map((f) => placeOf(entry.kind, copy.target, f.path)));
     const { item: saved, created } = isSent
       ? await api.save(item.id, { baseVersion: item.version, baseCollectionId: item.collectionId }, { files: send, deleted, ...(options.note !== undefined && { note: options.note }) }, wanted).catch((e) => this.explain(e))
       : { item, created: false };
-    const final = main && before ? await follow(work, saved, before, headOf(main)) : saved;
+    const final = main && before ? await follow(work, saved, before, textsOf(main)) : saved;
 
     const { unconfirmed: _, ...kept } = entry;
     const local = new Map(entry.files.filter((f) => f.local !== undefined).map((f) => [f.path, f]));
@@ -291,7 +291,7 @@ class Push {
 
     const collection = options.collection === undefined ? await this.personal() : await this.collectionCalled(options.collection);
     this.notPublic(collection, target);
-    const head = headOf(files.find((f) => f.path === "SKILL.md") ?? files[0]);
+    const head = textsOf(files.find((f) => f.path === "SKILL.md") ?? files[0]);
     const question = new Question();
     const { lines, findings } = describe(kind, files);
     const name = skill ?? files[0].path;
@@ -411,10 +411,16 @@ class Push {
 }
 
 type Head = ReturnType<typeof headOf>;
-/** A name or description that came from the file follows the file. One that was given on the web page stays. */
+/** `headOf` in the form that the server takes. The description of an agent has no limit in its file. */
+export function textsOf(file: FileContent): Head {
+  const { description, ...name } = headOf(file);
+  return { ...name, ...(description !== undefined && { description: [...description].slice(0, LIMITS.descriptionCharacters).join("") }) };
+}
+/** A name or description that came from the file follows the file. One that was given on the web page stays. Only a skill has its name in the file. */
 export async function follow(work: { api: Api; tell(text: Line): void }, saved: Item, before: Head, head: Head): Promise<Item> {
   const change: Head = {};
-  for (const key of ["name", "description"] as const) if (saved[key] === before[key] && head[key] !== undefined && head[key] !== before[key]) change[key] = head[key];
+  const keys = saved.kind === "skill" ? (["name", "description"] as const) : saved.kind === "agent" ? (["description"] as const) : [];
+  for (const key of keys) if (saved[key] === before[key] && head[key] !== undefined && head[key] !== before[key]) change[key] = head[key];
   if (!Object.keys(change).length) return saved;
   try {
     return await work.api.update(saved.id, { baseUpdatedAt: saved.updatedAt, ...change });

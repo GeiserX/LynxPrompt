@@ -74,6 +74,13 @@ export class Workspace {
     return null;
   }
 
+  /** The same, and a place outside is refused. */
+  inside(typed: string): string {
+    const target = this.target(typed);
+    if (target === null) throw new Problem("no_place", line`${typed} lies outside of ${this.folder}.`);
+    return target;
+  }
+
   /**
    * `commandText` for this place. `at` and `to` are targets, and a person types
    * them from the folder that they are in.
@@ -82,13 +89,6 @@ export class Workspace {
     // A dash at the start would be an option
     const typed = (target: string) => (this.place === "project" ? relative(fs.realpathSync.native(this.cwd), this.root.at(target)).split(sep).join("/").replace(/^(?=-)/, "./") || "." : target);
     return commandText(name, { user: this.place !== "project", what: [...what, ...(at === undefined ? [] : [typed(at)])], to: to?.map(typed), ...options });
-  }
-
-  /** The same, and a place outside is refused. */
-  inside(typed: string): string {
-    const target = this.target(typed);
-    if (target === null) throw new Problem("no_place", line`${typed} lies outside of ${this.folder}.`);
-    return target;
   }
 
   /** The kind of a single file by its place, or nothing where no agent reads one. */

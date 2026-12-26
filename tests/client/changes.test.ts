@@ -132,6 +132,19 @@ describe.skipIf(!base)("changes to files", () => {
     await push(context(), { ...here(), what: [path], yes: true });
     expect(await now(id)).toMatchObject({ version: 2, description: "Short." });
   });
+  it("changes the name of a skill with its file, and never the one of another item", async () => {
+    const text = (name: string) => `---\nname: ${name}\ndescription: ${name}\n---\nText\n`;
+    const now = async (id: string) => (await call(me.session, "GET", `/items/${id}`)).body;
+    // Both have the name of their file, and the text happens to say the same
+    for (const [path, description] of [[".claude/agents/reviewer.md", "other"], ["AGENTS.md", null]] as const) {
+      const name = path.split("/").at(-1)!;
+      put(folder, { [path]: text(name) });
+      const { pushed: [{ id }] } = await push(context(), { ...here(), what: [path], yes: true });
+      put(folder, { [path]: text("other") });
+      await push(context(), { ...here(), what: [path], yes: true });
+      expect(await now(id), path).toMatchObject({ version: 2, name, description });
+    }
+  });
 
   describe("the other copies in a push", () => {
     it("lose no file that the link does not know", async () => {

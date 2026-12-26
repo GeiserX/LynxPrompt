@@ -7,6 +7,7 @@ import {
   type FileContent, type Manifest, type PathProblem,
 } from "../../packages/core/src";
 import { buildZip } from "../../spec/archive-build.mjs";
+import { steps } from "../../packages/core/src/lines";
 import archive from "../../spec/archive.json";
 import installPaths from "../../spec/install-paths.json";
 import kinds from "../../spec/kinds.json";
@@ -306,4 +307,10 @@ it("allows and refuses the examples of install-paths.json", () => {
     const wrong = new Set(setProblems(c.items.flatMap((i: any) => i.paths)).map((p) => p.path));
     expect(c.items.filter((i: any) => i.paths.some((p: string) => wrong.has(p))).map((i: any) => i.id)).toEqual(c.clash);
   }
+});
+
+it("gives up the search for the lines that differ above 2,000 changes", () => {
+  const lines = (c: string, count: number) => Array.from({ length: count }, (_, i) => `${c}${i}`);
+  expect(steps(lines("a", 1_000), lines("b", 1_000))).toHaveLength(2_000);
+  expect(steps(lines("a", 1_000), lines("b", 1_001))).toBeNull();
 });

@@ -1,7 +1,7 @@
-import { asText, checkKind, editFiles, headOf, holdsSecret, reviewOf, type FileContent } from "../../packages/core/src";
+import { asText, checkKind, editFiles, holdsSecret, reviewOf, type FileContent } from "../../packages/core/src";
 import { commandText, isId, isKind, json, line, openSession, Problem, type Api, type Context, type Line } from "../../packages/client/src";
 import { ruled } from "../../packages/client/src/problem";
-import { follow } from "../../packages/client/src/push";
+import { follow, textsOf } from "../../packages/client/src/push";
 import { Whole } from "../../packages/client/src/text";
 import { entriesOf } from "../../packages/client/src/work";
 
@@ -131,7 +131,7 @@ function tools(api: Api, tell: (text: Line) => void, signedIn: boolean, write: b
         ruled("The item", () => { editFiles([], [], sent); checkKind(kind, sent); });
         const collectionId = field(input, "collectionId", isId, "the id of a collection") ?? (await api.collections()).find((c) => c.personal)?.id;
         if (!collectionId) throw wrong("This login does not see a personal collection. Give collectionId.");
-        const { description } = kind === "skill" || kind === "agent" ? headOf(sent.find((f) => f.path === "SKILL.md") ?? sent[0]) : {};
+        const { description } = kind === "skill" || kind === "agent" ? textsOf(sent.find((f) => f.path === "SKILL.md") ?? sent[0]) : {};
         const made = await api.create({ collectionId, kind, ...(description !== undefined && { description }), ...(note !== undefined && { note }) }, sent);
         return { id: made.id, name: made.name, version: made.version, created: true };
       }
@@ -146,7 +146,7 @@ function tools(api: Api, tell: (text: Line) => void, signedIn: boolean, write: b
       const done = await api.save(item.id, { baseVersion, baseCollectionId: item.collectionId }, { files: sent, deleted, ...(note !== undefined && { note }) }, entriesOf(files));
       const main = sent.find((f) => f.path === "SKILL.md" || item.kind === "agent");
       const old = main && before.files.find((f) => f.path === main.path);
-      const now = main && old ? await follow({ api, tell }, done.item, headOf(old), headOf(main)) : done.item;
+      const now = main && old ? await follow({ api, tell }, done.item, textsOf(old), textsOf(main)) : done.item;
       return { id: item.id, name: now.name, version: done.item.version, created: done.created };
     },
   }];
