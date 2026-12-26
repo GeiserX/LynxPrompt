@@ -14,7 +14,7 @@ on:
         required: false
         type: string
       platforms:
-        description: 'Platforms to publish to'
+        description: 'Channels besides npm and the binaries, which are always published'
         required: true
         type: choice
         options:
