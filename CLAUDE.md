@@ -10,24 +10,17 @@ The app and the CLI ship as one release with one version: tag `vX.Y.Z`, the imag
 
 1. Every change is a pull request to `main`, branched from `origin/main`. Merge once CI is green. Merging releases nothing.
 2. Before releasing, write the `## [X.Y.Z] - YYYY-MM-DD` section of `CHANGELOG.md` for the version the release will get, with an "Upgrade notes" part when operators must act (a destructive migration, a new required variable). The release publishes that section as its notes.
-3. Release by dispatching `.github/workflows/release.yml` from `main`:
-   ```bash
-   unset GITHUB_TOKEN GH_TOKEN
-   gh workflow run release.yml -R GeiserX/LynxPrompt -f bump=patch          # or minor / major
-   gh workflow run release.yml -R GeiserX/LynxPrompt --ref <branch> -f dry_run=true   # CI, CLI tests and Docker smoke build only
-   ```
-   A dry run computes the version and runs CI, the CLI tests and the Docker smoke build, then stops: no tag, no release, no image or CLI publish, no production check, no pins PR. A real run tags, creates the release and starts `docker-publish.yml` and `publish-cli.yml`. The image publish then starts `deploy-production.yml` (which polls `/api/health` for the new version, and does not wait for a new major) and `selfhost-pins.yml`, which opens a PR moving `docker-compose.selfhost.yml` and the Helm chart to the new image; merge that PR once its checks are green.
-4. Check every channel: `gh run list -R GeiserX/LynxPrompt -w <workflow>` for "Release", "Docker Publish" and "Publish CLI", then `gh release list -R GeiserX/LynxPrompt` and `npm view lynxprompt version`. "Publish CLI" stays green when Chocolatey fails (`publish-chocolatey` has `continue-on-error`), so read the Chocolatey row of that run's summary: anything but "pushed, awaiting moderation" means the push did not go through. A publish that did not start or failed is rerun by hand with `-f version=X.Y.Z` (see [`RELEASING.md`](RELEASING.md)).
-5. Deploy: back up the production databases first, then set the pin in the private GitOps repo's `lynxprompt/docker-compose.yml` to `drumsergio/lynxprompt:X.Y.Z@sha256:<digest>` (digest from `docker buildx imagetools inspect drumsergio/lynxprompt:X.Y.Z --format '{{.Manifest.Digest}}'`), commit and push. The push makes the deploy webhook redeploy the stack. For a minor or a patch, Renovate opens and merges that bump by itself. A major waits for a person. Changing only the tag deploys nothing, because Docker resolves the image by digest. Redeploy only through that push; a hand-run `docker compose up` or `docker restart` races the webhook.
+3. Release by running `.github/workflows/release.yml` by hand from `main`. [`RELEASING.md`](RELEASING.md) has the commands, the dry run, the checks of every channel, the deploy and the rollback. Follow it.
+4. Back up the production databases before a deploy, and deploy only through a push to the private GitOps repo. A major never deploys by itself.
 
-The release workflow owns every tag and package. Version bumps exist only in the tagged commit, so on `main` both `package.json` files lag the tags, and `.github/scripts/release-version.sh` still picks a version above every tag. Keep the root and `cli/package.json` versions equal (a test checks it). The release job cannot push to `main` (the ruleset takes changes only through PRs), so it must not try. `RELEASING.md` has the full procedure, the rollback rules and the secrets.
+The release workflow owns every tag and package. Version bumps exist only in the tagged commit, so on `main` both `package.json` files lag the tags, and `.github/scripts/release-version.sh` still picks a version above every tag. Keep the root and `cli/package.json` versions equal (a test checks it). The release job cannot push to `main` (the ruleset takes changes only through PRs), so it must not try.
 
 ## Version 5
 
 The branch `v5` is a rebuild. `spec/` is the contract: when code and contract differ, the code is wrong. `src/server/` is the new server, with one database (`prisma/schema.prisma`). `docs/configuration.md` lists every setting and command, and `src/server/README.md` says how the server and the commands work.
 
 - Who may do what is decided in `src/server/access.ts`, from `spec/access.json`. A route parses, calls the service and answers. A new operation is one entry in `src/server/api/operations.ts`.
-- `src/proxy.ts` lists the addresses that are served, and everything else answers 404. A new page comes into that list. It also sends the strict Content-Security-Policy: no inline script, no `style` attribute, nothing from other hosts.
+- `src/proxy.ts` lists the addresses that are served, and everything else answers 404. Add a new page to that list. It also sends the strict Content-Security-Policy: no inline script, no `style` attribute, nothing from other hosts.
 - The pages in `src/app/` read through `src/server/web.ts` and the services, and write only through `/api/v2` (`src/lib/api.ts`). They never repeat a rule about who may do what. Links are plain `<a>` elements, because each page is a document of its own.
 - Text from a file or a person is shown with `Shown` or `Name` (`src/components/text.tsx`), which make hidden characters visible. `src/components/markdown.tsx` builds React elements and never sets HTML. No page calls an item safe.
 - `src/app/globals.css` is the one stylesheet, dark by default.
@@ -37,7 +30,7 @@ The branch `v5` is a rebuild. `spec/` is the contract: when code and contract di
 - One image holds the server and the operator's commands (`node instance.cjs <command>`, bundled from `src/server/command.ts`). The server never changes a table. Only `fresh`, `import` and `migrate` do, with the login in `DATABASE_OWNER_URL`. The login of the server, in `DATABASE_URL`, reads and writes rows only (`src/server/login.ts`).
 - `tests/web/*.e2e.ts` are the journeys through the website: `npx playwright test`, with `MIGRATE_TEST_DATABASE_URL`. They start the development server, or the image that `IMAGE` names.
 
-The web app of 4.x is not served any more. What is left of 4.x in the tree: its four schemas with their migrations, and `packages/shared`, for the tests of the import.
+The web app of 4.x is gone. Only two parts of 4.x are still in the tree: its four schemas with their migrations, and `packages/shared`, for the tests of the import.
 
 ## Databases and migrations
 

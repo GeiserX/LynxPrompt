@@ -64,7 +64,7 @@ This site is about running your own server. There is also a hosted instance at `
 ## What it does not do
 
 - It does not run your agents, and it does not call an AI model.
-- It does not send mail by itself. For sign-in it needs your mail server, GitHub or Google.
+- It has no mail server of its own. For sign-in it needs your mail server, GitHub or Google.
 
 ## How it runs
 
@@ -87,19 +87,19 @@ flowchart LR
 ```
 
 - The image is `drumsergio/lynxprompt` for amd64 and arm64. It runs as user 1001, with a read-only root file system and without capabilities.
-- Contents, paths and notes are sealed with `DATA_ENCRYPTION_KEY` before they go into the database. Names and descriptions of items, mail addresses and dates are not. The [full list](https://github.com/GeiserX/LynxPrompt/blob/main/spec/sealing.md) is in the contract.
-- Tables change only when you run a [command](configuration.md#commands). The server starts only on a database that is ready and with the right key.
+- Contents, paths and notes are sealed with `DATA_ENCRYPTION_KEY` before they go into the database. Names and descriptions of items, email addresses and dates are not. The contract has the [full list](https://github.com/GeiserX/LynxPrompt/blob/main/spec/sealing.md).
+- Tables change only when you run a [command](configuration.md#commands). The server starts only if the database is ready and the key is right.
 
 ## Privacy
 
 - All data is in your PostgreSQL. LynxPrompt keeps no other files.
-- The server contacts only what you set up: your mail server, GitHub, Google and Cloudflare Turnstile. With your own Umami it can count visits.
-- An admin sees no name and no content of an item.
-- An account can export and delete everything it has.
+- The server contacts only what you set up: your mail server, GitHub, Google and Cloudflare Turnstile. If you set up your own Umami, the visitor's browser sends each visit there.
+- Admins cannot see the names or contents of items.
+- You can export everything in your account, and delete it.
 
 ## Getting help
 
-- Something is broken: read [Troubleshooting](troubleshooting.md), then open an issue as in [Reporting a bug](troubleshooting.md#reporting-a-bug).
+- If something is broken, read [Troubleshooting](troubleshooting.md). Then open an issue as in [Reporting a bug](troubleshooting.md#reporting-a-bug).
 - To report a security problem, follow the [security policy](https://github.com/GeiserX/LynxPrompt/blob/main/SECURITY.md) and do not open a public issue.
 - The [releases page](https://github.com/GeiserX/LynxPrompt/releases) lists what changed in each version.
 - To send a change, read [Development](development.md) and [CONTRIBUTING.md](https://github.com/GeiserX/LynxPrompt/blob/main/CONTRIBUTING.md).

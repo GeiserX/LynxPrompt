@@ -1,6 +1,6 @@
 # Development
 
-LynxPrompt is one Next.js app on one PostgreSQL. The contract of the API, the files and the import is in [`spec/`](https://github.com/GeiserX/LynxPrompt/tree/main/spec): when the code and the contract differ, the code is wrong. [`src/server/README.md`](https://github.com/GeiserX/LynxPrompt/blob/main/src/server/README.md) describes the server.
+LynxPrompt is one Next.js app with one PostgreSQL database. The contract of the API, the files and the import is in [`spec/`](https://github.com/GeiserX/LynxPrompt/tree/main/spec). If the code and the contract differ, the code is wrong. [`src/server/README.md`](https://github.com/GeiserX/LynxPrompt/blob/main/src/server/README.md) describes the server.
 
 ## Start
 
@@ -29,7 +29,7 @@ npm run dev
 
 The sign-in links arrive at <http://localhost:8025>.
 
-Without `DATABASE_URL` or `DATA_ENCRYPTION_KEY` the server does not start, and `fresh` runs once for a new database. A new terminal needs the `export` lines again, with the same password and the same key.
+The server does not start without `DATABASE_URL` or `DATA_ENCRYPTION_KEY`. Run `fresh` only once for each new database. A new terminal needs the `export` lines again, with the same password and the same key.
 
 To work with data of 4.x, import a copy of it into a new database: [Import from 4.x](https://github.com/GeiserX/LynxPrompt/blob/main/src/server/README.md#import-from-4x).
 
@@ -43,7 +43,7 @@ npx vitest run
 npm run typecheck
 ```
 
-Every test makes a database of its own on that server and removes it again. CI also builds the image and runs `tests/image` and `tests/selfhost` with it. `tests/selfhost` runs the commands of the [install](getting-started.md), [backup](backup.md), [Kubernetes](kubernetes.md) and upgrade pages as they are written. So change a page and its test together.
+Every test that needs a database creates its own on that server and removes it afterwards. CI also builds the image and runs `tests/image` and `tests/selfhost` with it. `tests/selfhost` runs the commands of the [install](getting-started.md), [backup](backup.md), [Kubernetes](kubernetes.md) and upgrade pages as they are written. So change a page and its test together.
 
 ## Change a table
 
@@ -64,7 +64,7 @@ The schemas and migrations of 4.x (`prisma/schema-*.prisma`, `prisma/migrations-
 
 ## Docs
 
-The site is built with Zensical, strictly, and then checked. CI runs the same commands:
+Zensical builds the site in strict mode, and a script then checks it. CI runs the same commands:
 
 ```bash
 pip install -r docs/requirements-docs.txt

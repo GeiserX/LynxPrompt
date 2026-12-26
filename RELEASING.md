@@ -1,7 +1,5 @@
 # Releasing LynxPrompt
 
-This document describes the release process for LynxPrompt.
-
 ## Versioning
 
 LynxPrompt uses [Semantic Versioning](https://semver.org/):
@@ -10,9 +8,9 @@ LynxPrompt uses [Semantic Versioning](https://semver.org/):
 - **MINOR** (0.x.0): New features, backward compatible
 - **PATCH** (0.0.x): Bug fixes, security patches
 
-The app and the CLI share one version and ship together: one tag `vX.Y.Z`, one GitHub release "LynxPrompt vX.Y.Z" (marked Latest), the image `drumsergio/lynxprompt:X.Y.Z` and `lynxprompt@X.Y.Z` on npm. Before 3.0.0, the first joined version, the two had their own versions and `app-v*` / `cli-v*` tags and releases; those stay as they are.
+The app and the CLI share one version and ship together: one tag `vX.Y.Z`, one GitHub release "LynxPrompt vX.Y.Z" (marked Latest), the image `drumsergio/lynxprompt:X.Y.Z` and `lynxprompt@X.Y.Z` on npm. Before 3.0.0, the first joined version, the two had their own versions, with `app-v*` and `cli-v*` tags and releases. Those stay.
 
-`.github/scripts/release-version.sh` picks the version: the highest of the root `package.json`, `cli/package.json` and the last release (the highest `v*`, `app-v*` or `cli-v*` tag) plus one patch. The release bumps both `package.json` files only in its own tagged commit, so on `main` they lag behind the tags; raise them in a pull request only to pick a minor or major version.
+`.github/scripts/release-version.sh` picks the version: the highest of the root `package.json`, `cli/package.json` and the last release (the highest `v*`, `app-v*` or `cli-v*` tag) plus one patch. The release bumps both `package.json` files only in its own tagged commit, so on `main` they lag behind the tags. Raise them in a pull request only to choose a minor or major version.
 
 ## Release Process
 
@@ -37,24 +35,24 @@ gh workflow run release.yml -R GeiserX/LynxPrompt --ref <branch> -f dry_run=true
 
 A manual run always releases. A real release runs only from `main`; on any other branch only `dry_run` is allowed. The branch `v5` can also make a prerelease, as below.
 
-To try the whole way out first, add `-f prerelease=true`:
+To test the whole release first, add `-f prerelease=true`:
 
 ```bash
 gh workflow run release.yml -R GeiserX/LynxPrompt -f bump=major -f prerelease=true   # with --ref v5 before v5 is merged
 ```
 
-This releases `X.Y.Z-rc.1`, and the next try is `-rc.2`. Nobody gets it without naming it: the GitHub release is a prerelease, npm has it under `next`, and the image has only its own tag. Homebrew, Chocolatey, the Snap Store, the AUR, the Helm chart, the self-host pins and the production check are left out. Its notes are the `## [X.Y.Z]` section, so write that first. The publishes run the workflow files of `main`, also for a prerelease of `v5`. When a prerelease fails halfway, do not start it again: release the next number.
+This releases `X.Y.Z-rc.1`, and the next try is `-rc.2`. People get it only if they ask for that exact version or for `next`: the GitHub release is a prerelease, npm has it under `next`, and the image has only its own tag. Homebrew, Chocolatey, the Snap Store, the AUR, the Helm chart, the self-host pins and the production check are left out. Its notes are the `## [X.Y.Z]` section, so write that first. The publish jobs use the workflow files of `main`, also for a prerelease of `v5`. If a prerelease fails halfway, do not start it again. Release the next number.
 
 ### 2. What the release triggers
 
 1. `release.yml` tags `vX.Y.Z`, creates the release and dispatches `release-published`.
-2. `docker-publish.yml` builds the image from the tag for amd64 and arm64, pushes it to Docker Hub without a tag, checks it and signs it with cosign. Only then the image gets its tag, `drumsergio/lynxprompt:X.Y.Z`. It then starts the production check and `selfhost-pins.yml`, which opens the PR that moves the self-host compose file and the Helm chart to the new image.
+2. `docker-publish.yml` builds the image from the tag for amd64 and arm64, pushes it to Docker Hub without a tag, checks it and signs it with cosign. Only then the image gets its tag, `drumsergio/lynxprompt:X.Y.Z`. It then starts the production check and `selfhost-pins.yml`, which opens the PR that moves the self-host compose file and the Helm chart to the new image. Merge that PR when its checks are green.
 3. `release-chart.yml` publishes the Helm chart when a change to it is on `main`, but only after its own lint and tests, and once the image that it names is on Docker Hub. It looks again after every image.
-4. `publish-cli.yml` publishes npm, the standalone binaries (attached to the same release), Homebrew, Chocolatey, the Snap Store (`snap.yml`) and the AUR (`aur.yml`). The Snap and AUR jobs build, install and run the package first, and fail the run when their secret is missing or rejected.
+4. `publish-cli.yml` publishes npm, the standalone binaries (attached to the same release), Homebrew, Chocolatey, the Snap Store (`snap.yml`) and the AUR (`aur.yml`). The Snap and AUR jobs build, install and run the package first, and fail the run when their secret is missing or rejected. Chocolatey is different: the run stays green when its job fails. So read its row in the summary of the run. Only "pushed, awaiting moderation" means that the push went through.
 
 ### 3. The order for a new major version
 
-The other parts wait for each other. Release them in this order:
+Some parts need another one to be released first. Release them in this order:
 
 1. **npm and the image.** One release starts both.
 2. **The Helm chart.** It follows the image by itself.
@@ -67,10 +65,12 @@ For 5.0.0, the last release of [lynxprompt-mcp](https://github.com/GeiserX/lynxp
 ### 4. Check it
 
 ```bash
+unset GITHUB_TOKEN GH_TOKEN
 gh run list -R GeiserX/LynxPrompt -w "Release" --limit 3
 gh release list -R GeiserX/LynxPrompt --limit 5
 gh run list -R GeiserX/LynxPrompt -w "Docker Publish" --limit 3
 gh run list -R GeiserX/LynxPrompt -w "Publish CLI" --limit 3
+npm view lynxprompt version
 ```
 
 If a publish did not start or failed, run it by hand for the released version:
@@ -80,14 +80,14 @@ If a publish did not start or failed, run it by hand for the released version:
 
 ### 5. Deploy
 
-Production runs the image pinned by tag and digest in the GitOps repo's `docker-compose.yml`, and a webhook redeploys the stack on every push to that repo.
+Production runs the image pinned by tag and digest in the GitOps repo's `docker-compose.yml`, and a webhook redeploys the stack on every push to that repo. Redeploy only through such a push: a `docker compose up` or `docker restart` by hand runs at the same time as the webhook.
 
 - **A minor or a patch** goes to production by itself. Renovate opens the pin bump and merges it, with no waiting day.
 - **A major** never goes by itself. Renovate opens the bump, and a person merges it after a backup of the databases.
-- **A release of version 5 with a migration** needs a person too, also when it is a minor or a patch. The server does not start before the command `migrate` has run. So stop Renovate for this image before you release it. After the release, stop the running server, back up, run `migrate` with the new image, and then move the pin. When `migrate` fails, keep the server stopped until you know why.
+- **A release of version 5 with a migration** needs a person too, also when it is a minor or a patch. The server does not start before the command `migrate` has run. So stop Renovate for this image before you release it. After the release, stop the running server, back up, run `migrate` with the new image, and then move the pin. If `migrate` fails, keep the server stopped until you know why.
 - **By hand.** Set the pin yourself to `drumsergio/lynxprompt:X.Y.Z@sha256:<digest>` (digest from `docker buildx imagetools inspect drumsergio/lynxprompt:X.Y.Z --format '{{.Manifest.Digest}}'`), commit and push. Changing only the tag deploys nothing new, because Docker resolves the image by digest.
 
-The "Verify Production Deployment" workflow starts after the image and polls `/api/health` for the new version. It fails after 20 minutes without it: look whether the bump is merged and the stack redeployed. When production runs another major, it does not wait. It says that a major is deployed by hand, and ends green. A prerelease does not start it. After you deployed a major, check it with a run of your own, which does wait:
+The "Verify Production Deployment" workflow starts after the image and polls `/api/health` for the new version. If the version does not appear within 20 minutes, it fails. Then check that the bump is merged and that the stack was redeployed. If production runs another major, the workflow does not wait. It says that a major is deployed by hand, and ends green. A prerelease does not start it. After you deploy a major, start the workflow yourself. That run does wait:
 
 ```bash
 git fetch origin tag vX.0.0
@@ -100,19 +100,17 @@ A hotfix is a normal pull request into `main` with the fix. Merge it, then run t
 
 ## Rollback Process
 
-If a release has issues:
-
 ### Quick Rollback (Docker)
 
-Set the pin back to the tag and digest of the release before, commit and push. The webhook redeploys the stack.
+Set the pin back to the tag and digest of the previous release, commit and push. The webhook redeploys the stack.
 
-- **Inside version 5.** The server never changes tables. The command `migrate` does, and it only goes forward. A server that finds tables of a newer release does not know them. So when the release that you leave had a migration, restore the database backup taken before the upgrade, then pin the older image. Take that backup before every `migrate`. The release notes' "Upgrade notes" say when a release has one.
+- **Inside version 5.** The server never changes tables. The command `migrate` does, and it only goes forward. An older server does not start on the tables of a newer release. So if the release that you go back from had a migration, restore the database backup taken before the upgrade, then pin the older image. Take that backup before every `migrate`. The release notes' "Upgrade notes" say when a release has one.
 - **From 5 to 4.x.** Version 5 has a database of its own, and the four databases of 4.x are as they were. Stop version 5 and start 4.x again. What people saved in version 5 stays there.
 - **Inside 4.x.** The images of 4.x migrate at their start. A release whose migrations drop columns cannot be rolled back by the image tag: 3.0.0 drops the plan columns and 3.2.0 drops the device-tracking columns of `Session`. Restore the database backup taken before the upgrade first.
 
 ### Git Rollback
 
-Revert the faulty commit in a pull request and merge it; the release that follows is the next patch version.
+Revert the faulty commit in a pull request and merge it. The next release is then the next patch version.
 
 ## Environment Configuration
 
@@ -127,27 +125,3 @@ Revert the faulty commit in a pull request and merge it; the release that follow
 ### GitHub Environments
 
 - **production**: lynxprompt.com, used by the "Verify Production Deployment" workflow (no approval rule)
-- **development**: the server the `DEV_URL` repository variable names, deployed on every push to `develop`. There is none today: with `DEV_URL` unset, the development deploy and the integration smoke tests are skipped
-
-## Pre-Release Checklist
-
-- [ ] All tests pass
-- [ ] Build succeeds
-- [ ] Database migrations applied (if any)
-- [ ] CHANGELOG updated
-- [ ] Documentation updated (if needed)
-- [ ] Security review (for security-related changes)
-
-## Release Notes
-
-Release notes should include:
-
-1. **New Features** - What's new
-2. **Bug Fixes** - What was fixed
-3. **Breaking Changes** - Migration steps if needed
-4. **Security** - Security-related changes
-5. **Dependencies** - Notable dependency updates
-
----
-
-*Last updated: December 2026*

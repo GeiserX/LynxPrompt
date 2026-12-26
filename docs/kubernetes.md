@@ -6,7 +6,7 @@ Coming from chart 0.x, which runs LynxPrompt 4.x? Start at [From chart 0.x](#fro
 
 ## Install
 
-Make the Secret first. Its keys are names of [settings](configuration.md):
+Create the Secret first. Its keys are names of [settings](configuration.md):
 
 ```sh
 kubectl create namespace lynxprompt &&
@@ -51,13 +51,13 @@ ingress:
 ```
 
 - `trustedProxy` counts the ingress too. [Behind a proxy](configuration.md#behind-a-proxy) says why the number matters.
-- `prompts-example-com` is the Secret with your certificate, made by you or by cert-manager.
+- `prompts-example-com` is the Secret with your certificate. You or cert-manager create it.
 - Secrets such as `SMTP_PASSWORD` belong in the Secret. The chart refuses them in `settings`.
 - For your own PostgreSQL, set `database.bundled: false`. The Secret then has `DATABASE_URL` and `DATABASE_OWNER_URL` in place of the two passwords: see [two logins](configuration.md#the-database-and-the-disk).
-- `database.size` counts at the first install only. The default has room for all that accounts may store.
+- `database.size` is used at the first install only. The default has room for everything that accounts can store.
 - All values are in [values.yaml](https://github.com/GeiserX/LynxPrompt/blob/main/charts/lynxprompt/values.yaml).
 
-Make the database ready, once. Then start the server:
+Prepare the database, once. Then start the server:
 
 ```sh
 helm repo add lynxprompt https://geiserx.github.io/LynxPrompt &&
@@ -67,15 +67,15 @@ helm upgrade lynxprompt lynxprompt/lynxprompt --namespace lynxprompt --values va
 
 With `task`, the chart runs one [command](configuration.md#commands) as a Job. While `fresh`, `migrate` or `rewrap` runs, there is no server.
 
-If the very first install fails before it made the Deployment, `helm upgrade` cannot tell the release from 4.x. Run `helm uninstall lynxprompt --namespace lynxprompt`, and install again. Your Secret and the volume of the database stay. Never uninstall a release of 4.x this way: its uploads would go with it.
+If the very first install fails before it creates the Deployment, `helm upgrade` cannot tell the release from one of 4.x. Then run `helm uninstall lynxprompt --namespace lynxprompt`, and install again. Your Secret and the volume of the database stay. Never uninstall a release of 4.x this way: its uploads would go with it.
 
-When a task fails, its log says why:
+If a task fails, its log says why:
 
 ```sh
 kubectl --namespace lynxprompt logs --selector app.kubernetes.io/component=task
 ```
 
-And this is the log of the server:
+The log of the server:
 
 ```sh
 kubectl --namespace lynxprompt logs deployment/lynxprompt
@@ -95,15 +95,15 @@ helm upgrade lynxprompt lynxprompt/lynxprompt --namespace lynxprompt --values va
 helm upgrade lynxprompt lynxprompt/lynxprompt --namespace lynxprompt --values values.yaml --wait
 ```
 
-When `migrate` stops, it has changed nothing, and the server stays stopped. Do not go back to an older chart after an update.
+If `migrate` fails, it changes nothing, and the server stays stopped. Do not go back to an older chart after an update.
 
-The account that runs Helm needs the right to `list` Deployments in the namespace. With it the chart looks whether the release is version 5. Rendering alone does not see the cluster, as in `helm template`, `helm diff` or Argo CD. So look at the upgrade with `helm upgrade --dry-run=server`, and never point a 4.x release in Argo CD to this chart.
+The account that runs Helm needs the right to `list` Deployments in the namespace. The chart uses it to check that the release is version 5. A tool that only renders the chart cannot do this check, such as `helm template`, `helm diff` or Argo CD. So preview an upgrade with `helm upgrade --dry-run=server`, and never point a 4.x release in Argo CD to this chart.
 
 Always give Helm your `values.yaml`. With `--reuse-values`, a new chart does not get its new defaults.
 
 ## Back up
 
-[Backup and restore](backup.md) says what to keep, and why the key belongs in a place of its own. This dumps the bundled database:
+[Backup and restore](backup.md) says what to keep, and why the key belongs in a separate place. This dumps the bundled database:
 
 ```sh
 (umask 077; kubectl --namespace lynxprompt exec statefulset/lynxprompt-postgresql -- pg_dump -U lynxprompt -Fc lynxprompt > lynxprompt.dump)
@@ -111,7 +111,7 @@ Always give Helm your `values.yaml`. With `--reuse-values`, a new chart does not
 
 ## Restore
 
-This puts `lynxprompt.dump` into a new release, in a cluster without the namespace `lynxprompt`. You need your `values.yaml` too. Write the `DATA_ENCRYPTION_KEY` that belongs to the dump into a file with the name `key`, alone on one line. This makes the Secret with it, and with new passwords:
+This puts `lynxprompt.dump` into a new release, in a cluster without the namespace `lynxprompt`. You need your `values.yaml` too. Write the `DATA_ENCRYPTION_KEY` that belongs to the dump into a file named `key`, alone on one line. This block creates the Secret with that key and new passwords:
 
 ```sh
 KEY=$(grep -xE '[0-9a-fA-F]{64}' key) &&
@@ -125,7 +125,7 @@ EOF
 rm key
 ```
 
-Put your other secrets into it too, such as `SMTP_PASSWORD`. Then start the database without a server, and give it the dump:
+Put your other secrets into it too, such as `SMTP_PASSWORD`. Then start the database without a server, and restore the dump:
 
 ```sh
 helm repo add lynxprompt https://geiserx.github.io/LynxPrompt &&
@@ -133,7 +133,7 @@ helm install lynxprompt lynxprompt/lynxprompt --namespace lynxprompt --values va
 kubectl --namespace lynxprompt exec -i statefulset/lynxprompt-postgresql -- pg_restore -U lynxprompt -d lynxprompt --single-transaction --exit-on-error --no-acl < lynxprompt.dump
 ```
 
-`pg_restore` brings everything or nothing. Only when it went well, make the login of the server and start it. You can repeat this block:
+`pg_restore` restores everything or nothing. Only if it succeeded, create the login of the server and start it. You can repeat this block:
 
 ```sh
 kubectl --namespace lynxprompt exec statefulset/lynxprompt-postgresql -- psql -U lynxprompt -tAc 'SELECT "readyAt" FROM "Instance"' &&
@@ -141,11 +141,11 @@ helm upgrade lynxprompt lynxprompt/lynxprompt --namespace lynxprompt --values va
 helm upgrade lynxprompt lynxprompt/lynxprompt --namespace lynxprompt --values values.yaml --wait
 ```
 
-When it says that `"Instance"` does not exist, the dump is not in the database yet.
+If it says that `"Instance"` does not exist, the dump is not in the database yet.
 
 ## Change the key
 
-[Change the key](backup.md#change-the-key) says when, and what happens to your backups. Make one now, and no other until the end.
+[Change the key](backup.md#change-the-key) says when, and what happens to your backups. Make one now, and no other until you are done.
 
 1. Stop the server, and put a new key into the Secret next to the old one:
 
@@ -163,7 +163,7 @@ When it says that `"Instance"` does not exist, the dump is not in the database y
     EOF
     ```
 
-    If the block stops without a message, another change is not done yet. If it says `The request is invalid`, somebody else was faster, and the Secret has their key. Either way go on with step 2. **Copy the new key from the Secret to its safe place first**, with the command in [Install](#install).
+    If the block stops without a message, an earlier change is not finished. If it says `The request is invalid`, someone else changed the key at the same time, and the Secret has their key. In both cases continue with step 2. **Copy the new key from the Secret to its safe place first**, with the command in [Install](#install).
 
 2. Seal everything again, take the old key out, and start:
 
@@ -181,13 +181,13 @@ When it says that `"Instance"` does not exist, the dump is not in the database y
 
 ## From chart 0.x
 
-Chart 1.0 does not replace a release of chart 0.x. `helm upgrade` stops before it changes anything. You install version 5 as a second release, and bring the data over with Docker on your own computer.
+Chart 1.0 does not replace a release of chart 0.x. `helm upgrade` stops before it changes anything. You install version 5 as a second release, and import the data with Docker on your own computer.
 
-Read [the upgrade guide](https://github.com/GeiserX/LynxPrompt/blob/main/UPGRADING.md) first. It says what changes. Its step 1 prepares a folder with `.env`: do that, and stay in the folder. Here the old release has the name `lynxprompt`, in the namespace `lynxprompt`.
+Read [the upgrade guide](https://github.com/GeiserX/LynxPrompt/blob/main/UPGRADING.md) first. It says what changes. Its step 1 prepares a folder with `.env`. Do that, and stay in the folder. The commands here assume that the old release is named `lynxprompt`, in the namespace `lynxprompt`.
 
 ### Freeze 4.x and copy it
 
-This takes the place of step 2 of the guide. Note how many replicas your old deployment has, for the way back.
+This replaces step 2 of the guide. Note how many replicas your old deployment has, in case you go back.
 
 ```sh
 kubectl --namespace lynxprompt scale deployment/lynxprompt --replicas=0 &&
@@ -208,7 +208,7 @@ kubectl --namespace lynxprompt exec statefulset/lynxprompt-postgresql -- pg_dump
 kubectl --namespace lynxprompt exec statefulset/lynxprompt-postgresql -- pg_dump -U lynxprompt -Fc lynxprompt_support > copy/support.dump
 ```
 
-The uploads are in the volume claim `lynxprompt-uploads`. Read them through a small pod:
+The uploads are in the volume claim `lynxprompt-uploads`. A small pod reads them:
 
 ```sh
 kubectl --namespace lynxprompt apply -f - <<EOF
@@ -263,7 +263,7 @@ docker compose exec -T postgres pg_dump -U lynxprompt -Fc lynxprompt > lynxpromp
 
 ### Install version 5 next to 4.x
 
-Write `values.yaml` as above, with `existingSecret: lynxprompt5`. The Secret gets the key that the import used. The database starts first, without a server. It takes the dump, and `migrate` makes the login of the server:
+Write `values.yaml` as above, with `existingSecret: lynxprompt5`. The Secret gets the key that the import used. The database starts first, without a server. The block restores the dump into it, and `migrate` creates the login of the server:
 
 ```sh
 SECRETS=$(grep -E '^(DB_PASSWORD|DB_OWNER_PASSWORD|DATA_ENCRYPTION_KEY|NEXTAUTH_SECRET)=' .env) &&
@@ -276,9 +276,9 @@ kubectl --namespace lynxprompt exec -i statefulset/lynxprompt5-postgresql -- pg_
 helm upgrade lynxprompt5 lynxprompt/lynxprompt --namespace lynxprompt --values values.yaml --set ingress.enabled=false --set task=migrate --wait --wait-for-jobs
 ```
 
-When only the last command fails, run that one again. The data is in the database by then.
+If only the last command fails, run that one again. The data is already in the database.
 
-An ingress of 4.x has the same host name. Save it for the way back, and remove it:
+If 4.x has an ingress, it uses the same host name. Save it in case you go back, and remove it:
 
 ```sh
 kubectl --namespace lynxprompt get ingress lynxprompt -o yaml > old-ingress.part &&
@@ -286,7 +286,7 @@ mv old-ingress.part old-ingress.yaml &&
 kubectl --namespace lynxprompt delete ingress lynxprompt
 ```
 
-Then open version 5. Its secrets, such as `SMTP_PASSWORD`, have to be in the Secret by now:
+Then open version 5. First make sure that its other secrets, such as `SMTP_PASSWORD`, are in the Secret:
 
 ```sh
 helm upgrade lynxprompt5 lynxprompt/lynxprompt --namespace lynxprompt --values values.yaml --wait
@@ -302,11 +302,11 @@ kubectl --namespace lynxprompt apply -f old-ingress.yaml &&
 kubectl --namespace lynxprompt scale deployment/lynxprompt --replicas=1
 ```
 
-What people saved in version 5 does not come along. It stays in its volume claim. So once others use version 5, solve a problem there instead of going back.
+What people saved in version 5 is not in 4.x. It stays in the volume claim of version 5. So once others use version 5, fix problems there instead of going back.
 
-### Tidy up
+### Clean up
 
-After 14 days, when nobody misses anything, remove the old release and its volume claims. On your computer, `copy`, `exports.tar` and `old-ingress.yaml` go too. This removes the installation that made the import, with its data:
+After 14 days, if nobody misses anything, remove the old release and its volume claims. On your computer, `copy`, `exports.tar` and `old-ingress.yaml` go too. This removes the installation that made the import, with its data:
 
 ```sh
 docker compose -f compose.yml -f compose.upgrade.yml --profile instance down --volumes

@@ -36,7 +36,7 @@ A missing, extra, repeated or misplaced record is `comparison_failed`. Equal tot
 
 ## Run it again
 
-An interrupted run leaves `readyAt` empty. The operator checks that first, because a run can also break off after it has set the date and before it has printed its report: such a target is complete and stays. Without a date the operator throws the target away and starts again. The export folder of that run goes too: it can be incomplete, and it holds private data. The next run takes a new one, and stops with `export_folder` when the folder exists already. A second run gives the same records when it has the same copy, data key, cutover time and sign-in configuration. So none of the four changes between a rehearsal and its repetition. With another data key it is a different run, with other ids for the rows that 4.x did not have. A later `rewrap` changes no id and no date.
+An interrupted run leaves `readyAt` empty. The operator checks that first, because a run can also break off after it has set the date and before it has printed its report: such a target is complete and stays. Without a date the operator deletes the target and starts again. The export folder of that run goes too: it can be incomplete, and it holds private data. The next run takes a new one, and stops with `export_folder` when the folder exists already. A second run gives the same records when it has the same copy, data key, cutover time and sign-in configuration. So none of the four changes between a rehearsal and its repetition. With another data key it is a different run, with other ids for the rows that 4.x did not have. A later `rewrap` changes no id and no date.
 
 Expiry is judged at the cutover time in the report, and at the real time by the server.
 
@@ -79,7 +79,7 @@ An account may publish after the import only when at least one of its items stay
 
 The token of a machine keeps working with a new client, because its hash is copied. Read stays read, write stays write, and the scope is all collections of the owner. Writes to a public collection are refused. A token that only covered the profile is revoked. So is a token whose CLI login row still holds it, because nothing proves that anyone received it.
 
-Sessions, mail links and passkeys end. Addresses are kept in lower case. When two accounts then have the same one, both lose it, and `signIn.addresses` in rules.json has the cases. The job stops when accounts would lose their only way to sign in, until the operator accepts the exact number.
+Sessions, email links and passkeys end. Addresses are kept in lower case. When two accounts then have the same one, both lose it, and `signIn.addresses` in rules.json has the cases. The job stops when accounts would lose their only way to sign in, until the operator accepts the exact number.
 
 ## The complete fixture
 
@@ -102,4 +102,4 @@ One case interrupts a run and starts again with an empty target, and must succee
 
 ## Going back
 
-The import never changes the 4.x installation, so the operator can always switch back to its frozen databases and image. What was saved in version 5 since then does not come along. So once people save in version 5, faults are fixed forward. The frozen copy, its dumps and the exports are deleted after `limits.oldDataDays`.
+The import never changes the 4.x installation, so the operator can always switch back to its frozen databases and image. What was saved in version 5 since then is not in 4.x. So once people save in version 5, fix faults there and do not go back. The frozen copy, its dumps and the exports are deleted after `limits.oldDataDays`.

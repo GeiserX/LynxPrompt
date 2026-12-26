@@ -5,7 +5,7 @@ These rules hold for every client: command line, editor extension, GitHub Action
 ## One server
 
 - A command reads the server address once, from the settings of the person or the machine. It uses that origin for every request, for the token and for the sign-in page.
-- The person can also name the server in the command itself, with the address of an item, a collection or a share link. Such an address chooses the server for this one command and is not saved. The token is the one that belongs to exactly that origin, or none. When the environment names another server, or two addresses name two servers, the client refuses before it sends anything.
+- The person can also name the server in the command itself, with the address of an item, a collection or a read link. Such an address chooses the server for this one command and is not saved. The token is the one that belongs to exactly that origin, or none. When the environment names another server, or two addresses name two servers, the client refuses before it sends anything.
 - A client never takes a server or a token from a file of the repository or from workspace settings.
 - The address is `https`. Plain `http` is allowed for this computer, and for a private network after the person confirmed that server on this machine. The cases are under `server`.
 - The client follows no redirect. An answer with status 3xx is a failure.
@@ -61,7 +61,7 @@ A person who removes the tracking file, or copies such a file to a place that no
 
 - The client lists every file that goes up for the first time.
 - A line, a note or a file name that looks like a secret needs a yes. `secret_like_text` and `secret_file_name` in [findings.json](findings.json) say which ones. Without a terminal, only an option that the person gave counts as a yes. The MCP server refuses them, because no person sees the question there.
-- The secret of a token or of a read link goes into the `Authorization` header and nowhere else. A client refuses an argument that holds one and is not the whole address of a share link. It never puts one into an address, a search or a message.
+- The secret of a token or of a read link goes into the `Authorization` header and nowhere else. A client refuses an argument that holds one and is not the whole address of a read link. It never puts one into an address, a search or a message.
 
 When the answer to a save got lost, the client asks again. When it still does not know, it reads the item: with the files that it sent, the save counts. In every other case it says that nobody knows whether they were saved.
 

@@ -22,8 +22,8 @@ LynxPrompt is a self-hosted home for the files that steer your coding agents: sk
 ## Features
 
 - **Whole folders.** A skill with its scripts and pictures is one item. Every save makes a version, and you can compare and restore them.
-- **Installed where the agent reads.** `lynxp pull` knows the places of Claude Code, Codex, Cursor, Copilot and [many more](spec/install-paths.json), and never replaces a file that you changed without asking.
-- **Shared on purpose.** A collection is private until you make a read link or publish it. A review shows its scripts, hooks, commands and hidden characters first.
+- **Installed where the agent reads.** `lynxp pull` knows where Claude Code, Codex, Cursor, Copilot and [many more](spec/install-paths.json) look for their files. It never replaces a file that you changed, unless you say so.
+- **Shared on purpose.** A collection is private until you create a read link or publish it. Before you publish, a review shows its scripts, hooks, commands and hidden characters.
 - **Sealed.** Contents, paths and notes are encrypted before they go into the database. The key stays with you.
 - **Clients:** the `lynxp` CLI with an MCP server, a VS Code extension, a GitHub Action and a documented API.
 - **Easy to run:** one small container next to PostgreSQL, for amd64 and arm64. Sign-in by mail link, GitHub or Google.
@@ -48,7 +48,7 @@ docker compose run --rm instance fresh &&
 docker compose -f compose.yml -f compose.trial.yml up -d --wait
 ```
 
-Open http://localhost:3000 and sign in with any address. The mail is at http://localhost:8025, a mailbox for trying it out. Copy `DATA_ENCRYPTION_KEY` to a safe place: without it, nobody can read the data again. For real use, follow [Getting started](https://geiserx.github.io/LynxPrompt/getting-started/).
+Open http://localhost:3000 and sign in with any email address. The sign-in link arrives in a test mailbox at http://localhost:8025. Copy `DATA_ENCRYPTION_KEY` to a safe place: without it, nobody can read the data again. For real use, follow [Getting started](https://geiserx.github.io/LynxPrompt/getting-started/).
 
 ## Documentation
 
@@ -58,7 +58,7 @@ Open http://localhost:3000 and sign in with any address. The mail is at http://l
 - [Backup and restore](https://geiserx.github.io/LynxPrompt/backup/): the database, the data key, and how to change the key
 - [Upgrading](UPGRADING.md): from 4.x to 5
 - [Usage](https://geiserx.github.io/LynxPrompt/usage/): the website, the CLI, the VS Code extension and the API
-- [Troubleshooting](https://geiserx.github.io/LynxPrompt/troubleshooting/): what the messages mean, and how to report a bug
+- [Troubleshooting](https://geiserx.github.io/LynxPrompt/troubleshooting/): what the error messages mean, and how to report a bug
 - [Development](https://geiserx.github.io/LynxPrompt/development/): local setup, tests, the docs build
 
 ## Related projects
@@ -67,7 +67,7 @@ Open http://localhost:3000 and sign in with any address. The mail is at http://l
 |---------|------|-------------|
 | [lynxprompt-vscode](https://github.com/GeiserX/lynxprompt-vscode) | VS Code extension | Pull, push and compare items without leaving the editor |
 | [homebrew-lynxprompt](https://github.com/GeiserX/homebrew-lynxprompt) | Homebrew tap | `brew install GeiserX/lynxprompt/lynxprompt` on macOS and Linux |
-| [lynxprompt-action](https://github.com/GeiserX/lynxprompt-action) | GitHub Action | Check the files of agents in CI, and compare them with a server |
+| [lynxprompt-action](https://github.com/GeiserX/lynxprompt-action) | GitHub Action | Check agent files in CI, and compare them with a server |
 
 ## Useful tools & discounts
 

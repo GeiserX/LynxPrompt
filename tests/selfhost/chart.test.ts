@@ -70,7 +70,7 @@ describe.runIf(process.env.IMAGE)("the Helm chart in a cluster", () => {
       modes(operator);
       const said = operator.do(guide.take("3. Import and compare", 2)[0]);
       expect(JSON.parse(said.slice(said.indexOf("{"))).report.rows).toMatchObject({ BlogPost: 2, SupportPost: 1, SupportComment: 2 });
-      operator.do(...guide.take("5. Save the exports, and tidy up", 1), ...page.take("Import on your computer", 1));
+      operator.do(...guide.take("5. Save the exports and clean up", 1), ...page.take("Import on your computer", 1));
       expect(Object.keys(UPLOADS).every((path) => operator.do(`ls "copy/uploads/${path}"`))).toBe(true);
       operator.write("values.yaml", values.replace("existingSecret: lynxprompt", "existingSecret: lynxprompt5"));
       operator.do(...page.take("Install version 5 next to 4.x", 3));
@@ -81,7 +81,7 @@ describe.runIf(process.env.IMAGE)("the Helm chart in a cluster", () => {
     });
 
     it("leaves 4.x ready for the way back", () => {
-      operator.do(...page.take("Go back to 4.x", 1), ...page.take("Tidy up", 1));
+      operator.do(...page.take("Go back to 4.x", 1), ...page.take("Clean up", 1));
       expect(kubectl("get ingress lynxprompt -o jsonpath='{.spec.rules[0].host}'")).toBe("prompts.example.com");
       kubectl("rollout status deployment/lynxprompt --timeout=300s");
       children.splice(0).forEach((child) => child.kill());

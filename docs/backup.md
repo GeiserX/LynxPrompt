@@ -3,19 +3,19 @@
 You need two things to get everything back. Keep them in two different places:
 
 1. **A dump of the database.** It holds all accounts, items and versions. The contents in it are sealed.
-2. **`DATA_ENCRYPTION_KEY`** from `.env`. It opens the contents. Without it a dump is useless. Whoever has both can read everything.
+2. **`DATA_ENCRYPTION_KEY`** from `.env`. It opens the contents. Without it, nobody can read the contents of a dump. Anyone who has both can read everything.
 
 There is nothing else to save: LynxPrompt keeps no uploads, and the volume `tmp` holds only temporary files.
 
 ## Back up
 
-The server can run meanwhile.
+The server can keep running.
 
 ```sh
 (umask 077; docker compose exec -T postgres pg_dump -U lynxprompt -Fc lynxprompt > lynxprompt.dump)
 ```
 
-Run it every day, and copy the file to another machine. When the command fails, the file is not a backup, so check its exit code in your script.
+Run it every day, and copy the file to another machine. If the command fails, the file is not a backup. So check the exit code in your script.
 
 ## Restore
 
@@ -28,9 +28,9 @@ docker compose run --rm instance migrate &&
 docker compose up -d --wait
 ```
 
-`pg_restore` brings everything or nothing. It stops at an installation that you still use, and leaves it as it was. `migrate` then gives the server its login, which is not in the dump.
+`pg_restore` restores everything or nothing. If the database is already in use, it stops and leaves it as it was. `migrate` then gives the server its login, which is not in the dump.
 
-**When the block stopped after `pg_restore`**, do not restore again. Go on with this one, as often as you need:
+**If the block stopped after `pg_restore`**, do not restore again. Continue with this block. You can repeat it:
 
 ```sh
 docker compose up -d --wait postgres &&
@@ -39,15 +39,15 @@ docker compose run --rm instance migrate &&
 docker compose up -d --wait
 ```
 
-When it says that `"Instance"` does not exist, the dump is not in the database yet. Then run the first block again.
+If it says that `"Instance"` does not exist, the dump is not in the database yet. Then run the first block again.
 
-Try this once on another machine, before you need it. The server starts only when the key fits the dump, so a start is a good test.
+Try this once on another machine before you need it. The server starts only if the key belongs to the dump, so a successful start proves that the backup works.
 
 ## Change the key
 
-Change it when somebody may have seen it. Everything is sealed again, and the server is stopped meanwhile.
+Change it if someone may have seen it. This seals everything again, and the server is stopped while it runs.
 
-1. Make [a backup](#back-up). Then make no other one until step 3 is done: it would need both keys.
+1. Make [a backup](#back-up). Then make no other backup until step 3 is done, because it would need both keys.
 2. Stop the server, and put a new key into `.env` next to the old one:
 
     ```sh
@@ -59,7 +59,7 @@ Change it when somebody may have seen it. Everything is sealed again, and the se
     mv .env.new .env
     ```
 
-    Copy the new key to its safe place too. If the block prints a line, another change is not done yet. Go on with step 3.
+    Copy the new key to its safe place too. If the block prints a line with the old key, an earlier change is not finished. Continue with step 3.
 
 3. Seal everything again, take the old key out, and start:
 
@@ -72,4 +72,4 @@ Change it when somebody may have seen it. Everything is sealed again, and the se
 
 If `rewrap` stops, nothing is lost. Both keys are still in `.env`, so run step 3 again.
 
-**Keep the old key as long as you keep backups from before the change.** They open only with it. To restore a backup from the middle of a change, write both keys into `.env`, and run `rewrap` after `migrate`.
+**Keep the old key as long as you keep backups from before the change.** Only the old key opens them. To restore a backup that was made during a change, put both keys into `.env`, and run `rewrap` after `migrate`.
