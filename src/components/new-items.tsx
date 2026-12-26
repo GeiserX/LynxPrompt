@@ -160,7 +160,7 @@ export function NewItems({ accountId, places: first, place, ready, home, title }
         setNewPlace(found.draft.newPlace);
         setLostPlace(lost);
         const gone = found.draft.entries.length - all.length;
-        if (!taken) setBack({ title: "Your draft is back", text: `You last changed it ${ago(new Date(found.draft.savedAt), Date.now())}. It is not saved yet.${gone ? ` ${count(gone, "item")} of it ${gone === 1 ? "was" : "were"} already saved.` : ""}` });
+        if (!taken) setBack({ title: "Your draft is back", text: `You last changed it ${ago(new Date(found.draft.savedAt), Date.now())}.${gone ? ` ${count(gone, "item")} of it ${gone === 1 ? "was" : "were"} already saved.` : ""}` });
       }
       setSession(mine);
       setRead(true);
@@ -178,6 +178,12 @@ export function NewItems({ accountId, places: first, place, ready, home, title }
 
   const blocked = waiting.filter((e) => problemsIn(e).length > 0).length;
   const unclear = waiting.filter((e) => e.unclear).length;
+  // An item whose answer got lost can be on the server, so it is never called unsaved
+  const unsaved = waiting.length - unclear;
+  const standing = [
+    unsaved > 0 && `${count(unsaved, "item")} below ${unsaved === 1 ? "is" : "are"} not saved yet.`,
+    unclear > 0 && `${count(unclear, "item")} below may already be saved.`,
+  ].filter(Boolean).join(" ");
   const target = places.find((p) => p.id === to);
   const toPublic = target?.public ?? false;
   // While somebody types, the list of findings comes a moment later. Until then nobody can agree to it
@@ -327,7 +333,7 @@ export function NewItems({ accountId, places: first, place, ready, home, title }
 
       {saved.length > 0 && (
         <section aria-label="Saved">
-          <Notice tone="good" title={`${count(saved.length, "item")} saved`}>{waiting.length > 0 && !busy && <p>{count(waiting.length, "item")} below {waiting.length === 1 ? "is" : "are"} not saved yet.</p>}</Notice>
+          <Notice tone="good" title={`${count(saved.length, "item")} saved`}>{waiting.length > 0 && !busy && <p>{standing}</p>}</Notice>
           <ul className="list">
             {saved.map(({ key, saved: item }) => (
               <li key={key}>
@@ -403,7 +409,7 @@ export function NewItems({ accountId, places: first, place, ready, home, title }
               {signedIn ? (waiting.length === 1 ? "Save" : `Save ${waiting.length} items`) : "Sign in and save"}
             </button>
             <Confirm title="Start over?" open="Start over" disabled={busy} action="Discard them" act={async () => { await draft.discard(); setEntries(saved); setLeft({ junk: [], rest: [] }); setNewPlace(""); setLostPlace(null); setTo((old) => old || (place ?? first[0]?.id ?? "")); }}>
-              <p>{count(waiting.length, "item")} below {waiting.length === 1 ? "is" : "are"} not saved, and what you wrote here is deleted. Your own files on this computer stay as they are.</p>
+              <p>{standing} This deletes what you wrote here. Your own files on this computer stay as they are.</p>
             </Confirm>
             <span role="status" className="muted">{state ?? (blocked ? `${count(blocked, "item")} ${blocked === 1 ? "needs" : "need"} a change first.` : unclear ? "First say what happened to the item above." : signedIn && to === "" ? "Choose where to save first." : DRAFT_TEXT[draft.state])}</span>
           </div>

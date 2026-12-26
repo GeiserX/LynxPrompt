@@ -190,6 +190,12 @@ test("new items come back after the page was left, before a save and in the midd
   // It was on its way, so nobody sends it again without a look
   await expect(page.getByText("It is not clear whether this was saved.")).toBeVisible();
   await expect(save(page)).toBeDisabled();
+  // So no text calls it unsaved
+  await expect(page.getByText("Your draft is back")).toBeVisible();
+  await expect(page.getByText(/not saved yet/)).toHaveCount(0);
+  await page.getByRole("button", { name: "Start over", exact: true }).click();
+  await expect(page.getByText("1 item below may already be saved.")).toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).click();
   await page.unrouteAll();
   await page.getByRole("button", { name: /It is not there/ }).click();
   await save(page).click();
