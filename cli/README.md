@@ -11,7 +11,7 @@ choco install lynxprompt                      # Windows
 sudo snap install lynxprompt                  # Linux. -g does not work, because a snap cannot read hidden folders in your home
 ```
 
-`npx lynxprompt <command>` works without installing. `lynxprompt` and `lynxp` are the same program.
+`npx lynxprompt <command>` works without installing. `lynxprompt` and `lynxp` are the same program. The snap installs only `lynxprompt`. To get the short name too, run `sudo snap alias lynxprompt lynxp`.
 
 Version 5 of `lynxp` needs a server of version 5. If you used 4.x before, read [From 4.x](#from-4x).
 
