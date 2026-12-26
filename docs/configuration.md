@@ -37,6 +37,8 @@ With two or more proxies, an inner Caddy or Traefik drops what the one in front 
 - **Too low:** everyone shares one limit, and one person can lock the others out.
 - **Too high:** anyone can put a false address into the request and avoid the limits.
 
+The server asks browsers to use HTTPS for its own host name only (`Strict-Transport-Security`). If you want that for all subdomains too, set the header in your proxy.
+
 ## Sign-in
 
 Set up at least one way: email, GitHub or Google. Without one the server starts, but nobody can sign in.

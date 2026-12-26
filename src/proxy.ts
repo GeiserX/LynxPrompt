@@ -76,7 +76,8 @@ function addSecurityHeaders(response: NextResponse, csp: string, pathname: strin
   response.headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()");
   response.headers.set("Content-Security-Policy", csp);
   if (process.env.NODE_ENV === "production") {
-    response.headers.set("Strict-Transport-Security", "max-age=31536000; includeSubDomains; preload");
+    // For this host only. The other names of the domain are not ours to speak for
+    response.headers.set("Strict-Transport-Security", "max-age=31536000");
   }
   return response;
 }

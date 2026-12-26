@@ -78,6 +78,11 @@ describe("the addresses of version 5", () => {
     expect([guarded(from), answer.status, answer.headers.get("Location")]).toEqual([true, 307, ORIGIN + to]);
   });
 
+  it("asks for HTTPS for this host only", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    expect(ask("/").headers.get("Strict-Transport-Security")).toBe("max-age=31536000");
+  });
+
   it("leads the old docs to their site, without what the address asked for", () => {
     for (const path of ["/docs", "/docs/api/a?token=b"]) expect(ask(path).headers.get("Location")).toBe("https://geiserx.github.io/LynxPrompt/");
   });
