@@ -35,6 +35,9 @@ describe.runIf(base)("a request that waits", () => {
     owner = await person(rt, { canPublish: true, role: "admin" });
   });
 
+  /** Until so many requests wait for a lock. It asks over another connection, because within one transaction this view does not change. */
+  const queued = (count: number) =>
+    vi.waitFor(async () => expect((await rt.pool.query(`SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)).rowCount).toBe(count), { timeout: 10_000, interval: 10 });
   /** Holds a row while `requests` queue behind it in this order. `then` runs before the row is free. */
   async function behind(row: [sql: string, id?: string], requests: (() => Promise<Answer>)[], then: (sql: (text: string, values?: unknown[]) => Promise<unknown>) => Promise<unknown> = async () => {}): Promise<Answer[]> {
     const db = await rt.pool.connect();
@@ -44,9 +47,7 @@ describe.runIf(base)("a request that waits", () => {
       const waiting: Promise<Answer>[] = [];
       for (const ask of requests) {
         waiting.push(ask());
-        // Over another connection: within one transaction this view does not change
-        const queued = async () => (await rt.pool.query(`SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)).rowCount;
-        await vi.waitFor(async () => expect(await queued()).toBe(waiting.length), { timeout: 10_000, interval: 10 });
+        await queued(waiting.length);
       }
       await then((text, values) => db.query(text, values));
       await db.query("COMMIT");
@@ -233,8 +234,7 @@ describe.runIf(base)("a request that waits", () => {
       try {
         await db.query(`BEGIN; LOCK TABLE "${table}"`);
         const answer = ask();
-        const queued = async () => (await rt.pool.query(`SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)).rowCount;
-        await vi.waitFor(async () => expect(await queued()).toBe(1), { timeout: 10_000, interval: 10 });
+        await queued(1);
         for (const sql of then) await db.query(sql);
         await db.query("COMMIT");
         return await answer;

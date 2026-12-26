@@ -1,11 +1,9 @@
 // @vitest-environment node
-import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { resolve } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { useRuntime, type Runtime } from "@/server/runtime";
 import { start } from "@/server/start";
-import { base, dropDatabases, migrated, urlOf } from "./databases";
+import { base, dropDatabases, migrated, operate, urlOf } from "./databases";
 import { call, endWorld, person, world } from "./world";
 
 afterAll(dropDatabases);
@@ -113,7 +111,7 @@ describe("the start of the server", () => {
       const { body: made } = await call(who.session, "POST", "/collections", { json: { name: "Mine" } });
       const { body: listed } = await call(who.session, "GET", "/collections");
       expect(listed.data.map((c: { id: string }) => c.id)).toContain(made.id);
-      expect((await call(who.session, "GET", "/items?q=x")).status).toBe(200);
+      expect((await call(who.session, "GET", "/items", { query: { q: "x" } })).status).toBe(200);
       expect((await call(who.session, "POST", "/tokens", { json: { name: "t", role: "read", scope: "all", expiresInDays: 1 } })).status).toBe(201);
     } finally {
       await endWorld(rt);
@@ -130,8 +128,7 @@ describe.runIf(base)("npm run instance -- admin <user id>", () => {
   let rt: Runtime;
   beforeAll(async () => void (rt = await world("admin")), 60_000);
   afterAll(() => endWorld(rt));
-  const command = (...args: string[]) =>
-    spawnSync(resolve("node_modules/.bin/tsx"), ["src/server/command.ts", "admin", ...args], { encoding: "utf8", env: { PATH: process.env.PATH, DATABASE_OWNER_URL: urlOf("admin") } as unknown as NodeJS.ProcessEnv });
+  const command = (...args: string[]) => operate(["admin", ...args], { DATABASE_OWNER_URL: urlOf("admin") });
 
   it("gives the role to that account alone, while the server runs", async () => {
     const [chosen, other] = [await person(rt), await person(rt)];

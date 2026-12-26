@@ -9,7 +9,7 @@ import sealing from "../../spec/sealing.json";
 import { checkInstance, freshStart, lockTarget, rewrap, sealKeyCheck } from "@/server/instance";
 import { MIGRATIONS } from "@/server/schema";
 import { open, seal, SEALED_COLUMNS, type Keys, type SealedColumn } from "@/server/sealing";
-import { base, connect, dropDatabases, migrated, prisma, withClient } from "./databases";
+import { base, connect, differs, dropDatabases, migrated, withClient } from "./databases";
 
 const one: Keys = { current: randomBytes(32) };
 const two: Keys = { current: randomBytes(32) };
@@ -80,10 +80,7 @@ describe.runIf(base)("the database of version 5", () => {
     });
 
     it("is what schema.prisma says", async () => {
-      const { status, output } = await prisma(
-        ["migrate", "diff", "--config=prisma/prisma.config.ts", "--from-config-datasource", "--to-schema", resolve("prisma/schema.prisma"), "--exit-code"],
-        { DATABASE_URL: url }
-      );
+      const { status, output } = await differs(url);
       expect(status, output).toBe(0);
     }, 60_000);
 

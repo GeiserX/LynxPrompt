@@ -7,7 +7,6 @@ import {
   type FileContent, type Manifest, type PathProblem,
 } from "../../packages/core/src";
 import { buildZip } from "../../spec/archive-build.mjs";
-import { setProblems as plainProblems } from "../spec/reference";
 import archive from "../../spec/archive.json";
 import installPaths from "../../spec/install-paths.json";
 import kinds from "../../spec/kinds.json";
@@ -55,7 +54,7 @@ describe("paths.json", () => {
     for (let i = 0; i < 20_000; i++) {
       const paths = Array.from({ length: 2 + below(4) }, () => Array.from({ length: 1 + below(3) }, () => one(names) + one(["", "", "x", "Σ"])).join("/"));
       const got = setProblems(paths);
-      expect(byPath(got), JSON.stringify(paths)).toEqual(byPath(plainProblems(paths)));
+      expect(byPath(got), JSON.stringify(paths)).toEqual(byPath(reference.setProblems(paths)));
       for (const { rule } of got) seen[rule] = (seen[rule] ?? 0) + 1;
     }
     for (const rule of ["path_duplicate", "path_file_and_folder", "path_collision"]) expect(seen[rule], rule).toBeGreaterThan(200);

@@ -351,9 +351,9 @@ describe.runIf(base)("the form of a request", () => {
     });
     const soon = () => new Promise((done) => setImmediate(done));
 
-    it.each([["jsonRequestBytes", json], ["requestBytes", upload]] as const)("is read up to %s, and a little more is dropped", async (limit, ask) => {
+    it.each([["jsonRequestBytes", json, "PATCH", "/me"], ["requestBytes", upload, "POST", "/items"]] as const)("is read up to %s, and a little more is dropped", async (limit, ask, method, path) => {
       const { seen, body } = endless(Infinity);
-      const answer = await checked("POST", "/items", await ask(body));
+      const answer = await checked(method, path, await ask(body));
       expect([answer.status, answer.body.details]).toEqual([413, { limit, max: LIMITS[limit] }]);
       await until(() => seen.cancelled);
       expect(seen.sent).toBeLessThan(LIMITS[limit] * 2 + 500_000);
@@ -524,15 +524,6 @@ describe.runIf(base)("the form of a request", () => {
       // Exactly the limit is read whole: spaces are no JSON
       expect(await send({ "transfer-encoding": "chunked" }, max)).toMatchObject({ status: 422, body: { error: "invalid_request" } });
       expect(bytesRead).toBeGreaterThan(max);
-    });
-
-    it("answers before a long body ends", async () => {
-      let sent = 0;
-      const body = new ReadableStream({ pull(c) { sent += 1_000_000; if (sent > 60_000_000) c.close(); else c.enqueue(new Uint8Array(1_000_000)); } });
-      const headers = { ...asPage(who.session), origin: ORIGIN, "content-type": "application/json" };
-      const answer = await handle(new Request(`${ORIGIN}/api/v2/me`, { method: "PATCH", headers, body, duplex: "half" } as RequestInit));
-      expect(answer.status).toBe(413);
-      expect(sent).toBeLessThan(60_000_000);
     });
   });
 

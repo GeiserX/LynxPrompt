@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
 import pg from "pg";
@@ -88,6 +88,14 @@ export function prisma(args: string[], env: Record<string, string>): Promise<{ s
     child.on("close", (status) => done({ status, output }));
   });
 }
+
+/** What differs between a database and schema.prisma, in the words of Prisma. */
+export const differs = (url: string) =>
+  prisma(["migrate", "diff", "--config=prisma/prisma.config.ts", "--from-config-datasource", "--to-schema", resolve("prisma/schema.prisma"), "--exit-code"], { DATABASE_URL: url });
+
+/** Runs a command of the operator from its source, with these settings alone. */
+export const operate = (args: string[], env: Record<string, string>) =>
+  spawnSync(resolve("node_modules/.bin/tsx"), ["src/server/command.ts", ...args], { encoding: "utf8", env: { PATH: process.env.PATH, ...env } as unknown as NodeJS.ProcessEnv });
 
 /** A database that the migrations made: of version 5, or of one store of 4.x. */
 export async function migrated(label: string, store?: string, schema?: string): Promise<string> {

@@ -1,19 +1,6 @@
-import { posix as posixPath } from "path";
 import { mcpConfigForPath } from "../../packages/shared/src/mcp";
 import { SUBAGENT_DIRECTORIES } from "../../packages/shared/src/agent-assets";
 import { COMMANDS, EXTRA_RULE_FILES, PLATFORMS } from "../../packages/shared/src/platforms";
-
-/**
- * Clean a blueprint's repository path (where `lynxp pull` writes the file):
- * relative, normalised, and never climbing out of the repository.
- * Returns null for an empty or unsafe path.
- */
-export function sanitizeRepositoryPath(input: unknown): string | null {
-  if (typeof input !== "string" || !input.trim()) return null;
-  const normalized = posixPath.normalize(input.trim()).replace(/^[/\\]+/, "");
-  if (normalized.startsWith("..") || normalized.includes("/..")) return null;
-  return normalized || null;
-}
 
 // Folders whose every file is one rule or command: the folder and the file's
 // extensions (a rules folder takes .md and .mdc)

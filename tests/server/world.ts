@@ -180,6 +180,8 @@ export async function checked(method: string, path: string, response: Response):
   const bytes = Buffer.from(await response.arrayBuffer());
   const type = headers.get("content-type");
   const body = type?.startsWith("application/json") ? JSON.parse(bytes.toString("utf8")) : undefined;
+  // A query in the path fits no operation, so the answer would go through unchecked
+  if (path.includes("?")) throw new Error(`${where}: give the query apart from the path`);
   const op = operationOf(method, path);
   if (!op) return { status, body, headers, bytes, error: body?.error };
   if (status >= 400) {

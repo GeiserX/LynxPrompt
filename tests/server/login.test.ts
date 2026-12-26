@@ -1,16 +1,14 @@
 // @vitest-environment node
-import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer, type AddressInfo } from "node:net";
-import { resolve } from "node:path";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { connect } from "@/server/import/source";
 import { checkServerLogin, letServerIn, type Login } from "@/server/login";
 import { migrate } from "@/server/migrate";
 import { makeRuntime } from "@/server/runtime";
-import { base, database, dropDatabases, logins, migrated, serverOf, urlOf, withClient, withSchema } from "./databases";
+import { base, database, dropDatabases, logins, migrated, operate, serverOf, urlOf, withClient, withSchema } from "./databases";
 import { call, endWorld, env, item, person, world } from "./world";
 import type { Runtime } from "@/server/runtime";
 
@@ -374,8 +372,7 @@ describe.runIf(base)("the login of the server", () => {
   });
 
   describe("as a command", () => {
-    const command = (settings: Record<string, string>) =>
-      spawnSync(resolve("node_modules/.bin/tsx"), ["src/server/command.ts", "migrate"], { encoding: "utf8", env: { PATH: process.env.PATH, ...settings } as unknown as NodeJS.ProcessEnv });
+    const command = (settings: Record<string, string>) => operate(["migrate"], settings);
 
     it("takes the password from DB_PASSWORD when the address has none, and prints neither", async () => {
       const both = logins(await database("env"));
