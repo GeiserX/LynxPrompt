@@ -157,6 +157,13 @@ describe("CLI channels report what really happened", () => {
     expect(summary).toContain("needs.publish-aur.result == 'success'");
   });
 
+  // `nodejs` hangs in the test machines of Chocolatey
+  it("Chocolatey installs and recommends the LTS package of Node.js", () => {
+    const text = (path: string) => readFileSync(resolve(process.cwd(), "cli/chocolatey", path), "utf8");
+    expect(text("lynxprompt.nuspec")).toContain('<dependency id="nodejs-lts"');
+    expect(text("tools/chocolateyinstall.ps1").match(/choco install \S+(?=")/g)).toEqual(["choco install nodejs-lts"]);
+  });
+
   it("the run ends by installing the version from npm and Homebrew", () => {
     const verify = job(publish, "verify");
     expect(verify).toMatch(/needs: \[check, publish-npm, publish-binaries, sign-macos, update-homebrew\]/);
