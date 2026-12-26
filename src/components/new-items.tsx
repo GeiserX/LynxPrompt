@@ -304,7 +304,7 @@ export function NewItems({ accountId, places: first, place, ready, home, title }
     await draft.goes(() => { session!.use(other.id); location.reload(); });
   });
   return (
-    <div className="new">
+    <div>
       {!waiting.length && !saved.length && <DropZone title={title} onFiles={take} />}
       {error && <Notice tone="error">{error}</Notice>}
       <Waiting wait={wait} />
@@ -451,7 +451,7 @@ const Card = memo(function Card({ entry, checked, asPublic, disabled, change }: 
           <h3>{entry.name ? <Name>{entry.name}</Name> : "No name yet"} <KindMark kind={kind} /></h3>
           <p className="muted small">{count(files.length, "file")}, <Size>{size}</Size></p>
         </div>
-        <button type="button" className="quiet small" onClick={() => onChange({ out: true })}>Leave out<span className="sr"> {called}</span></button>
+        <button type="button" className="small" onClick={() => onChange({ out: true })}>Leave out<span className="sr"> {called}</span></button>
       </div>
       {entry.unclear && (
         <Notice tone="error" title="It is not clear whether this was saved.">

@@ -11,8 +11,6 @@ type Props = {
   /** Sends the change, with what the person has looked at. It goes on to another page by itself when it has worked. */
   act: (seen: Review[] | null) => Promise<void>;
   action: string;
-  danger?: boolean;
-  disabled?: boolean;
   close: () => void;
   /** Where the person can read the files of an item. */
   href?: (itemId: string | null) => string | undefined;
@@ -27,7 +25,7 @@ type Props = {
  * A change that can make files public. The server refuses it once with the
  * review of exactly what would become public. The person looks at it and sends it again.
  */
-export function Reviewed({ act, action, disabled, close, href, about = "", given, children }: Props) {
+export function Reviewed({ act, action, close, href, about = "", given, children }: Props) {
   const [list, setList] = useState<Review[] | null>(given ?? null);
   const [seen, setSeen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -69,8 +67,8 @@ export function Reviewed({ act, action, disabled, close, href, about = "", given
       )}
       {error && <Notice tone="error">{error}</Notice>}
       <div className="actions">
-        <button type="submit" className="primary" disabled={disabled || (list !== null && !seen)}>{busy ? "One moment…" : action}</button>
-        <button type="button" className="quiet" onClick={close}>Cancel</button>
+        <button type="submit" className="primary" disabled={list !== null && !seen}>{busy ? "One moment…" : action}</button>
+        <button type="button" onClick={close}>Cancel</button>
       </div>
     </Form>
   );

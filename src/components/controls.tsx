@@ -23,7 +23,7 @@ export function Copy({ text, what }: { text: string; what: string }) {
   const copy = () => Promise.resolve().then(() => navigator.clipboard.writeText(text)).then(() => setState("done"), () => setState("failed"));
   return (
     <>
-      <button type="button" className="quiet small" onClick={copy} aria-label={`Copy ${what}`}>{state === "done" ? "Copied" : state === "failed" ? "Select it" : "Copy"}</button>
+      <button type="button" className="small" onClick={copy} aria-label={`Copy ${what}`}>{state === "done" ? "Copied" : state === "failed" ? "Select it" : "Copy"}</button>
       <span className="sr" role="status">{state === "done" ? `Copied ${what}` : state === "failed" ? "The browser does not allow copying. Select the text by hand." : ""}</span>
     </>
   );
@@ -243,7 +243,7 @@ type DialogProps = {
 };
 
 /** The dialog of the browser: it keeps the focus, closes on Escape and gives the focus back. While its action runs it stays. */
-export function Dialog({ title, open, openClass = "quiet", wide, disabled, ask, children }: DialogProps) {
+export function Dialog({ title, open, openClass, wide, disabled, ask, children }: DialogProps) {
   const box = useRef<HTMLDialogElement>(null);
   const [shown, setShown] = useState(false);
   const id = useId();
@@ -327,7 +327,7 @@ export function ConfirmBody({ close, action, act, danger, ready = true, children
       {error && <Notice tone="error">{error}</Notice>}
       <div className="actions">
         <button type="submit" className={danger ? "danger" : "primary"} disabled={!ready}>{action}</button>
-        <button type="button" className="quiet" onClick={close}>Cancel</button>
+        <button type="button" onClick={close}>Cancel</button>
       </div>
     </Form>
   );

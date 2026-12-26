@@ -22,7 +22,7 @@ export function MoreDrafts<T extends object>({ session, others, setOthers, what,
             <li key={other.id} className="actions">
               <span>From {when}</span>
               <button type="button" className="small" disabled={busy} onClick={() => open(other)}>Open this draft<span className="sr"> from {when}</span></button>
-              <Confirm title="Throw this draft away?" open={<>Throw it away<span className="sr">, the draft from {when}</span></>} openClass="quiet small" action="Throw it away" act={async () => {
+              <Confirm title="Throw this draft away?" open={<>Throw it away<span className="sr">, the draft from {when}</span></>} openClass="small" action="Throw it away" act={async () => {
                 const how = await session.dropOther(other);
                 if (how === "stays") throw new Refusal("draft_stays");
                 setOthers(await session.others());

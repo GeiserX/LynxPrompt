@@ -10,12 +10,12 @@ export function Shown({ children }: { children: string }) {
 }
 
 /** A name keeps its own writing direction and does not turn the text around it. */
-export const Name = ({ children }: { children: string }) => <bdi className="name"><Shown>{children}</Shown></bdi>;
+export const Name = ({ children }: { children: string }) => <bdi><Shown>{children}</Shown></bdi>;
 
 /** Some proxies rewrite a mail address in a page, which breaks it. In two pieces it stays. */
 export function Email({ children }: { children: string }) {
   const at = children.lastIndexOf("@");
-  return <bdi className="name">{children.slice(0, at)}<wbr />{children.slice(at)}</bdi>;
+  return <bdi>{children.slice(0, at)}<wbr />{children.slice(at)}</bdi>;
 }
 
 /** Opens beside the work that a person is in the middle of. */

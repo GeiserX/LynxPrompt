@@ -160,7 +160,7 @@ async function History({ item, here, query, now }: { item: Item; here: string; q
             {notes.get(v.number) && <p className="about"><Shown>{notes.get(v.number)!}</Shown></p>}
             {(older(i) || !v.current) && (
               <div className="actions">
-                {older(i) && <a className="button quiet small" href={address(here, { view: "compare", from: older(i), to: v.number })}>What changed<span className="sr"> in version {v.number}</span></a>}
+                {older(i) && <a className="button small" href={address(here, { view: "compare", from: older(i), to: v.number })}>What changed<span className="sr"> in version {v.number}</span></a>}
                 {!v.current && <><Restore item={item} number={v.number} /><DeleteVersion item={item} number={v.number} /></>}
               </div>
             )}

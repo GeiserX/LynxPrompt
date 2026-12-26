@@ -14,7 +14,7 @@ export default function PageFailed({ error }: { error: Error & { digest?: string
       {!known && error.digest && <p className="muted">If it stays like this, give this number to the admin: <code>{error.digest}</code></p>}
       <div className="actions">
         <button type="button" className="primary" onClick={() => location.reload()}>Try again</button>
-        <a className="button quiet" href="/">Go to the first page</a>
+        <a className="button" href="/">Go to the first page</a>
       </div>
     </main>
   );

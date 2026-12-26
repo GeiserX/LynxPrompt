@@ -78,7 +78,7 @@ function PublishForm({ collection: { id, itemCount }, close }: { collection: Col
       {error && <Notice tone="error">{error}</Notice>}
       <div className="actions">
         <button type="submit" className="primary" disabled={!seen || state !== "ready"}>Publish for everyone</button>
-        <button type="button" className="quiet" onClick={close}>Cancel</button>
+        <button type="button" onClick={close}>Cancel</button>
       </div>
     </Form>
   );
@@ -170,7 +170,7 @@ export function ReadLinks({ collection, first }: { collection: CollectionDetail;
           {links.map((t) => (
             <li key={t.id}>
               <div><Name>{t.name}</Name> <span className="muted small">until {day(t.expiresAt)}</span></div>
-              <Confirm title={`Revoke the link for ${t.name}?`} open={<>Revoke<span className="sr"> {visible(t.name)}</span></>} openClass="quiet small" action="Revoke" act={async () => {
+              <Confirm title={`Revoke the link for ${t.name}?`} open={<>Revoke<span className="sr"> {visible(t.name)}</span></>} openClass="small" action="Revoke" act={async () => {
                 await api("DELETE", `/tokens/${t.id}`);
                 setMade((old) => (old?.id === t.id ? null : old));
                 setLinks((old) => old.filter((o) => o.id !== t.id));

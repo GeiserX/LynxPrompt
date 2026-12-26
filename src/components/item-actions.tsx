@@ -58,7 +58,7 @@ function Fields({ item, visibility, close }: { item: ItemDetail; visibility: str
         {item.kind === "skill" && <p className="hint">This changes the library only. Agents read the name and description in SKILL.md.</p>}
       </div>
       {error && <Notice tone="error">{error}</Notice>}
-      <div className="actions"><button type="submit" className="primary">Save</button><button type="button" className="quiet" onClick={close}>Cancel</button></div>
+      <div className="actions"><button type="submit" className="primary">Save</button><button type="button" onClick={close}>Cancel</button></div>
     </Form>
   );
 }
@@ -80,7 +80,7 @@ export const DeleteItem = ({ item, versions, accountId }: { item: ItemDetail; ve
 );
 
 export const Restore = ({ item, number }: { item: ItemDetail; number: number }) => (
-  <Dialog title={`Restore version ${number}`} open={<>Restore<span className="sr"> version {number}</span></>} openClass="quiet small" wide>
+  <Dialog title={`Restore version ${number}`} open={<>Restore<span className="sr"> version {number}</span></>} openClass="small" wide>
     {(close) => (
       <Reviewed close={close} action={`Restore version ${number}`} act={async (seen) => {
         const { created, item: now } = await api<{ created: boolean; item: ItemDetail }>("POST", `/items/${item.id}/versions/${number}/restore`, { json: { ...base(item), note: `Restored from version ${number}`, publicReviewed: seen !== null } });
@@ -93,7 +93,7 @@ export const Restore = ({ item, number }: { item: ItemDetail; number: number }) 
 );
 
 export const DeleteVersion = ({ item, number }: { item: ItemDetail; number: number }) => (
-  <Confirm title={`Delete version ${number}?`} open={<>Delete<span className="sr"> version {number}</span></>} openClass="quiet small" action={`Delete version ${number}`} act={async () => {
+  <Confirm title={`Delete version ${number}?`} open={<>Delete<span className="sr"> version {number}</span></>} openClass="small" action={`Delete version ${number}`} act={async () => {
     await api("DELETE", `/items/${item.id}/versions/${number}`, { query: { baseVersion: String(item.version) } });
     location.reload();
   }}>

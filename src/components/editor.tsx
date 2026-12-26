@@ -331,12 +331,12 @@ export function Editor({ item, accountId }: Props) {
                     <h2 className="mono"><Name>{open}</Name></h2>
                     <div className="actions tight">
                       <label className="check small"><input type="checkbox" checked={file.executable} onChange={(e) => set(open, { executable: e.target.checked })} /> Executable</label>
-                      {mark(open) === "changed" && <button type="button" className="quiet small" onClick={() => set(open, old.get(open)!)}>Undo changes</button>}
-                      <Dialog title={`Rename ${open}`} open="Rename" openClass="quiet small">
+                      {mark(open) === "changed" && <button type="button" className="small" onClick={() => set(open, old.get(open)!)}>Undo changes</button>}
+                      <Dialog title={`Rename ${open}`} open="Rename" openClass="small">
                         {(close) => <PathForm taken={files.filter((f) => f !== file)} action="Rename" start={open} close={close} done={(path) => { change((all) => byName(all.map((f) => (f.path === open ? { ...f, path } : f)))); setOpen(path); }} />}
                       </Dialog>
-                      {one ? <button type="button" className="quiet small" onClick={() => upload.current?.click()}>Replace</button>
-                        : <button type="button" className="quiet small" onClick={() => remove(open)}>Delete</button>}
+                      {one ? <button type="button" className="small" onClick={() => upload.current?.click()}>Replace</button>
+                        : <button type="button" className="small" onClick={() => remove(open)}>Delete</button>}
                     </div>
                   </header>
                   {text === null ? <p className="body muted">This is not a text file (<Size>{file.data.length}</Size>). Upload a file with the same name to replace it.</p>
@@ -366,7 +366,7 @@ export function Editor({ item, accountId }: Props) {
           </form>
           <button type="submit" form={`${id}save`} className="primary" disabled={!ready}>{frozen ? "Saving…" : `Save as version ${base.version + 1}`}</button>
           {now && (
-            <Confirm title="Throw your changes away?" open="Discard" openClass="quiet" disabled={frozen} action="Throw them away" act={() => draft.leave(() => location.assign(`/c/${base.collectionId}/${item.id}`), false)}>
+            <Confirm title="Throw your changes away?" open="Discard" disabled={frozen} action="Throw them away" act={() => draft.leave(() => location.assign(`/c/${base.collectionId}/${item.id}`), false)}>
               <p>{before ? "What you had before the choice above goes away." : changed ? `${count(changed, "changed file")} ${changed === 1 ? "goes" : "go"} back to version ${base.version}.` : "Your note goes away."} The draft in this browser goes too.</p>
             </Confirm>
           )}
@@ -409,7 +409,7 @@ function PathForm({ taken, action, start, close, done }: { taken: FileContent[];
       <label htmlFor={id}>Path of the file</label>
       <input id={id} className="mono" value={path} onChange={(e) => { setPath(e.target.value); setError(null); }} placeholder="references/example.md" spellCheck={false} autoCapitalize="off" autoFocus required aria-invalid={error !== null} aria-describedby={`${id}hint`} />
       <p className="hint" id={`${id}hint`}>{error ?? "A / makes a folder."}</p>
-      <div className="actions"><button type="submit" className="primary">{action}</button><button type="button" className="quiet" onClick={close}>Cancel</button></div>
+      <div className="actions"><button type="submit" className="primary">{action}</button><button type="button" onClick={close}>Cancel</button></div>
     </form>
   );
 }
