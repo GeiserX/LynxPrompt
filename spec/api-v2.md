@@ -19,9 +19,9 @@ Every answer has `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` an
 - A token is 32 random bytes. The server keeps the SHA-256 of the whole string. Tokens of 4.x keep working, because their stored hash is copied.
 - A read link is the address `/share#lpr_…`. Browsers do not send the part after `#`. The page reads it and sends it in the header. It must not store it or put it in another address.
 - Every write with a session needs an `Origin` header that equals the configured origin exactly. A missing one is refused with 403 `origin_refused`. Requests with a token do not need it. `POST /cli/logins` and its `/token` accept a request without the header, and refuse another origin.
-- A request may name in `X-For-Account` the id of the account that it is meant for. When the credential belongs to another account, the answer is 409 `other_account`. Without a credential it is 401 `invalid_credential`, also where the public may ask: that account is not signed in any more. A page that was opened without an account says `nobody`, and then every credential gets `other_account`.
+- A request may name in `X-For-Account` the id of the account that it is meant for. When the credential belongs to another account, the answer is 409 `other_account`. Without a credential it is 401 `invalid_credential`, even where the public may ask, because that account is no longer signed in. A page that was opened without an account says `nobody`, and then every credential gets `other_account`.
 - A plain link sends no header, so `GET /me/export` and `GET /items/{itemId}/archive` also take the same in the query, as `forAccount`. Header and query are both compared.
-- A session has to name its account in every write and for these two downloads. Without it the answer is 422 `invalid_request`. The website names it in every request of a session. A browser has one session for all its tabs, so an open page can outlive the account that it was made for. Without the check, a text of one person would go into the library of the next one, and a download would hold the library of the next one. A client with a token does not need it.
+- A session has to name its account in every write and for these two downloads. Without it the answer is 422 `invalid_request`. The website names it in every request of a session. A browser has one session for all its tabs, so an open page can outlive the account that it was made for. Without the check, a text of one person could go into the library of the next one, and a download could hold that library. A client with a token does not need it.
 - At start, the server gives the admin role to the account whose verified address is `SUPERADMIN_EMAIL`, if there is one. No sign-in and no request does that, and nobody loses the role by it. The operator also has an offline command that gives the role by user id.
 
 ## Who may do what
@@ -29,7 +29,7 @@ Every answer has `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` an
 [access.json](access.json) has a cell for every actor and every action. An operation names its actions in `x-access`.
 
 - No access answers 404 `not_found` with the same bytes as for an id that does not exist. That is also the answer when a read token tries to write. A client that wants to explain this asks `GET /me` first, which tells role and scope.
-- For readers, a collection is public while it is marked public and its owner may publish. For every write, the mark alone counts. `suspended` in the same file has the cases.
+- For readers, a collection is public while it is marked public and its owner can publish. For every write, the mark alone counts. `suspended` in the same file has the cases.
 - An operation that never takes anonymous requests answers 401 `sign_in_required` when there is no credential, before it reads any row.
 - `repositoryPath`, `repositoryRoot`, `email` and storage in use are left out of an answer when the actor may not see them. They are not null then.
 - No token and no read link reaches an old version.
@@ -84,7 +84,7 @@ These changes name what they are based on. The other ones have no base.
 
 The server does the whole change in one transaction. It locks the row of the owner, checks access again, compares the bases, checks the limits, writes, and moves `updatedAt`. The version is compared before the collection. When any step fails, nothing is changed. [changes.json](changes.json) has cases for the order of two changes.
 
-The collection is a base because it decides who can read the item. Its visibility is one for the texts of an item: publishing does not touch the items, so their `updatedAt` stays, and a text that was written for a private collection would become public without a look. After a `changed_since_read` a client reads the item again and shows the new collection before it sends anything.
+The collection is a base because it decides who can read the item. Its visibility is one for the texts of an item: publishing does not touch the items, so their `updatedAt` stays, and a text that was written for a private collection would become public without a review. After a `changed_since_read` a client reads the item again and shows the new collection before it sends anything.
 
 **A save is an edit of the base version.** The new version is the base version, minus the files in `deleted`, plus the files in the zip. A file that is in neither stays as it is. So a file that is missing from the zip is never a deletion.
 
@@ -114,7 +114,7 @@ Every change that adds files to a collection marked public needs a review by a p
 - A review covers everything that strangers would see of the item: its name, its description and the whole version that the change would make, also the files that a save keeps. Its file list has no digests.
 - Findings are facts, and [findings.json](findings.json) defines each one. A finding names file and line and does not repeat the text. No answer says that something is safe.
 
-Write tokens cannot change anything in a collection marked public. When the owner may not publish, everything in the table answers 403 `publishing_off`. The owner can still unpublish, move items out and delete.
+Write tokens cannot change anything in a collection marked public. When the owner cannot publish, everything in the table answers 403 `publishing_off`. The owner can still unpublish, move items out and delete.
 
 ## Tokens and read links
 

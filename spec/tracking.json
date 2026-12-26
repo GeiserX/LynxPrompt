@@ -107,7 +107,7 @@
       "unconfirmed": "Optional, true on a link from 4.x until the person has agreed to the first write"
     },
     "states": {
-      "about": "`local` compares the SHA-256 of each file on disk with `files.local`, or with `sha256` when there is none, and its owner execute bit with `executable`. On Windows the execute bit is not compared, and push sends the recorded value. `server` compares the version number in the item list with `version`. `older` is a number below `version`: the server went back to an older state, or somebody changed the tracking file.",
+      "about": "`local` compares the SHA-256 of each file on disk with `files.local`, or with `sha256` when there is none, and its owner execute bit with `executable`. On Windows the execute bit is not compared, and push sends the recorded value. `server` compares the version number in the item list with `version`. `older` is a number below `version`: the server went back to an older state, or someone changed the tracking file.",
       "rows": [
         { "local": "unchanged", "server": "same", "pull": "nothing", "push": "nothing" },
         { "local": "unchanged", "server": "newer", "pull": "write the new version", "push": "nothing" },

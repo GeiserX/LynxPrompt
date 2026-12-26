@@ -9,12 +9,12 @@ Installs [LynxPrompt](https://github.com/GeiserX/LynxPrompt) 5 and, unless you b
 | Value | What it is |
 |---|---|
 | `url` | The address that people open |
-| `trustedProxy` | How many reverse proxies stand in front, the ingress included. `0` for none, or `cloudflare` |
+| `trustedProxy` | How many reverse proxies are in front, the ingress included. `0` for none, or `cloudflare` |
 | `existingSecret` | A Secret that you made, with `DATA_ENCRYPTION_KEY`, `NEXTAUTH_SECRET`, `DB_PASSWORD` and `DB_OWNER_PASSWORD` |
 
 None of them has a default. Keep a copy of `DATA_ENCRYPTION_KEY` outside the cluster: without it, the data is lost.
 
-- Every key of the Secret is the name of a [setting](https://geiserx.github.io/LynxPrompt/configuration/). Settings that are no secret stand under `settings`. The chart refuses a secret there.
+- Every key of the Secret is the name of a [setting](https://geiserx.github.io/LynxPrompt/configuration/). Settings that are no secret are under `settings`. The chart refuses a secret there.
 - `task` runs one command as a Job: `fresh` once for a new database, `migrate` after an update, `rewrap` to change the key, or `admin <account id>`. No server runs during the first three.
 - `database.bundled: false` uses your own PostgreSQL. Then the Secret has `DATABASE_URL` and `DATABASE_OWNER_URL` in place of the two passwords.
 - `database.size` counts at the first install. The default has room for the 10 GB that all accounts may store together.

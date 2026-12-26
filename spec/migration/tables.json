@@ -232,9 +232,9 @@
       "schema": "users",
       "end": "dropped",
       "fields": {
-        "identifier": { "to": "dropped", "how": "Open mail links end at the cutover." },
-        "token": { "to": "dropped", "how": "Open mail links end at the cutover." },
-        "expires": { "to": "dropped", "how": "Open mail links end at the cutover." }
+        "identifier": { "to": "dropped", "how": "Open email links end at the cutover." },
+        "token": { "to": "dropped", "how": "Open email links end at the cutover." },
+        "expires": { "to": "dropped", "how": "Open email links end at the cutover." }
       }
     },
     "Authenticator": {

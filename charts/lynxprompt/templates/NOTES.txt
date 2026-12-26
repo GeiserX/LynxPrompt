@@ -15,7 +15,7 @@ When it is done, take the task out again with the same values:
 {{- else }}
 LynxPrompt {{ .Chart.AppVersion }} opens at {{ .Values.url }}
 
-A pod that does not get ready says why:
+If the pod does not become ready, its log says why:
 
   kubectl --namespace {{ .Release.Namespace }} logs deployment/{{ $name }}
 {{- if not .Values.ingress.enabled }}

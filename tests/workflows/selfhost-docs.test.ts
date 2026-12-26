@@ -98,6 +98,13 @@ describe("the page for developers", () => {
 });
 
 describe("the pages for operators", () => {
+  it("quote messages that the server really has", () => {
+    const messages = [...read("docs/troubleshooting.md").matchAll(/^\| `([^`]+)` \|/gm)].map((m) => m[1].replace("... is missing a value: ", ""));
+    expect(messages.length).toBeGreaterThan(10);
+    const code = [...sources("src"), "docker-compose.selfhost.yml"].map(read).join("\n");
+    expect(messages.filter((m) => !code.includes(m))).toEqual([]);
+  });
+
   it("state the CLI's real default URL", () => {
     const cliDefault = read("packages/client/src/server.ts").match(/OFFICIAL = "([^"]+)"/)![1];
     // The pages say it as "the hosted instance, `<url>`" or "... at `<url>`".

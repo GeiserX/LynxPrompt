@@ -31,12 +31,12 @@ Only the newest release gets security updates.
 
 ## How LynxPrompt protects data
 
-- **At rest.** File contents, paths and notes are sealed with AES-256-GCM before they go into the database. The key is not in the database. [spec/sealing.md](spec/sealing.md) has the format, and what stays readable, such as names, descriptions and mail addresses.
-- **Sign-in.** By a mail link, GitHub or Google. There are no passwords. A mail link opens a page, and only its button signs in.
-- **Access.** One table, [spec/access.json](spec/access.json), says who may do what. An admin sees no name and no content of an item. Somebody who may not read an item gets the same answer as for one that does not exist.
-- **Tokens.** Sessions and tokens are stored as SHA-256 hashes. A token has a role, a scope and an end.
+- **At rest.** File contents, paths and notes are sealed with AES-256-GCM before they go into the database. The key is not in the database. [spec/sealing.md](spec/sealing.md) has the format, and what stays readable, such as names, descriptions and email addresses.
+- **Sign-in.** By email link, GitHub or Google. There are no passwords. An email link opens a page, and only its button signs in.
+- **Access.** One table, [spec/access.json](spec/access.json), says who may do what. Admins cannot see the names or contents of items. If you are not allowed to read an item, you get the same answer as for one that does not exist.
+- **Tokens.** Sessions and tokens are stored as SHA-256 hashes. A token has a role, a scope and an expiry date.
 - **Files.** A server and a client check paths, zips and sizes against [spec/paths.json](spec/paths.json) and [spec/archive.json](spec/archive.json). A client writes only to the places in [spec/install-paths.json](spec/install-paths.json).
-- **The container.** It runs as a user without rights, with a read-only root file system, without capabilities, and with nothing but the server and the operator's commands in it. The database has no port on the machine and a network of its own.
+- **The container.** It runs as an unprivileged user, with a read-only root file system and without capabilities. It holds only the server and the operator's commands. The database has its own network and no port on the machine.
 
 ## For people who run a server
 

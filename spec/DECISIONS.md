@@ -58,7 +58,7 @@ What the design left open, and the simplest safe choice. One line each: choice, 
 - 10 GB for the whole instance by default, set with `INSTANCE_STORAGE_BYTES`: room for 100 full accounts on a small server.
 - 100 live tokens and read links per account: more than anyone uses, and rows stay bounded.
 - 1,200 requests per minute for an account: a first `pull` of 500 items needs two requests per item, and may be repeated at once.
-- 20 sign-in steps and 10 CLI logins per minute for a network address, 3 mail links per mail address: enough for a person, and nobody can fill an inbox or a table.
+- 20 sign-in steps and 10 CLI logins per minute for a network address, 3 email links per email address: enough for a person, and nobody can fill an inbox or a table.
 - Pages of 50 rows, 100 at most, search text of 200 characters, CLI polls every 2 seconds.
 
 ## Sealing
@@ -74,7 +74,7 @@ What the design left open, and the simplest safe choice. One line each: choice, 
 - The last 4.x release is the only source, known by its exact list of migrations: one tested path is better than many. An older instance upgrades to that release first.
 - A public item becomes private when version 5 would show a file name that 4.x hid: an old name can hold a person or a project.
 - What cannot be installed safely gets a file name that no install pattern takes: that needs no extra field.
-- An account with a linked provider can sign in when that provider is set up, whatever the state of its mail address: it is matched by provider id. Only a new account, or a match by mail, needs a verified address.
+- An account with a linked provider can sign in when that provider is set up, whatever the state of its email address: it is matched by provider id. Only a new account, or a match by email, needs a verified address.
 - Two accounts whose addresses differ only in capitals both lose the address: giving it to one of them could hand over an account.
 - Lost sign-ins stop the job until the operator accepts the exact number: a wrong setting must not pass unseen.
 - An added version takes the latest of all dates of its item: a row with an older number can have a newer date.

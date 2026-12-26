@@ -1,37 +1,37 @@
 # Troubleshooting
 
-When the server does not start, it says why in its log. It names settings and states, never a value:
+If the server does not start, its log says why. The log names settings, never their values:
 
 ```sh
 docker compose logs lynxprompt
 ```
 
-On Kubernetes: `kubectl logs deployment/lynxprompt`.
+On Kubernetes: `kubectl --namespace lynxprompt logs deployment/lynxprompt`.
 
 ## Messages at the start
 
 | Message | What to do |
 |---|---|
-| `... is missing a value: set it in .env` | Compose stops here. Write the setting into `.env` |
+| `... is missing a value: set it in .env` | Compose does not start without this setting. Add it to `.env` |
 | `This database lacks tables of this version` | New installation: run `fresh` once. After an update: run `migrate`. [Commands](configuration.md#commands) |
 | `This database was never started` | Run `fresh` or `import` once |
-| `The import did not finish` | Step 3 of [the upgrade guide](https://github.com/GeiserX/LynxPrompt/blob/main/UPGRADING.md) says how to throw it away and import again |
-| `DATA_ENCRYPTION_KEY is not the key that this database was written with` | Put the right key back into `.env`. Look for it where you keep [your backups' key](backup.md) |
+| `The import did not finish` | Step 3 of [the upgrade guide](https://github.com/GeiserX/LynxPrompt/blob/main/UPGRADING.md) says how to delete it and import again |
+| `DATA_ENCRYPTION_KEY is not the key that this database was written with` | Put the right key back into `.env`. It is where you keep [the key for your backups](backup.md) |
 | `This database has rows` | `fresh` needs an empty database. This one is in use, so start the server |
-| `This database does not have the schema of version 5` | It is not a LynxPrompt 5 database, or the login in `DATABASE_OWNER_URL` is not its owner. Use an empty database and its owner |
-| `it is not whole, as after a restore that stopped` | Make a new, empty database and [restore](backup.md#restore) again |
+| `or it is not whole, as after a restore that stopped` | If the database has the tables of 4.x or of another program, name a new, empty database. After a restore that stopped: make a new, empty database and [restore](backup.md#restore) again |
+| `does not own this database and its tables` | Put the login of the owner into `DATABASE_OWNER_URL` |
 | `A newer version of LynxPrompt made these tables` | Put the newer version back into `compose.yml` |
 | `The database does not let the login in DATABASE_URL in` | New installation: run `fresh` once. After an update, a restore or a new `DB_PASSWORD`: run `migrate` |
 | `does not take the login in DATABASE_URL with this password` | The login has another password, and the command may not change it. Give the right password, change it with `ALTER ROLE`, or name another login. [The database and the disk](configuration.md#the-database-and-the-disk) says when this happens |
 | `With DB_SSL=true` | Take `sslmode` and every other parameter that begins with `ssl` out of the address that the message names |
 | `may do more than read and write rows` | `DATABASE_URL` names the owner or a superuser: give the server [a login of its own](configuration.md#the-database-and-the-disk). Or the login has a right that it does not need, also through `PUBLIC`: [the upgrade guide](https://github.com/GeiserX/LynxPrompt/blob/main/UPGRADING.md#check-your-settings) lists the usual ones |
-| `Another start, import, migration or rewrap is running` | Wait until it ends, and run the command again |
+| `Another start, import, migration or rewrap is running` | Wait until the other one ends, and run the command again |
 | `These are the settings of 4.x` | Follow [the upgrade guide](https://github.com/GeiserX/LynxPrompt/blob/main/UPGRADING.md). Nothing was changed |
 | `Nobody can sign in` | The server runs, but no way to [sign in](configuration.md#sign-in) is set up |
 
 ## `The database does not take the login in DATABASE_OWNER_URL`
 
-`DB_OWNER_PASSWORD` counts at the first start of the database only.
+The database takes `DB_OWNER_PASSWORD` only at its first start.
 
 **When you changed it in `.env`,** change it in the database too:
 
@@ -43,33 +43,33 @@ ALTER USER lynxprompt PASSWORD :'password';
 EOF
 ```
 
-**When you made a new `.env`,** the database of an earlier installation is still there. Docker keeps it in the volume `lynxprompt5-pgdata`, also after you delete the folder. To go on with that installation, use its old `.env`: only the old `DATA_ENCRYPTION_KEY` opens its contents.
+**When you made a new `.env`,** the database of an earlier installation is still there. Docker keeps it in the volume `lynxprompt5-pgdata`, even after you delete the folder. To keep that installation, use its old `.env`: only the old `DATA_ENCRYPTION_KEY` opens its contents.
 
-If nobody needs it, throw it away and begin again. **This deletes every account and item of LynxPrompt 5 on this machine:**
+If nobody needs it, delete it and start again. **This deletes every account and item of LynxPrompt 5 on this machine:**
 
 ```sh
 docker compose --profile instance down --volumes
 ```
 
-A new `DB_PASSWORD` needs only `docker compose run --rm instance migrate` and a new start.
+After you change `DB_PASSWORD`, run `docker compose run --rm instance migrate` and start the server again.
 
 ## A value in `.env` arrives wrong
 
 Compose replaces `$NAME` in `.env`. Put a value with a `$` between single quotes: `APP_NAME='Prompts for $5'`.
 
-## The sign-in mail does not arrive
+## The sign-in email does not arrive
 
-- The page offers no sign-in by mail: `SMTP_HOST` is not set, or `ENABLE_EMAIL_AUTH` is `false`.
-- The log shows an error of the mail server: check `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER` and `SMTP_PASSWORD`. Port 465 uses TLS from the first byte, all others begin without it.
-- The log shows nothing: look into the spam folder. Many mail servers accept only an `SMTP_FROM` that belongs to your login.
+- The page offers no sign-in by email: `SMTP_HOST` is not set, or `ENABLE_EMAIL_AUTH` is `false`.
+- The log shows an error of the mail server: check `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER` and `SMTP_PASSWORD`. Port 465 uses TLS from the first byte. All other ports start without it.
+- The log shows nothing: check the spam folder. Many mail servers accept only an `SMTP_FROM` that belongs to your login.
 
-## The link in the mail opens the wrong address
+## The link in the email opens the wrong address
 
-Links begin with `NEXTAUTH_URL`. Set it to the address that people open, with `https://` when your proxy uses it, and start again. A wrong `NEXTAUTH_URL` also stops every save, because only pages of that address may write.
+Links start with `NEXTAUTH_URL`. Set it to the address that people open, with `https://` if your proxy uses it, and start the server again. A wrong `NEXTAUTH_URL` also stops every save, because only pages of that address may write.
 
 ## People get "too many requests" although they did nothing
 
-`TRUSTED_PROXY` is too low, so all people share one count. See [Behind a proxy](configuration.md#behind-a-proxy).
+`TRUSTED_PROXY` is too low, so everyone shares one limit. See [Behind a proxy](configuration.md#behind-a-proxy).
 
 ## Port 3000 is in use
 
@@ -77,7 +77,7 @@ Set `LISTEN=127.0.0.1:8080` in `.env`, and `NEXTAUTH_URL` to match when you open
 
 ## An export stops
 
-An export of a large account needs up to 3 GB in the volume `tmp`. Look at the free space of the disk where Docker keeps its volumes. An export also ends when nobody reads it for 30 seconds, and after 15 minutes. The log says why.
+An export of a large account needs up to 3 GB in the volume `tmp`. Look at the free space of the disk where Docker keeps its volumes. The server also ends an export when the browser reads nothing for 30 seconds, and after 15 minutes at most. The log says why.
 
 ## `lynxp` talks to lynxprompt.com instead of my server
 

@@ -17,49 +17,49 @@ Version 5 is a private home for the files that steer coding agents: skills, inst
 
 **Version 5 is a new installation next to 4.x.** Do not raise the version in your compose file or Helm release. [UPGRADING.md](https://github.com/GeiserX/LynxPrompt/blob/main/UPGRADING.md#50) has the steps:
 
-- Update 4.x to 4.1.0 first. The import takes no older release.
+- Update 4.x to 4.1.0 first. The import does not accept an older release.
 - Version 5 needs a new database and a data key, `DATA_ENCRYPTION_KEY`. Without that key the contents are lost, so keep a copy of it in a safe place.
-- One offline import brings the accounts, the tokens and the blueprints over. Your 4.x databases do not change, so you can go back.
+- One offline import copies the accounts, the tokens and the blueprints. Your 4.x databases do not change, so you can go back.
 - Everyone signs in again. Some settings have new names.
-- Some parts of 4.x have no successor, such as teams, the blog and SSO. When people still need one of them, stay on 4.x for now.
+- Some parts of 4.x are gone, such as teams, the blog and SSO. If people still need one of them, stay on 4.x for now.
 
 **Update the clients right after the server.** A server of version 5 answers 410 to every older client, and the new clients need a server of version 5:
 
 | You use | Take |
 |---|---|
 | `lynxp` | Version 5 |
-| The VS Code extension | Version 5. Its links of 0.1 do not come over |
+| The VS Code extension | Version 5. It does not keep the links of 0.1 |
 | `lynxprompt-action` | Version 2. It only checks and compares |
 | `lynxprompt-mcp` | `npx -y lynxprompt mcp` |
 
-If you only use `lynxp` with a server of somebody else, wait until that server runs version 5. Until then, `npm install -g lynxprompt@4` keeps the old one.
+If you only use `lynxp` with someone else's server, wait until that server runs version 5. Until then, `npm install -g lynxprompt@4` keeps the old one.
 
 ### Added
-- **The website of version 5:** drop a folder, a zip or a file, look at what was found, and save it with its install command. The editor has a file tree, a preview, a draft for each tab and a way to join your edit with a newer version. Every item has a history, a comparison of two versions and a restore. Collections open to one group with a read link, or to everyone after a look at their files. It is dark by default, has a light theme, and works with a keyboard, a screen reader and at 360 px.
-- **`lynxp` for version 5:** `login`, `logout`, `push`, `pull`, `status`, `diff`, `check` and `mcp`. It works with whole folders, so a skill keeps its scripts and pictures. One item can lie at several places. `pull` never replaces a file that you changed without `--replace` or `--keep`, and it asks before it installs files of someone else. `push` names every file that goes up for the first time, and asks about text and file names that look like a password or key. `lynxp pull <address of a page>` works for any server without setting it up first. Every command but `mcp` takes `--json`, and the exit codes are 0, 1 and 2. [Its page](https://github.com/GeiserX/LynxPrompt/blob/main/cli/README.md) has all of it.
-- **`lynxp mcp`:** an MCP server on standard input and output with `search` and `get_item`, and with `save_item` only after `--write`. It takes the place of the package `lynxprompt-mcp`.
+- **The website of version 5:** drop a folder, a zip or a file, look at what was found, and save it with its install command. The editor has a file tree, a preview, a draft for each tab and a way to join your edit with a newer version. Every item has a history, a comparison of two versions and a restore. Collections open to one group with a read link, or to everyone after a review of their files. It is dark by default, has a light theme, and works with a keyboard, a screen reader and at 360 px.
+- **`lynxp` for version 5:** `login`, `logout`, `push`, `pull`, `status`, `diff`, `check` and `mcp`. It works with whole folders, so a skill keeps its scripts and pictures. One item can be in several places. `pull` never replaces a file that you changed without `--replace` or `--keep`, and it asks before it installs files of someone else. `push` names every file that goes up for the first time, and asks about text and file names that look like a password or key. `lynxp pull <address of a page>` works for any server without setting it up first. Every command but `mcp` takes `--json`, and the exit codes are 0, 1 and 2. [Its page](https://github.com/GeiserX/LynxPrompt/blob/main/cli/README.md) has all of it.
+- **`lynxp mcp`:** an MCP server on standard input and output with `search` and `get_item`, and with `save_item` only after `--write`. It replaces the package `lynxprompt-mcp`.
 - **API v2** for collections, items, versions, tokens and accounts. `spec/openapi.yaml` describes it.
-- **`lynxprompt/client`:** the npm package also holds the client itself with its types, for the editor extension, the GitHub Action and programs of your own.
+- **`lynxprompt/client`:** the npm package also holds the client itself with its types, for the editor extension, the GitHub Action and your own programs.
 - **Encryption in the database:** file contents, paths and notes are encrypted before they are stored, in one database instead of four.
 - **Commands in the image:** `fresh`, `import`, `migrate`, `rewrap` and `admin` run from the same image as the server, so nobody needs a checkout or a build tool. `import` compares every record before the new database opens. `migrate` makes and updates the tables in one step under a lock. `rewrap` changes the data key, and `admin <account id>` makes an account an admin.
-- **Two logins for the database.** The server signs in with one that reads and writes rows, and cannot change a table. Only the commands get the owner. `fresh`, `import` and `migrate` make the login of the server, and the server refuses to start with one that may do more. The compose file takes `DB_PASSWORD` and `DB_OWNER_PASSWORD`. Your own PostgreSQL needs `DATABASE_URL` and `DATABASE_OWNER_URL`.
+- **Two logins for the database.** The server signs in with one that reads and writes rows, and cannot change a table. Only the commands get the owner. `fresh`, `import` and `migrate` make the login of the server, and the server refuses to start with one that can do more. The compose file takes `DB_PASSWORD` and `DB_OWNER_PASSWORD`. Your own PostgreSQL needs `DATABASE_URL` and `DATABASE_OWNER_URL`.
 - **A compose file for the upgrade:** `docker-compose.upgrade.yml` loads dumps of a 4.x installation into a throwaway PostgreSQL and imports them. It never opens the databases of 4.x.
-- **New pages in the docs** for backup, Kubernetes and the messages of the server, and a new usage page. CI runs the documented commands of the installation and the upgrade as they are written, with a real 4.1.0 as the start.
+- **New pages in the docs** for backup, Kubernetes and troubleshooting, and a new usage page. CI runs the documented commands of the installation and the upgrade as they are written, with a real 4.1.0 as the start.
 - `env.example` lists every setting once, with a line that says what it does.
-- The review of files finds more characters that nobody sees: blank fillers, variation selectors that hide a text, and a carriage return inside a line. It also names files such as `.env` or `id_rsa`, and files whose header cannot be read for sure. The website asks before it saves what looks like a password or a key.
-- `TERMS_FILE` and `PRIVACY_FILE` give the server your own legal pages, and `CONTACT_EMAIL` names whom to ask.
+- The review of files finds more hidden characters: blank fillers, variation selectors that hide a text, and a carriage return inside a line. It also names files such as `.env` or `id_rsa`, and files whose header cannot be read for sure. The website asks before it saves what looks like a password or a key.
+- `TERMS_FILE` and `PRIVACY_FILE` give the server your own legal pages, and `CONTACT_EMAIL` is the contact address that the website shows.
 
 ### Changed
-- **The Docker image** holds the server and its commands only. It starts with `node server.js`, checks the database and the key, and ends with a message when they do not fit. The tables are made before, with `fresh` or `import`, and updated with `migrate`. A restore that stopped, a database of 4.x and one of a newer version are refused.
+- **The Docker image** holds the server and its commands only. It starts with `node server.js`, checks the database and the key, and stops with a message when they do not match. `fresh` or `import` creates the tables before the first start, and `migrate` updates them. A restore that stopped, a database of 4.x and one of a newer version are refused.
 - The image has no package manager, its files belong to root, and its base image is pinned by digest. The release tag appears on Docker Hub only after the image is checked and signed.
 - **The compose file** has the name `lynxprompt5`, one database, a database network without a way out, and containers with a read-only root file system and no capabilities. Its volumes have fixed names that no volume of 4.x has. It listens on `127.0.0.1:3000`. `LISTEN` changes that. No secret has a default, and a missing setting stops the start with what to do.
-- **Helm chart 1.0.0:** all secrets come from one Secret of yours (`existingSecret`), and all other settings stand under `settings`. It refuses values of chart 0.x, unknown values, secrets under `settings`, and an upgrade of any release in the cluster that it cannot tell to be version 5.
-- **`TRUSTED_PROXY` has no default any more.** It was `1`. The compose file and the chart ask for it: the number of proxies in front, `cloudflare`, or `0` for none. In another setup, the start writes a warning without it, and rate limits count by the address of the connection.
-- Sign-in is by mail link, GitHub or Google. A mail link opens a page with a button, and only the button signs in. The CLI signs in with a code and PKCE.
+- **Helm chart 1.0.0:** all secrets come from one Secret of yours (`existingSecret`), and all other settings are under `settings`. It refuses values of chart 0.x, unknown values, secrets under `settings`, and an upgrade of any release in the cluster that it cannot tell to be version 5.
+- **`TRUSTED_PROXY` no longer has a default.** It was `1`. The compose file and the chart ask for it: the number of proxies in front, `cloudflare`, or `0` for none. In another setup, the start writes a warning without it, and rate limits count by the address of the connection.
+- Sign-in is by email link, GitHub or Google. An email link opens a page with a button, and only the button signs in. The CLI signs in with a code and PKCE.
 - The API of 4.x (`/api/v1`, the old CLI login) answers 410 and names the upgrade. An old client can still revoke its own token, and old item addresses lead to the item.
-- **`lynxp` needs Node 22 from 22.21 on, or Node 24.5 or newer.** The package has no dependencies any more. It takes 0.6 MB on disk, and 4.1.0 took 9.4 MB with 41 packages.
+- **`lynxp` needs Node 22 from 22.21 on, or Node 24.5 or newer.** The package no longer has dependencies. It takes 0.6 MB on disk, and 4.1.0 took 9.4 MB with 41 packages.
 - `lynxp` uses the login of 4.x until you run `lynxp login`. Links in `.lynxprompt/blueprints.yml` move to `.lynxprompt/items.json` with the next `pull` or `push`, after a comparison and one question. The old file does not change.
-- **`lynxp check` has no `--ci` any more, because it always works as a gate.** It fails on hidden characters, as `check --ci` did, and it fails when it finds nothing to check. It also fails when a linked file differs from its version.
+- **`lynxp check` no longer has `--ci`, because it always works as a gate.** It fails on hidden characters, as `check --ci` did, and it fails when it finds nothing to check. It also fails when a linked file differs from its version.
 - `LYNXPROMPT_TOKEN` needs `LYNXPROMPT_API_URL` next to it.
 - The address of a server starts with `https://`. Plain `http://` works for this computer, and for a private network after one yes.
 - With Umami set up, the website counts a visit with one request of its own and does not load the script of Umami. The settings stay as they are, but a proxy in front of Umami must let `api/send` through.

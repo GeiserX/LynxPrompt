@@ -320,7 +320,7 @@ describe.runIf(process.env.IMAGE)(`the upgrade from ${OLD}, with one project nam
   });
 
   it("hands out the exports, and takes the copies away", () => {
-    operator.do(...guide.take("5. Save the exports, and tidy up", 1), "mkdir exports && tar -xf exports.tar -C exports");
+    operator.do(...guide.take("5. Save the exports and clean up", 1), "mkdir exports && tar -xf exports.tar -C exports");
     const zip = (name: string) => openZip(readFileSync(operator.path("exports/4.x", name)), Infinity);
     expect(operator.do("ls exports/4.x/owners").split("\n")).toEqual(expect.arrayContaining([`${u1}.zip`, `${u3}.zip`]));
     expect(zip(`owners/${u1}.zip`).length).toBeGreaterThan(1);
