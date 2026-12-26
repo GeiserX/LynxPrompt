@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Changes } from "@/components/changes";
 import { Visit } from "@/components/controls";
+import { FileView } from "@/components/file-view";
 import { Markdown, realPlace, webAddress } from "@/components/markdown";
 import { Lines } from "@/components/lines";
 import { Findings } from "@/components/review";
@@ -55,6 +56,9 @@ describe("the preview of Markdown", () => {
   it("shows a header that sets nothing as nothing, and one that is broken as it is", () => {
     expect(html("---\n---\nText\n").textContent!.trim()).toBe("Text");
     expect(html("---\na: 1\na: 2\n---\nText\n").querySelector("pre")!.textContent).toContain("a: 2");
+  });
+  it("writes the named characters that it knows, and leaves every other name as it stands", () => {
+    expect(html("&amp;copy; &copy; &COPY; &constructor; &nothing;").textContent!.trim()).toBe("&copy; © © &constructor; &nothing;");
   });
   it("starts a list where the text does", () => {
     for (const [text, start] of [["0. a", "0"], ["1. a", "1"], ["7. a", "7"]]) expect(html(text).querySelector("ol")!.getAttribute("start"), text).toBe(start);
@@ -173,6 +177,13 @@ describe("facts about files", () => {
     expect(findings.map((f) => [f.fact, f.line])).toEqual([["hidden_character", 2], ["shell_line", 4]]);
     const { container } = render(<Lines text={text} label="a.md" />);
     expect([...container.querySelectorAll("pre > span")].map((line) => line.textContent)).toEqual(["one\n", "twoU+000D\n", "three\n", "!`ls`\n"]);
+  });
+});
+
+describe("the head of a file", () => {
+  it.each([["", "0 bytes, 0 lines"], ["one", "3 bytes, 1 line"], ["one\n", "4 bytes, 1 line"], ["one\n\n", "5 bytes, 2 lines"]])("of %j says %s", (text, says) => {
+    const { container } = render(<FileView files={[file("a.txt", text)]} open="a.txt" source={false} pick={() => {}} />);
+    expect(container.querySelector("header .muted")!.textContent).toBe(says);
   });
 });
 

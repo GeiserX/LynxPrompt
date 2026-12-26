@@ -6,7 +6,7 @@ const NOW = Date.parse("2026-03-10T12:00:00Z");
 const [MINUTE, HOUR, DAY] = [60_000, 3_600_000, 86_400_000];
 
 describe("numbers and dates for people", () => {
-  it.each([[0, "0 bytes"], [1, "1 byte"], [999, "999 bytes"], [1000, "1 kB"], [1500, "1.5 kB"], [33_400, "33 kB"], [100e6, "100 MB"], [2.5e9, "2.5 GB"]])("%d bytes are %s", (n, text) => expect(bytes(n)).toBe(text));
+  it.each([[0, "0 bytes"], [1, "1 byte"], [999, "999 bytes"], [1000, "1 kB"], [1500, "1.5 kB"], [33_400, "33 kB"], [999_499, "999 kB"], [999_500, "1 MB"], [999_499_999, "999 MB"], [999_500_000, "1 GB"], [100e6, "100 MB"], [2.5e9, "2.5 GB"]])("%d bytes are %s", (n, text) => expect(bytes(n)).toBe(text));
   it("counts one and many", () => expect([count(1, "file"), count(1200, "file"), count(2, "copy", "copies")]).toEqual(["1 file", "1,200 files", "2 copies"]));
   it.each([
     [10_000, "just now"], [MINUTE, "1 minute ago"], [59 * MINUTE, "59 minutes ago"], [HOUR, "1 hour ago"], [2 * DAY, "2 days ago"], [60 * DAY, "60 days ago"], [61 * DAY, "on 8 Jan 2026"],

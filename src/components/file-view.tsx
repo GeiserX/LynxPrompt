@@ -48,7 +48,7 @@ export function FileView({ files, open, source, ...go }: Props) {
         <header>
           <h3 className="mono"><Name>{open}</Name></h3>
           <span className="muted">
-            <Size>{file.data.length}</Size>{text !== null && `, ${count(text.split("\n").length - (text.endsWith("\n") ? 1 : 0), "line")}`}{file.executable && ", executable"}
+            <Size>{file.data.length}</Size>{text !== null && `, ${count(text === "" ? 0 : text.split("\n").length - (text.endsWith("\n") ? 1 : 0), "line")}`}{file.executable && ", executable"}
             {markdown && <> · {source ? <To go={go} to={{ file: open }}>Preview</To> : <To go={go} to={{ file: open, source: "1" }}>Source</To>}</>}
           </span>
         </header>
