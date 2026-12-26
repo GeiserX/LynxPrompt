@@ -26,6 +26,31 @@ updates:
       - dependency-name: '*'
         update-types:
           - version-update:semver-major
+  - package-ecosystem: npm
+    directory: /cli
+    schedule:
+      interval: weekly
+      day: monday
+    commit-message:
+      prefix: deps(cli)
+    labels:
+      - dependencies
+      - automated
+    groups:
+      cli-minor-and-patch:
+        patterns:
+          - '*'
+        update-types:
+          - minor
+          - patch
+      cli_security:
+        applies-to: security-updates
+        patterns:
+          - '*'
+    ignore:
+      - dependency-name: '*'
+        update-types:
+          - version-update:semver-major
   - package-ecosystem: github-actions
     directory: /
     schedule:
