@@ -62,7 +62,9 @@ services:
           [ -r /$$file ] || stop "The container may not read $$file."
           dropdb --if-exists --force $$1
           createdb $$1
-          pg_restore --exit-on-error --no-owner --no-acl -d $$1 /$$file || stop "$$file is not a complete dump. Make it again."
+          pg_restore --exit-on-error --no-owner --no-acl --no-table-access-method -d $$1 /$$file && return
+          pg_restore -f /dev/null /$$file || stop "$$file is not a complete dump. Make it again."
+          stop "$$file is complete, but it could not be loaded. The lines above say why. See https://github.com/GeiserX/LynxPrompt/blob/main/UPGRADING.md#other-4x-setups"
         }
         load users
         load app

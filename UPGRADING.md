@@ -172,7 +172,8 @@ If it fails, it says why, and the new server does not start on that database:
 
 - **`sign_in_lost`** lists accounts that can no longer sign in, such as people who had only a passkey and no email address. Offer another way in `IMPORT_NEW_SIGN_IN`. Or accept it, and set `IMPORT_ACCEPT_LOST` to exactly that number. Then run the command again.
 - **`upgrade_first`**: 4.x is not on 4.1.0. Start 4.x again, update it, and start again at step 2.
-- **A message about a file in `copy`**: do step 2 again, then this one.
+- **A file in `copy` is missing or not complete**: do step 2 again, then this one.
+- **A file in `copy` could not be loaded**: the lines above the message say why. If 4.x used Percona, see [Other 4.x setups](#other-4x-setups).
 - **An interrupted run, `comparison_failed`, `export_folder`, or `This database has rows`**: run this block, and then the import again. The block deletes the new installation, but only if its import did not finish:
 
     ```sh
@@ -233,6 +234,10 @@ docker compose -f compose.yml -f compose.upgrade.yml --profile instance down --v
 ### Other 4.x setups
 
 The import needs dumps in `copy` with these names. Make them in any way you like, with `pg_dump -Fc` for each database, while 4.x is stopped.
+
+**If 4.x used Percona with `pg_tde`**, add `--exclude-extension=pg_tde` to every `pg_dump` in this guide. Without it the import stops, because its PostgreSQL does not have that extension. Leave the option out for any other PostgreSQL. The dumps are not encrypted, also when the tables of 4.x were.
+
+**If you start version 5 from a compose file of your own**, use your names for its services. The commands here call them `postgres`, `lynxprompt` and `instance`.
 
 | File | Database |
 |---|---|

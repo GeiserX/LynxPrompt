@@ -263,7 +263,9 @@ describe.runIf(process.env.IMAGE)(`the upgrade from ${OLD}, with one project nam
     const whole = readFileSync(operator.path("copy/users.dump"));
     operator.do("head -c 5000 copy/users.dump > copy/cut && mv copy/cut copy/users.dump");
     expect(operator.try(load).status).not.toBe(0);
-    expect(operator.do("docker compose -f compose.yml -f compose.upgrade.yml logs old-copy")).toContain("copy/users.dump is not a complete dump. Make it again.");
+    const log = operator.do("docker compose -f compose.yml -f compose.upgrade.yml logs old-copy");
+    expect(log).toContain("copy/users.dump is not a complete dump. Make it again.");
+    expect(log).not.toContain("could not be loaded");
     operator.write("copy/users.dump", whole);
     const { status, err } = operator.try(load);
     expect([status, err]).toEqual([1, expect.stringContaining("sign_in_lost")]);
@@ -342,11 +344,14 @@ describe.runIf(process.env.IMAGE)(`the upgrade from ${OLD}, with one project nam
 describe.runIf(process.env.IMAGE)(`the upgrade from ${OLD} with four PostgreSQL containers`, () => {
   const compose = "docker-compose.yml";
   const operator = new Operator();
+  let installed: Awaited<ReturnType<typeof old>>;
+  /** Runs SQL in a database of 4.x. A dump leaves out what belongs to an extension, so the server of the import does not know it. */
+  const sql4 = (name: string, ...sql: string[]) => installed.run4(`exec -T postgres-${name} psql -v ON_ERROR_STOP=1 -U lynxprompt_${name} -d lynxprompt_${name} ${sql.map((s) => `-c '${s}'`).join(" ")}`);
   const database = (name: string, rows: Rows) => ({ service: `postgres-${name}`, url: (host: string) => login(`lynxprompt_${name}`, PASSWORD, `${host}:5432/lynxprompt_${name}`), rows });
 
   beforeAll(async () => {
     const passwords = ["APP", "USERS", "BLOG", "SUPPORT"].map((name) => `POSTGRES_${name}_PASSWORD=${PASSWORD}\n`).join("");
-    await old(operator, compose, `${passwords}ENABLE_BLOG=true\nENABLE_SUPPORT_FORUM=true\n`, (text) => text.replace(/build:\n\s+context: \.\n\s+dockerfile: Dockerfile\n/, `image: drumsergio/lynxprompt:${OLD}\n`), {
+    installed = await old(operator, compose, `${passwords}ENABLE_BLOG=true\nENABLE_SUPPORT_FORUM=true\n`, (text) => text.replace(/build:\n\s+context: \.\n\s+dockerfile: Dockerfile\n/, `image: drumsergio/lynxprompt:${OLD}\n`), {
       users: database("users", users), app: database("app", FULL_APP), blog: database("blog", FULL_BLOG), support: database("support", FULL_SUPPORT),
     }, "app");
   });
@@ -363,9 +368,21 @@ describe.runIf(process.env.IMAGE)(`the upgrade from ${OLD} with four PostgreSQL 
     decide(operator);
     for (const name of ["IMPORT_BLOG_URL", "IMPORT_SUPPORT_URL"]) operator.set(name, null);
     operator.set("IMPORT_ACCEPT_LOST", "1");
-    operator.do(...guide.take("Other 4.x setups", 2), guide.take("2. Freeze 4.x and copy it", 4)[3]);
-    modes(operator);
+    // A server that keeps its tables in a way of its own, such as Percona with pg_tde
+    sql4("users", "CREATE ACCESS METHOD sealed TYPE TABLE HANDLER heap_tableam_handler", "ALTER EXTENSION plpgsql ADD ACCESS METHOD sealed", `ALTER TABLE "User" SET ACCESS METHOD sealed`);
+    sql4("blog", "CREATE FUNCTION own() RETURNS int LANGUAGE sql AS $$SELECT 1$$", "ALTER EXTENSION plpgsql ADD FUNCTION own()", "CREATE TABLE needs_own (id int DEFAULT own())");
+    const [define, copy] = guide.take("Other 4.x setups", 2);
     const [load] = guide.take("3. Import and compare", 2);
+    operator.do(define, copy);
+    // A whole dump that does not fit this server is not called broken
+    expect(operator.try(load).status).not.toBe(0);
+    const log = operator.do("docker compose -f compose.yml -f compose.upgrade.yml logs old-copy");
+    expect(log).toContain("function public.own() does not exist");
+    expect(log).toContain("copy/blog.dump is complete, but it could not be loaded.");
+    expect(log).not.toContain("is not a complete dump");
+    sql4("blog", "DROP TABLE needs_own");
+    operator.do(copy, guide.take("2. Freeze 4.x and copy it", 4)[3]);
+    modes(operator);
     const { ready: done, report } = ready(operator.do(load));
     expect(done).toBe(true);
     expect(report.rows).toMatchObject({ User: 5, BlogPost: 2, SupportPost: 1, SupportComment: 2 });
