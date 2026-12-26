@@ -126,9 +126,9 @@ export function DeleteAccount({ confirm, items }: { confirm: string; items: numb
     <Dialog title="Delete your account" open="Delete the account…" openClass="danger">
       {(close) => (
         <Form busy={busy} onSubmit={() => run(() => deleteAccount(typed))}>
-          <p>This deletes your account, {count(items, "item")} with every version, all collections, tokens and read links, and the drafts in this browser. Nobody can bring them back. Export them first if you want to keep a copy.</p>
+          <p>This deletes your account, {count(items, "item")} with every version, all collections, tokens and read links, and the drafts in this browser. This cannot be undone. Export your items first if you want to keep a copy.</p>
           <p>{BACKUPS}</p>
-          <label htmlFor={id}>Type <strong className="mono">{confirm}</strong> to go on</label>
+          <label htmlFor={id}>Type <strong className="mono">{confirm}</strong> to continue</label>
           <input id={id} value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} />
           {error && <Notice tone="error">{error}</Notice>}
           <div className="actions"><button type="submit" className="danger" disabled={typed !== confirm}>Delete everything</button><button type="button" onClick={close}>Cancel</button></div>

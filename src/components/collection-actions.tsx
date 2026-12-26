@@ -64,7 +64,7 @@ function PublishForm({ collection: { id, itemCount }, close }: { collection: Col
       });
     }}>
       <BeforePublic links />
-      <p>Everyone reads the name and description of the collection and of every item, and the current version of all files. Old versions, notes and repository folders stay private. What others copy stays with them, also when you make it private again.</p>
+      <p>Everyone reads the name and description of the collection and of every item, and the current version of all files. Old versions, notes and repository folders stay private. What others copy stays with them, even after you make it private again.</p>
       {now && (
         <div className="panel">
           <h3>The collection: <Name>{now.name}</Name></h3>
@@ -111,8 +111,8 @@ function UnpublishForm({ id, close }: { id: string; close: () => void }) {
     }}>
       {!now ? wait : (
         <>
-          <p>{now.collection.visibility === "public" ? "Without a link only you can open its page then, and it leaves the public list." : "It is private already."} Copies that people already made stay with them.</p>
-          {links > 0 && <p>{count(links, "read link")} to this collection {links === 1 ? "goes" : "go"} on working. To close {links === 1 ? "it" : "them"} too, revoke {links === 1 ? "it" : "them"} under Read links on this page.</p>}
+          <p>{now.collection.visibility === "public" ? "Then only you and people with a read link can open it, and it leaves the public list." : "It is already private."} Copies that people already made stay with them.</p>
+          {links > 0 && <p>{count(links, "read link")} to this collection still {links === 1 ? "works" : "work"}. To close {links === 1 ? "it" : "them"} too, revoke {links === 1 ? "it" : "them"} under Read links on this page.</p>}
         </>
       )}
     </ConfirmBody>

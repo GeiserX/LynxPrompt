@@ -47,7 +47,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
               </tbody>
             </table>
           </div>
-        ) : <p>{q ? "No matches. Try a part of the name or email address." : "That was the last one."}</p>}
+        ) : <p>{q ? "No matches. Try a part of the name or email address." : "There are no more."}</p>}
         {users.nextCursor && <p className="more"><a className="button" href={address("/admin", { q, cursor: users.nextCursor })}>Next page</a></p>}
       </section>
     </Shell>

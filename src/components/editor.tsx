@@ -100,10 +100,10 @@ export function Editor({ item, accountId }: Props) {
     setView(both.clashes.length || nothing ? "edit" : "changes");
     const noteStays = !saved && why.trim() !== "" ? " Your note is still here, for your next change." : "";
     setNews(
-      nothing && !touched ? { title: `Version ${next.version} was saved in the meantime`, text: `You had changed no file yet.${noteStays}` }
+      nothing && !touched ? { title: `Version ${next.version} was saved while you were editing`, text: `You had not changed any file yet.${noteStays}` }
       : nothing ? { title: `Version ${next.version} has the same files as yours`, text: `So there is nothing left to save.${noteStays}`, oldTexts }
       : both.clashes.length ? null
-      : { title: `Version ${next.version} was saved in the meantime`, text: "It changed other files than you did, so both changes fit together. Look at them below, then save." }
+      : { title: `Version ${next.version} was saved while you were editing`, text: "It changed other files than you did, so both changes fit together. Look at them below, then save." }
     );
   }, [item, put, showOneOf]);
 
@@ -124,7 +124,7 @@ export function Editor({ item, accountId }: Props) {
     showOneOf(mine?.files ?? current.files);
     if (!mine) return;
     setNote(mine.note);
-    setNews({ title: "Your draft is back", text: `It is what you had not saved ${ago(new Date(mine.savedAt), Date.now())}.` });
+    setNews({ title: "Your draft is back", text: `You last changed it ${ago(new Date(mine.savedAt), Date.now())}. It is not saved yet.` });
   };
   useEffect(() => {
     void run(load);
@@ -166,19 +166,19 @@ export function Editor({ item, accountId }: Props) {
     const { files: more, skipped } = await readUpload(list);
     const had = byPath(latest.current);
     if (one) {
-      if (!more.length) return setNews({ title: "Nothing was replaced", text: `The system or git made ${names(skipped)}.` });
+      if (!more.length) return setNews({ title: "Nothing was replaced", text: `The system or git created ${names(skipped)}.` });
       set(open, { data: more[0].data });
-      return setNews({ title: `${visible(open)} has the content of ${visible(more[0].path)} now`, text: "The name stayed as it is. Nothing is saved yet." });
+      return setNews({ title: `${visible(open)} now has the content of ${visible(more[0].path)}`, text: "The name did not change. Nothing is saved yet." });
     }
     add(more.map((f) => ({ ...f, executable: had.get(f.path)?.executable ?? f.executable })));
     const [fresh, known] = [more.filter((f) => !had.has(f.path)), more.filter((f) => had.has(f.path))].map((some) => some.map((f) => f.path));
     setNews({
-      title: count(more.length, "file") + " taken",
+      title: count(more.length, "file") + " loaded",
       text: (
         <>
           {fresh.length > 0 && <p>Added {names(fresh)}.</p>}
           {known.length > 0 && <p>Replaced {names(known)}.</p>}
-          {skipped.length > 0 && <p>Left out, because the system or git made it: {names(skipped)}.</p>}
+          {skipped.length > 0 && <p>Left out, because the system or git creates such files: {names(skipped)}.</p>}
         </>
       ),
     });
@@ -210,7 +210,7 @@ export function Editor({ item, accountId }: Props) {
       const { created, item: saved } = await patiently(() => api<{ created: boolean; item: ItemDetail }>("POST", `/items/${item.id}/versions`, {
         meta: { baseVersion: base.version, baseCollectionId: base.collectionId, deleted, publicReviewed, ...(note.trim() ? { note: note.trim() } : {}) },
         files,
-        unclear: "The answer of the server got lost, so it is not clear whether your version was saved. Your changes are still here. Save again: the page finds out, and saves nothing twice.",
+        unclear: "The server's answer got lost, so it is not clear whether your version was saved. Your changes are still here. Save again: the page finds out, and saves nothing twice.",
       }));
       // The review for everyone showed the files and not these texts, so after it they stay. Without one they are for a private collection.
       // The version is saved by now, so a failure here is no reason to stop. The next page says it
@@ -360,14 +360,14 @@ export function Editor({ item, accountId }: Props) {
           <button type="submit" form={`${id}save`} className="primary" disabled={!ready}>{frozen ? "Saving…" : `Save as version ${base.version + 1}`}</button>
           {now && (
             <Confirm title="Discard your changes?" open="Discard" disabled={frozen} action="Discard changes" act={() => draft.leave(() => location.assign(`/c/${base.collectionId}/${item.id}`), false)}>
-              <p>{before ? "What you had before the choice above goes away." : changed ? `${count(changed, "changed file")} ${changed === 1 ? "goes" : "go"} back to version ${base.version}.` : "Your note goes away."} The draft in this browser goes too.</p>
+              <p>{before ? "What you had before the choice above is deleted." : changed ? `${count(changed, "changed file")} ${changed === 1 ? "goes" : "go"} back to version ${base.version}.` : "Your note is deleted."} The draft in this browser is deleted too.</p>
             </Confirm>
           )}
         </div>
         <p role="status" className="hint">
           {frozen ? "Saving. Nothing can be changed until it is done." : (
             <>
-              {before ? "Choose above first." : !changed ? "No changes yet." : `${count(changed, "file")} changed. `}
+              {before ? "First choose above which files to keep." : !changed ? "No changes yet." : `${count(changed, "file")} changed. `}
               {` ${DRAFT_TEXT[draft.state]}`}
             </>
           )}
@@ -383,7 +383,7 @@ function WithoutQuestion({ joined: { onlyMine, onlyTheirs }, version }: { joined
   const line = (text: string, paths: string[]) => paths.length > 0 && (
     <p>{text} <span className="mono small">{paths.slice(0, 20).map((path, i) => <span key={path}>{i > 0 && ", "}<Name>{path}</Name></span>)}{paths.length > 20 && ` and ${paths.length - 20} more`}</span></p>
   );
-  return <>{line(`Taken from version ${version}, because only it changed them:`, onlyTheirs)}{line("Kept from you, because only you changed them:", onlyMine)}</>;
+  return <>{line(`Taken from version ${version}, because only that version changed them:`, onlyTheirs)}{line("Your version was kept, because only you changed them:", onlyMine)}</>;
 }
 
 function PathForm({ taken, action, start, close, done }: { taken: FileContent[]; action: string; start: string; close: () => void; done: (path: string) => void }) {
@@ -401,7 +401,7 @@ function PathForm({ taken, action, start, close, done }: { taken: FileContent[];
     }}>
       <label htmlFor={id}>Path of the file</label>
       <input id={id} className="mono" value={path} onChange={(e) => { setPath(e.target.value); setError(null); }} placeholder="references/example.md" spellCheck={false} autoCapitalize="off" autoFocus required aria-invalid={error !== null} aria-describedby={`${id}hint`} />
-      <p className="hint" id={`${id}hint`}>{error ?? "A / makes a folder."}</p>
+      <p className="hint" id={`${id}hint`}>{error ?? "Use / to put the file in a folder."}</p>
       <div className="actions"><button type="submit" className="primary">{action}</button><button type="button" onClick={close}>Cancel</button></div>
     </form>
   );
@@ -423,8 +423,8 @@ function Choices({ clashes, version, together, done }: { clashes: Clash[]; versi
           <section className="panel" key={clash.path}>
             <fieldset>
               <legend className="mono"><Name>{clash.path}</Name></legend>
-              <label className="check"><input type="radio" name={`${id}${clash.path}`} required checked={taken[clash.path] === "mine"} onChange={() => setTaken({ ...taken, [clash.path]: "mine" })} /> <span>{clash.mine ? <>Keep mine{called(clash.mine)}</> : "Leave it out, as I have it"}</span></label>
-              <label className="check"><input type="radio" name={`${id}${clash.path}`} required checked={taken[clash.path] === "theirs"} onChange={() => setTaken({ ...taken, [clash.path]: "theirs" })} /> <span>{clash.theirs ? <>Take the one of version {version}{called(clash.theirs)}</> : `Leave it out, as version ${version} does`}</span></label>
+              <label className="check"><input type="radio" name={`${id}${clash.path}`} required checked={taken[clash.path] === "mine"} onChange={() => setTaken({ ...taken, [clash.path]: "mine" })} /> <span>{clash.mine ? <>Keep mine{called(clash.mine)}</> : "Leave it out, as in my version"}</span></label>
+              <label className="check"><input type="radio" name={`${id}${clash.path}`} required checked={taken[clash.path] === "theirs"} onChange={() => setTaken({ ...taken, [clash.path]: "theirs" })} /> <span>{clash.theirs ? <>Take the one from version {version}{called(clash.theirs)}</> : `Leave it out, as in version ${version}`}</span></label>
             </fieldset>
             <details><summary>From version {version} to mine</summary><Changes kind="instructions" before={clash.theirs ? [{ ...clash.theirs, path: clash.path }] : []} after={clash.mine ? [{ ...clash.mine, path: clash.path }] : []} /></details>
           </section>

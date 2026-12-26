@@ -67,7 +67,7 @@ export default async function CollectionPage({ params, searchParams }: { params:
           ) : (
             <>
               <Command>{pull(rt.origin, id)}</Command>
-              {!isPublic && <p className="hint">A computer that is new to this account needs <code>{login(rt.origin)}</code> once before.</p>}
+              {!isPublic && <p className="hint">On a new computer, run <code>{login(rt.origin)}</code> first.</p>}
             </>
           )}
         </section>
@@ -78,7 +78,7 @@ export default async function CollectionPage({ params, searchParams }: { params:
           mine ? <LibraryList key={JSON.stringify(asked)} first={first} query={asked} now={now} names={false} places={placesOf(places)} />
             : <ul className="list">{first.data.map((item) => <ItemRow key={item.id} item={item} now={now} />)}</ul>
         ) : q || kind ? <Empty title="No matches"><p>Try fewer words or another kind. <a href={here}>Show everything</a></p></Empty>
-          : cursor ? <p>That was the last one.</p>
+          : cursor ? <p>There are no more.</p>
           : <Empty title="Nothing in here yet">{mine && <p>Add files to it, or select items in the <a href="/library">library</a> and move them here.</p>}</Empty>}
         {!mine && first.nextCursor && <p className="more"><a className="button" href={address(here, { q, kind, sort, cursor: first.nextCursor })}>Next page</a></p>}
       </section>

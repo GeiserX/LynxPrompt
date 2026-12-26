@@ -56,7 +56,7 @@ export function CodeEditor({ path, value, frozen, onChange, onSave }: Props) {
           lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(), drawSelection(), history(), search({ top: true }), highlightSelectionMatches(),
           highlightSpecialChars({
             specialChars: SPECIAL,
-            render: (code) => Object.assign(document.createElement("span"), { className: "cm-specialChar", textContent: codeOf(String.fromCodePoint(code)), title: code === 13 ? "The end of a line as Windows writes it" : "A character that is not visible" }),
+            render: (code) => Object.assign(document.createElement("span"), { className: "cm-specialChar", textContent: codeOf(String.fromCodePoint(code)), title: code === 13 ? "A Windows line ending" : "A character that is not visible" }),
           }),
           EditorView.lineWrapping, aboveTheBar,
           EditorView.contentAttributes.of({ "aria-label": `Text of ${path}`, spellcheck: "false", autocapitalize: "off", autocorrect: "off" }),

@@ -129,9 +129,9 @@ export function Shared({ origin }: { origin: string }) {
           <>
             <p>{open ? "Install this one" : "Install everything"} in the folder of your project:</p>
             <Command>{pullShared(origin, secret, open?.item.id)}</Command>
-            <p className="hint">This command contains the secret link. Do not paste it where others can read it.{!open && " It stops at a file that no agent reads by its name. Open such an item for its download."}</p>
+            <p className="hint">This command contains the secret link. Do not paste it where others can read it.{!open && " It stops at a file with a name that no agent looks for. Open that item to download it."}</p>
           </>
-        ) : <p>No agent reads a file with this name by itself, so there is no command for it. Download it, and put it where your agent looks.</p>}
+        ) : <p>No agent looks for a file with this name, so there is no install command. Download it and put it where your agent looks.</p>}
         {open && <Findings findings={reviewOf(open.item.kind, open.files, { itemId: null, version: null }).findings} />}
       </section>
       {open ? (

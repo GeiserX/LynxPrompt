@@ -43,7 +43,7 @@ test("a note stays when somebody else saved another version", async ({ person })
   await expect(page.getByText(KEPT)).toBeVisible();
   await elsewhere(made, [file("other.md", "x\n")]);
   await page.reload();
-  await expect(page.getByText("Version 2 was saved in the meantime")).toBeVisible();
+  await expect(page.getByText("Version 2 was saved while you were editing")).toBeVisible();
   await expect(note).toHaveValue("Only a note");
   await expect(page.getByText(KEPT)).toBeVisible();
   await page.reload();
@@ -113,7 +113,7 @@ test("a browser that does not let go of a draft or cannot keep one says so", asy
   await breakStorage(page);
   await page.getByRole("button", { name: "Discard" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Discard changes" }).click();
-  await expect(page.getByRole("dialog").getByRole("alert")).toContainText("did not let go of the draft");
+  await expect(page.getByRole("dialog").getByRole("alert")).toContainText("could not delete the draft");
   await expect(page).toHaveURL(address);
   await page.keyboard.press("Escape");
   await write(page, "More");
@@ -133,7 +133,7 @@ const holdOn = (page: Page) => page.evaluate(() => {
 });
 /** The browser deletes again, and the person comes back to the tab. */
 const letGo = (page: Page) => page.evaluate(() => { (window as unknown as { mend: () => void }).mend(); document.dispatchEvent(new Event("visibilitychange")); });
-const STAYS = "This browser did not let go of your last draft, so it can come back when you load this page again.";
+const STAYS = "This browser could not delete your last draft, so it can come back when you load this page again.";
 
 test("a draft that stays although everything was taken back is told, and goes with the next try", async ({ person }) => {
   const { page, item, collection } = await person();
@@ -182,7 +182,7 @@ test("new items come back after the page was left, before a save and in the midd
   await page.route(/\/api\/v2\/items$/, (route) => (route.request().method() === "POST" ? route.fulfill(busy(30)) : route.fallback()));
   await text(page).fill("The last words\n");
   await save(page).click();
-  await expect(page.getByText("The server has too much to do at the moment")).toBeVisible();
+  await expect(page.getByText("The server is busy")).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL("/library");
   await page.goForward();
@@ -232,7 +232,7 @@ test("a collection whose answer got lost is chosen by the person, never by its n
   await expect(page.getByRole("link", { name: /^Work/ })).toHaveAttribute("href", `/c/${other.id}`);
   expect(sent).toEqual([]);
   // The same after a reload
-  await expect(page.getByText("Choose first where to save.")).toBeVisible();
+  await expect(page.getByText("Choose where to save first.")).toBeVisible();
   await expect.poll(() => draftKeys(page)).toHaveLength(1);
   await page.waitForTimeout(1_000);
   await page.reload();

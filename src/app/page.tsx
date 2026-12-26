@@ -33,12 +33,12 @@ export default async function Home() {
           <div className="command"><code>{pull(rt.origin, "your-collection", "your-skill")}</code></div>
           <h2>What you get</h2>
           <ul>
-            <li>A new version with every save. Compare any two, and restore the old one.</li>
+            <li>A new version with every save. Compare any two, and restore an older one.</li>
             <li>Private by default. A read link opens one collection to someone without an account.</li>
             <li>Before you install or publish, a list of the scripts, hooks, commands and hidden characters in the files.</li>
             <li>An export of everything, at any time.</li>
           </ul>
-          <h2>When git is the better place</h2>
+          <h2>When git is better</h2>
           <p>Rules that belong to one repository should live in that repository. {name} is for what you use in many of them, and for sharing with people who do not work in your code.</p>
           <p>See what others share under <a href="/public">Public</a>, or read <a href="/security">how your files are protected</a>.</p>
         </section>

@@ -67,7 +67,7 @@ describe("the preview of Markdown", () => {
   it("shows a lone carriage return, in the source, and takes a line end of Windows for what it is", () => {
     for (const text of ["one\rtwo", "---\nname: a\n---\none\rtwo", "one\r"]) {
       const box = html(text);
-      expect(box.textContent, JSON.stringify(text)).toContain("line ends that a formatted view would hide");
+      expect(box.textContent, JSON.stringify(text)).toContain("line endings that a formatted view would hide");
       expect(box.querySelector(".hidden-character"), JSON.stringify(text)).not.toBeNull();
     }
     expect(html("# one\r\n\r\ntwo\r\n").querySelector("h2")!.textContent).toBe("one");

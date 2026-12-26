@@ -31,7 +31,7 @@ export function Move({ items, places, close }: { items: ItemSummary[]; places: M
       <select id={`${id}to`} value={to} onChange={(e) => setTo(e.target.value)}>
         {open.map((p) => <option key={p.id} value={p.id}>{visible(p.name)}{p.public ? " (public)" : ""}</option>)}
       </select>
-      {going.length < items.length && <p className="hint">{count(items.length - going.length, "item")} of the selection {items.length - going.length === 1 ? "is" : "are"} there already.</p>}
+      {going.length < items.length && <p className="hint">{count(items.length - going.length, "item")} of the selection {items.length - going.length === 1 ? "is" : "are"} already there.</p>}
     </Reviewed>
   );
 }

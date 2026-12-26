@@ -45,7 +45,7 @@ test("the link in the mail works once", async ({ person, visitor }) => {
   const other = await visitor();
   await openMail(other, email);
   await expect(other).toHaveURL("/signin?error=Verification");
-  await expect(other.getByText("It was used already, its 15 minutes are over")).toBeVisible();
+  await expect(other.getByText("It was already used, its 15 minutes are over")).toBeVisible();
   // The one who is signed in stays so
   expect((await context.request.get("/api/v2/me")).status()).toBe(200);
 });
@@ -115,7 +115,7 @@ test("a mail link that is too old", async ({ visitor }) => {
 });
 
 test.describe("a way in that does not open", () => {
-  for (const [code, text] of [["TooManyTries", "Wait a minute"], ["SignupClosed", "takes no new ones"], ["Failed", "The server could not sign you in"], ["Other", "The sign-in did not work"], ["constructor", "The sign-in did not work"], ["__proto__", "The sign-in did not work"]]) {
+  for (const [code, text] of [["TooManyTries", "Wait a minute"], ["SignupClosed", "does not accept new ones"], ["Failed", "The server could not sign you in"], ["Other", "The sign-in did not work"], ["constructor", "The sign-in did not work"], ["__proto__", "The sign-in did not work"]]) {
     test(`says why: ${code}`, async ({ visitor }) => {
       const page = await visitor();
       await page.goto(`/signin?error=${code}`);
@@ -218,10 +218,10 @@ test("a newer version is never overwritten", async ({ person }) => {
   // Another browser changes another file: both fit together
   const second = await save(made, [file("b.md", "theirs b\n")]);
   await page.getByRole("button", { name: "Save as version 2" }).click();
-  await expect(page.getByText("Version 2 was saved in the meantime")).toBeVisible();
+  await expect(page.getByText("Version 2 was saved while you were editing")).toBeVisible();
   // It names what came together without a question
-  await expect(page.getByText("Taken from version 2, because only it changed them: b.md")).toBeVisible();
-  await expect(page.getByText("Kept from you, because only you changed them: a.md")).toBeVisible();
+  await expect(page.getByText("Taken from version 2, because only that version changed them: b.md")).toBeVisible();
+  await expect(page.getByText("Your version was kept, because only you changed them: a.md")).toBeVisible();
   // And now the same file
   await save(second, [file("a.md", "theirs a\n")]);
   await page.getByRole("button", { name: "Save as version 3" }).click();
@@ -340,7 +340,7 @@ test("a read link opens one collection, and ends when it is revoked", async ({ p
   await page.getByRole("dialog").getByRole("button", { name: "Revoke" }).click();
   await expect(page.getByRole("button", { name: "Revoke" })).toHaveCount(0);
   await guest.reload();
-  await expect(guest.getByText("This read link does not work any more.")).toBeVisible();
+  await expect(guest.getByText("This read link no longer works.")).toBeVisible();
 });
 
 test("the export, and the ways to delete", async ({ person }) => {
@@ -369,7 +369,7 @@ test("the export, and the ways to delete", async ({ person }) => {
   await page.goto("/settings");
   await page.getByRole("button", { name: "Delete the account…" }).click();
   await expect(page.getByRole("button", { name: "Delete everything" })).toBeDisabled();
-  await page.getByLabel(`Type ${email} to go on`).fill(email);
+  await page.getByLabel(`Type ${email} to continue`).fill(email);
   await page.getByRole("button", { name: "Delete everything" }).click();
   await expect(page).toHaveURL("/");
   await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();

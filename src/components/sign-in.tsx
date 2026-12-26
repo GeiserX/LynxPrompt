@@ -61,7 +61,7 @@ export function SignInForm({ ways, to, again: retry, siteKey }: { ways: Ways; to
             <input id={`${id}m`} type="email" name="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
           </div>
           {siteKey && <div ref={box} />}
-          {failed && <Notice tone="error">The check that you are a person did not load. Allow challenges.cloudflare.com, or use another way to sign in.</Notice>}
+          {failed && <Notice tone="error">The human check did not load. Allow challenges.cloudflare.com, or use another way to sign in.</Notice>}
           <button type="submit" className="primary" disabled={!!siteKey && !token}>Send me a sign-in link</button>
         </Form>
       )}
@@ -86,7 +86,7 @@ export function ApproveLogin({ login, places }: { login: Login; places: { id: st
   const { busy, error, run } = useWork();
   const path = `/cli/logins/${login.id}`;
   if (end === "approved") return <Notice tone="good" title="The terminal is signed in"><p>Go back to it. You can close this page, and revoke its token at any time in the <a href="/settings#tokens">settings</a>.</p></Notice>;
-  if (end === "denied") return <Notice title="Denied"><p>The terminal got nothing. You can close this page.</p></Notice>;
+  if (end === "denied") return <Notice title="Denied"><p>The terminal got no access. You can close this page.</p></Notice>;
   return (
     <Form busy={busy} className="stack" onSubmit={() => {
       void run(async () => {

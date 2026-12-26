@@ -308,8 +308,8 @@ export function usePatience() {
   return { wait, patiently };
 }
 export const Waiting = ({ wait }: { wait: Wait | null }) => wait && (
-  <Notice title="The server has too much to do at the moment">
-    <p>Your work is safe on this page. It goes on by itself<span aria-hidden="true"> in {count(wait.seconds, "second")}</span>. <button type="button" className="link" onClick={wait.stop}>Stop waiting</button></p>
+  <Notice title="The server is busy">
+    <p>Your work is safe on this page. Saving continues by itself<span aria-hidden="true"> in {count(wait.seconds, "second")}</span>. <button type="button" className="link" onClick={wait.stop}>Stop waiting</button></p>
   </Notice>
 );
 

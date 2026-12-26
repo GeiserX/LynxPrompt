@@ -18,11 +18,11 @@ import { LIMITS } from "../../../packages/core/src";
 const ERRORS: Record<string, string> = {
   EmailThrottled: `We already sent several links to this address. Check your inbox and spam folder, or try again in ${LIMITS.mailLinkMinutes} minutes.`,
   AddressNotVerified: "That account has no verified email address. Verify it with your sign-in provider first, then try again.",
-  SignupClosed: "There is no account for you here, and this server takes no new ones.",
+  SignupClosed: "You have no account here, and this server does not accept new ones.",
   OAuthAccountNotLinked: "An account with this email address exists, but the address is not verified yet. Sign in once with an email link. After that, this way works too.",
   TooManyTries: "Too many tries from your network. Wait a minute, then try again. An email link that you already have still works then.",
-  TurnstileFailed: "The check that you are a person failed. Try it again.",
-  Verification: `This link does not work. It was used already, its ${LIMITS.mailLinkMinutes} minutes are over, or a part of it is missing. Ask for a new one.`,
+  TurnstileFailed: "The human check failed. Try again.",
+  Verification: `This link does not work. It was already used, its ${LIMITS.mailLinkMinutes} minutes are over, or a part of it is missing. Ask for a new one.`,
   Failed: "The server could not sign you in. Ask for a new link and try again. If this keeps happening, tell the operator.",
   OAuthCallback: "The sign-in was stopped before it ended. Try again.",
 };
@@ -85,8 +85,8 @@ export default async function SignIn({ searchParams }: { searchParams: Promise<R
     return (
       <Shell title="Check your email" current="signin" size="narrow">
         <h1>Check your email</h1>
-        <p>A link is on its way. It opens a page with a button, and the button signs you in on the device where you press it. It works once, for {LIMITS.mailLinkMinutes} minutes.</p>
-        <p className="muted">Nothing there after a minute? Look into the spam folder, or <a href="/signin?again=1">ask again</a>.</p>
+        <p>We sent you a link. Open it and press the button to sign in on that device. It works once, for {LIMITS.mailLinkMinutes} minutes.</p>
+        <p className="muted">No email after a minute? Check your spam folder, or <a href="/signin?again=1">ask again</a>.</p>
       </Shell>
     );
   }
@@ -94,8 +94,8 @@ export default async function SignIn({ searchParams }: { searchParams: Promise<R
     <Shell title="Sign in" current="signin" size="narrow">
       <h1>Sign in to {site.name}</h1>
       {error && <Notice tone="error">{Object.hasOwn(ERRORS, error) ? ERRORS[error] : FAILED}</Notice>}
-      {login && <Notice title="A terminal waits for you"><p>Sign in first. Then you see what it asks for.</p></Notice>}
-      <p className="muted">{(await signupIsOpen(rt, rt.db)) ? "There is no password. The first sign-in makes your account." : "There is no password. This server takes no new accounts at the moment."}</p>
+      {login && <Notice title="A terminal is waiting for you"><p>Sign in first, then you see what it asks for.</p></Notice>}
+      <p className="muted">{(await signupIsOpen(rt, rt.db)) ? "No password needed. Your first sign-in creates your account." : "No password needed. This server does not accept new accounts at the moment."}</p>
       {Object.values(ways).some(Boolean) ? <SignInForm ways={ways} to={to} again={again} siteKey={site.turnstileSiteKey} /> : <Notice tone="error">This server has no way to sign in yet. The operator has to set one up.</Notice>}
       {agreed.length > 0 && <p className="muted small">By signing in you agree to the {agreed[0]}{agreed[1] && <> and the {agreed[1]}</>}.</p>}
     </Shell>

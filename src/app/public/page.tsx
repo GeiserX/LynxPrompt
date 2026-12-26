@@ -15,12 +15,12 @@ export default async function PublicPage({ searchParams }: { searchParams: Promi
       <div className="head">
         <div>
           <h1>Public</h1>
-          <p className="muted">What people of this server share with everyone, last changed first. Nobody has checked these files. Read them before you install them.</p>
+          <p className="muted">What people on this server share with everyone, newest changes first. Nobody has checked these files. Read them before you install them.</p>
         </div>
       </div>
       <Filters q={q} kind={kind} />
       {data.length ? <ul className="list">{data.map((item) => <ItemRow key={item.id} item={item} now={now} from={item.collectionName} />)}</ul>
-        : cursor ? <p>That was the last one.</p>
+        : cursor ? <p>There are no more.</p>
         : q || kind ? <Empty title="No matches"><p>Try fewer words or another kind. <a href="/public">Show everything</a></p></Empty>
         : <Empty title="Nothing is public yet"><p>People on this server can publish a collection after an admin allows it for their account.</p></Empty>}
       {nextCursor && <p className="more"><a className="button" href={address("/public", { q, kind, cursor: nextCursor })}>Next page</a></p>}

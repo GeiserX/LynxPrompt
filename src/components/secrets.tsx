@@ -9,12 +9,12 @@ export function SecretsAsk({ found: { findings, texts }, save, disabled = false 
   // It stands before the button that brought it, so the keyboard would pass it
   useEffect(() => box.current?.focus(), []);
   return (
-    <div ref={box} tabIndex={-1} role="group" aria-label="This may hold a password or a key">
-      <Notice tone="error" title="This may hold a password or a key">
+    <div ref={box} tabIndex={-1} role="group" aria-label="This may contain a password or key">
+      <Notice tone="error" title="This may contain a password or key">
         {findings.length > 0 && <Findings findings={findings} />}
         {texts.map((text) => <p key={text}>{text} looks like a password or key.</p>)}
-        <p>Nothing is saved yet. What you save stays in the history and in backups, also after you take it out again. Change it, or save it when it is no secret.</p>
-        <button type="button" disabled={disabled} onClick={save}>It is no secret, save it</button>
+        <p>Nothing is saved yet. What you save stays in the history and in backups, even after you remove it. Change it, or save it if it is not a secret.</p>
+        <button type="button" disabled={disabled} onClick={save}>It is not a secret, save it</button>
       </Notice>
     </div>
   );

@@ -45,8 +45,8 @@ describe("the text of a refusal", () => {
     ));
   it("asks for another try when a request did not arrive whole", () => expect(explain("invalid_request", { fields: [{ field: "body", reason: "value" }] })).toContain("did not get the whole request"));
   it("tells a request that is too long from files that are too large", () => {
-    expect(explain("request_too_large", { limit: "jsonRequestBytes", max: 500_000 })).toBe("This is more than the 500 kB that one request may have. Take less at a time.");
-    expect(explain("request_too_large", { limit: "requestBytes", max: 6_000_000 })).toBe("The files are larger than 6 MB together.");
+    expect(explain("request_too_large", { limit: "jsonRequestBytes", max: 500_000 })).toBe("This is more than the 500 kB that one request can have. Send less at a time.");
+    expect(explain("request_too_large", { limit: "requestBytes", max: 6_000_000 })).toBe("The files are larger than 6 MB in total.");
     // From a proxy in front, without a number
     expect(explain("request_too_large", {})).not.toMatch(/undefined|NaN/);
   });

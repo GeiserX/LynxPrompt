@@ -28,7 +28,7 @@ export function MoreDrafts<T extends object>({ session, others, setOthers, what,
                 setOthers(await session.others());
                 if (how === "changed") throw new Refusal("not_found", { text: "The other tab changed this draft after you opened the page, so it was not deleted. Discard it again if you do not need the changes." });
               }}>
-                <p>What is in it was never saved, and nobody can bring it back.</p>
+                <p>It was never saved. This cannot be undone.</p>
               </Confirm>
             </li>
           );

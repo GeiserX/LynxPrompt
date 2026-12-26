@@ -26,5 +26,5 @@ export const MayPublish = ({ id, on, whom }: { id: string; on: boolean; whom: st
   <Switch on={on} whom={whom} label="Can publish" change={async (canPublish) => (await api<{ canPublish: boolean }>("PATCH", `/admin/users/${id}`, { json: { canPublish } })).canPublish} />
 );
 export const SignupOpen = ({ on, closedByOperator }: { on: boolean; closedByOperator: boolean }) => (
-  <Switch on={on} disabled={closedByOperator} label="New people can make an account" change={async (signupOpen) => (await api<{ signupOpen: boolean }>("PATCH", "/admin/settings", { json: { signupOpen } })).signupOpen} />
+  <Switch on={on} disabled={closedByOperator} label="Allow new accounts" change={async (signupOpen) => (await api<{ signupOpen: boolean }>("PATCH", "/admin/settings", { json: { signupOpen } })).signupOpen} />
 );

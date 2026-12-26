@@ -38,7 +38,7 @@ function compared(change: Change, room: (text: string) => number): Compared {
 
 function OneChange({ of: { change, diff: compared, shown, left } }: { of: Compared }) {
   const { before, after, what } = change;
-  const marks = before && after && before.executable !== after.executable ? (after.executable ? "now executable" : "not executable any more") : after && !before && after.executable ? "executable" : null;
+  const marks = before && after && before.executable !== after.executable ? (after.executable ? "now executable" : "no longer executable") : after && !before && after.executable ? "executable" : null;
   return (
     <section className="sheet">
       <header>
@@ -60,9 +60,9 @@ function OneChange({ of: { change, diff: compared, shown, left } }: { of: Compar
           ))}
         </pre>
       )}
-      {left > 0 && <p className="body"><strong>{count(left, "changed line")} not shown here, or not whole.</strong> Download both versions to see {left === 1 ? "it" : "them"}.</p>}
-      {compared && before && after && compared.ends > 0 && <p className="body muted">{count(compared.ends, "line")} with the same text {compared.ends === 1 ? "has" : "have"} another line end: Windows writes it in one way, other systems in another.</p>}
-      {compared && before && after && compared.open && <p className="body muted">{compared.open === "new" ? "The last line has no line end any more." : "The last line has a line end now."}</p>}
+      {left > 0 && <p className="body"><strong>{count(left, "changed line")} not shown here in full.</strong> Download both versions to see {left === 1 ? "it" : "them"}.</p>}
+      {compared && before && after && compared.ends > 0 && <p className="body muted">{count(compared.ends, "line")} changed only in {compared.ends === 1 ? "its line ending" : "their line endings"} (Windows or Unix).</p>}
+      {compared && before && after && compared.open && <p className="body muted">{compared.open === "new" ? "The last line no longer has a line ending." : "The last line now has a line ending."}</p>}
     </section>
   );
 }
@@ -93,6 +93,6 @@ export function Changes({ kind, before, after, publicly = false }: { kind: Kind;
 /** In a look before files become public. */
 export const NotAllShown = ({ paths }: { paths: string[] }) => (
   <Notice tone="error" title="This page does not show everything that becomes public">
-    <p>Of {paths.length === 1 ? "this file" : "these files"} it shows only a part, or nothing: <span className="mono small">{paths.slice(0, 20).map((path, i) => <span key={i}>{i > 0 && ", "}<Name>{path}</Name></span>)}{paths.length > 20 && ` and ${paths.length - 20} more`}</span>. Open {paths.length === 1 ? "it" : "them"} in a program of your own before you go on.</p>
+    <p>It shows only a part of {paths.length === 1 ? "this file" : "these files"}, or nothing: <span className="mono small">{paths.slice(0, 20).map((path, i) => <span key={i}>{i > 0 && ", "}<Name>{path}</Name></span>)}{paths.length > 20 && ` and ${paths.length - 20} more`}</span>. Open {paths.length === 1 ? "it" : "them"} in a program of your own before you continue.</p>
   </Notice>
 );

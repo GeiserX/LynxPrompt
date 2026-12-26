@@ -5,12 +5,12 @@ import { Name, Notice, Outside, Shown, Size } from "./text";
 
 // Facts about files, as spec/findings.json names them. The most important ones stand first.
 const FACTS: [string, string][] = [
-  ["secret_file_name", "Files whose names mostly stand for passwords or keys"],
+  ["secret_file_name", "Files with names often used for passwords or keys"],
   ["secret_like_text", "Text that looks like a password or key"],
   ["hidden_character", "Characters that are not visible"],
   ["hook", "Hooks, which run commands by themselves"],
   ["mcp_command", "MCP servers that start a program"],
-  ["unclear_frontmatter", "Files whose header cannot be read for sure, so an agent may find hooks or programs in it that are not listed here"],
+  ["unclear_frontmatter", "Files with an unclear header. An agent may find hooks or programs in it that are not listed here"],
   ["shell_line", "Lines that an agent may run while it loads the file"],
   ["script", "Scripts"],
   ["executable", "Files marked as executable"],
@@ -19,7 +19,7 @@ const FACTS: [string, string][] = [
 
 export function Findings({ findings }: { findings: Review["findings"] }) {
   const groups = FACTS.map(([fact, text]) => ({ fact, text, at: findings.filter((f) => f.fact === fact) })).filter((g) => g.at.length);
-  if (!groups.length) return <p className="muted">No script, hook, command, hidden character or secret-like text was found in the files. Read them all the same: this list knows only what it looks for.</p>;
+  if (!groups.length) return <p className="muted">No script, hook, command, hidden character or secret-like text was found in the files. Read them anyway: this list knows only what it looks for.</p>;
   return (
     <ul className="findings">
       {groups.map(({ fact, text, at }) => (

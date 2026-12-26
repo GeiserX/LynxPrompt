@@ -32,7 +32,7 @@ export default async function Settings() {
       <section className="panel" aria-labelledby="export">
         <h2 id="export">Export</h2>
         <p>A zip with one folder per item, as plain files. You can take it anywhere.</p>
-        <p className="hint">Your copy is complete when the download has ended without an error and the zip opens. If it breaks off, start it again.</p>
+        <p className="hint">Your copy is complete when the download finishes without an error and the zip opens. If it stops early, start again.</p>
         <div className="actions">
           <Download account={me.id} first="/me" links={[{ path: "/me/export", label: "Export with all versions" }, { path: "/me/export", query: { versions: "current" }, label: "Export current versions" }]} />
         </div>
