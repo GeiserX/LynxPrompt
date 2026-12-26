@@ -24,7 +24,12 @@ export async function makeRuntime(env: Record<string, string | undefined> = proc
   const settings = readSettings(env);
   if (!URL.canParse(env.DATABASE_URL ?? "")) throw new SettingError("DATABASE_URL has to be the address of the database");
   const { connectionString, schema } = readAddress(env.DATABASE_URL!);
-  const pool = new pg.Pool({ connectionString, max: 10, ...tlsOf(env, "DATABASE_URL"), onConnect: (client) => selectSchema(client, schema) });
+  const onConnect = async (client: pg.ClientBase) => {
+    await selectSchema(client, schema);
+    // The adapter of Prisma drops the offset of a time and takes it for UTC. In any other zone an ended login would live on
+    await client.query("SET TimeZone TO 'UTC'");
+  };
+  const pool = new pg.Pool({ connectionString, max: 10, ...tlsOf(env, "DATABASE_URL"), onConnect });
   // Without a listener, one lost idle connection would end the process
   pool.on("error", (error) => logError("database connection", error));
   try {

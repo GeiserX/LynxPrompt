@@ -25,7 +25,7 @@ on:
         default: 'all'
 
 permissions:
-  contents: write
+  contents: read
 
 # One publish at a time, in release order. Without this, two releases close
 # together could finish out of order and move snap, AUR or Homebrew back to the
@@ -147,6 +147,8 @@ jobs:
   # binary that does not start never reaches the release.
   publish-binaries:
     needs: [check, publish-npm]
+    permissions:
+      contents: write # attaches files to the release
     strategy:
       fail-fast: false
       matrix:
@@ -215,6 +217,8 @@ jobs:
   # binaries cannot be stapled; Gatekeeper checks the ticket online.
   sign-macos:
     needs: [check, publish-npm]
+    permissions:
+      contents: write # attaches files to the release
     runs-on: macos-latest
     defaults:
       run:

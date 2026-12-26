@@ -2,15 +2,15 @@ import { pathKey, type FileContent, type Kind } from "../../core/src";
 import { isId, type Item, type Summary } from "./api";
 import { sha256 } from "./files";
 import { linkOf, openSession, type Context } from "./login";
-import { skillName } from "./old";
+import { newIdOf, skillName } from "./old";
 import { overlap, samePlace } from "./places";
-import { Changes, planAt } from "./plan";
+import { Changes, keepAt, lossesAt, spelledAt, type Plan } from "./plan";
 import { isProblem, Problem } from "./problem";
 import { originOf } from "./server";
 import { commandText, count, holdsAccess, line, listed, type Line, type Options } from "./text";
-import { changeOf, clashes, consentFor, decide, pathsOf, placeOf, serverState, withLocal, type Entry, type Tracked } from "./tracking";
+import { changeOf, clashes, consentFor, decide, pathsOf, placeOf, serverState, withLocal, type Entry, type Spelled, type Tracked } from "./tracking";
 import { fill, type Values } from "./variables";
-import { describe, fileList, olderText, oldText, orNull, placesNow, Question, resetText, takeAll, titleOf, Work, type Copy, type Old, type Where } from "./work";
+import { conflictText, describe, fileList, olderText, oldText, orNull, placesNow, Question, resetText, titleOf, Work, type Copy, type Old, type Where } from "./work";
 
 export type PullOptions = Where & {
   /** Items, collections, names, addresses, or places that are linked. None is everything that is linked. */
@@ -35,8 +35,12 @@ type Job = {
   leaves: string[];
   /** What lies at each place, when that is not the same everywhere. */
   bases?: Map<string, Tracked[]>;
+  /** The one file that a link of version 4 knows. */
+  main?: string;
   /** Values may lie in one of the targets. With `reset`, this pull takes them out. */
   isFilled: boolean; reset: boolean;
+  /** `--keep`: the files that were changed here stay. */
+  keep: boolean;
 };
 
 export async function pull(context: Context, options: PullOptions): Promise<Pulled[]> {
@@ -153,7 +157,7 @@ class Pull {
         case "nothing": say("unchanged"); continue;
         case "refuse older":
           if (options.replace) break;
-          refused.push(olderText(work.ws, at!, entry));
+          refused.push(await this.older(entry));
           continue;
         case "say changed":
           if (!again) {
@@ -167,13 +171,10 @@ class Pull {
           continue;
         case "refuse": {
           if (options.replace) break;
-          const { replaces, stays, now } = await this.conflicts(entry);
-          const keep = work.ws.command("pull", { at: entry.targets[0], keep: true });
+          const now = await this.version(entry.id);
+          const { replaces, stays } = lossesAt(work.ws.root, entry, now.item.files);
           if (!replaces.length && !stays.length) break;
-          const next = stays.length
-            ? line`The new version no longer has ${fileList(stays)}, and a changed file is never deleted. Delete it yourself, or keep your files for the next push with ${keep}.`
-            : line`Then ${takeAll(work.ws, entry, now)} takes the server's files, and ${keep} keeps yours for the next push.`;
-          refused.push(line`${at!.name}: changed here and on the server. Here: ${fileList([...replaces, ...stays])}. Compare with ${work.ws.command("diff", { at: entry.targets[0] })}. ${next}`);
+          refused.push(conflictText(work.ws, entry, now, [...replaces, ...stays], stays));
           continue;
         }
       }
@@ -182,12 +183,9 @@ class Pull {
     }
     if (refused.length) throw new Problem("conflict", [...refused, line`Nothing was changed.`].join("\n") as Line, { items: refused.length });
   }
-  /** The files that a pull of the newest version would lose. */
-  private async conflicts(entry: Entry): Promise<{ replaces: string[]; stays: string[]; now: { item: Item; files: FileContent[] } }> {
-    const now = await this.version(entry.id);
-    const { item, files } = now;
-    const plans = entry.targets.map((target) => planAt(this.work.ws.root, entry.kind, target, entry.files, files, item.files));
-    return { replaces: plans.flatMap((p) => p.replaces), stays: plans.flatMap((p) => p.stays), now };
+  private async older(entry: Entry): Promise<Line> {
+    const item = await this.work.api.item(entry.id);
+    return olderText(this.work.ws, item, entry, lossesAt(this.work.ws.root, entry, item.files).stays);
   }
 
   private async named(what: string[], link: boolean): Promise<void> {
@@ -201,7 +199,9 @@ class Pull {
         await this.fromOld(one.old, one);
         continue;
       }
-      if (entry && !options.to && !options.agent && !options.values) {
+      // With --keep, --to only says that the person knows the places of the link
+      const isLinked = options.keep && options.to?.every((typed) => entry?.targets.some((t) => samePlace(t, work.ws.inside(typed))));
+      if (entry && (!options.to || isLinked) && !options.agent && !options.values) {
         await this.exact(one);
         await this.update([entry], one);
         continue;
@@ -245,55 +245,94 @@ class Pull {
     const { item } = server;
     this.versions.set(item.id, Promise.resolve(server));
     const base = { id: item.id, kind: item.kind, version: item.version, collectionId: item.collectionId, updatedAt: item.updatedAt, targets: [target], unconfirmed: true as const };
-    if (options.keep) {
-      await work.notFilled([target], null);
-      work.put({ ...base, files: item.files });
-      this.out.push({ id: item.id, name: item.name, kind: item.kind, version: item.version, targets: [target], result: "kept", written: [], removed: [] });
-      return;
-    }
-    // What 4.x left there is the base: the pull may replace that file and no other one
+    if (options.keep) await work.notFilled([target], null);
+    // What 4.x left there is the base: the pull may replace that file and no other one. 4.x did not record the execute bit, so the one that is here is no change
     const main = item.files.find((f) => f.path === "SKILL.md") ?? item.files[0];
-    const known = (o: Old): Tracked[] => (o.outcome === "pull" ? [withLocal({ ...main, executable: main.executable && this.executableAt(o.entry.file) }, sha256(o.disk!))] : []);
+    const known = (o: Old): Tracked[] => (o.outcome === "pull" ? [withLocal({ ...main, executable: work.ws.root.read(o.entry.file)?.executable ?? false }, sha256(o.disk!))] : []);
     const bases = new Map([old, ...more].map((o) => [o.target!, known(o)]));
     const targets = [...bases.keys()];
-    await this.add(item.id, { ...base, targets, files: known(old), ...(entry.variables && { filled: [target] }) }, targets, targets, found, { fresh: true, bases });
+    await this.add(item.id, { ...base, targets, files: known(old), ...(entry.variables && { filled: [target] }) }, targets, targets, found, { fresh: true, bases, main: entry.file });
+  }
+  /** `--keep` takes a link of version 4 only when it is the one copy of its item, and nothing else is asked for. Then there is one base and one place, and nothing can be left out without a word. */
+  private async alone({ entry, outcome, server, target }: Old): Promise<void> {
+    const { work, options } = this;
+    if (!server || target === undefined || outcome === "settle") return;
+    const { item } = server;
+    const pullAt = (at: string) => work.ws.command("pull", { at, keep: true });
+    const link = work.entries.find((e) => e.id === item.id);
+    const old = (await work.old((e) => newIdOf(e.id) === item.id)).flatMap((o) => (o.target === undefined || o.outcome === "missing" ? [] : [o.target]));
+    if (outcome === "missing") throw this.mainGone(item, entry.file, target);
+    const others = link ? old : old.filter((t) => !samePlace(t, target));
+    if (others.length) {
+      const first = link?.targets[0] ?? target;
+      throw new Problem("usage", line`${item.name} is here more than once, at ${listed([...(link?.targets ?? [target]), ...others])}, and --keep takes a link of version 4 only when it is the one copy. Nothing was changed. Move ${listed(others)} to a folder that no agent reads, and run ${pullAt(first)}. Then ${this.command(item, { to: others })} writes the item there again, and you can copy your changes back.`);
+    }
+    const isElsewhere = options.to?.some((typed) => !samePlace(work.ws.inside(typed), target));
+    if (isElsewhere || options.agent || options.values) {
+      throw new Problem("usage", line`${target} is linked by version 4, and --keep cannot be used together with another place, --for or --vars. Nothing was changed. First run ${pullAt(target)}. Then run ${this.command(item, { ...this.given, to: options.to?.filter((typed) => !samePlace(work.ws.inside(typed), target)).map((typed) => work.ws.inside(typed)) ?? [], for: options.agent })}.`);
+    }
+  }
+  private mainGone(item: Item, file: string, target: string): Problem {
+    return new Problem("missing", line`${item.name}: ${file} is gone, so there is nothing to keep. Get it back with ${this.command(item, { to: [target] })}.`);
+  }
+  /** `--keep` cannot tell which files belong together when a name has two spellings, and what it did would depend on the disk. */
+  private twoSpellings({ item, files, targets, entry }: Job, names: Spelled[]): Problem {
+    const sides = names.map(({ linked, server, here }) => [
+      ...(linked !== null && linked === server ? [line`${linked} in the link and on the server`] : [
+        ...(linked !== null ? [line`${linked} in the link`] : []),
+        ...(server !== null ? [line`${server} on the server`] : linked !== null ? [line`gone on the server`] : []),
+      ]),
+      ...(here.length ? [line`${listed(here)} here`] : []),
+    ].join(", "));
+    const all = line`${item.name}: --keep needs one spelling of every name, and these differ only in capitals or in how an accent is stored: ${sides.slice(0, 12).join("; ")}${sides.length > 12 ? ` and ${sides.length - 12} more` : ""}. Nothing was changed.`;
+    const isOnlyHere = names.every((n) => n.server !== null && n.here.length === 1 && (n.linked === null || n.linked === n.server));
+    const again = this.command(item, { ...placesNow({ targets }, { item, files }), replace: entry !== null && serverState(entry, item) === "older" });
+    return new Problem("names_differ", isOnlyHere
+      ? line`${all} Only the names here are different. Rename them to the ones of the server, and run the same command again. If you want your spelling, rename them once more after that, and push.`
+      : line`${all} To go on, look at your changes with ${this.work.ws.command("diff", { at: targets[0] })}, and move ${listed(targets)} to a folder that no agent reads. Then run ${again}, copy your changes back under the names of the server, and push.`, { names });
   }
   private needsValues({ item, files }: { item: Item; files: FileContent[] }, targets: string[]): Problem {
     const now = placesNow({ targets }, { item, files });
     return new Problem("filled", line`${item.name} was written at ${listed(targets)} with values of your own.${now.yes ? ` The skill is called ${skillName(files)!} now, so it needs another folder.` : ""} To fill them in again, run ${this.command(item, { ...now, vars: ["NAME=<value>"] })}. ${resetText(this.command(item, { ...now, replace: true }))}`);
   }
-  private executableAt(path: string): boolean { return this.work.ws.root.read(path)?.executable ?? false; }
+  private renamed({ item, files }: { item: Item; files: FileContent[] }, targets: string[], old: string[]): Problem {
+    return new Problem("no_place", line`The skill ${item.name} is called ${skillName(files)!} now, so it can no longer be at ${listed(old)}. Nothing was changed. To link it at its new place, run ${this.command(item, { ...this.given, ...placesNow({ targets }, { item, files }) })}. The files that are here stay.`);
+  }
 
   private async add(
     id: string, entry: Entry | null, targets: string[], write: string[], found: Found | null,
-    more: { places?: string[]; guessed?: boolean; mayReplace?: boolean; fresh?: boolean; leaves?: string[]; bases?: Job["bases"] } = {}
+    more: { places?: string[]; guessed?: boolean; mayReplace?: boolean; fresh?: boolean; leaves?: string[]; bases?: Job["bases"]; main?: string } = {}
   ): Promise<void> {
     const { item, files } = await this.version(id);
     if (entry) this.work.sameKind(item, entry);
-    if (entry && !this.options.replace && serverState(entry, item) === "older") throw new Problem("conflict", olderText(this.work.ws, item, entry));
+    const { keep = false } = this.options;
+    if (entry && !this.options.replace && !keep && serverState(entry, item) === "older") throw new Problem("conflict", await this.older(entry));
     const isFilled = this.work.holder(targets, entry) !== null;
     if (isFilled && !this.options.values && !this.options.replace) throw this.needsValues({ item, files }, targets);
     const skill = item.kind === "skill" ? skillName(files) : undefined;
     const old = targets.filter((t) => entry?.targets.includes(t) && skill !== undefined && t.split("/").at(-1) !== skill);
-    if (old.length) {
-      throw new Problem("no_place", line`The skill ${item.name} is called ${skill!} now, so it can no longer be at ${listed(old)}. Nothing was changed. To link it at its new place, run ${this.command(item, { ...this.given, ...placesNow({ targets }, { item, files }) })}. The files that are here stay.`);
-    }
-    for (const target of targets) this.work.ws.check(item, files, target, skill);
+    if (old.length && !keep) throw this.renamed({ item, files }, targets, old);
+    if (!keep) for (const target of targets) this.work.ws.check(item, files, target, skill);
     const reset = Boolean(this.options.replace) && !this.options.values && (isFilled || entry?.filled !== undefined);
     this.jobs.push({
-      isFilled, reset,
-      item, files, entry, fresh: more.fresh ?? entry === null, targets, write: reset ? targets : write, guessed: more.guessed ?? false, unconfirmed: entry?.unconfirmed ?? false, mayReplace: more.mayReplace ?? entry === null, leaves: more.leaves ?? [], bases: more.bases,
+      isFilled, reset, keep,
+      item, files, entry, fresh: more.fresh ?? entry === null, targets, write: reset ? targets : write, guessed: more.guessed ?? false, unconfirmed: entry?.unconfirmed ?? false, mayReplace: more.mayReplace ?? entry === null, leaves: more.leaves ?? [], bases: more.bases, main: more.main,
       named: { item: found?.byId ?? false, places: more.places ?? [], version: found?.version !== undefined },
     });
   }
 
-  /** Links to the current version and leaves the files as they are. The next push saves them on top of it. */
+  /** Links to the current version, and takes from it what was not changed here. The next push saves the rest on top of it. */
   private async keep(entry: Entry, found: Found | null): Promise<void> {
-    if (!found) return;
-    const { item } = await this.version(entry.id);
     await this.work.notFilled(entry.targets, entry);
-    this.work.put({ ...entry, version: item.version, updatedAt: item.updatedAt, files: item.files });
-    this.out.push({ id: item.id, name: item.name, kind: item.kind, version: item.version, targets: entry.targets, result: "kept", written: [], removed: [] });
+    await this.add(entry.id, entry, entry.targets, entry.targets, found, { places: this.options.to?.map((typed) => this.work.ws.inside(typed)) });
+  }
+  /** Where the files that `--keep` writes and removes may lie. A skill needs the folder with the name that its SKILL.md has after the pull, and that can be the one from here. */
+  private checkKept({ item, files, targets }: Job, target: string, { writes, removals }: Plan, isMainKept: boolean): void {
+    const folder = target.split("/").at(-1);
+    const skill = item.kind !== "skill" ? undefined : skillName(isMainKept ? this.work.readAt(item.kind, target, ["SKILL.md"]) : files) ?? folder;
+    if (!isMainKept && skill !== undefined && skill !== folder) throw this.renamed({ item, files }, targets, [target]);
+    const removed = removals.map((r) => ({ path: item.kind === "skill" ? r.path.slice(target.length + 1) : r.path }));
+    this.work.ws.check(item, [...files.filter((f) => writes.some((w) => w.data === f.data)), ...removed], target, skill);
   }
 
   // ---- names
@@ -317,6 +356,7 @@ class Pull {
       const entry = work.entries.find(inside);
       if (entry) return [{ id: entry.id, target: inside(entry) }];
       const [old] = await work.old((e) => samePlace(e.file, target) || samePlace(e.file, `${target}/SKILL.md`));
+      if (old && this.options.keep) await this.alone(old);
       if (old?.link) {
         work.put(old.link);
         work.tell(oldText(work.ws, old.entry.file, old.outcome));
@@ -377,6 +417,7 @@ class Pull {
     const reset = { places: [] as string[], files: new Map<string, string>() };
     const after: Entry[] = [];
     const results: Pulled[] = [];
+    const keptLines: Line[] = [];
 
     for (const job of jobs) {
       const { item, targets, entry, named, leaves } = job;
@@ -391,8 +432,17 @@ class Pull {
       const valued = options.values ? fill(job.files, options.values, (text) => work.tell(text)) : null;
       const files = valued ?? job.files;
       const next = item.files.map((f, i) => withLocal(f, sha256(files[i].data)));
+      const spelled = job.keep ? spelledAt(ws.root, item.kind, write, (target) => job.bases?.get(target) ?? entry!.files, next) : [];
+      if (spelled.length) throw this.twoSpellings(job, spelled);
+      const isOlder = entry !== null && serverState(entry, item) === "older";
+      // It was here when the command began. The base of a file that differs is empty, so it would come back as a new one
+      if (job.keep && job.main !== undefined && !ws.root.look(job.main).file) throw this.mainGone(item, job.main, write[0]);
+      const parts = job.keep ? write.map((target) => keepAt(ws.root, item.kind, target, job.bases?.get(target) ?? entry!.files, files, next, isOlder)) : null;
+      if (parts?.every((p) => p.isMissing)) throw new Problem("missing", line`${item.name}: every file is gone from ${listed(write)}, so there is nothing to keep. Get them back with ${this.command(item, { ...placesNow({ targets: write }, job), replace: isOlder })}.`);
+      const left = parts?.flatMap((p) => p.kept) ?? [];
       // A new place of a linked item holds nothing that the link covers
-      const plans = write.map((target) => changes.add(item.kind, target, job.bases?.get(target) ?? (entry?.targets.includes(target) ? entry.files : []), files, next, job.isFilled ? line`move it to another place` : line`keep your files for the next push with ${ws.command("pull", { at: target, keep: true })}`, Boolean(options.replace)));
+      const plans = write.map((target, i) => changes.add(item.kind, target, parts?.[i].base ?? job.bases?.get(target) ?? (entry?.targets.includes(target) ? entry.files : []), parts?.[i].files ?? files, parts?.[i].next ?? next, job.isFilled ? line`move it to another place` : line`keep your files for the next push with ${ws.command("pull", { at: target, keep: true })}`, Boolean(options.replace)));
+      parts?.forEach((p, i) => this.checkKept(job, write[i], plans[i], p.kept.some((k) => k.path === `${write[i]}/SKILL.md`)));
       const written = plans.flatMap((p) => p.writes.map((w) => w.path));
       const removes = plans.flatMap((p) => p.removals.map((r) => r.path));
       const replaces = plans.flatMap((p) => p.replaces);
@@ -408,7 +458,7 @@ class Pull {
       const about: Line[] = [];
       // How a script agrees: the whole command, with all that it needs
       const asked = question.about.length;
-      const agree: Parameters<Pull["command"]>[1] = { ...this.given, to: job.write, exact: named.version };
+      const agree: Parameters<Pull["command"]>[1] = { ...this.given, keep: job.keep, to: job.write, exact: named.version };
 
       if (isWork) {
         const agreed = write.map((t) => work.approval(item.id, t));
@@ -460,10 +510,14 @@ class Pull {
       if (isValued) first.push(entry?.files.length ? { ...entry, filled: filled! } : after.at(-1)!);
       // Someone's own item may also be sent from here. An item of others is only received, and nobody agreed to it when nothing was written
       answers.push({
-        id: item.id, targets: isWork || job.fresh ? job.write : job.write.filter(isNamed),
-        approval: { receive: true, ...(mine && (job.fresh || !entry) && { send: true as const }), ...(!mine && isWork && { agreed: item.version }) },
+        id: item.id, targets: isWork || (job.fresh && !job.keep) ? job.write : job.write.filter(isNamed),
+        approval: { receive: true, ...(mine && !job.keep && (job.fresh || !entry) && { send: true as const }), ...(!mine && isWork && { agreed: item.version }) },
       });
-      results.push({ id: item.id, name: item.name, kind: item.kind, version: item.version, targets, result: job.fresh ? "installed" : isWork ? "updated" : "unchanged", written, removed: removes });
+      results.push({ id: item.id, name: item.name, kind: item.kind, version: item.version, targets, result: left.length ? "kept" : job.fresh ? "installed" : isWork ? "updated" : "unchanged", written, removed: removes });
+      if (left.length) keptLines.push(line`Left as they are here: ${listed(left.map((k) => line`${k.path}${k.isGone ? " (deleted)" : ""}`))}.`);
+      const both = left.filter((k) => k.both).map((k) => k.path);
+      const at = parts?.findIndex((p) => p.kept.some((k) => k.both)) ?? -1;
+      if (both.length) keptLines.push(line`Changed on the server too: ${listed(both)}. The next push replaces what the server has there. To see the difference first, run ${ws.command("diff", { at: write[at] })}.`);
     }
 
     await question.settle(work, line`Write these files?`, shown);
@@ -471,6 +525,7 @@ class Pull {
     work.approve(answers);
     await work.write(after, { writes: changes.writes, removals: changes.removals, first, ...(reset.places.length && { reset }) }, () => {
       this.out.push(...results);
+      keptLines.forEach((text) => work.tell(text));
     });
   }
 }

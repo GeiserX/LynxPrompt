@@ -49,6 +49,7 @@ describe("the addresses of version 5", () => {
       "/signin",
       "/signin/confirm",
       "/sitemap.xml",
+      "/templates/abc",
       "/terms",
     ]);
     expect(addresses().filter((path) => guarded(path) && !passes(path))).toEqual([]);
@@ -76,6 +77,11 @@ describe("the addresses of version 5", () => {
   ])("leads %s to %s", (from, to) => {
     const answer = ask(from);
     expect([guarded(from), answer.status, answer.headers.get("Location")]).toEqual([true, 307, ORIGIN + to]);
+  });
+
+  it("asks for HTTPS for this host only", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    expect(ask("/").headers.get("Strict-Transport-Security")).toBe("max-age=31536000");
   });
 
   it("leads the old docs to their site, without what the address asked for", () => {

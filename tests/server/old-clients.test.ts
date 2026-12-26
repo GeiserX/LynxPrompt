@@ -76,7 +76,7 @@ describe.runIf(base)("what stays of 4.x", () => {
 
     it.each(v1.pages.cases)("$path, may read: $mayRead", async ({ path, mayRead, redirect }) => {
       const as = mayRead ? owner.session : reader.session;
-      expect(await asks(as, path.replace("/blueprints/", ""))).toBe(redirect && `/c/${owner.personal}/${redirect}`);
+      expect(await asks(as, path.replace(/^\/(blueprints|templates)\//, ""))).toBe(redirect && `/c/${owner.personal}/${redirect}`);
     });
 
     it("looks for the place of an item only, and not without end", async () => {

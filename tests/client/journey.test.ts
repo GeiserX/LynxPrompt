@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { exec } from "node:child_process";
+import { exec, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -108,7 +108,7 @@ describe.skipIf(!base)("lynxp against the server of version 5", () => {
 
     // Change it on both sides
     put(work, { [`${place}/SKILL.md`]: `${SKILL}Mine.\n` });
-    put(away, { [`${place}/SKILL.md`]: `${SKILL}Theirs.\n` });
+    put(away, { [`${place}/SKILL.md`]: `${SKILL}Theirs.\n`, [`${place}/extra.md`]: "Extra\n" });
     expect(await desktop.run(away, ["push"])).toMatchObject({ status: 0 });
     for (const command of ["pull", "push"]) {
       const conflict = await laptop.run(work, [command]);
@@ -116,7 +116,11 @@ describe.skipIf(!base)("lynxp against the server of version 5", () => {
       expect(conflict.err).toContain("changed here and on the server");
     }
     expect(get(work, `${place}/SKILL.md`)).toBe(`${SKILL}Mine.\n`);
-    expect(await laptop.run(work, ["pull", place, "--keep"])).toMatchObject({ status: 0 });
+    const kept = await laptop.run(work, ["pull", place, "--keep"]);
+    expect(kept, kept.err).toMatchObject({ status: 0 });
+    expect(kept.out).toContain(`Taken from the server:\n  ${place}/extra.md\n`);
+    expect(get(work, `${place}/extra.md`)).toBe("Extra\n");
+    expect((await laptop.run(work, ["pull", place, "--keep", "--json"])).json.items).toMatchObject([{ result: "kept", version: 3, written: [], removed: [] }]);
     expect(get(work, `${place}/SKILL.md`)).toBe(`${SKILL}Mine.\n`);
     expect((await laptop.run(work, ["push", "--json"])).json.items[0].version).toBe(4);
     expect(await desktop.run(away, ["pull", place, "--replace"])).toMatchObject({ status: 0 });
@@ -151,6 +155,31 @@ describe.skipIf(!base)("lynxp against the server of version 5", () => {
     expect(Object.keys(tree(folder))).toEqual([".agents/skills/shared-skill/SKILL.md", ".agents/skills/shared-skill/run.sh", ".lynxprompt/items.json"]);
     expect(JSON.stringify(tree(friend.home))).not.toContain(secret);
     expect(JSON.stringify(tree(folder))).not.toContain(secret);
+
+    // Whoever got a link has no login, and none would help
+    await rt.db.apiToken.updateMany({ where: { collectionId: shared, role: "read_link" }, data: { revokedAt: new Date() } });
+    const ended = await friend.run(folder, ["pull", link]);
+    expect([ended.status, ended.err.includes("Ask the person who sent it for a new one."), ended.err.includes("lynxp login")]).toEqual([2, true, false]);
+  }, 60_000);
+
+  it.skipIf(process.platform === "win32")("prints a difference that `patch` can apply", async () => {
+    const who = await person(rt);
+    const one = machine({ LYNXPROMPT_TOKEN: (await token(rt, who.id, "write")).bearer! });
+    const folder = one.project("p");
+    const lines = Array.from({ length: 30 }, (_, i) => `line ${i}`);
+    for (const [name, from, to] of [
+      ["changed", lines, ["first", ...lines.slice(0, 4), ...lines.slice(6), "last"]], ["emptied", ["only"], []], ["filled", [], ["one", "two"]], ["cut", lines, lines.slice(3)],
+    ] as [string, string[], string[]][]) {
+      const text = (all: string[]) => all.map((l) => `${l}\n`).join("");
+      const { id } = await item(who.session, who.personal, skill(name, file("a.txt", text(from))));
+      const place = `.agents/skills/${name}`;
+      expect(await one.run(folder, ["pull", id, "--to", place])).toMatchObject({ status: 0 });
+      put(folder, { [`${place}/a.txt`]: text(to) });
+      const { out } = await one.run(folder, ["diff", place]);
+      put(folder, { [`${name}.server`]: text(from), [`${name}.patch`]: out });
+      const ran = spawnSync("patch", ["-s", "-o", `${name}.out`, `${name}.server`, `${name}.patch`], { cwd: folder, encoding: "utf8" });
+      expect([ran.status, get(folder, `${name}.out`)], `${name}: ${ran.stdout}${ran.stderr}${out}`).toEqual([0, text(to)]);
+    }
   }, 60_000);
 
   it("names commands that a shell runs as they stand", async () => {
@@ -267,6 +296,12 @@ describe.skipIf(!base)("lynxp against the server of version 5", () => {
     expect(done, done.err).toMatchObject({ status: 0 });
     expect(get(folder, "AGENTS.md")).toBe("Use tabs.\n");
     expect(server.seen.at(-1)!.authorization).toBeUndefined();
+    // This machine is set up for another server, and the same command still brings the newest version
+    const lost = await guest.run(folder, ["status"], { LYNXPROMPT_API_URL: "https://lynxprompt.example" });
+    expect([lost.status, lost.err.includes("`lynxp pull \"<address>\"` needs neither")], lost.err).toEqual([2, true]);
+    expect((await call(me.session, "POST", `/items/${id}/versions`, { meta: { baseVersion: 1, baseCollectionId: open, deleted: [], publicReviewed: true }, archive: writeZip([file("AGENTS.md", "Use two spaces.\n")]) })).status).toBe(201);
+    expect(await guest.run(folder, ["pull", `${server.url}/c/${open}/${id}`])).toMatchObject({ status: 0 });
+    expect(get(folder, "AGENTS.md")).toBe("Use two spaces.\n");
 
     // Nothing of a machine goes there: a change needs a review in the browser
     const writer = machine({ LYNXPROMPT_TOKEN: (await token(rt, me.id, "write")).bearer! });
@@ -276,6 +311,13 @@ describe.skipIf(!base)("lynxp against the server of version 5", () => {
     expect(refused).toMatchObject({ status: 2 });
     expect(refused.err).toContain("everyone can read the collection Open");
     expect((await writer.run(mine, ["push", "AGENTS.md", "--collection", "Open", "--yes"])).err).toContain("everyone can read");
+  }, 60_000);
+
+  it("names the variable that holds a read link which does not work", async () => {
+    const m = machine({ LYNXPROMPT_TOKEN: `lpr_${"c".repeat(64)}` });
+    const got = await m.run(m.project("p"), ["pull", "some-name", "--json"]);
+    expect(got).toMatchObject({ status: 2, json: { error: { code: "invalid_credential" } } });
+    expect([got.json.error.message.includes("Ask the person who sent it"), got.json.error.message.includes("LYNXPROMPT_TOKEN")]).toEqual([true, true]);
   }, 60_000);
 
   it("says what to do with a token that was revoked, and keeps the files", async () => {
@@ -290,6 +332,9 @@ describe.skipIf(!base)("lynxp against the server of version 5", () => {
       put(folder, { "AGENTS.md": "Two\n" });
       const got = await m.run(folder, [...args, "--json"]);
       expect(got, args[0]).toMatchObject({ status: 2, json: { ok: false, error: { code: "invalid_credential" } } });
+      // The variable wins over a login, so a login would change nothing
+      const { message } = got.json.error;
+      expect([message.includes("LYNXPROMPT_TOKEN"), message.includes(`${server.url}/settings`), message.includes("lynxp login")]).toEqual([true, true, false]);
     }
     expect(tree(folder)).toEqual({ ...before, "AGENTS.md": "Two\n" });
     expect((await m.run(folder, ["logout"])).err).toContain("LYNXPROMPT_TOKEN");

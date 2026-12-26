@@ -37,7 +37,7 @@ export function NameForm({ name: first }: { name: string }) {
 export function Secret({ secret, label, children }: { secret: string; label: string; children?: React.ReactNode }) {
   return (
     <Notice tone="good" title={`${label}: copy it now, it is shown only once`}>
-      <div className="command"><code tabIndex={0}>{secret}</code><Copy text={secret} what={label.toLowerCase()} /></div>
+      <div className="command secret"><code tabIndex={0}>{secret}</code><Copy text={secret} what={label.toLowerCase()} /></div>
       {children}
     </Notice>
   );
@@ -61,8 +61,8 @@ export function Tokens({ origin, first, places, now }: { origin: string; first: 
             <tbody>
               {tokens.map((t) => (
                 <tr key={t.id}>
-                  <td><Name>{t.name}</Name> <span className="muted mono small">…{t.lastFour}</span></td>
-                  <td>{ROLE[t.role]}, {t.scope === "all" ? "everything" : <Name>{nameOf.get(t.collectionId!) ?? "a deleted collection"}</Name>}</td>
+                  <td className="words"><Name>{t.name}</Name> <span className="muted mono small">…{t.lastFour}</span></td>
+                  <td className="words">{ROLE[t.role]}, {t.scope === "all" ? "everything" : <Name>{nameOf.get(t.collectionId!) ?? "a deleted collection"}</Name>}</td>
                   <td className="nowrap">{t.lastUsedAt ? ago(t.lastUsedAt, now) : "never"}</td>
                   <td className="nowrap">{day(t.expiresAt)}</td>
                   <td>

@@ -48,6 +48,8 @@ export async function database(label: string, copyOf?: string): Promise<string> 
     for (let tries = 0; ; tries++) {
       try {
         await c.query(`CREATE DATABASE "${nameOf(label)}"${copyOf ? ` TEMPLATE "${nameOf(copyOf)}"` : ""}`);
+        // Far from UTC, as the server of an operator can be. A time that loses its offset shows then
+        await c.query(`ALTER DATABASE "${nameOf(label)}" SET TimeZone TO 'Asia/Kolkata'`);
         return;
       } catch (error) {
         // A connection to the original that was just closed takes a moment to go

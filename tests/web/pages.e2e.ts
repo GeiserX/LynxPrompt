@@ -42,6 +42,53 @@ for (const width of [360, 1440]) {
   }
 }
 
+/** Words on the page that a line break cuts in two. */
+const broken = (page: Person["page"], where: string) => page.locator(where).evaluateAll((all) => all.flatMap((box) => {
+  const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+  const cut: string[] = [];
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) for (const word of node.textContent!.matchAll(/[\p{L}\p{N}]+/gu)) {
+    const range = document.createRange();
+    range.setStart(node, word.index);
+    range.setEnd(node, word.index + word[0].length);
+    if (new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1) cut.push(word[0]);
+  }
+  return cut;
+}));
+
+for (const width of [360, 1280]) {
+  test(`buttons and names keep their words whole at ${width} px`, async ({ person }) => {
+    const { page, item, collection, promote } = await person();
+    await promote();
+    await page.setViewportSize({ width, height: 800 });
+    const place = await collection("For the design team");
+    const made = await item(place.id, skill("tidy-notes", file("a.txt", "one\n")));
+    await page.goto("/settings");
+    await page.getByRole("button", { name: "New token" }).click();
+    await page.getByLabel("Name", { exact: true }).fill("Second machine");
+    await page.getByRole("button", { name: "Create token" }).click();
+    // A token is no command, so it has no prompt in front
+    await expect(page.locator(".notice .command code")).toHaveText(/^lp_/);
+    expect(await page.locator(".notice .command code").evaluate((code) => getComputedStyle(code, "::before").content)).toBe("none");
+    await expect(page.getByRole("row", { name: /Second machine/ })).toBeVisible();
+    expect(await broken(page, ".table td, .table th, .table button")).toEqual([]);
+    await page.goto("/admin");
+    expect(await broken(page, ".table button, .table th, .table .words > :not(small)")).toEqual([]);
+    await page.goto(`/c/${place.id}/${made.id}/edit`);
+    await page.getByRole("button", { name: "a.txt" }).click();
+    await page.locator(".cm-content").fill("two\n");
+    await expect(page.getByRole("button", { name: "Undo changes" })).toBeVisible();
+    expect(await broken(page, ".actions.tight")).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  });
+}
+
+test("an example takes the focus to what it made", async ({ person }) => {
+  const { page } = await person();
+  await page.goto("/new");
+  await page.getByRole("button", { name: "Start with a skill" }).press("Enter");
+  await expect(page.getByRole("heading", { name: "One item to save" })).toBeFocused();
+});
+
 test("the keyboard reaches everything", async ({ person }) => {
   const { page, item, collection } = await person();
   const place = await collection("Things");

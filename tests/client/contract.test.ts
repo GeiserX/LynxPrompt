@@ -17,7 +17,7 @@ import { Problem } from "../../packages/client/src/problem";
 import { check } from "../../packages/client/src/look";
 import { judgeServer } from "../../packages/client/src/server";
 import { commandText, forCi, visible } from "../../packages/client/src/text";
-import { changeOf, clashes, consentFor, decide, planUpdate, readTracking, serverState, trackingText, type Entry } from "../../packages/client/src/tracking";
+import { changeOf, clashes, consentFor, decide, planUpdate, readTracking, serverState, spellings, trackingText, type Entry } from "../../packages/client/src/tracking";
 import { put } from "./serve";
 
 // Every case of spec/ that is about a client.
@@ -70,6 +70,8 @@ describe("tracking.json", () => {
     expect([null, 1, 2, 3].map((version) => serverState({ version: 2 }, version === null ? null : { version }))).toEqual(["gone", "older", "same", "newer"]);
   });
   it.each(v5.updates.cases as any[])("update: $name", (c) => expect(planUpdate(c.tracked, c.disk, c.next, true)).toEqual(c.expect));
+
+  it.each(v5.spellings.cases)("spelling: $name", (c) => expect(spellings(c.linked, c.server, c.here)).toEqual(c.refuse));
 
   it.each(move.cases as any[])("from 4.x: $name", (c) => {
     const [entry] = readOldTracking(JSON.stringify({ version: "1", blueprints: [c.entry] }));

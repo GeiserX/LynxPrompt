@@ -1,5 +1,5 @@
 description: "Self-hosted home for the files that steer your coding agents: skills, AGENTS.md, agents and MCP configurations."
-personalNote: "A platform I built for the growing AI-assisted development community. Think of it as a hub for sharing and discovering AI IDE configuration files — the rules that make tools like Claude Code, Cursor, and Windsurf work better."
+personalNote: "A library I built for the files that steer coding agents, such as skills and AGENTS.md. It keeps them in one place with every version, and puts each file where an agent looks for it."
 keyFeatures:
   - "Keeps whole folders with every version, encrypted in the database"
   - "A CLI that installs an item where each agent reads it"

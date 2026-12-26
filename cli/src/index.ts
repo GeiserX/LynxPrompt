@@ -115,7 +115,7 @@ const COMMANDS: Record<string, Command> = {
       for: { type: "string", value: "agent", about: "The agent to install for, such as claude-code, codex or cursor. The item goes where that agent reads it" },
       vars: { type: "string", multiple: true, value: "NAME=value", about: "Fill in [[NAME]] on this machine. Repeat it for more names" },
       replace: { type: "boolean", about: "Replace the files here with the server's" },
-      keep: { type: "boolean", about: "Keep the files here. The next push saves them on top of the server's version" },
+      keep: { type: "boolean", about: "Keep the files that you changed here, and take the others from the server. The next push saves yours on top of them" },
       "allow-commands": { type: "boolean", about: "Install someone else's files without asking. Name the exact version: <item>@<version>" },
       yes: { ...YES, about: "Do not ask before deleting files that the new version no longer has, or before following a renamed skill" },
     },
@@ -126,11 +126,12 @@ const COMMANDS: Record<string, Command> = {
       });
       for (const { result, name, kind, version, targets, written, removed } of items) {
         const title = line`${name ?? targets[0]} (${kind}, version ${version})`;
-        if (result === "installed" || result === "updated") {
-          out.say(line`${result === "installed" ? "Installed" : "Updated"} ${title}`);
+        if (result === "installed" || result === "updated" || result === "kept") {
+          out.say(result === "kept" ? line`Kept your files of ${title}. The next push sends them.` : line`${result === "installed" ? "Installed" : "Updated"} ${title}`);
+          if (result === "kept" && written.length + removed.length) out.say(line`  Taken from the server:`);
           written.forEach((path) => out.say(line`  ${path}`));
           removed.forEach((path) => out.say(line`  ${path} (deleted)`));
-        } else if (result === "kept") out.say(line`Kept your files of ${title}. The next push sends them.`);
+        }
       }
       const same = items.filter((i) => i.result === "unchanged").length;
       if (same) out.say(line`${count(same, "item is", "items are")} up to date.`);
@@ -222,6 +223,11 @@ function sayStatus({ name, kind, targets, version, currentVersion, local, server
   files.forEach((f) => out.say(line`    ${f.path} (${f.state})`));
   notes.forEach((note) => out.say(line`    ${note}`));
 }
+/** The lines of one side of a hunk, as `patch` wants them: the first one and how many. Without a line, it is the one before. */
+const range = (first: number, lines: { sign: string }[], other: string): string => {
+  const count = lines.filter((l) => l.sign !== other).length;
+  return `${count ? first : first - 1},${count}`;
+};
 function sayDiff({ name, version, target, files, unavailable }: ItemDiff, out: Out): void {
   if (unavailable) return out.say(line`${target}: not compared, because the server does not show this item to you.`);
   out.say(colored("bold", line`${name!}, version ${version!} on the server against ${target} here`));
@@ -231,7 +237,7 @@ function sayDiff({ name, version, target, files, unavailable }: ItemDiff, out: O
     if (state === "execute bit") continue;
     if (!hunks) out.say(line`    not text, or too different to show line by line`);
     for (const { from, to, lines } of hunks ?? []) {
-      out.say(colored("cyan", line`@@ -${from} +${to} @@`));
+      out.say(colored("cyan", line`@@ -${range(from, lines, "+")} +${range(to, lines, "-")} @@`));
       for (const { sign, text, noNewline } of lines) {
         const shown = line`${sign}${text}`;
         out.say(sign === " " ? shown : colored(sign === "-" ? "red" : "green", shown));

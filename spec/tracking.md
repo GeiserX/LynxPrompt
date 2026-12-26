@@ -53,10 +53,31 @@ A pull removes a file only when the new version no longer has it, the link track
 
 - A name that changes only in capitals is one rename and no removal. This holds on every disk, for pull and for push, and for the name of a folder too. If the rename stopped in the middle, the next pull still knows the file and finishes it.
 - A file may become a folder, and a folder a file. Then the old files go first, under the rules above. Any other file in the way stops the pull.
-- A push that brings the other copies up to date follows the same rules as a pull. A person sees every file that is written there. One that the link does not cover, one that gets another execute bit and one that is removed need a yes. Each copy needs the approval of this machine.
+- A push that brings the other copies up to date follows the same rules as a pull. A person sees every file that is written there. One that the link does not cover, one that gets another execute bit and one that is removed need a yes. Each copy needs the approval of this machine. The client names the files that stay in another copy and are not in the new version.
 - Two commands never write in one folder at the same time. From the last check to the last file, a client holds a lock in `.lynxprompt`: a file `.lock-<machine>-<process>-<random>`. It creates this file first, and then looks for the files of others. On Linux, `<machine>` also stands for the process namespace, because two containers can have one name and count their processes apart. When Linux does not tell the namespace, a client clears no lock. Only the lock of a process that has ended on the same computer counts for nothing. Its age never matters. A client that cannot go on names the file and when it was made, so that the person can delete it. No client holds a lock while it waits for a person or for the server.
 
 The tracking file is written last, after all files are in place.
+
+### Keep both sides
+
+A person can keep the files here and go on from the version of the server. The client then compares every file of every target with the link, and moves the link to that version last:
+
+| Here | On the server | The client |
+|---|---|---|
+| unchanged | changed | writes the server's file |
+| absent, and not in the link | added | writes the server's file |
+| unchanged | removed | removes the file |
+| changed, added or deleted | unchanged, or not there | leaves the file as it is here |
+| changed, added or deleted | changed, added or removed in another way | leaves it as it is here, and names it: the next push replaces the server's text |
+
+So the next push undoes no change of someone else in a file that the person did not touch. Also:
+
+- The writes follow every rule of a pull, with its questions. After a no, the link stays too.
+- When the server has a lower version than the link, the client writes and removes nothing. The files here can be the only copy of what the server lost. It names every file that differs.
+- A target without any of its files gets none. When this is so for all targets, there is nothing to keep, and the client stops.
+- A place that may hold filled-in values is refused, as for a push.
+- When a file or a folder has two spellings that differ only in capitals, the client refuses before it asks or writes, and names every spelling. It compares the link, the version of the server and the names of the entries on the disk. So the answer is the same on every disk. `v5.spellings` has the cases.
+- A link of version 4 can be kept when it is the only copy of its item here. With a second copy, or together with another place, the client refuses. When its file is gone, there is nothing to keep, whatever else is in the folder.
 
 ## From 4 to 5
 
@@ -86,6 +107,6 @@ A `blueprints.yml` that cannot be read stops the move, and neither file is chang
 `place` adds the path, or the folder of a skill, to the link that exists, and marks the link `unconfirmed` again. `same` and `push` make a link to the current version at once, because the comparison has just shown what it is. The link has `unconfirmed: true`. Before the first write from such a link, in either direction, the client shows the comparison and asks once. Then it removes the mark. Without a terminal it refuses. The other outcomes make no link until the person has chosen.
 
 - When the bytes on disk differ only in line ends or white space at the ends, the entry keeps the digest of the file as `local`. So the file does not look changed.
-- 4.x did not record the execute bit. It comes from the manifest of the server.
+- 4.x did not record the execute bit. It comes from the manifest of the server. A file that has another one here, and the text that 4.x left, counts as unchanged.
 - A link with filled-in variables has its target in `filled`. The values are not copied, and push refuses such an item. A file with variables that has no link yet counts as filled in too.
 - The client never changes or deletes `blueprints.yml`. An entry without a link is named by `status` and nothing else happens to it.

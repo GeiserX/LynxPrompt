@@ -251,7 +251,7 @@ describe("the file writer", () => {
 
   it("lists plain files, and names junk and what a stopped command left", () => {
     put(project, { "s/SKILL.md": "x", "s/.DS_Store": "x", "s/.git/config": "x", "s/.lynxp-0123456789abcdef.tmp": "x" });
-    expect(root.list("s")).toEqual({ files: ["SKILL.md"], junk: [".DS_Store", ".git", ".lynxp-0123456789abcdef.tmp"] });
+    expect(root.list("s")).toEqual({ files: ["SKILL.md"], folders: [], junk: [".DS_Store", ".git", ".lynxp-0123456789abcdef.tmp"] });
     folderLink(outside, join(project, "s", "away"));
     expect(code(() => root.list("s"))).toBe("link_refused");
   });

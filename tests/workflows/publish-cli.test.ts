@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { parse } from "yaml";
 import { job } from "./job";
 
 // From 2.1.29 the Homebrew formula carried the sha256 of npm's 404 body: the
@@ -118,6 +119,15 @@ describe("CLI release pipeline", () => {
     expect(job(publish, "check")).toContain('ref=refs/tags/v${{ steps.version.outputs.version }}');
     for (const name of ["publish-binaries", "sign-macos"]) expect(job(publish, name)).toContain("tag_name: v${{ needs.check.outputs.version }}");
     expect(job(publish, "verify")).toContain('gh release view "v$VERSION"');
+  });
+
+  it("lets only the jobs that attach files write to the repository", () => {
+    const publish = read("publish-cli.yml");
+    const { permissions, jobs } = parse(publish);
+    expect(permissions).toEqual({ contents: "read" });
+    const may = Object.entries<any>(jobs).filter(([, { permissions: own }]) => own?.contents === "write").map(([name]) => name);
+    const attach = Object.entries<any>(jobs).filter(([, { steps = [] }]) => steps.some((s: any) => /action-gh-release/.test(s.uses ?? "") || /gh release (create|edit|upload|delete)/.test(s.run ?? ""))).map(([name]) => name);
+    expect([may, may]).toEqual([attach, ["publish-binaries", "sign-macos"]]);
   });
 
   // Every merge that ships now releases, so two publishes can overlap. Run them

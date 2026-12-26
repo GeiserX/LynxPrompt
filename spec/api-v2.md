@@ -180,4 +180,4 @@ How they are counted:
 
 [v1.json](v1.json) has the list and the exact bodies. Every old client address answers 410 as JSON, with the upgrade step in both `error` and `message`, because some old clients print one and some the other. `POST /api/cli-auth/revoke` keeps working, so `logout` of an old client still revokes its token. A server moves to 5 only when the clients that these bodies name can be installed. Until then it stays on 4.x.
 
-Old page addresses `/blueprints/<id>` redirect to the item only after the access check. The id may have `bp_` or `usr_` in front, once. An id with `sys_` was never an item of an account and does not redirect. Without access, and for an unknown id, the answer is the same 404 as for any other address. The cases are under `pages`.
+Old page addresses `/blueprints/<id>` and `/templates/<id>` redirect to the item only after the access check. The id may have `bp_` or `usr_` in front, once. An id with `sys_` was never an item of an account and does not redirect. Without access, and for an unknown id, the answer is the same 404 as for any other address. The cases are under `pages`.

@@ -36,7 +36,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
               <tbody>
                 {users.data.map((u) => (
                   <tr key={u.id}>
-                    <td>{u.name && <Name>{u.name}</Name>} {u.role === "admin" && <span className="kind">Admin</span>}<br /><small className="muted">{u.email ? <Email>{u.email}</Email> : "no email address"}</small></td>
+                    <td className="words">{u.name && <Name>{u.name}</Name>} {u.role === "admin" && <span className="kind">Admin</span>}<br /><small className="muted">{u.email ? <Email>{u.email}</Email> : "no email address"}</small></td>
                     <td>{number(u.itemCount)}</td>
                     <td className="nowrap">{bytes(u.storedBytes)}</td>
                     <td className="nowrap"><When at={u.createdAt} now={now} /></td>
