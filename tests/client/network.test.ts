@@ -648,6 +648,20 @@ describe("a network that fails", () => {
     expect(got.err).toContain("refused the connection");
   });
 
+  it("calls a server unavailable when only the proxy in front of it answers", async () => {
+    let answer = new Response();
+    const s = await server(async () => answer);
+    const connection = new Connection(s.url, TOKEN, "test");
+    open.push(() => connection.close());
+    const codeOf = (got: Response) => { answer = got; return connection.ask("/api/v2/token").then(() => "answered", (error: Problem) => error.code); };
+    const page = (status: number) => new Response("<html>", { status, headers: { "content-type": "text/html" } });
+    // Cloudflare answers with 520 to 530 when the server behind it is down
+    for (const status of [502, 503, 504, 520, 522, 526, 530]) expect(await codeOf(page(status)), String(status)).toBe("unavailable");
+    for (const status of [500, 505, 519, 531]) expect(await codeOf(page(status)), String(status)).toBe("not_lynxprompt");
+    // The error of a LynxPrompt server counts, whatever the status
+    expect(await codeOf(Response.json({ error: "internal", message: "It failed." }, { status: 522 }))).toBe("internal");
+  });
+
   it("works without a home folder when the environment has all it needs", async () => {
     const s = await server(library([text("AGENTS.md", "x")]));
     const { m, folder } = machine(s.url);
