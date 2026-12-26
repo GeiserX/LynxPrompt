@@ -17,7 +17,7 @@ The release workflow owns every tag and package. Version bumps exist only in the
 
 ## Version 5
 
-The branch `v5` is a rebuild. `spec/` is the contract: when code and contract differ, the code is wrong. `src/server/` is the new server, with one database (`prisma/schema.prisma`). `docs/configuration.md` lists every setting and command, and `src/server/README.md` says how the server and the commands work.
+Version 5 is a rebuild, and shares almost no code with 4.x. `spec/` is the contract: when code and contract differ, the code is wrong. `src/server/` is the new server, with one database (`prisma/schema.prisma`). `docs/configuration.md` lists every setting and command, and `src/server/README.md` says how the server and the commands work.
 
 - Who may do what is decided in `src/server/access.ts`, from `spec/access.json`. A route parses, calls the service and answers. A new operation is one entry in `src/server/api/operations.ts`.
 - `src/proxy.ts` lists the addresses that are served, and everything else answers 404. Add a new page to that list. It also sends the strict Content-Security-Policy: no inline script, no `style` attribute, nothing from other hosts.

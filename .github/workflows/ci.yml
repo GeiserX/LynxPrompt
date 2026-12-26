@@ -4,7 +4,7 @@ on:
   # No path filter on pull requests: CI Summary is a required check, and a
   # required check that never starts blocks the PR forever.
   pull_request:
-    branches: [main, v5]
+    branches: [main]
   # release.yml runs all of this on every push to main and before it tags a
   # release, so a push trigger here would test the same commit twice.
   workflow_call:
