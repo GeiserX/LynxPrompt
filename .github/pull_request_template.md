@@ -15,22 +15,20 @@
 ## Database Changes
 
 - [ ] Schema changes (migrations required)
-- [ ] Seed data changes
 - [ ] No database changes
 
 ## Testing
 
-- [ ] Tests pass locally (`npm test`)
+- [ ] Tests pass locally (`npx vitest run`)
 - [ ] Linting passes (`npm run lint`)
 - [ ] Type checking passes (`npm run typecheck`)
-- [ ] Manually tested in development environment
+- [ ] Tried by hand on a local server
 
 ## Security Checklist
 
 - [ ] No secrets or credentials committed
 - [ ] User input properly validated/sanitized
 - [ ] Authentication/authorization properly checked
-- [ ] GDPR compliance maintained (if applicable)
 
 ## Deployment Notes
 
@@ -41,16 +39,3 @@
 ## Screenshots (if applicable)
 
 <!-- Add screenshots for UI changes -->
-
-
-
-
-
-
-
-
-
-
-
-
-
