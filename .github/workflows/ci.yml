@@ -59,11 +59,6 @@ jobs:
 
       - name: Generate Prisma clients
         run: npm run db:generate
-        env:
-          DATABASE_URL_APP: "postgresql://mock:mock@localhost:5432/mock"
-          DATABASE_URL_USERS: "postgresql://mock:mock@localhost:5432/mock"
-          DATABASE_URL_BLOG: "postgresql://mock:mock@localhost:5432/mock"
-          DATABASE_URL_SUPPORT: "postgresql://mock:mock@localhost:5432/mock"
 
       # The blocks of the guides are pasted into bash and into zsh
       - name: Install zsh
@@ -100,11 +95,6 @@ jobs:
 
       - name: Generate Prisma clients
         run: npm run db:generate
-        env:
-          DATABASE_URL_APP: "postgresql://mock:mock@localhost:5432/mock"
-          DATABASE_URL_USERS: "postgresql://mock:mock@localhost:5432/mock"
-          DATABASE_URL_BLOG: "postgresql://mock:mock@localhost:5432/mock"
-          DATABASE_URL_SUPPORT: "postgresql://mock:mock@localhost:5432/mock"
 
       - name: Type check
         run: npm run typecheck
@@ -117,15 +107,7 @@ jobs:
       - name: Build application
         run: npm run build
         env:
-          # Disable telemetry during build
           NEXT_TELEMETRY_DISABLED: 1
-          # Mock environment for build
-          DATABASE_URL_APP: "postgresql://mock:mock@localhost:5432/mock"
-          DATABASE_URL_USERS: "postgresql://mock:mock@localhost:5432/mock"
-          DATABASE_URL_BLOG: "postgresql://mock:mock@localhost:5432/mock"
-          DATABASE_URL_SUPPORT: "postgresql://mock:mock@localhost:5432/mock"
-          NEXTAUTH_SECRET: "build-time-secret-not-used"
-          NEXTAUTH_URL: "http://localhost:3000"
 
   # The server as it ships: the image, a real PostgreSQL and a mail server.
   image:
@@ -171,8 +153,6 @@ jobs:
 
       - name: Generate the Prisma client
         run: npx prisma generate --config=prisma/prisma.config.ts
-        env:
-          DATABASE_URL: "postgresql://mock:mock@localhost:5432/mock"
 
       # The commands of the docs, as they are written: a fresh start, the way from
       # the last 4.x, a backup, another key, and the chart in a cluster

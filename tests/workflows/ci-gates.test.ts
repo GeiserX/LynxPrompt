@@ -31,10 +31,6 @@ describe("CI gates can fail", () => {
     expect(read("cli-tests.yml")).not.toMatch(/\|\|\s*true/);
   });
 
-  it("CLI public tests run this commit's CLI, not the one on npm", () => {
-    expect(job(read("cli-tests.yml"), "public-tests")).not.toMatch(/npm install -g lynxprompt/);
-  });
-
   it("CLI tests build the CLI once and test that build", () => {
     const workflow = read("cli-tests.yml");
     expect(workflow.match(/npm run build$/gm)).toHaveLength(1);

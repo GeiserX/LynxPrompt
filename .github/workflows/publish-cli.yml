@@ -92,8 +92,6 @@ jobs:
     defaults:
       run:
         working-directory: cli
-    outputs:
-      version: ${{ needs.check.outputs.version }}
 
     steps:
       - name: Checkout
@@ -109,15 +107,6 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
-
-      - name: Ensure version matches
-        run: |
-          CURRENT=$(node -p "require('./package.json').version")
-          TARGET="${{ needs.check.outputs.version }}"
-          if [[ "$CURRENT" != "$TARGET" ]]; then
-            npm version "$TARGET" --no-git-tag-version
-            echo "📦 Updated version from $CURRENT to $TARGET"
-          fi
 
       - name: Build
         run: npm run build
@@ -181,14 +170,6 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Ensure version matches
-        run: |
-          CURRENT=$(node -p "require('./package.json').version")
-          TARGET="${{ needs.check.outputs.version }}"
-          if [[ "$CURRENT" != "$TARGET" ]]; then
-            npm version "$TARGET" --no-git-tag-version
-          fi
-
       - name: Build standalone binary
         run: |
           npm run build:bundle
@@ -248,14 +229,6 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
-
-      - name: Ensure version matches
-        run: |
-          CURRENT=$(node -p "require('./package.json').version")
-          TARGET="${{ needs.check.outputs.version }}"
-          if [[ "$CURRENT" != "$TARGET" ]]; then
-            npm version "$TARGET" --no-git-tag-version
-          fi
 
       - name: Build macOS binaries
         run: |
@@ -380,7 +353,6 @@ jobs:
         run: |
           $script = Get-Content cli/chocolatey/tools/chocolateyinstall.ps1 -Raw
           $script = $script -replace "\`$version = '[\d.]+'", "`$version = '${{ needs.check.outputs.version }}'"
-          $script = $script -replace "lynxprompt@[\d.]+", "lynxprompt@${{ needs.check.outputs.version }}"
           Set-Content cli/chocolatey/tools/chocolateyinstall.ps1 $script
 
       - name: Pack Chocolatey package
