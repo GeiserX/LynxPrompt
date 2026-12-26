@@ -1,6 +1,6 @@
 {
   "name": "lynxprompt",
-  "version": "3.0.0",
+  "version": "5.0.0-rc.1",
   "description": "Keep, version and share the files that steer coding agents: skills, AGENTS.md, agents and MCP configurations",
   "author": "LynxPrompt Contributors",
   "license": "AGPL-3.0-or-later",
