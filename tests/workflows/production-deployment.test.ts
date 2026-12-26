@@ -72,11 +72,12 @@ describe("production deployment workflow contract", () => {
     }
   };
 
+  // All 120 attempts start about a thousand processes, more than the usual 5 seconds
   it("waits for a minor or a patch, and fails when it does not come", () => {
     expect(wait("repository_dispatch", "5.1.0", "5.0.0", "", "5.1.0")).toMatchObject({ status: 0, asked: 3, verified: true, summary: "" });
     expect(wait("repository_dispatch", "5.1.0", "5.0.0")).toMatchObject({ status: 1, asked: 120, verified: false });
     expect(wait("repository_dispatch", "5.0.0", "")).toMatchObject({ status: 1, asked: 120, verified: false });
-  });
+  }, 60_000);
 
   it("does not wait for a major, and says that a person deploys it", () => {
     for (const [expected, running] of [["5.0.0", "4.1.0"], ["5.0.1", "4.1.0"], ["10.0.0", "1.9.9"], ["4.1.2", "5.0.0"]]) {
@@ -90,7 +91,7 @@ describe("production deployment workflow contract", () => {
   it("checks a major when a person starts the run", () => {
     expect(wait("workflow_dispatch", "5.0.0", "4.1.0", "5.0.0")).toMatchObject({ status: 0, asked: 2, verified: true });
     expect(wait("workflow_dispatch", "5.0.0", "4.1.0")).toMatchObject({ status: 1, asked: 120 });
-  });
+  }, 60_000);
 
   it("records a deployment only when it saw it", () => {
     const steps = parse(readWorkflow("deploy-production.yml")).jobs.verify.steps as { name: string; if?: string }[];
