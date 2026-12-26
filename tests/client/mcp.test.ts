@@ -110,6 +110,8 @@ describe.skipIf(!base)("lynxp mcp", () => {
       expect(await save({ id: made.id, baseVersion: 1, ...files("SKILL.md", "orders", "Orders things.") })).toMatchObject({ name: "orders", version: 2 });
       const second = await now(made.id);
       expect(second).toMatchObject({ name: "orders", description: "Orders things." });
+      const found = read(await client.callTool({ name: "search", arguments: { query: "orders things" } })).value.items;
+      expect(found.map((i: { id: string }) => i.id)).toEqual([made.id]);
       // One that was given on the page is left alone
       await call(me.session, "PATCH", `/items/${made.id}`, { json: { baseUpdatedAt: second.updatedAt, description: "My own" } });
       await save({ id: made.id, baseVersion: 2, ...files("SKILL.md", "orders", "Something else.") });
