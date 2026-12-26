@@ -4,8 +4,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 // Each of these gates once passed no matter what: the CLI tests ended in
-// `|| true`, the smoke job had continue-on-error and exited 0 when dev was
-// down, and the release workflow tagged and published without running a test.
+// `|| true`, and the release workflow tagged and published without running a test.
 const workflows = resolve(process.cwd(), ".github/workflows");
 const read = (name: string) => readFileSync(resolve(workflows, name), "utf8");
 
@@ -44,12 +43,6 @@ describe("CI gates can fail", () => {
     expect(systems).toContain("needs: [build-test]");
     expect(systems).toMatch(/download-artifact[\s\S]*npm install [^\n]*\.\.\/packed\/\*\.tgz[\s\S]*LYNXP_BIN=\$RUNNER_TEMP\/installed\/[\s\S]*vitest run tests\/client/);
     expect(systems).not.toMatch(/npm run build/);
-  });
-
-  it("the smoke job fails when dev does not answer", () => {
-    const smoke = job(read("ci.yml"), "integration-smoke");
-    expect(smoke).not.toMatch(/continue-on-error/);
-    expect(smoke).not.toMatch(/exit 0/);
   });
 
   it("required checks start on every pull request", () => {

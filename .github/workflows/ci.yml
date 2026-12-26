@@ -1,28 +1,12 @@
 name: CI
 
 on:
-  # On main, release.yml runs this workflow on every push before it releases, so
-  # a push trigger here would run the same suite twice on the same commit.
-  push:
-    branches: [develop]
-    paths:
-      - 'src/**'
-      - 'packages/**'
-      - 'prisma/**'
-      - 'public/**'
-      - 'tests/**'
-      - 'package.json'
-      - 'package-lock.json'
-      - 'tsconfig.json'
-      - 'vitest.config.*'
-      - 'next.config.*'
-      - '.github/workflows/ci.yml'
   # No path filter on pull requests: CI Summary is a required check, and a
   # required check that never starts blocks the PR forever.
   pull_request:
-    branches: [main, develop, v5]
-  # release.yml runs typecheck, tests and build on every push to main, before
-  # it tags a release.
+    branches: [main, v5]
+  # release.yml runs all of this on every push to main and before it tags a
+  # release, so a push trigger here would test the same commit twice.
   workflow_call:
   # selfhost-pins.yml dispatches CI on the pin bump branch it pushes, because a
   # push or PR made with GITHUB_TOKEN starts no workflow on its own.
@@ -217,43 +201,6 @@ jobs:
           name: playwright
           path: test-results
           retention-days: 7
-
-  # Checks the dev deployment answers after a push. Retries ride out a short
-  # blip; a dev server that stays down turns the run red. It runs only while
-  # the DEV_URL repository variable names a development server (none today).
-  integration-smoke:
-    name: Integration Smoke Tests
-    runs-on: ubuntu-latest
-    needs: [build]
-    if: github.event_name == 'push' && github.workflow == 'CI' && vars.DEV_URL != ''
-    env:
-      CURL: curl -sSf --retry 3 --retry-all-errors --retry-delay 10 --max-time 15
-      DEV_URL: ${{ vars.DEV_URL }}
-    steps:
-      - name: Health endpoint
-        run: |
-          RESPONSE=$($CURL $DEV_URL/api/health)
-          echo "$RESPONSE"
-          echo "$RESPONSE" | jq -e '.status == "ok" and .db == "connected"' > /dev/null
-          echo "✅ Health endpoint OK"
-
-      - name: Session endpoint
-        run: |
-          RESPONSE=$($CURL $DEV_URL/api/auth/session)
-          echo "$RESPONSE" | jq -e 'type == "object"' > /dev/null
-          echo "✅ Session endpoint OK"
-
-      - name: Homepage returns 200
-        run: |
-          STATUS=$($CURL -o /dev/null -w '%{http_code}' $DEV_URL/)
-          [ "$STATUS" = 200 ] || { echo "❌ Homepage returned $STATUS"; exit 1; }
-          echo "✅ Homepage returns 200"
-
-      - name: Login page returns 200
-        run: |
-          STATUS=$($CURL -o /dev/null -w '%{http_code}' $DEV_URL/signin)
-          [ "$STATUS" = 200 ] || { echo "❌ Login page returned $STATUS"; exit 1; }
-          echo "✅ Login page returns 200"
 
   summary:
     name: CI Summary

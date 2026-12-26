@@ -258,8 +258,6 @@ describe("one release workflow", () => {
   });
 
   it("main's CI is the release run, so ci.yml and cli-tests.yml skip pushes to main", () => {
-    const push = (file: string) => read(file).match(/\n  push:\n((?: {4}.*\n)*)/)?.[1];
-    expect(push("ci.yml")).toContain("branches: [develop]");
-    expect(push("cli-tests.yml")).toBeUndefined();
+    for (const file of ["ci.yml", "cli-tests.yml"]) expect(Object.keys(parse(read(file)).on), file).not.toContain("push");
   });
 });
