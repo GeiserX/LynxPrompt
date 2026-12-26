@@ -2,7 +2,7 @@ import { pathKey, type FileContent, type Kind } from "../../core/src";
 import { beforeOf, leftBehind, type Removal, type Root, type Write } from "./files";
 import { Problem } from "./problem";
 import { line, listed, type Line } from "./text";
-import { hasExecuteBit, placeOf, planUpdate, type Seen, type Tracked } from "./tracking";
+import { hasExecuteBit, placeOf, planUpdate, spellings, type Entry, type Seen, type Spelled, type Tracked } from "./tracking";
 
 // The one way from files that should lie at a target to what is written and
 // removed there. pull and push both ask with what stands in here, so nothing
@@ -71,6 +71,17 @@ export function planAt(root: Root, kind: Kind, target: string, base: Tracked[], 
   };
 }
 
+/** What `--keep` cannot sort out at the targets of an item: names that differ only in capitals. None when nothing at all is here. */
+export function spelledAt(root: Root, kind: Kind, targets: string[], base: (target: string) => Tracked[], next: Tracked[]): Spelled[] {
+  const found = targets.map((target) => {
+    const real = root.entry(target);
+    const inside = real !== null && kind === "skill" && root.isFolder(real) ? root.list(real) : { files: [], folders: [] };
+    const place = (list: { path: string }[]) => list.map((f) => placeOf(kind, target, f.path));
+    return { real, names: spellings(place(base(target)), place(next), real === null ? [] : [real, ...[...inside.folders, ...inside.files].map((path) => `${real}/${path}`)]) };
+  });
+  return found.some((f) => f.real !== null) ? found.flatMap((f) => f.names) : [];
+}
+
 /** A file that a pull with `--keep` leaves as it is here. `both`: the server has something else there than the link, so the next push replaces that. */
 export type Kept = { path: string; isGone: boolean; both: boolean };
 
@@ -78,30 +89,36 @@ export type Kept = { path: string; isGone: boolean; both: boolean };
  * What a pull with `--keep` takes from the server at one target: only what is
  * unchanged here, or new there. All else stays, also a file that is gone here.
  * From a server that went back to an older version it takes nothing: the files
- * here can be the only copy of what it lost.
+ * here can be the only copy of what it lost. Every name has one spelling here,
+ * because `spelledAt` found no other one.
  */
 export function keepAt(root: Root, kind: Kind, target: string, base: Tracked[], files: FileContent[], next: Tracked[], isOlder: boolean) {
   const place = (f: { path: string }) => placeOf(kind, target, f.path);
-  const byKey = (list: Tracked[]) => new Map(list.map((f) => [pathKey(place(f)), f]));
-  const [old, now] = [byKey(base), byKey(next)];
+  const byPlace = (list: Tracked[]) => new Map(list.map((f) => [place(f), f]));
+  const [old, now] = [byPlace(base), byPlace(next)];
   const { writes, removals, replaces, stays } = planAt(root, kind, target, base, files, next);
   // A copy without any of its files is missing, and one new file would not make it whole
   const isMissing = base.length > 0 && base.every((f) => !root.look(place(f)).file);
   const takesNothing = isOlder || isMissing;
-  // A name that only got other capitals on the server is no file that is gone here
-  const goes = new Set(removals.map((r) => pathKey(r.path)));
-  const mine = [
+  const mine = new Set([
     ...replaces, ...stays, ...(takesNothing ? removals.map((r) => r.path) : []),
-    ...writes.filter((w) => takesNothing || (w.before === null && old.has(pathKey(w.path)) && !goes.has(pathKey(w.path)))).map((w) => w.from ?? w.path),
-  ];
-  const keys = new Set(mine.map(pathKey));
-  const isTaken = (f: { path: string }) => !keys.has(pathKey(place(f)));
-  const added = kind === "skill" && root.isFolder(target) ? root.list(target).files.map((path) => `${target}/${path}`).filter((path) => !old.has(pathKey(path)) && !now.has(pathKey(path))) : [];
+    ...writes.filter((w) => takesNothing || (w.before === null && old.has(w.path))).map((w) => w.path),
+  ]);
+  const isTaken = (f: { path: string }) => !mine.has(place(f));
+  const added = kind === "skill" && root.isFolder(target) ? root.list(target).files.map((path) => `${target}/${path}`).filter((path) => !old.has(path) && !now.has(path)) : [];
   const kept = [...new Set([...mine, ...added])].map((path): Kept => {
-    const [was, is] = [old.get(pathKey(path)), now.get(pathKey(path))];
+    const [was, is] = [old.get(path), now.get(path)];
     return { path, isGone: !root.look(path).file, both: !isMissing && (was?.sha256 !== is?.sha256 || was?.executable !== is?.executable) };
   });
   return { base: base.filter(isTaken), files: files.filter(isTaken), next: next.filter(isTaken), kept, isMissing };
+}
+
+/** The files here that the current version would replace, and the changed ones that it does not have. No option of a pull takes the second kind away. */
+export function lossesAt(root: Root, { kind, targets, files: base }: Pick<Entry, "kind" | "targets" | "files">, next: Tracked[]): { replaces: string[]; stays: string[] } {
+  // Only the names count here, so nothing is downloaded for this
+  const files = next.map((f) => ({ ...f, data: new Uint8Array() }));
+  const plans = targets.map((target) => planAt(root, kind, target, base, files, next));
+  return { replaces: plans.flatMap((p) => p.replaces), stays: plans.flatMap((p) => p.stays) };
 }
 
 /** The plans of one command. `keepThem` says how the person keeps a file that has to go. */

@@ -1,4 +1,4 @@
-import { isJunk, pathRule, readManifest, setProblems, type FileContent, type FileEntry, type Kind } from "../../core/src";
+import { isJunk, pathKey, pathRule, readManifest, setProblems, type FileContent, type FileEntry, type Kind } from "../../core/src";
 import { isId, isKind } from "./api";
 import { sha256 } from "./files";
 import { Problem } from "./problem";
@@ -160,6 +160,25 @@ export function planUpdate(tracked: Tracked[], disk: Seen[], next: Tracked[], bi
     (equalFile(file, at, bits) ? plan.remove : plan.refuse).push(file.path);
   }
   return plan;
+}
+
+/** A file or folder with more than one spelling, by its path on each side. Null where a side does not have it. */
+export type Spelled = { linked: string | null; server: string | null; here: string[] };
+/** The names that `--keep` refuses: ones that differ in capitals only, in the link, on the server or here. A folder that differs is named once, without what is in it. */
+export function spellings(linked: string[], server: string[], here: string[]): Spelled[] {
+  const places = new Map<string, { names: Set<string>; sides: Set<string>[] }>();
+  for (const [side, paths] of [linked, server, here].entries()) for (const path of paths) {
+    const [parts, keys] = [path.split("/"), pathKey(path).split("/")];
+    parts.forEach((name, i) => {
+      const key = keys.slice(0, i + 1).join("/");
+      if (!places.has(key)) places.set(key, { names: new Set(), sides: [new Set(), new Set(), new Set()] });
+      const place = places.get(key)!;
+      place.names.add(name);
+      place.sides[side].add(parts.slice(0, i + 1).join("/"));
+    });
+  }
+  const only = (side: Set<string>) => [...side][0] ?? null;
+  return [...places.values()].filter((p) => p.names.size > 1).map(({ sides }) => ({ linked: only(sides[0]), server: only(sides[1]), here: [...sides[2]] }));
 }
 
 // ---- consent

@@ -717,6 +717,68 @@ describe.skipIf(!base)("changes to files", () => {
       expect((await pull(context(), here()))[0]).toMatchObject({ result: "updated", version: 2 });
     });
 
+    // `isOlder`: the server went back to a version that never had the file
+    it.each([false, true])("is not the advice of a refusal when it would be refused over such a file (older: %s)", async (isOlder) => {
+      const id = await make(skill(file("notes", "1"), file("log", "1")));
+      await pull(context(), { ...here(), what: [id], to: [A] });
+      await save(id, 1, [file("log", "2")], ["notes"]);
+      if (isOlder) put(folder, { ".lynxprompt/items.json": file_().replace('"version": 1', '"version": 9') });
+      put(folder, tree_(A, { notes: "me", log: "me" }));
+      const before = tree(folder);
+      const lines = [
+        (await refusal(push(context(), { ...here(), what: [A], yes: true }))).line, (await refusal(pull(context(), here()))).line,
+        ...(isOlder ? (await status(context(), here())).items[0].notes : []),
+      ];
+      for (const line of lines) {
+        expect([line.includes("--replace"), line.includes(`${A}/notes`), line.includes("--keep")], line).toEqual([false, true, true]);
+        put(folder, before);
+        await type(line);
+        expect([get(folder, `${A}/notes`), get(folder, `${A}/log`), tracked()[0].version]).toEqual(["me", "me", 2]);
+      }
+      // The other way that they name: without the file, the server's files can come
+      put(folder, before);
+      fs.rmSync(join(folder, A, "notes"));
+      const { line } = await refusal(push(context(), { ...here(), what: [A], yes: true }));
+      expect(line).toContain("--replace");
+      await pull(context(), { ...here(), what: [id], replace: true, yes: true });
+      expect([get(folder, `${A}/log`), fs.existsSync(join(folder, A, "notes"))]).toEqual(["2", false]);
+    });
+
+    it("names a file that was renamed here before it deletes it", async () => {
+      const id = await make(skill(file("log", "1")));
+      await pull(context(), { ...here(), what: [id], to: [A] });
+      fs.renameSync(join(folder, A, "log"), join(folder, A, "LOG"));
+      await save(id, 1, [], ["log"]);
+      // Where `log` does not open `LOG`, it is a file of the person, and stays
+      const isOne = fs.existsSync(join(folder, A, "log"));
+      if (!isOne) {
+        await pull(context(), here());
+        expect([asked, get(folder, `${A}/LOG`)]).toEqual([[], "1"]);
+        return;
+      }
+      expect((await refusal(pull(context(), here()))).line).toContain(`The new version no longer has ${A}/LOG. It is deleted here.`);
+      expect(get(folder, `${A}/LOG`)).toBe("1");
+      await pull(context(), { ...here(), yes: true });
+      expect([told.some((l) => l.includes(`no longer has ${A}/LOG`)), fs.existsSync(join(folder, A, "LOG"))]).toEqual([true, false]);
+    });
+
+    it("after which only one copy is pushed: the push names what stays in the others", async () => {
+      const id = await both(file("notes", "1"));
+      put(folder, tree_(A, { notes: "me", mine: "me" }));
+      await save(id, 1, [], ["notes"]);
+      await pull(context(), { ...here(), what: [A], keep: true, yes: true });
+      told.length = 0;
+      expect((await push(context(), { ...here(), what: [B] })).pushed[0].result).toBe("unchanged");
+      expect(told).toEqual([`Only in the other copies, and not in the new version: ${A}/mine, ${A}/notes. They stay there.`]);
+      expect([get(folder, `${A}/notes`), get(folder, `${A}/mine`)]).toEqual(["me", "me"]);
+      // A file that this push takes away there is no such file
+      await push(context(), { ...here(), what: [A] });
+      fs.rmSync(join(folder, B, "mine"));
+      told.length = 0;
+      await push(context(), { ...here(), what: [B], yes: true });
+      expect(told.join()).not.toContain("Only in the other copies");
+    });
+
     it("writes only to the places that this machine agreed to", async () => {
       const id = await both();
       const { next, there } = clone();
@@ -916,15 +978,153 @@ describe.skipIf(!base)("changes to files", () => {
         expect([get(folder, ".agents/skills/tidy3/SKILL.md"), fs.existsSync(join(folder, A))]).toEqual([head("tidy3"), false]);
       });
 
-      it("for a name that only got other capitals on the server", async () => {
-        const id = await both(file("log.txt", "1"), file("notes", "1"));
-        await save(id, 1, [file("Log.txt", "2")], ["log.txt"]);
-        put(folder, { ...tree_(A, { notes: "me" }), ...tree_(B, { notes: "me" }) });
-        await keep();
-        expect(told.at(-1)).not.toMatch(/log\.txt/i);
-        for (const at of [A, B]) expect(Object.entries(tree(join(folder, at))).filter(([path]) => /log/i.test(path)).map(([, text]) => text)).toEqual(["2"]);
-        expect((await push(context(), { ...here(), what: [A] })).pushed[0].sent).toEqual(["notes"]);
-        expect(await texts(id)).toEqual({ "SKILL.md": head("tidy"), "Log.txt": "2", notes: "me" });
+      it("says how to get the files back from a server that went back", async () => {
+        await both(file("notes", "1"));
+        put(folder, { ".lynxprompt/items.json": file_().replace('"version": 1', '"version": 9') });
+        for (const at of [A, B]) fs.rmSync(join(folder, at), { recursive: true });
+        const before = file_();
+        const gone = await refusal(keep());
+        expect(gone.code).toBe("missing");
+        // A push says that the server went back. The last command that it names works here
+        const { line } = await refusal(push(context(), { ...here(), what: [A] }));
+        for (const text of [gone.line, line.slice(line.lastIndexOf("`lynxp pull"))]) {
+          await type(text);
+          expect([get(folder, `${A}/notes`), get(folder, `${B}/notes`), tracked()[0].version]).toEqual(["1", "1", 1]);
+          for (const at of [A, B]) fs.rmSync(join(folder, at), { recursive: true });
+          put(folder, { ".lynxprompt/items.json": before });
+        }
+      });
+
+      describe("refuses names that differ only in capitals, and says what works", () => {
+        const [log, LOG, Log] = [`${A}/log`, `${A}/LOG`, `${A}/Log`];
+        /** One copy at A, version 1. */
+        const one = async (...more: FileContent[]) => {
+          const id = await make(skill(...more));
+          await pull(context(), { ...here(), what: [id], to: [A] });
+          return id;
+        };
+        const rename = (from: string, to: string) => fs.renameSync(join(folder, from), join(folder, to));
+        const refused = async (names: object[], at: object = {}) => {
+          const before = tree(folder);
+          const no = await refusal(keep({ yes: true, ...at }));
+          expect([no.code, no.details.names]).toEqual(["names_differ", names]);
+          for (const name of names.flatMap((n) => Object.values(n).flat()).filter(Boolean)) expect(no.line).toContain(name);
+          expect([tree(folder), asked]).toEqual([before, []]);
+          return no;
+        };
+        /** Does what the message says when a name differs on the server: puts the folder away, pulls, copies back what `changes` names, and pushes. */
+        const startOver = async (no: Problem, changes: Record<string, string>, more: object = {}) => {
+          const old = tree(join(folder, A));
+          rename(A, "away");
+          const [, again] = /Then run (`[^`]*`)/.exec(no.line)!;
+          await type(again);
+          put(folder, tree_(A, Object.fromEntries(Object.entries(changes).map(([from, to]) => [to, old[from]]))));
+          return push(context(), { ...here(), what: [A], ...more });
+        };
+
+        it("when only this folder has another spelling", async () => {
+          const id = await one(file("log", "1"), file("notes", "1"));
+          rename(log, LOG);
+          await save(id, 1, [file("log", "2"), file("notes", "2")]);
+          const no = await refused([{ linked: log, server: log, here: [LOG] }]);
+          expect(no.line).toContain(`${log} in the link and on the server, ${LOG} here`);
+          expect(no.line).toContain("Only the names here are different.");
+          rename(LOG, log);
+          expect((await keep())[0]).toMatchObject({ result: "updated", version: 2 });
+          rename(log, LOG);
+          await push(context(), { ...here(), what: [A] });
+          expect(await texts(id)).toEqual({ "SKILL.md": head("tidy"), LOG: "2", notes: "2" });
+        });
+
+        it("when the server no longer has the file that was renamed here", async () => {
+          const id = await one(file("log", "1"));
+          rename(log, LOG);
+          await save(id, 1, [], ["log"]);
+          const no = await refused([{ linked: log, server: null, here: [LOG] }]);
+          await startOver(no, { LOG: "LOG" });
+          expect(await texts(id)).toEqual({ "SKILL.md": head("tidy"), LOG: "1" });
+        });
+
+        it("when the server renamed a file, and this folder changed it, renamed it too, or did neither", async () => {
+          for (const [name, text] of [["log", "me"], ["Log", "1"], ["log", "1"], ["LOG", "me"]]) {
+            const id = await one(file("log", "1"), file("notes", "1"));
+            rename(log, `${A}/${name}`);
+            put(folder, tree_(A, { [name]: text, notes: "me" }));
+            await save(id, 1, [file("Log", "2")], ["log"]);
+            const no = await refused([{ linked: log, server: Log, here: [`${A}/${name}`] }]);
+            await startOver(no, { notes: "notes", ...(text === "me" && { [name]: "Log" }) });
+            expect(await texts(id), name).toEqual({ "SKILL.md": head("tidy"), Log: text === "me" ? "me" : "2", notes: "me" });
+            fs.rmSync(folder, { recursive: true });
+            fs.mkdirSync(folder);
+          }
+        });
+
+        it("when both sides added a file", async () => {
+          const id = await one();
+          put(folder, tree_(A, { LOG: "me" }));
+          await save(id, 1, [file("log", "2")]);
+          await refused([{ linked: null, server: log, here: [LOG] }]);
+          rename(LOG, log);
+          expect((await keep())[0]).toMatchObject({ result: "kept", written: [] });
+          expect(told.at(-1)).toContain(`Changed on the server too: ${log}.`);
+          await push(context(), { ...here(), what: [A] });
+          expect(await texts(id)).toEqual({ "SKILL.md": head("tidy"), log: "me" });
+        });
+
+        it("when a folder was renamed on the server, or here", async () => {
+          const id = await one(file("docs/a", "1"), file("docs/b", "1"));
+          put(folder, tree_(A, { "docs/a": "me" }));
+          await save(id, 1, [file("Docs/a", "1"), file("Docs/b", "2")], ["docs/a", "docs/b"]);
+          const no = await refused([{ linked: `${A}/docs`, server: `${A}/Docs`, here: [`${A}/docs`] }]);
+          await startOver(no, { "docs/a": "Docs/a" });
+          expect(await texts(id)).toEqual({ "SKILL.md": head("tidy"), "Docs/a": "me", "Docs/b": "2" });
+          rename(`${A}/Docs`, `${A}/docs`);
+          await save(id, 3, [file("Docs/c", "4")]);
+          await refused([{ linked: `${A}/Docs`, server: `${A}/Docs`, here: [`${A}/docs`] }]);
+          rename(`${A}/docs`, `${A}/Docs`);
+          expect((await keep())[0]).toMatchObject({ result: "updated", written: [`${A}/Docs/c`] });
+        });
+
+        it("in one of several copies, in the place itself, and in an empty folder", async () => {
+          const id = await both(file("log", "1"));
+          await save(id, 1, [file("log", "2"), file("docs/a", "2")]);
+          rename(`${B}/log`, `${B}/LOG`);
+          await refused([{ linked: `${B}/log`, server: `${B}/log`, here: [`${B}/LOG`] }]);
+          rename(`${B}/LOG`, `${B}/log`);
+          fs.mkdirSync(join(folder, A, "Docs"));
+          await refused([{ linked: null, server: `${A}/docs`, here: [`${A}/Docs`] }]);
+          fs.rmdirSync(join(folder, A, "Docs"));
+          rename(A, `${A}-`);
+          rename(`${A}-`, ".agents/skills/Tidy");
+          await refused([{ linked: A, server: A, here: [".agents/skills/Tidy"] }], { what: [id] });
+          rename(".agents/skills/Tidy", `${A}-`);
+          rename(`${A}-`, A);
+          expect((await keep())[0]).toMatchObject({ result: "updated", version: 2 });
+        });
+
+        it("from a server that went back, without losing what only is here", async () => {
+          const id = await one(file("log", "1"), file("notes", "1"));
+          const now = JSON.parse(file_());
+          now.items[0].version = 9;
+          now.items[0].files.find((f: { path: string }) => f.path === "log").path = "Log";
+          now.items[0].files.sort((a: { path: string }, b: { path: string }) => (a.path < b.path ? -1 : 1));
+          rename(log, Log);
+          put(folder, { ".lynxprompt/items.json": JSON.stringify(now), ...tree_(A, { notes: "9" }) });
+          const no = await refused([{ linked: Log, server: log, here: [Log] }]);
+          await startOver(no, { notes: "notes", Log: "log" });
+          expect(await texts(id)).toEqual({ "SKILL.md": head("tidy"), log: "1", notes: "9" });
+        });
+
+        it("when this folder has both", async (test) => {
+          const id = await one(file("log", "1"));
+          put(folder, tree_(A, { LOG: "me" }));
+          // One file on the disks of macOS and Windows
+          if (get(folder, log) === "me") return test.skip();
+          await save(id, 1, [file("log", "2")]);
+          const no = await refused([{ linked: log, server: log, here: [LOG, log] }]);
+          await startOver(no, { LOG: "log" });
+          expect(await texts(id)).toEqual({ "SKILL.md": head("tidy"), log: "me" });
+        });
       });
 
       it("for a file that became a folder, and a folder that became a file", async () => {

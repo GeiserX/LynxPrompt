@@ -5,11 +5,11 @@ import { sha256 } from "./files";
 import type { Context } from "./login";
 import { skillName } from "./old";
 import { samePlace } from "./places";
-import { Changes } from "./plan";
+import { Changes, lossesAt } from "./plan";
 import { isProblem, Problem, ruled } from "./problem";
 import { commandText, count, line, listed, type Line } from "./text";
 import { compare, decide, hasExecuteBit, placeOf, seen, serverState, type Entry } from "./tracking";
-import { describe, entriesOf, fileList, olderText, oldText, Question, takeAll, titleOf, Work, type Copy, type Where } from "./work";
+import { conflictText, describe, entriesOf, fileList, olderText, oldText, Question, titleOf, Work, type Copy, type Where } from "./work";
 
 export type PushOptions = Where & {
   /** Places that are linked, or new files and folders. None is everything that is linked and changed. */
@@ -133,8 +133,7 @@ class Push {
     const { copies, local } = work.state(entry, true);
     const copy = copies.find((c) => named !== null && samePlace(c.target, named)) ?? copies[0];
     const where = entry.targets[0];
-    const compareThem = work.ws.command("diff", { at: where });
-    const keep = work.ws.command("pull", { at: where, keep: true });
+    const stays = (next: Item) => lossesAt(work.ws.root, entry, next.files).stays;
     const todo = decide("push", local, serverState(entry, now), named !== null);
     if (todo !== "nothing" && todo !== "refuse gone") await work.notFilled(entry.targets, entry);
     switch (todo) {
@@ -144,11 +143,12 @@ class Push {
       case "refuse gone": throw new Problem("not_found", line`${where}: ${work.session.origin} does not show this item to you. It may be deleted, or it belongs to another account.`);
       case "refuse missing": throw new Problem("missing", line`${where}: every file is gone. That is not taken as a deletion. Get them back with ${work.ws.command("pull", { what: [entry.id], to: entry.targets })}, or remove the entry ${entry.id} from ${work.ws.tracking}.`);
       case "refuse copies": throw new Problem("copies_differ", line`${now!.name}: the copies ${listed(entry.targets)} differ. Name the one that is right: ${this.command(changedCopy(copies), entry.id)}.`);
-      case "refuse older": throw new Problem("conflict", olderText(work.ws, now!, entry));
+      case "refuse older": throw new Problem("conflict", olderText(work.ws, now!, entry, stays(await work.api.item(entry.id))));
       case "refuse": {
         // An earlier push may have ended after the server had saved: then the server has these files, and the rest here is still to do
-        if (sameFiles(this.wanted(entry, copy), (await work.api.item(entry.id)).files)) break;
-        throw new Problem("conflict", line`${now!.name}: changed here and on the server. Here: ${fileList(copy.states.filter((s) => s.state !== "unchanged").map((s) => s.path))}. Compare with ${compareThem}. Then ${takeAll(work.ws, entry)} takes the server's files, and ${keep} keeps yours for the next push.`);
+        const current = await work.api.version(entry.id);
+        if (sameFiles(this.wanted(entry, copy), current.item.files)) break;
+        throw new Problem("conflict", conflictText(work.ws, entry, current, copy.states.filter((s) => s.state !== "unchanged").map((s) => s.path), stays(current.item)));
       }
     }
     await this.save(entry, copy, copies, { byHand: named !== null && options.item === entry.id, base: null });
@@ -226,6 +226,10 @@ class Push {
     if (bits.length) question.need(line`  After that, this changes the execute permission in the other copies: ${listed(bits)}.`);
     if (deletes.length) question.need(line`  After that, this deletes in the other copies: ${listed(deletes)}.`);
     this.leftOut(copy);
+    const names = new Set(next.map((f) => f.path));
+    const stay = copies.flatMap((c) => c.files.filter((f) => c !== copy && !names.has(f.path)).map((f) => placeOf(entry.kind, c.target, f.path)))
+      .filter((path) => !plans.some((p) => p.removals.some((r) => r.path === path) || p.writes.some((w) => w.from === path)));
+    if (stay.length) work.tell(line`Only in the other copies, and not in the new version: ${fileList(stay)}. ${stay.length === 1 ? "It stays" : "They stay"} there.`);
     // Only a pull agrees that this machine writes to a place. It also replaces there what this push would replace
     const first = unknown.length ? line`${ws.command("pull", { what: [item.id], to: unknown, replace: replaces.length > 0, yes: deletes.length > 0 })}, and then ` : line``;
     question.without.push(entry.unconfirmed ? line`Run this command in a terminal once, because a link of version 4 needs a yes.` : line`To agree, run ${first}${this.command(copy.target, id, options.yes || question.yes)}.`);

@@ -5,11 +5,12 @@ import type { Context } from "./login";
 import { diffLines, type Hunk } from "./lines";
 import { skillName, type Outcome } from "./old";
 import { overlap, samePlace, Workspace } from "./places";
+import { lossesAt } from "./plan";
 import { Problem, ruled } from "./problem";
 import type { Env } from "./settings";
 import { line, listed, type Line } from "./text";
 import { compare, placeOf, readTracking, seen, serverState, type Entry, type FileState, type Local, type Server } from "./tracking";
-import { describe, linesOf, oldText, takeAll, Work, type Where } from "./work";
+import { describe, linesOf, olderWays, oldText, takeAll, Work, type Where } from "./work";
 
 // Commands that change nothing: status, diff and check.
 
@@ -34,7 +35,7 @@ export async function status(context: Context, where: Where): Promise<Status> {
       const { copies, local } = work.state(entry, true);
       const server = serverState(entry, at);
       const notes: Line[] = [];
-      if (server === "older") notes.push(line`The server went back to an older version, or someone changed the tracking file. ${work.ws.command("pull", { at: entry.targets[0], keep: true })} links your files to version ${at!.version}, and ${takeAll(work.ws, entry)} takes the server's files.`);
+      if (server === "older") notes.push(line`The server went back to an older version, or someone changed the tracking file. ${olderWays(work.ws, at!.version, entry, lossesAt(work.ws.root, entry, (await work.api.item(entry.id)).files).stays)}`);
       if (at && at.collectionId !== entry.collectionId) notes.push(line`It was moved to another collection. The next push asks before it saves there.`);
       if (at && at.updatedAt !== entry.updatedAt && entry.kind !== "skill" && work.ws.place === "project") {
         const { repositoryPath, files } = await work.api.item(entry.id);

@@ -378,6 +378,20 @@
           "expect": { "write": ["notes/a"], "remove": ["notes"], "refuse": [] }
         }
       ]
+    },
+    "spellings": {
+      "about": "What `--keep` refuses because of the spelling of a name. `linked` are the paths of the link, `server` the ones of the new version, and `here` the entries on the disk, with the folders. `refuse` has every name with more than one spelling, as each side writes it. A folder is named once, without the files in it.",
+      "cases": [
+        { "name": "the same names everywhere", "linked": ["log", "docs/a"], "server": ["log", "docs/b"], "here": ["log", "docs", "docs/a", "mine"], "refuse": [] },
+        { "name": "renamed here", "linked": ["log"], "server": ["log"], "here": ["LOG"], "refuse": [{"linked": "log", "server": "log", "here": ["LOG"]}] },
+        { "name": "renamed here, and gone on the server", "linked": ["log"], "server": [], "here": ["LOG"], "refuse": [{"linked": "log", "server": null, "here": ["LOG"]}] },
+        { "name": "renamed on the server", "linked": ["log"], "server": ["Log"], "here": ["log"], "refuse": [{"linked": "log", "server": "Log", "here": ["log"]}] },
+        { "name": "renamed on both sides in the same way", "linked": ["log"], "server": ["Log"], "here": ["Log"], "refuse": [{"linked": "log", "server": "Log", "here": ["Log"]}] },
+        { "name": "added on both sides", "linked": [], "server": ["log"], "here": ["LOG"], "refuse": [{"linked": null, "server": "log", "here": ["LOG"]}] },
+        { "name": "two files here, on a disk where they are two", "linked": ["log"], "server": ["log"], "here": ["LOG", "log"], "refuse": [{"linked": "log", "server": "log", "here": ["LOG", "log"]}] },
+        { "name": "a folder renamed on the server", "linked": ["docs/a", "docs/b"], "server": ["Docs/a", "Docs/b"], "here": ["docs", "docs/a", "docs/b"], "refuse": [{"linked": "docs", "server": "Docs", "here": ["docs"]}] },
+        { "name": "a folder renamed here, and a new file in it on the server", "linked": ["docs/a"], "server": ["docs/a", "docs/b"], "here": ["Docs", "Docs/a"], "refuse": [{"linked": "docs", "server": "docs", "here": ["Docs"]}] }
+      ]
     }
   },
   "move": {

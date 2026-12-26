@@ -306,8 +306,20 @@ export function placesNow({ targets }: Pick<Entry, "targets">, now?: Now): { to:
 export const takeAll = (ws: Workspace, link: Linked, now?: Now): Line => ws.command("pull", { what: [link.id], ...placesNow(link, now), replace: true });
 export const resetText = (command: Line): Line => line`To go on without the values, run ${command}. It replaces every copy with the server's files. If the server no longer has a file that is here, it asks before it deletes that file. \`--yes\` answers yes.`;
 
-export const olderText = (ws: Workspace, at: { name: string; version: number }, entry: Entry): Line =>
-  line`${at.name}: the server has version ${at.version}, and this folder has version ${entry.version}. The server went back to an older version, or someone changed the tracking file. Compare with ${ws.command("diff", { at: entry.targets[0] })}. Then ${ws.command("pull", { at: entry.targets[0], keep: true })} links your files to version ${at.version} for the next push, and ${takeAll(ws, entry)} takes the server's files.`;
+/** Both sides changed. `changed` are the files here. `stays` are the ones of them that the new version no longer has: with these, only one of the two ways works. */
+export function conflictText(ws: Workspace, entry: Entry, now: { item: Item; files: FileContent[] }, changed: string[], stays: string[]): Line {
+  const keep = ws.command("pull", { at: entry.targets[0], keep: true });
+  const next = stays.length
+    ? line`The new version no longer has ${fileList(stays)}, and a changed file is never deleted. Delete ${stays.length === 1 ? "it" : "them"} yourself, or keep your files for the next push with ${keep}.`
+    : line`Then ${takeAll(ws, entry, now)} takes the server's files, and ${keep} keeps yours for the next push.`;
+  return line`${now.item.name}: changed here and on the server. Here: ${fileList(changed)}. Compare with ${ws.command("diff", { at: entry.targets[0] })}. ${next}`;
+}
+/** `stays` as for `conflictText`. */
+export const olderText = (ws: Workspace, at: { name: string; version: number }, entry: Entry, stays: string[]): Line =>
+  line`${at.name}: the server has version ${at.version}, and this folder has version ${entry.version}. The server went back to an older version, or someone changed the tracking file. Compare with ${ws.command("diff", { at: entry.targets[0] })}. ${olderWays(ws, at.version, entry, stays)}`;
+/** The ways on from there. */
+export const olderWays = (ws: Workspace, version: number, entry: Entry, stays: string[]): Line =>
+  line`${ws.command("pull", { at: entry.targets[0], keep: true })} links your files to version ${version} for the next push, and ${stays.length ? line`to take the server's files, first delete ${fileList(stays)} yourself. The server does not have ${stays.length === 1 ? "it" : "them"}, and a changed file is never deleted` : line`${takeAll(ws, entry)} takes the server's files`}.`;
 
 export const orNull = (error: unknown): null => {
   if (isProblem(error, "not_found")) return null;

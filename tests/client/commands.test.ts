@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -563,6 +564,105 @@ describe.skipIf(!base)("the commands of the shared client", () => {
       expect(get(folder, `${place}/SKILL.md`)).toBe(head("tidy", "Mine\n"));
       answers = [true];
       expect((await push(context(), here())).pushed[0]).toMatchObject({ version: 2, sent: ["SKILL.md"], deleted: [] });
+    });
+
+    describe("with --keep", () => {
+      const other = ".claude/skills/tidy";
+      const at = (where: string, id: string) => entry(id, `${where}/SKILL.md`, head("tidy", "Before\n"));
+      const mine_ = (where: string, text: string) => ({ [`${where}/SKILL.md`]: head("tidy", text) });
+      const make_ = () => make([file("SKILL.md", head("tidy", "Server\n")), file("notes.md", "Notes\n")]);
+      const keep = (...what: string[]) => pull(context(), { ...here(), what, keep: true, yes: true });
+      const words = (text: string, nth: number) => { const [name, ...rest] = [...text.matchAll(/`lynxp ([^`]*)`/g)][nth][1].split(" "); return { name, rest }; };
+      /** Types the nth command of a message. */
+      const type = async (text: string, nth: number) => {
+        const { rest } = words(text, nth);
+        const to = rest.flatMap((w, i) => (w === "--to" ? [rest[i + 1]] : []));
+        const what = rest.filter((w, i) => !w.startsWith("--") && rest[i - 1] !== "--to");
+        answers = [true];
+        return pull(context(), { ...here(), what, ...(to.length && { to }), keep: rest.includes("--keep"), yes: rest.includes("--yes") });
+      };
+      const refused = async (code: string, run: () => Promise<unknown>) => {
+        const [before, seen] = [tree(folder), asked.length];
+        const no = await refusal(run());
+        expect([no.code, tree(folder), asked.length]).toEqual([code, before, seen]);
+        return no.line;
+      };
+      const away = (where: string) => fs.renameSync(join(folder, where), join(folder, "away"));
+
+      it("are refused when the item has two of them, however they are named", async () => {
+        const { id } = await make_();
+        old([at(place, id), at(other, id)]);
+        put(folder, { ...mine_(place, "A\n"), ...mine_(other, "B\n") });
+        for (const what of [[place, other], [other, place], [other], [place]]) {
+          const text = await refused("usage", () => keep(...what));
+          expect([text.includes(place), text.includes(other)]).toEqual([true, true]);
+        }
+        const text = await refused("usage", () => keep(place));
+        away(other);
+        expect((await type(text, 0))[0]).toMatchObject({ result: "kept", targets: [place], written: [`${place}/notes.md`] });
+        await type(text, 1);
+        expect(tracked()[0].targets).toEqual([place, other]);
+        expect([get(folder, `${place}/SKILL.md`), get(folder, `${other}/SKILL.md`), get(folder, "away/SKILL.md")]).toEqual([head("tidy", "A\n"), head("tidy", "Server\n"), head("tidy", "B\n")]);
+        // The changes come back, and that copy can be pushed
+        put(folder, mine_(other, "B\n"));
+        await push(context(), { ...here(), what: [other], yes: true });
+        expect((await current(id)).version).toBe(2);
+      });
+
+      it("are refused beside a place that is linked already", async () => {
+        const { id } = await make_();
+        await pull(context(), { ...here(), what: [id], to: [place] });
+        old([at(other, id)]);
+        put(folder, mine_(other, "B\n"));
+        await save(me, id, 1, [file("notes.md", "2\n")]);
+        const text = await refused("usage", () => keep(other));
+        away(other);
+        expect((await type(text, 0))[0]).toMatchObject({ targets: [place], written: [`${place}/notes.md`] });
+        await type(text, 1);
+        expect([tracked()[0].targets, get(folder, `${other}/notes.md`), get(folder, "away/SKILL.md")]).toEqual([[place, other], "2\n", head("tidy", "B\n")]);
+      });
+
+      it("are refused together with another place", async () => {
+        const { id } = await make_();
+        old([at(place, id)]);
+        put(folder, mine_(place, "A\n"));
+        const text = await refused("usage", () => pull(context(), { ...here(), what: [place], to: [other], keep: true }));
+        await refused("usage", () => pull(context(), { ...here(), what: [place], agent: "codex", keep: true }));
+        await type(text, 0);
+        await type(text, 1);
+        expect([tracked()[0].targets, get(folder, `${place}/SKILL.md`), get(folder, `${other}/SKILL.md`)]).toEqual([[place, other], head("tidy", "A\n"), head("tidy", "Server\n")]);
+        // The place of the link itself is no other one
+        fs.rmSync(join(folder, ".lynxprompt/items.json"));
+        fs.rmSync(join(folder, other), { recursive: true });
+        answers = [true];
+        expect((await pull(context(), { ...here(), what: [place], to: [place], keep: true }))[0].targets).toEqual([place]);
+      });
+
+      it("are missing without their file, whatever else is there", async () => {
+        const { id } = await make_();
+        old([at(place, id)]);
+        put(folder, { [`${place}/notes.md`]: "me" });
+        const text = await refused("missing", () => keep(place));
+        expect(text).toContain(`${place}/SKILL.md is gone`);
+        away(place);
+        await type(text, 0);
+        expect([get(folder, `${place}/SKILL.md`), get(folder, `${place}/notes.md`), get(folder, "away/notes.md")]).toEqual([head("tidy", "Server\n"), "Notes\n", "me"]);
+      });
+
+      it.skipIf(process.platform === "win32")("take the text of the server when only the execute bit differs here", async () => {
+        for (const [mine, theirs] of [[0o755, false], [0o644, true]] as const) {
+          const { id } = await make([file("AGENTS.md", "New\n", theirs)], "instructions", me, me.personal, { repositoryPath: "" });
+          old([entry(id, "AGENTS.md", "Before\n")]);
+          put(folder, { "AGENTS.md": "Before\n" });
+          fs.chmodSync(join(folder, "AGENTS.md"), mine);
+          answers = [true];
+          expect((await keep("AGENTS.md"))[0]).toMatchObject({ result: "installed", written: ["AGENTS.md"] });
+          await push(context(), { ...here(), what: ["AGENTS.md"], yes: true });
+          const { version, manifest } = await current(id);
+          expect([get(folder, "AGENTS.md"), version, manifest.files[0].sha256, manifest.files[0].executable]).toEqual(["New\n", 1, createHash("sha256").update("New\n").digest("hex"), theirs]);
+          fs.rmSync(join(folder, ".lynxprompt"), { recursive: true });
+        }
+      });
     });
 
     it("take a newer version after one yes, and stop at a file that cannot be read", async () => {

@@ -107,6 +107,25 @@ export class Root {
     }
     return prefix + names.join("/");
   }
+  /** The path with the capitals of the entries in the folders, so every disk gives the same answer. A name that is there exactly as given wins. Null when nothing is there. */
+  entry(path: string): string | null {
+    const { prefix, inside } = this.split(path);
+    let at = prefix;
+    for (const name of inside.split("/")) {
+      const { file, all, there } = this.folders(`${at}x`);
+      if (file !== undefined || there < all.length) return null;
+      let names: string[];
+      try {
+        names = fs.readdirSync(dirname(this.at(`${at}x`)));
+      } catch (error) {
+        throw new Problem("not_readable", line`${at || "The folder"} cannot be read (${codeOf(error)}).`);
+      }
+      const found = names.includes(name) ? name : names.find((n) => pathKey(n) === pathKey(name));
+      if (found === undefined) return null;
+      at += `${found}/`;
+    }
+    return at.slice(0, -1);
+  }
   /** So one folder has one name in a tracking file. The last name stays as it was given. */
   withRealFolders(path: string): string {
     const at = path.lastIndexOf("/");
@@ -162,8 +181,9 @@ export class Root {
   }
 
   /** Every file below a folder, relative to it. Links are refused. Junk and what a killed command left there are named and left out. */
-  list(folder: string): { files: string[]; junk: string[] } {
+  list(folder: string): { files: string[]; folders: string[]; junk: string[] } {
     const files: string[] = [];
+    const folders: string[] = [];
     const junk: string[] = [];
     const walk = (inside: string) => {
       const at = inside ? `${folder}/${inside}` : folder;
@@ -178,14 +198,14 @@ export class Root {
         const path = inside ? `${inside}/${entry.name}` : entry.name;
         if (isJunk(entry.name) || TEMPORARY.test(entry.name)) junk.push(path);
         else if (entry.isSymbolicLink()) throw new Problem("link_refused", line`${folder}/${path} is a link. This client does not follow links. Replace it with a plain file, or remove it.`);
-        else if (entry.isDirectory()) walk(path);
+        else if (entry.isDirectory()) folders.push(path), walk(path);
         else if (entry.isFile()) files.push(path);
         else throw new Problem("in_the_way", line`${folder}/${path} is not a plain file.`);
         if (files.length > LIMITS.filesPerVersion) throw new Problem("limit_exceeded", line`${folder} holds more than ${LIMITS.filesPerVersion} files. Move out what does not belong to it.`);
       }
     };
     walk("");
-    return { files, junk };
+    return { files, folders, junk };
   }
 
   /** Files in a folder, or beside a file, that are named like one that waits for its name. The ones of this run do not count. */
