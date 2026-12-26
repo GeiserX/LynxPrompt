@@ -128,7 +128,7 @@
       "value": 20,
       "unit": "requests",
       "from": "contract",
-      "note": "Per network address: asking for a mail link, starting with a provider, and coming back from either."
+      "note": "Per network address: asking for an email link, starting with a provider, and coming back from either."
     },
     "mailLinksPerAddress": {
       "value": 3,

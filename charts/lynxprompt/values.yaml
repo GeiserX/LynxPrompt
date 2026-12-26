@@ -5,7 +5,7 @@
 
 # The address that people open, such as https://prompts.example.com
 url: ""
-# How many reverse proxies stand in front, the ingress included: a number, 0 for
+# How many reverse proxies are in front, the ingress included: a number, 0 for
 # none, or cloudflare
 trustedProxy: ""
 # A Secret that you made. Its keys are names of settings: DATA_ENCRYPTION_KEY and

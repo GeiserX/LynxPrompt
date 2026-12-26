@@ -26,7 +26,7 @@ LynxPrompt is a self-hosted home for the files that steer your coding agents: sk
 - **Shared on purpose.** A collection is private until you create a read link or publish it. Before you publish, a review shows its scripts, hooks, commands and hidden characters.
 - **Sealed.** Contents, paths and notes are encrypted before they go into the database. The key stays with you.
 - **Clients:** the `lynxp` CLI with an MCP server, a VS Code extension, a GitHub Action and a documented API.
-- **Easy to run:** one small container next to PostgreSQL, for amd64 and arm64. Sign-in by mail link, GitHub or Google.
+- **Easy to run:** one small container next to PostgreSQL, for amd64 and arm64. Sign-in by email link, GitHub or Google.
 
 ## Quick start
 

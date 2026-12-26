@@ -1,6 +1,6 @@
 # Clients
 
-These rules hold for every client: command line, editor extension, GitHub Action and MCP server. [client.json](client.json) has the cases. Command names and arguments belong to each client and are not part of this contract.
+These rules hold for every client: the CLI, the editor extension, GitHub Action and MCP server. [client.json](client.json) has the cases. Command names and arguments belong to each client and are not part of this contract.
 
 ## One server
 
@@ -15,7 +15,7 @@ These rules hold for every client: command line, editor extension, GitHub Action
 
 The client checks `loginId`, builds `<origin>/signin?cli=<loginId>` itself, and prints that address. It starts the browser with the system program directly, with the address as one argument: `open` on macOS, `xdg-open` on Linux, `rundll32 url.dll,FileProtocolHandler` on Windows. No shell, no PowerShell and no package that uses one takes part.
 
-A person can stop the login at any time, also at the question about a server without https. Then the client saves nothing and keeps the login that is here. When a token may be on its way, the client waits a few seconds for it and ends it on the server. When it cannot be sure of that, the message says that a login may still count, and names the settings page where the person can revoke it.
+A person can stop the login at any time, also at the question about a server without https. Then the client saves nothing and keeps the login that is here. When a token may be on its way, the client waits a few seconds for it and ends it on the server. When it cannot be sure of that, the message says that a login may still work, and names the settings page where the person can revoke it.
 
 ## Before anything is written
 

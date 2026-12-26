@@ -29,7 +29,7 @@ Every answer has `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` an
 [access.json](access.json) has a cell for every actor and every action. An operation names its actions in `x-access`.
 
 - No access answers 404 `not_found` with the same bytes as for an id that does not exist. That is also the answer when a read token tries to write. A client that wants to explain this asks `GET /me` first, which tells role and scope.
-- For readers, a collection is public while it is marked public and its owner may publish. For every write, the mark alone counts. `suspended` in the same file has the cases.
+- For readers, a collection is public while it is marked public and its owner can publish. For every write, the mark alone counts. `suspended` in the same file has the cases.
 - An operation that never takes anonymous requests answers 401 `sign_in_required` when there is no credential, before it reads any row.
 - `repositoryPath`, `repositoryRoot`, `email` and storage in use are left out of an answer when the actor may not see them. They are not null then.
 - No token and no read link reaches an old version.
@@ -114,7 +114,7 @@ Every change that adds files to a collection marked public needs a review by a p
 - A review covers everything that strangers would see of the item: its name, its description and the whole version that the change would make, also the files that a save keeps. Its file list has no digests.
 - Findings are facts, and [findings.json](findings.json) defines each one. A finding names file and line and does not repeat the text. No answer says that something is safe.
 
-Write tokens cannot change anything in a collection marked public. When the owner may not publish, everything in the table answers 403 `publishing_off`. The owner can still unpublish, move items out and delete.
+Write tokens cannot change anything in a collection marked public. When the owner cannot publish, everything in the table answers 403 `publishing_off`. The owner can still unpublish, move items out and delete.
 
 ## Tokens and read links
 

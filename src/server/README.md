@@ -18,7 +18,7 @@ The server never changes a table itself. `GET /api/health` answers 200 when the 
 
 - `fresh`, `import`, `migrate` and `rewrap` hold one lock on the database, so two of them cannot run at once. The lock does not work through a pooler that shares connections between transactions.
 - `migrate.ts` applies `prisma/migrations` in one transaction, and writes the same history as Prisma. So `prisma migrate deploy` finds nothing left to do. It refuses a database with other tables, or with a migration that this version does not know or that did not finish. It does not notice that a file of an old migration was changed.
-- `fresh` and `import` do what `migrate` does. They check the database, the export folder and the 4.x data in the same transaction. When one of these checks refuses, neither the tables nor the login have changed.
+- `fresh` and `import` first do everything that `migrate` does. In the same transaction they also check the database, and `import` checks the export folder and the 4.x data. When one of these checks refuses, neither the tables nor the login have changed.
 - `migrate` also creates the login of the server, the one in `DATABASE_URL`, and gives it exactly the rights in `login.ts`: it reads and writes rows, and it cannot change a table, a migration or the state of the instance. A new table needs no line there, because the list comes from `spec/database.json`. A login keeps its password when the owner is not allowed to change it, or when it also serves another database of the same PostgreSQL. The commands then try the one in `DATABASE_URL`, and stop when it is wrong. The server checks its own login at the start, and stops if it can do more. Only the commands use `DATABASE_OWNER_URL`.
 - `rewrap` seals in small steps, so you can start it again after an interruption. The guides stop the server first, so that no server writes with an old key. The rules are in [spec/sealing.md](../../spec/sealing.md).
 
@@ -54,7 +54,7 @@ What a new version of the page has to keep:
 
 ## Export
 
-A browser session names its account for `GET /api/v2/me/export`, in the header `X-For-Account` or as `forAccount` in the address. `GET /api/v2/me/export` holds one connection to the database until it ends. So the server runs at most three at once, and one for each account. It ends an export when the client reads nothing for 30 seconds, and after 15 minutes at the latest. The log says why.
+`GET /api/v2/me/export` holds one connection to the database until it ends. So the server runs at most three at once, and one for each account. It ends an export when the client reads nothing for 30 seconds, and after 15 minutes at the latest. The log says why. A browser session names its account for this route, in the header `X-For-Account` or as `forAccount` in the address.
 
 ## Import from 4.x
 

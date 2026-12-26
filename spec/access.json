@@ -20,14 +20,14 @@
   "rules": [
     "A request with an `Authorization` header is judged by that header alone. The cookie is ignored, and a header that is not live gives 401, never anonymous access.",
     "Scope `all` covers every collection the owner has now or later. Scope `collection` covers one. The scope is stored as its own value, so a missing collection id never means all.",
-    "Two things decide about `public`. For the actions in `readsPublic`, a collection is public when it is marked public and its owner may publish. For all other actions the mark alone counts. So when an admin stops an account from publishing, others lose sight of its public collections at once, and write tokens still cannot write there.",
+    "Two things decide about `public`. For the actions in `readsPublic`, a collection is public when it is marked public and its owner can publish. For all other actions the mark alone counts. So when an admin stops an account from publishing, others lose sight of its public collections at once, and write tokens still cannot write there.",
     "No token and no read link reaches history, whoever owns it.",
-    "The actions in `makesPublic` answer 403 `publishing_off` when their collection is marked public, or would become so, and its owner may not publish. That comes after the access check."
+    "The actions in `makesPublic` answer 403 `publishing_off` when their collection is marked public, or would become so, and its owner cannot publish. That comes after the access check."
   ],
   "readsPublic": ["public.search", "collection.read", "collection.read_root", "item.list", "item.read", "item.read_placement", "item.download"],
   "makesPublic": ["collection.publish", "item.create", "item.save", "item.restore", "item.move_in"],
   "suspended": {
-    "about": "A collection that is marked public while its owner may not publish.",
+    "about": "A collection that is marked public while its owner cannot publish.",
     "cases": [
       { "action": "item.read", "actor": "owner", "answer": "allow" },
       { "action": "item.read", "actor": "stranger", "answer": "not_found" },

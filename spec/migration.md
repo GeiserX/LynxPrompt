@@ -73,7 +73,7 @@ The full rule and more cases are in [rules.json](migration/rules.json).
 
 Every account gets Personal. Every hierarchy becomes a private collection with its id and name. Public items of an account go to one public collection that is simply called `Public`. So a hierarchy with private and public items is split in two, and its name, description and root stay private.
 
-An account may publish after the import only when at least one of its items stayed public.
+An account can publish after the import only when at least one of its items stayed public.
 
 ## Tokens and sign-in
 

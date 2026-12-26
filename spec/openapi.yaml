@@ -70,7 +70,7 @@ paths:
       tags: [ Account ]
       summary: Delete the account and everything in it
       description: "`confirm` is compared exactly, and another value gives `invalid_request`. One transaction removes the
-        account with its sessions, linked sign-ins, open mail links for its address, tokens, read links, CLI logins,
+        account with its sessions, linked sign-ins, open email links for its address, tokens, read links, CLI logins,
         collections, items and versions. Backups made before still hold the data, and the page says so."
       x-access: [ account.delete ]
       x-errors: [ sign_in_required, origin_refused, request_too_large, unsupported_media_type ]

@@ -1,5 +1,5 @@
 {
-  "about": "What every client does besides the API: command line, editor extension, GitHub Action and MCP server. `client.md` explains it. Every list of cases is a test for each client.",
+  "about": "What every client does besides the API: the CLI, the editor extension, GitHub Action and MCP server. `client.md` explains it. Every list of cases is a test for each client.",
   "exitCodes": {
     "0": "Clean: done, or nothing to do.",
     "1": "`check` and `status` found differences, or `check` found a problem or nothing to check.",
