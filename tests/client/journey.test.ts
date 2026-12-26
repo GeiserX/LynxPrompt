@@ -313,6 +313,13 @@ describe.skipIf(!base)("lynxp against the server of version 5", () => {
     expect((await writer.run(mine, ["push", "AGENTS.md", "--collection", "Open", "--yes"])).err).toContain("everyone can read");
   }, 60_000);
 
+  it("names the variable that holds a read link which does not work", async () => {
+    const m = machine({ LYNXPROMPT_TOKEN: `lpr_${"c".repeat(64)}` });
+    const got = await m.run(m.project("p"), ["pull", "some-name", "--json"]);
+    expect(got).toMatchObject({ status: 2, json: { error: { code: "invalid_credential" } } });
+    expect([got.json.error.message.includes("Ask the person who sent it"), got.json.error.message.includes("LYNXPROMPT_TOKEN")]).toEqual([true, true]);
+  }, 60_000);
+
   it("says what to do with a token that was revoked, and keeps the files", async () => {
     const access = await token(rt, me.id, "write");
     const m = machine({ LYNXPROMPT_TOKEN: access.bearer! });

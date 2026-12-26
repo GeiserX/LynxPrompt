@@ -1102,6 +1102,24 @@ describe.skipIf(!base)("changes to files", () => {
           expect((await keep())[0]).toMatchObject({ result: "updated", version: 2 });
         });
 
+        it("when this folder has the place itself twice", async (test) => {
+          const id = await one(file("log", "1"));
+          const Tidy = ".agents/skills/Tidy";
+          put(folder, { [`${Tidy}/log`]: "me" });
+          // One folder on the disks of macOS and Windows
+          if (get(folder, log) === "me") return test.skip();
+          await save(id, 1, [file("log", "2")]);
+          await refused([{ linked: A, server: A, here: [Tidy, A] }]);
+          fs.rmSync(join(folder, Tidy), { recursive: true });
+          expect((await keep())[0]).toMatchObject({ result: "updated", version: 2 });
+          // The same for a single file
+          const text = await make([file("AGENTS.md", "1")], "instructions", { repositoryPath: "" });
+          await pull(context(), { ...here(), what: [text], to: ["AGENTS.md"] });
+          put(folder, { "agents.md": "me" });
+          await save(text, 1, [file("AGENTS.md", "2")]);
+          await refused([{ linked: "AGENTS.md", server: "AGENTS.md", here: ["AGENTS.md", "agents.md"] }], { what: ["AGENTS.md"] });
+        });
+
         it("from a server that went back, without losing what only is here", async () => {
           const id = await one(file("log", "1"), file("notes", "1"));
           const now = JSON.parse(file_());
@@ -1125,6 +1143,19 @@ describe.skipIf(!base)("changes to files", () => {
           await startOver(no, { LOG: "log" });
           expect(await texts(id)).toEqual({ "SKILL.md": head("tidy"), log: "me" });
         });
+      });
+
+      it("removes nothing outside the places of the kind, whatever the tracking file says", async () => {
+        const id = await make(skill(file("notes", "1")));
+        await pull(context(), { ...here(), what: [id], to: [A] });
+        fs.mkdirSync(join(folder, "docs"));
+        fs.renameSync(join(folder, A), join(folder, "docs/tidy"));
+        put(folder, { ".lynxprompt/items.json": file_().replaceAll(A, "docs/tidy") });
+        await save(id, 1, [], ["notes"]);
+        const before = tree(folder);
+        answers = [true];
+        const refused = await refusal(keep({ what: ["docs/tidy"], yes: true }));
+        expect([refused.code, asked, tree(folder)]).toEqual(["no_place", [], before]);
       });
 
       it("for a file that became a folder, and a folder that became a file", async () => {
@@ -1470,6 +1501,37 @@ describe.skipIf(!base)("changes to files", () => {
       server.before = (request) => { if (request.method !== "POST" || ++posts < 2) return false; request.socket.destroy(); return true; };
       const stopped = await refusal(push(context(), { ...here(), what: ["GEMINI.md", "CLAUDE.md"] }));
       expect(stopped).toMatchObject({ code: "network", at: "CLAUDE.md", pushed: [{ targets: ["GEMINI.md"] }], refused: [] });
+    });
+  });
+
+  describe("a status, when the server changes while it runs", () => {
+    /** Runs right before the second time that the item is read. */
+    const between = (id: string, work: () => Promise<unknown>) => {
+      let reads = 0;
+      server.before = async (request) => {
+        if (request.url!.endsWith(`/items/${id}`) && ++reads === 2) await work();
+        return false;
+      };
+    };
+    const wentBack = async () => {
+      const id = await both(file("notes", "1"));
+      put(folder, { ".lynxprompt/items.json": file_().replace('"version": 1', '"version": 9') });
+      return id;
+    };
+
+    it("says that an item is gone, and goes on", async () => {
+      const id = await wentBack();
+      between(id, () => rt.db.item.deleteMany());
+      expect((await status(context(), here())).items[0]).toMatchObject({ server: "gone", currentVersion: null, notes: [] });
+    });
+
+    it("tells one version, and compares with the files of that one", async () => {
+      const id = await wentBack();
+      put(folder, tree_(A, { notes: "me" }));
+      // Only version 2 has no such file
+      between(id, () => save(id, 1, [], ["notes"]));
+      const [now] = (await status(context(), here())).items;
+      expect([now.server, now.currentVersion, now.notes[0].includes("to version 2"), now.notes[0].includes(`first delete ${A}/notes`)]).toEqual(["older", 2, true, true]);
     });
   });
 

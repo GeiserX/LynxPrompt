@@ -107,24 +107,22 @@ export class Root {
     }
     return prefix + names.join("/");
   }
-  /** The path with the capitals of the entries in the folders, so every disk gives the same answer. A name that is there exactly as given wins. Null when nothing is there. */
-  entry(path: string): string | null {
+  /** Every spelling of the path among the entries in the folders, so every disk gives the same answer. Two only on a disk where capitals make a difference. */
+  entries(path: string): string[] {
     const { prefix, inside } = this.split(path);
-    let at = prefix;
-    for (const name of inside.split("/")) {
+    let found = [prefix];
+    for (const name of inside.split("/")) found = found.flatMap((at) => {
       const { file, all, there } = this.folders(`${at}x`);
-      if (file !== undefined || there < all.length) return null;
+      if (file !== undefined || there < all.length) return [];
       let names: string[];
       try {
         names = fs.readdirSync(dirname(this.at(`${at}x`)));
       } catch (error) {
         throw new Problem("not_readable", line`${at || "The folder"} cannot be read (${codeOf(error)}).`);
       }
-      const found = names.includes(name) ? name : names.find((n) => pathKey(n) === pathKey(name));
-      if (found === undefined) return null;
-      at += `${found}/`;
-    }
-    return at.slice(0, -1);
+      return names.filter((n) => pathKey(n) === pathKey(name)).sort().map((n) => `${at}${n}/`);
+    });
+    return found.map((at) => at.slice(0, -1));
   }
   /** So one folder has one name in a tracking file. The last name stays as it was given. */
   withRealFolders(path: string): string {

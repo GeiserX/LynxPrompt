@@ -90,7 +90,7 @@ export class Connection {
       return new Problem("not_lynxprompt", line`${this.origin} did not answer like LynxPrompt 5 (${status}). Check the address, and that the server has version 5. A server with version 4 needs the client lynxprompt@4.`);
     }
     // A login changes nothing for a read link, nor for a token that the environment names
-    if (code === "invalid_credential" && this.token?.startsWith("lpr_")) return new Problem(code, line`This read link of ${this.origin} does not work any more. It has expired or was revoked. Ask the person who sent it for a new one.`);
+    if (code === "invalid_credential" && this.token?.startsWith("lpr_")) return new Problem(code, line`This read link of ${this.origin} does not work any more. It has expired or was revoked. Ask the person who sent it for a new one.${this.token === this.env.LYNXPROMPT_TOKEN?.trim() ? " It is in LYNXPROMPT_TOKEN, so put the new one there, or remove the variable." : ""}`);
     if (code === "invalid_credential" && this.token === this.env.LYNXPROMPT_TOKEN?.trim()) return new Problem(code, line`${this.origin} does not accept the token in LYNXPROMPT_TOKEN. It has expired or was revoked. Make a new one at ${this.origin}/settings and put it into the variable, or remove the variable.`);
     if (code === "invalid_credential") return new Problem(code, line`${this.origin} does not accept the login. It has expired or was revoked. Run ${commandText("login", { server: this.origin })}.`);
     if (code === "sign_in_required") return new Problem(code, line`This needs a login at ${this.origin}. Run ${commandText("login", { server: this.origin })}.`);

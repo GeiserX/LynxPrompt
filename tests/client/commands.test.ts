@@ -649,6 +649,21 @@ describe.skipIf(!base)("the commands of the shared client", () => {
         expect([get(folder, `${place}/SKILL.md`), get(folder, `${place}/notes.md`), get(folder, "away/notes.md")]).toEqual([head("tidy", "Server\n"), "Notes\n", "me"]);
       });
 
+      it("do not bring back a file that goes while the command runs", async () => {
+        const { id } = await single("Server\n");
+        old([entry(id, "AGENTS.md", "Before\n")]);
+        put(folder, { "AGENTS.md": "Mine\n" });
+        let first: string | undefined, reads = 0;
+        server.before = (request) => {
+          first ??= request.url;
+          if (request.url === first && ++reads === 2) fs.rmSync(join(folder, "AGENTS.md"));
+          return false;
+        };
+        answers = [true];
+        const no = await refusal(keep("AGENTS.md"));
+        expect([no.code, no.line.includes("AGENTS.md is gone"), reads, fs.existsSync(join(folder, "AGENTS.md")), fs.existsSync(join(folder, ".lynxprompt/items.json"))]).toEqual(["missing", true, 2, false, false]);
+      });
+
       it.skipIf(process.platform === "win32")("take the text of the server when only the execute bit differs here", async () => {
         for (const [mine, theirs] of [[0o755, false], [0o644, true]] as const) {
           const { id } = await make([file("AGENTS.md", "New\n", theirs)], "instructions", me, me.personal, { repositoryPath: "" });

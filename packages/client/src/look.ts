@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import { join } from "node:path";
 import { AGENTS, asText, checkKind, editFiles, isJunk, type FileContent, type Kind } from "../../core/src";
+import type { Item } from "./api";
 import type { Context } from "./login";
 import { diffLines, type Hunk } from "./lines";
 import { skillName, type Outcome } from "./old";
@@ -10,7 +11,7 @@ import { Problem, ruled } from "./problem";
 import type { Env } from "./settings";
 import { line, listed, type Line } from "./text";
 import { compare, placeOf, readTracking, seen, serverState, type Entry, type FileState, type Local, type Server } from "./tracking";
-import { describe, linesOf, olderWays, oldText, takeAll, Work, type Where } from "./work";
+import { describe, linesOf, olderWays, oldText, orNull, takeAll, Work, type Where } from "./work";
 
 // Commands that change nothing: status, diff and check.
 
@@ -31,14 +32,18 @@ export async function status(context: Context, where: Where): Promise<Status> {
     const now = await work.now(work.entries);
     const items: ItemStatus[] = [];
     for (const entry of work.entries) {
-      const at = now.get(entry.id) ?? null;
+      let at = now.get(entry.id) ?? null;
       const { copies, local } = work.state(entry, true);
+      const mayMove = entry.kind !== "skill" && work.ws.place === "project";
+      // The item can change or go after the list was read, so all that is said about it comes from one answer
+      let item: Item | null = null;
+      if (at && (serverState(entry, at) === "older" || (mayMove && at.updatedAt !== entry.updatedAt))) at = item = await work.api.item(entry.id).catch(orNull);
       const server = serverState(entry, at);
       const notes: Line[] = [];
-      if (server === "older") notes.push(line`The server went back to an older version, or someone changed the tracking file. ${olderWays(work.ws, at!.version, entry, lossesAt(work.ws.root, entry, (await work.api.item(entry.id)).files).stays)}`);
+      if (item && server === "older") notes.push(line`The server went back to an older version, or someone changed the tracking file. ${olderWays(work.ws, item.version, entry, lossesAt(work.ws.root, entry, item.files).stays)}`);
       if (at && at.collectionId !== entry.collectionId) notes.push(line`It was moved to another collection. The next push asks before it saves there.`);
-      if (at && at.updatedAt !== entry.updatedAt && entry.kind !== "skill" && work.ws.place === "project") {
-        const { repositoryPath, files } = await work.api.item(entry.id);
+      if (item && mayMove && item.updatedAt !== entry.updatedAt) {
+        const { repositoryPath, files } = item;
         const named = repositoryPath === null ? null : [repositoryPath, files[0].path].filter(Boolean).join("/");
         if (named !== null && !entry.targets.some((t) => samePlace(t, named))) notes.push(line`The server names another place for it now: ${named}. The files here are never moved automatically.`);
       }

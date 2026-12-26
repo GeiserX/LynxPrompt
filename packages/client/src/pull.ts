@@ -1,10 +1,10 @@
 import { pathKey, type FileContent, type Kind } from "../../core/src";
 import { isId, type Item, type Summary } from "./api";
-import { sha256, type Write } from "./files";
+import { sha256 } from "./files";
 import { linkOf, openSession, type Context } from "./login";
 import { newIdOf, skillName } from "./old";
 import { overlap, samePlace } from "./places";
-import { Changes, keepAt, lossesAt, spelledAt } from "./plan";
+import { Changes, keepAt, lossesAt, spelledAt, type Plan } from "./plan";
 import { isProblem, Problem } from "./problem";
 import { originOf } from "./server";
 import { commandText, count, holdsAccess, line, listed, type Line, type Options } from "./text";
@@ -35,6 +35,8 @@ type Job = {
   leaves: string[];
   /** What lies at each place, when that is not the same everywhere. */
   bases?: Map<string, Tracked[]>;
+  /** The one file that a link of version 4 knows. */
+  main?: string;
   /** Values may lie in one of the targets. With `reset`, this pull takes them out. */
   isFilled: boolean; reset: boolean;
   /** `--keep`: the files that were changed here stay. */
@@ -249,7 +251,7 @@ class Pull {
     const known = (o: Old): Tracked[] => (o.outcome === "pull" ? [withLocal({ ...main, executable: work.ws.root.read(o.entry.file)?.executable ?? false }, sha256(o.disk!))] : []);
     const bases = new Map([old, ...more].map((o) => [o.target!, known(o)]));
     const targets = [...bases.keys()];
-    await this.add(item.id, { ...base, targets, files: known(old), ...(entry.variables && { filled: [target] }) }, targets, targets, found, { fresh: true, bases });
+    await this.add(item.id, { ...base, targets, files: known(old), ...(entry.variables && { filled: [target] }) }, targets, targets, found, { fresh: true, bases, main: entry.file });
   }
   /** `--keep` takes a link of version 4 only when it is the one copy of its item, and nothing else is asked for. Then there is one base and one place, and nothing can be left out without a word. */
   private async alone({ entry, outcome, server, target }: Old): Promise<void> {
@@ -259,7 +261,7 @@ class Pull {
     const pullAt = (at: string) => work.ws.command("pull", { at, keep: true });
     const link = work.entries.find((e) => e.id === item.id);
     const old = (await work.old((e) => newIdOf(e.id) === item.id)).flatMap((o) => (o.target === undefined || o.outcome === "missing" ? [] : [o.target]));
-    if (outcome === "missing") throw new Problem("missing", line`${item.name}: ${entry.file} is gone, so there is nothing to keep. Get it back with ${this.command(item, { to: [target] })}.`);
+    if (outcome === "missing") throw this.mainGone(item, entry.file, target);
     const others = link ? old : old.filter((t) => !samePlace(t, target));
     if (others.length) {
       const first = link?.targets[0] ?? target;
@@ -269,6 +271,9 @@ class Pull {
     if (isElsewhere || options.agent || options.values) {
       throw new Problem("usage", line`${target} is linked by version 4, and --keep cannot be used together with another place, --for or --vars. Nothing was changed. First run ${pullAt(target)}. Then run ${this.command(item, { ...this.given, to: options.to?.filter((typed) => !samePlace(work.ws.inside(typed), target)).map((typed) => work.ws.inside(typed)) ?? [], for: options.agent })}.`);
     }
+  }
+  private mainGone(item: Item, file: string, target: string): Problem {
+    return new Problem("missing", line`${item.name}: ${file} is gone, so there is nothing to keep. Get it back with ${this.command(item, { to: [target] })}.`);
   }
   /** `--keep` cannot tell which files belong together when a name has two spellings, and what it did would depend on the disk. */
   private twoSpellings({ item, files, targets, entry }: Job, names: Spelled[]): Problem {
@@ -296,7 +301,7 @@ class Pull {
 
   private async add(
     id: string, entry: Entry | null, targets: string[], write: string[], found: Found | null,
-    more: { places?: string[]; guessed?: boolean; mayReplace?: boolean; fresh?: boolean; leaves?: string[]; bases?: Job["bases"] } = {}
+    more: { places?: string[]; guessed?: boolean; mayReplace?: boolean; fresh?: boolean; leaves?: string[]; bases?: Job["bases"]; main?: string } = {}
   ): Promise<void> {
     const { item, files } = await this.version(id);
     if (entry) this.work.sameKind(item, entry);
@@ -311,7 +316,7 @@ class Pull {
     const reset = Boolean(this.options.replace) && !this.options.values && (isFilled || entry?.filled !== undefined);
     this.jobs.push({
       isFilled, reset, keep,
-      item, files, entry, fresh: more.fresh ?? entry === null, targets, write: reset ? targets : write, guessed: more.guessed ?? false, unconfirmed: entry?.unconfirmed ?? false, mayReplace: more.mayReplace ?? entry === null, leaves: more.leaves ?? [], bases: more.bases,
+      item, files, entry, fresh: more.fresh ?? entry === null, targets, write: reset ? targets : write, guessed: more.guessed ?? false, unconfirmed: entry?.unconfirmed ?? false, mayReplace: more.mayReplace ?? entry === null, leaves: more.leaves ?? [], bases: more.bases, main: more.main,
       named: { item: found?.byId ?? false, places: more.places ?? [], version: found?.version !== undefined },
     });
   }
@@ -321,12 +326,13 @@ class Pull {
     await this.work.notFilled(entry.targets, entry);
     await this.add(entry.id, entry, entry.targets, entry.targets, found, { places: this.options.to?.map((typed) => this.work.ws.inside(typed)) });
   }
-  /** Where the files that `--keep` takes may lie. A skill needs the folder with the name that its SKILL.md has after the pull, and that can be the one from here. */
-  private checkKept({ item, files, targets }: Job, target: string, writes: Write[], isMainKept: boolean): void {
+  /** Where the files that `--keep` writes and removes may lie. A skill needs the folder with the name that its SKILL.md has after the pull, and that can be the one from here. */
+  private checkKept({ item, files, targets }: Job, target: string, { writes, removals }: Plan, isMainKept: boolean): void {
     const folder = target.split("/").at(-1);
     const skill = item.kind !== "skill" ? undefined : skillName(isMainKept ? this.work.readAt(item.kind, target, ["SKILL.md"]) : files) ?? folder;
     if (!isMainKept && skill !== undefined && skill !== folder) throw this.renamed({ item, files }, targets, [target]);
-    this.work.ws.check(item, files.filter((f) => writes.some((w) => w.data === f.data)), target, skill);
+    const removed = removals.map((r) => ({ path: item.kind === "skill" ? r.path.slice(target.length + 1) : r.path }));
+    this.work.ws.check(item, [...files.filter((f) => writes.some((w) => w.data === f.data)), ...removed], target, skill);
   }
 
   // ---- names
@@ -429,12 +435,14 @@ class Pull {
       const spelled = job.keep ? spelledAt(ws.root, item.kind, write, (target) => job.bases?.get(target) ?? entry!.files, next) : [];
       if (spelled.length) throw this.twoSpellings(job, spelled);
       const isOlder = entry !== null && serverState(entry, item) === "older";
+      // It was here when the command began. The base of a file that differs is empty, so it would come back as a new one
+      if (job.keep && job.main !== undefined && !ws.root.look(job.main).file) throw this.mainGone(item, job.main, write[0]);
       const parts = job.keep ? write.map((target) => keepAt(ws.root, item.kind, target, job.bases?.get(target) ?? entry!.files, files, next, isOlder)) : null;
       if (parts?.every((p) => p.isMissing)) throw new Problem("missing", line`${item.name}: every file is gone from ${listed(write)}, so there is nothing to keep. Get them back with ${this.command(item, { ...placesNow({ targets: write }, job), replace: isOlder })}.`);
       const left = parts?.flatMap((p) => p.kept) ?? [];
       // A new place of a linked item holds nothing that the link covers
       const plans = write.map((target, i) => changes.add(item.kind, target, parts?.[i].base ?? job.bases?.get(target) ?? (entry?.targets.includes(target) ? entry.files : []), parts?.[i].files ?? files, parts?.[i].next ?? next, job.isFilled ? line`move it to another place` : line`keep your files for the next push with ${ws.command("pull", { at: target, keep: true })}`, Boolean(options.replace)));
-      parts?.forEach((p, i) => this.checkKept(job, write[i], plans[i].writes, p.kept.some((k) => k.path === `${write[i]}/SKILL.md`)));
+      parts?.forEach((p, i) => this.checkKept(job, write[i], plans[i], p.kept.some((k) => k.path === `${write[i]}/SKILL.md`)));
       const written = plans.flatMap((p) => p.writes.map((w) => w.path));
       const removes = plans.flatMap((p) => p.removals.map((r) => r.path));
       const replaces = plans.flatMap((p) => p.replaces);

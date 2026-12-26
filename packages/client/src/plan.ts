@@ -74,12 +74,14 @@ export function planAt(root: Root, kind: Kind, target: string, base: Tracked[], 
 /** What `--keep` cannot sort out at the targets of an item: names that differ only in capitals. None when nothing at all is here. */
 export function spelledAt(root: Root, kind: Kind, targets: string[], base: (target: string) => Tracked[], next: Tracked[]): Spelled[] {
   const found = targets.map((target) => {
-    const real = root.entry(target);
-    const inside = real !== null && kind === "skill" && root.isFolder(real) ? root.list(real) : { files: [], folders: [] };
+    const here = root.entries(target).flatMap((real) => {
+      const inside = kind === "skill" && root.isFolder(real) ? root.list(real) : { files: [], folders: [] };
+      return [real, ...[...inside.folders, ...inside.files].map((path) => `${real}/${path}`)];
+    });
     const place = (list: { path: string }[]) => list.map((f) => placeOf(kind, target, f.path));
-    return { real, names: spellings(place(base(target)), place(next), real === null ? [] : [real, ...[...inside.folders, ...inside.files].map((path) => `${real}/${path}`)]) };
+    return { here, names: spellings(place(base(target)), place(next), here) };
   });
-  return found.some((f) => f.real !== null) ? found.flatMap((f) => f.names) : [];
+  return found.some((f) => f.here.length) ? found.flatMap((f) => f.names) : [];
 }
 
 /** A file that a pull with `--keep` leaves as it is here. `both`: the server has something else there than the link, so the next push replaces that. */
