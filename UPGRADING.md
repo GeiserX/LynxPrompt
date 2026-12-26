@@ -11,7 +11,7 @@ Version 5 is a new installation next to your 4.x one. You copy the data over onc
 ### What changes
 
 - **One database instead of four.** The contents in it are sealed with `DATA_ENCRYPTION_KEY`. Without that key they are lost, so it belongs in your [backup plan](docs/backup.md).
-- **Everyone signs in again**, by mail link, GitHub or Google. Passkeys, SSO and passwords are gone. Tokens for programs keep working, and so do old links to items.
+- **Everyone signs in again**, by mail link, GitHub or Google. Passkeys and SSO are gone. Tokens for programs keep working, and so do old links to items.
 - **The API and the CLI are new.** The API of 4.x answers 410. Update `lynxp`, the editor extension and the GitHub Action after the server.
 - **These parts of 4.x have no successor:** the wizards, the blueprint pages, teams, the blog, the support forum, public profiles, favourites, uploads and federation. The blueprints themselves come over as items. The import puts the rest into export files, for each person and for you. When people still need one of these parts, stay on 4.x for now.
 - **Tables change only when you say so**, with a command. The server never does it by itself.

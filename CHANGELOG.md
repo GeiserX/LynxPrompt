@@ -9,49 +9,119 @@ From 3.0.0 the web app and the CLI share one version and one release: the `vX.Y.
 
 ## [Unreleased]
 
+## [5.0.0] - 2026-12-26
+
+Version 5 is a private home for the files that steer coding agents: skills, instructions such as `AGENTS.md`, agents and MCP configurations. It keeps whole folders with every version, and encrypts them in the database. The website, the API and `lynxp` are new. The wizard and the blueprint pages of 4.x are gone.
+
 ### Upgrade notes
 
-**Version 5 is a new installation next to 4.x.** Do not raise the version in your compose file or Helm release. [UPGRADING.md](https://github.com/GeiserX/LynxPrompt/blob/main/UPGRADING.md#50) has the steps. It needs a new database and a data key, `DATA_ENCRYPTION_KEY`, and the blueprints of 4.x come into it with one offline import. Your 4.x databases do not change.
+**Version 5 is a new installation next to 4.x.** Do not raise the version in your compose file or Helm release. [UPGRADING.md](https://github.com/GeiserX/LynxPrompt/blob/main/UPGRADING.md#50) has the steps:
 
-Remove `ENABLE_AI`, `AI_MODEL` and `ANTHROPIC_API_KEY` from your environment and `app.enableAi`, `ai.anthropicApiKey` and `ai.model` from your Helm values. Revoke the Anthropic key if nothing else uses it. Upgrade the CLI alongside the server because older clients still offer the `ai:` shortcut and receive a 404 when they use it.
+- Update 4.x to 4.1.0 first. The import takes no older release.
+- Version 5 needs a new database and a data key, `DATA_ENCRYPTION_KEY`. Without that key the contents are lost, so keep a copy of it in a safe place.
+- One offline import brings the accounts, the tokens and the blueprints over. Your 4.x databases do not change, so you can go back.
+- Everyone signs in again. Some settings have new names.
+- Some parts of 4.x have no successor, such as teams, the blog and SSO. When people still need one of them, stay on 4.x for now.
+
+**Update the clients right after the server.** A server of version 5 answers 410 to every older client, and the new clients need a server of version 5:
+
+| You use | Take |
+|---|---|
+| `lynxp` | Version 5 |
+| The VS Code extension | Version 5. Its links of 0.1 do not come over |
+| `lynxprompt-action` | Version 2. It only checks and compares |
+| `lynxprompt-mcp` | `npx -y lynxprompt mcp` |
+
+If you only use `lynxp` with a server of somebody else, wait until that server runs version 5. Until then, `npm install -g lynxprompt@4` keeps the old one.
 
 ### Added
-- **`lynxp` for version 5:** `login`, `logout`, `push`, `pull`, `status`, `diff`, `check` and `mcp`. It works with whole folders, so a skill keeps its scripts and pictures. One item can lie at several places. `pull` never replaces a file that you changed without `--replace` or `--keep`, and it asks before it installs files of someone else. Nothing is pushed from a place that may hold values of `--vars`, until `pull --replace` has written the files of the server there. `push` names every file that goes up for the first time, and asks about text and file names that look like a password or key. `lynxp pull <address of a page>` works for any server without setting it up first. Every command but `mcp` takes `--json`, and the exit codes are 0, 1 and 2. `cli/README.md` has all of it.
-- **`lynxp mcp`:** an MCP server on standard input and output with `search` and `get_item`, and with `save_item` only after `--write`. It takes the place of the separate MCP server.
+- **The website of version 5:** drop a folder, a zip or a file, look at what was found, and save it with its install command. The editor has a file tree, a preview, a draft for each tab and a way to join your edit with a newer version. Every item has a history, a comparison of two versions and a restore. Collections open to one group with a read link, or to everyone after a look at their files. It is dark by default, has a light theme, and works with a keyboard, a screen reader and at 360 px.
+- **`lynxp` for version 5:** `login`, `logout`, `push`, `pull`, `status`, `diff`, `check` and `mcp`. It works with whole folders, so a skill keeps its scripts and pictures. One item can lie at several places. `pull` never replaces a file that you changed without `--replace` or `--keep`, and it asks before it installs files of someone else. `push` names every file that goes up for the first time, and asks about text and file names that look like a password or key. `lynxp pull <address of a page>` works for any server without setting it up first. Every command but `mcp` takes `--json`, and the exit codes are 0, 1 and 2. [Its page](https://github.com/GeiserX/LynxPrompt/blob/main/cli/README.md) has all of it.
+- **`lynxp mcp`:** an MCP server on standard input and output with `search` and `get_item`, and with `save_item` only after `--write`. It takes the place of the package `lynxprompt-mcp`.
+- **API v2** for collections, items, versions, tokens and accounts. `spec/openapi.yaml` describes it.
 - **`lynxprompt/client`:** the npm package also holds the client itself with its types, for the editor extension, the GitHub Action and programs of your own.
-- **The server of version 5:** API v2 for collections, items, versions, tokens and accounts, as `spec/openapi.yaml` describes it, on the one new database. Sign-in is by mail link, GitHub or Google. A mail link opens a page with a button, and only the button signs in. The CLI signs in with a code and PKCE. The command `admin <user id>` gives the admin role, and `docs/configuration.md` lists every setting.
-- **Groundwork for version 5:** one database instead of four, with file contents, paths and notes encrypted before they are stored. The command `import` moves a 4.x installation into it in one offline run, and compares every record before the new database opens. `UPGRADING.md` has the steps. The four databases of 4.x and their migrations do not change.
-- **Commands in the image:** `fresh`, `import`, `migrate`, `rewrap` and `admin` run from the same image as the server, so nobody needs a checkout or a build tool. `migrate` makes and updates the tables in one step under a lock, and refuses a database that is not one of version 5.
+- **Encryption in the database:** file contents, paths and notes are encrypted before they are stored, in one database instead of four.
+- **Commands in the image:** `fresh`, `import`, `migrate`, `rewrap` and `admin` run from the same image as the server, so nobody needs a checkout or a build tool. `import` compares every record before the new database opens. `migrate` makes and updates the tables in one step under a lock. `rewrap` changes the data key, and `admin <account id>` makes an account an admin.
 - **Two logins for the database.** The server signs in with one that reads and writes rows, and cannot change a table. Only the commands get the owner. `fresh`, `import` and `migrate` make the login of the server, and the server refuses to start with one that may do more. The compose file takes `DB_PASSWORD` and `DB_OWNER_PASSWORD`. Your own PostgreSQL needs `DATABASE_URL` and `DATABASE_OWNER_URL`.
 - **A compose file for the upgrade:** `docker-compose.upgrade.yml` loads dumps of a 4.x installation into a throwaway PostgreSQL and imports them. It never opens the databases of 4.x.
-- **Backup, Kubernetes and new messages in the docs.** CI runs the documented commands as they are written, with a real 4.1.0 installation as the start of the upgrade.
+- **New pages in the docs** for backup, Kubernetes and the messages of the server, and a new usage page. CI runs the documented commands of the installation and the upgrade as they are written, with a real 4.1.0 as the start.
 - `env.example` lists every setting once, with a line that says what it does.
-- **The website of version 5:** drop a folder, a zip or a file, look at what was found, and save it with its install command. The editor has a file tree, a preview, a draft for each tab and a way to join your edit with a newer version. Every item has a history, a comparison of two versions and a restore. Collections open to one group with a read link, or to everyone after a look at their files. It is dark by default, has a light theme, and works with a keyboard, a screen reader and at 360 px.
-- A Markdown file that is longer than 50,000 characters, or made to take long, is shown as its source. A link whose words name another place says where it leads.
-- The review finds more characters that nobody sees: blank fillers, variation selectors that hide a text, and a carriage return inside a line. It also names files such as `.env` or `id_rsa`, and files whose header cannot be read for sure. The website asks before it saves what looks like a password or a key.
+- The review of files finds more characters that nobody sees: blank fillers, variation selectors that hide a text, and a carriage return inside a line. It also names files such as `.env` or `id_rsa`, and files whose header cannot be read for sure. The website asks before it saves what looks like a password or a key.
 - `TERMS_FILE` and `PRIVACY_FILE` give the server your own legal pages, and `CONTACT_EMAIL` names whom to ask.
-- With Umami set up, the website counts a visit with one request of its own and does not load the script of Umami. The settings stay as they are.
+
+### Changed
+- **The Docker image** holds the server and its commands only. It starts with `node server.js`, checks the database and the key, and ends with a message when they do not fit. The tables are made before, with `fresh` or `import`, and updated with `migrate`. A restore that stopped, a database of 4.x and one of a newer version are refused.
+- The image has no package manager, its files belong to root, and its base image is pinned by digest. The release tag appears on Docker Hub only after the image is checked and signed.
+- **The compose file** has the name `lynxprompt5`, one database, a database network without a way out, and containers with a read-only root file system and no capabilities. Its volumes have fixed names that no volume of 4.x has. It listens on `127.0.0.1:3000`. `LISTEN` changes that. No secret has a default, and a missing setting stops the start with what to do.
+- **Helm chart 1.0.0:** all secrets come from one Secret of yours (`existingSecret`), and all other settings stand under `settings`. It refuses values of chart 0.x, unknown values, secrets under `settings`, and an upgrade of any release in the cluster that it cannot tell to be version 5.
+- **`TRUSTED_PROXY` has no default any more.** It was `1`. The compose file and the chart ask for it: the number of proxies in front, `cloudflare`, or `0` for none. In another setup, the start writes a warning without it, and rate limits count by the address of the connection.
+- Sign-in is by mail link, GitHub or Google. A mail link opens a page with a button, and only the button signs in. The CLI signs in with a code and PKCE.
+- The API of 4.x (`/api/v1`, the old CLI login) answers 410 and names the upgrade. An old client can still revoke its own token, and old item addresses lead to the item.
+- **`lynxp` needs Node 22 from 22.21 on, or Node 24.5 or newer.** The package has no dependencies any more. It takes 0.6 MB on disk, and 4.1.0 took 9.4 MB with 41 packages.
+- `lynxp` uses the login of 4.x until you run `lynxp login`. Links in `.lynxprompt/blueprints.yml` move to `.lynxprompt/items.json` with the next `pull` or `push`, after a comparison and one question. The old file does not change.
+- **`lynxp check` has no `--ci` any more, because it always works as a gate.** It fails on hidden characters, as `check --ci` did, and it fails when it finds nothing to check. It also fails when a linked file differs from its version.
+- `LYNXPROMPT_TOKEN` needs `LYNXPROMPT_API_URL` next to it.
+- The address of a server starts with `https://`. Plain `http://` works for this computer, and for a private network after one yes.
+- With Umami set up, the website counts a visit with one request of its own and does not load the script of Umami. The settings stay as they are, but a proxy in front of Umami must let `api/send` through.
+- The server no longer resizes images, and `/_next/image` answers 404. So it fetches nothing from other servers for a page.
+- A Markdown file that is longer than 50,000 characters, or made to take long, is shown as its source. A link whose words name another place says where it leads.
 
 ### Removed
-- The start script of the image and its automatic migration, `npm run db:push`, the seed and baseline scripts, and the build argument `APP_URL`.
-- The web app of 4.x: both wizards, the blueprint pages, hierarchies, teams, the blog, the support forum, public profiles, favourites, in-app docs and uploads. Its old item addresses lead to the item.
+- The web app of 4.x: both wizards, the blueprint pages, hierarchies, teams, the blog, the support forum, public profiles, favourites, in-app docs and uploads.
 - The commands `wizard`, `init`, `analyze`, `convert`, `merge`, `import`, `search`, `list`, `hierarchies`, `link`, `unlink`, `sync`, `whoami` and `config` of `lynxp`. Each old name prints one line that says what to use now.
-- Sign-in with passkeys, SSO and passwords, and federation between instances.
+- Sign-in with passkeys and SSO, and federation between instances.
+- The compose file with four databases, the start script of the image and its automatic migration, `npm run db:push`, the seed and baseline scripts, and the build argument `APP_URL`.
+
+## [4.1.0] - 2026-12-25
+
+4.1.0 makes the CLI ask before it writes files that can run commands, before it replaces a blueprint through a link it does not know, and before it sends more than the file you named. The web app and the API check repository paths with the same rules as the CLI. No database migrations and no new environment variables.
+
+### Upgrade notes
+
+Scripts that run `lynxp pull` or `lynxp sync` without a terminal need `--allow-commands` for files that can run commands (MCP configs, tool settings, and skills, commands or subagents that run shell commands or set hooks, MCP servers or permissions such as `allowed-tools`), also with `--yes`. API clients that send a `repository_path` outside the rules now get a 400 instead of a blueprint without a path. `lynxp sync` also needs `--yes` there to push, or to take updates from a blueprint the account does not own, unless the link was made on that computer. `lynxp wizard -y` needs `--force` to replace a file, and exits with code 1 when it keeps one. `lynxp push` needs `--only-skill-md` for a skill that has other files.
+
+`lynxp push` and `lynxp sync` treat a link in `.lynxprompt/blueprints.yml`, and for `push` a blueprint found by the file's path, as unconfirmed until you use it on that computer. A CI runner is a new computer each time: pass `--yes` for a private or team blueprint, and `lynxp push --force` for a public one. `--force` also skips the check for newer changes in the cloud. `lynxp push` without a terminal refuses a file that links outside the project, also with `--yes`.
+
+`lynxp login` needs the CLI's server URL to match the address the server signs users in at; if it does not, the CLI prints the `lynxp config set-url` command to run.
+
+### Changed
+- `lynxp pull` names each file that can run commands and asks before it writes it, and warns about hidden Unicode characters. It asks once per blueprint, before the first write, and the question covers the copies for other tools. `--allow-commands` answers yes.
+- Creating or editing a blueprint with a repository path the rules refuse answers 400 and names the rule, instead of saving it without a path. A path stored earlier does not block other edits.
+- `lynxp sync` asks once per file before it pushes the file, and before a blueprint you do not own replaces it, unless you made the link on this computer with `pull`, `push`, `link` or the wizard. `--yes` answers yes, except for a push to a public blueprint, and `--allow-commands` covers files that can run commands. The answer is remembered once the write or the upload succeeded, and a yes to updates from a blueprint you do not own is no yes to push to it.
+- `lynxp push` and `lynxp push --all` ask the same question before they replace a blueprint through a link you did not make on this computer, or one they find on the server by the file's path. For a public blueprint, `--yes` is not enough: answer in a terminal or pass `--force`.
+- `lynxp push --all` skips links and names them. `lynxp push <file>` names the real file and asks when a link leads outside the project, to a file that holds no instructions, or to a settings file under the name of another kind of file.
+- `lynxp login` no longer uses the `open` package. It starts the system's own opener, and on WSL it prints the address for you to open.
+- `lynxp wizard -y` keeps a file that already exists. The new `--force` replaces it.
+- `lynxp push` stops when a skill has files besides its `SKILL.md`, because a blueprint cannot hold them, and names them. The new `--only-skill-md` pushes the `SKILL.md` without them. `lynxp push --all` leaves such a skill out and exits with code 1. `lynxp sync` still pushes the `SKILL.md` of a tracked skill and names what it did not send.
+- The check for possible secrets also reads quoted names, as in JSON MCP configs, `Bearer`, `Basic` and `Token` values, and keys with a short prefix such as `v1.`. It no longer reports names such as `bypass`. A blueprint that passed before can now need `--allow-sensitive`.
+
+### Fixed
+- `lynxp push` applies `--visibility`, `--name`, `--description` and `--tags` to a blueprint that already exists, and prints its visibility. With `--all`, the options also apply to every file, and `--name` still names only the hierarchy.
+- The copies of a skill for other agents (`.agents/skills`, Kiro, Firebender) keep `disable-model-invocation` and `user-invocable`. To update copies already in a project, run `lynxp push` on the skill or `lynxp pull --yes`.
+- Cancelling the first questions of `lynxp push` (what to push, name, visibility) stops it before anything is sent. A no to replacing one blueprint in `lynxp push --all` leaves out that file only.
+- `lynxp push` records a file as synced only after the server accepts it, so a refused upload no longer lets the next `lynxp sync` replace local edits.
+- Repository paths follow one set of rules in the web app, the API and the CLI (`packages/shared/src/repository-path.ts`): relative, `/` separators, inside the repository, and never in a `.git` folder or `.github/workflows`. `lynxp pull` and `lynxp sync` also check where symlinks lead, for `<file>.remote` and `.lynxprompt/blueprints.yml` too.
+- `.lynxprompt/blueprints.yml` keeps the entries the CLI does not use, with their variables and checksums, when the CLI saves the file.
+- `lynxp pull --yes` no longer replaces a skill with its shorter copy when `.agents/skills` and `.claude/skills` link to the same folder.
+- `lynxp login` opens only a sign-in page on the server the CLI is set to, and starts the system's browser opener without a shell. The whole login stays with that server, also when the saved server changes meanwhile.
+- The CLI replaces a file instead of writing into it, so another hard link of the file keeps its content and an interrupted write leaves the old file whole.
+- `lynxp sync` updates the `.claude/skills` copy of a skill that was the same as the synced one.
+- `lynxp sync` can push a public blueprint again after `lynxp push --visibility` made it private or team.
+- `lynxp wizard`, its drafts and `lynxp import` do not write through a link that leads outside the project.
+- `LYNXPROMPT_API_URL` can end in a slash.
+- The CLI keeps a login on the server that issued it when a request is redirected, and names the new address instead. https://lynxprompt.geiser.cloud and https://lynxprompt.com count as one server, so a CLI set to the first one stays signed in through the redirect.
+
+## [4.0.0] - 2026-12-22
+
+### Upgrade notes
+
+Remove `ENABLE_AI`, `AI_MODEL` and `ANTHROPIC_API_KEY` from your environment and `app.enableAi`, `ai.anthropicApiKey` and `ai.model` from your Helm values. Revoke the Anthropic key if nothing else uses it. Existing blueprints need no migration. Upgrade the CLI alongside the server because older clients still offer the `ai:` shortcut and receive a 404 when they use it.
+
+### Removed
 - The built-in AI editor in the blueprint editor and wizard, the CLI wizard’s `ai:` shortcut, `POST /api/ai/edit-blueprint`, the public `enableAI` flag and `@anthropic-ai/sdk`. LynxPrompt no longer sends blueprint content to Anthropic. The privacy policy and DPA reflect this change. You can still generate configuration files for Claude Code and all other supported platforms.
 
 ### Changed
-- **`lynxp check` has no `--ci` any more, because it always works as a gate.** It fails on hidden characters, as `check --ci` did, and it fails when it finds nothing to check. It also fails when a linked file differs from its version.
-- **`TRUSTED_PROXY` is empty by default, not `1`.** Behind a reverse proxy, set it to the number of proxies or to `cloudflare`. Without it, rate limits count by the address of the connection, and the start writes a warning.
-- The server no longer resizes images, and `/_next/image` answers 404. So it fetches nothing from other servers for a page.
-- The Docker image holds the server only. It starts with `node server.js`, checks the database and the key, and ends with a message when they do not fit. The tables are made before, with the command `fresh` or `import`, and updated with `migrate`. The server and `migrate` accept only a whole database of version 5. So a restore that stopped, a database of 4.x and one of a newer version are refused.
-- The final image has no package manager, its files belong to root, and its base image is pinned by digest. The release tag appears on Docker Hub only after the image is checked and signed.
-- The API of 4.x (`/api/v1`, the old CLI login) answers 410 and names the upgrade. An old client can still revoke its own token, and old item addresses lead to the item.
-- **The compose file** has the name `lynxprompt5`, one database, a database network without a way out, and containers with a read-only root file system and no capabilities. Its volumes have fixed names that no volume of 4.x has. It listens on `127.0.0.1:3000`. `LISTEN` changes that. No secret has a default, and a missing setting stops the start with what to do.
-- **Helm chart 1.0.0:** all secrets come from one Secret of yours (`existingSecret`), and all other settings stand under `settings`. It refuses values of chart 0.x, unknown values, secrets under `settings`, and an upgrade of any release in the cluster that it cannot tell to be version 5. A chart is published only after its lint and tests.
-- **`lynxp` needs Node 22 from 22.21 on, or Node 24.5 or newer**, and a server of version 5. The package has no dependencies any more: it takes 0.6 MB on disk, where 4.1.0 took 9.4 MB with 41 packages.
-- `lynxp` uses the login of 4.x until you run `lynxp login`. Links in `.lynxprompt/blueprints.yml` move to `.lynxprompt/items.json` with the next `pull` or `push`, after a comparison and one question. The old file does not change.
-- `LYNXPROMPT_TOKEN` needs `LYNXPROMPT_API_URL` next to it.
-- The address of a server starts with `https://`. Plain `http://` works for this computer, and for a private network after one yes.
+- In `lynxp wizard`, “Write custom content” now accepts multiple lines for new files, just as it does for existing files. Type `EOF` on a line by itself to finish.
 
 ## [3.4.0] - 2026-12-22
 

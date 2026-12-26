@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest";
 import YAML from "yaml";
 
 // Version 5 is built on the v5 branch while main releases 4.x. Pull requests
-// into v5 get the same checks, and nothing is published from that branch.
+// into v5 get the same checks, and only a prerelease is published from that branch,
+// by hand.
 const folder = resolve(process.cwd(), ".github/workflows");
 type Job = { if?: string; needs?: string | string[]; steps?: { run?: string }[] };
 type Workflow = { on: Record<string, { branches?: string[]; types?: string[] } | null>; jobs: Record<string, Job> };
@@ -49,8 +50,8 @@ describe("the v5 branch", () => {
     }
   });
 
-  it("release.yml refuses a real release and docs.yml deploys only from main", () => {
-    expect(JSON.stringify(read("release.yml").jobs)).toContain('if [[ \\"$DRY_RUN\\" != true && \\"$GITHUB_REF\\" != refs/heads/main ]]');
+  it("release.yml refuses all but a prerelease, and docs.yml deploys only from main", () => {
+    expect(JSON.stringify(read("release.yml").jobs)).toContain('if [[ \\"$DRY_RUN\\" != true && \\"$GITHUB_REF\\" != refs/heads/main && ! ( \\"$GITHUB_REF\\" == refs/heads/v5 && \\"$PRERELEASE\\" == true ) ]]');
     expect(read("docs.yml").jobs.deploy.if).toContain(ONLY_MAIN);
   });
 

@@ -35,7 +35,15 @@ gh workflow run release.yml -R GeiserX/LynxPrompt -f bump=patch
 gh workflow run release.yml -R GeiserX/LynxPrompt --ref <branch> -f dry_run=true   # computes and tests everything, publishes nothing
 ```
 
-A manual run always releases. A real release runs only from `main`; on any other branch only `dry_run` is allowed.
+A manual run always releases. A real release runs only from `main`; on any other branch only `dry_run` is allowed. The branch `v5` can also make a prerelease, as below.
+
+To try the whole way out first, add `-f prerelease=true`:
+
+```bash
+gh workflow run release.yml -R GeiserX/LynxPrompt -f bump=major -f prerelease=true   # with --ref v5 before v5 is merged
+```
+
+This releases `X.Y.Z-rc.1`, and the next try is `-rc.2`. Nobody gets it without naming it: the GitHub release is a prerelease, npm has it under `next`, and the image has only its own tag. Homebrew, Chocolatey, the Snap Store, the AUR, the Helm chart, the self-host pins and the production check are left out. Its notes are the `## [X.Y.Z]` section, so write that first.
 
 ### 2. What the release triggers
 
@@ -44,7 +52,19 @@ A manual run always releases. A real release runs only from `main`; on any other
 3. `release-chart.yml` publishes the Helm chart when a change to it is on `main`, but only after its own lint and tests, and once the image that it names is on Docker Hub. It looks again after every image.
 4. `publish-cli.yml` publishes npm, the standalone binaries (attached to the same release), Homebrew, Chocolatey, the Snap Store (`snap.yml`) and the AUR (`aur.yml`). The Snap and AUR jobs build, install and run the package first, and fail the run when their secret is missing or rejected.
 
-### 3. Check it
+### 3. The order for a new major version
+
+The other parts wait for each other. Release them in this order:
+
+1. **npm and the image.** One release starts both.
+2. **The Helm chart.** It follows the image by itself.
+3. **Production.** Move it as soon as npm and the image are there, because the new CLI needs the new server.
+4. **[lynxprompt-action](https://github.com/GeiserX/lynxprompt-action).** It holds the npm package, so install the released version there first. Then tag it by hand.
+5. **[lynxprompt-vscode](https://github.com/GeiserX/lynxprompt-vscode).** It is built from the npm package. A merge to its `main` publishes at once, so merge only when production runs the new version.
+
+For 5.0.0, the last release of [lynxprompt-mcp](https://github.com/GeiserX/lynxprompt-mcp) comes at the end. It sends people to `npx -y lynxprompt mcp`, so npm has to serve 5.0.0 as `latest`.
+
+### 4. Check it
 
 ```bash
 gh run list -R GeiserX/LynxPrompt -w "Release" --limit 3
@@ -58,14 +78,20 @@ If a publish did not start or failed, run it by hand for the released version:
 - `gh workflow run "Docker Publish" -R GeiserX/LynxPrompt -f version=X.Y.Z` builds the image only when `drumsergio/lynxprompt:X.Y.Z` does not exist yet. Release tags are immutable, so it refuses a version already on Docker Hub.
 - `gh workflow run "Publish CLI" -R GeiserX/LynxPrompt -f version=X.Y.Z -f platforms=all` skips npm when the version is already there. With no version it takes the newest release. Homebrew, the AUR and Snap stable only move for the newest release, so publishing an older one never downgrades them.
 
-### 4. Deploy
+### 5. Deploy
 
 Production runs the image pinned by tag and digest in the GitOps repo's `docker-compose.yml`, and a webhook redeploys the stack on every push to that repo.
 
-- **Automatic.** After a release, Renovate opens and automerges the pin bump once the image is a day old.
-- **Sooner.** Set the pin yourself to `drumsergio/lynxprompt:X.Y.Z@sha256:<digest>` (digest from `docker buildx imagetools inspect drumsergio/lynxprompt:X.Y.Z --format '{{.Manifest.Digest}}'`), commit and push. Changing only the tag deploys nothing new, because Docker resolves the image by digest.
+- **A minor or a patch** goes to production by itself. Renovate opens the pin bump and merges it, with no waiting day.
+- **A major** never goes by itself. Renovate opens the bump, and a person merges it after a backup of the databases.
+- **A release of version 5 with a migration** needs a person too, also when it is a minor or a patch. The server does not start before the command `migrate` has run. So stop Renovate for this image before you release it, back up, run `migrate` with the new image, and then move the pin.
+- **By hand.** Set the pin yourself to `drumsergio/lynxprompt:X.Y.Z@sha256:<digest>` (digest from `docker buildx imagetools inspect drumsergio/lynxprompt:X.Y.Z --format '{{.Manifest.Digest}}'`), commit and push. Changing only the tag deploys nothing new, because Docker resolves the image by digest.
 
-The "Verify Production Deployment" workflow then polls `/api/health` for the new version. It gives up after 20 minutes, so it fails whenever the deploy waits on Renovate's one-day delay. That means not deployed yet, not broken.
+The "Verify Production Deployment" workflow starts after the image and polls `/api/health` for the new version. It fails after 20 minutes without it: look whether the bump is merged and the stack redeployed. When production runs another major, it does not wait. It says that a major is deployed by hand, and ends green. A prerelease does not start it. After you deployed a major, check it with a run of your own, which does wait:
+
+```bash
+gh workflow run deploy-production.yml -R GeiserX/LynxPrompt -f version=X.0.0 -f revision=$(git rev-list -n 1 vX.0.0)
+```
 
 ## Hotfix Process
 
@@ -93,8 +119,7 @@ Revert the faulty commit in a pull request and merge it; the release that follow
 
 | Secret | Used by |
 |--------|---------|
-| `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN` | Image publish, the development deploy and the Docker Hub description |
-| `GITEA_USERNAME`, `GITEA_TOKEN` | The development deploy (GitOps repo) |
+| `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN` | Image publish and the Docker Hub description |
 | `HOMEBREW_TAP_TOKEN`, `CHOCOLATEY_API_KEY`, `SNAPCRAFT_STORE_CREDENTIALS`, `AUR_SSH_PRIVATE_KEY` | CLI package channels (the Snap and AUR jobs print how to create theirs when it is missing) |
 | `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` | Signing and notarizing the macOS CLI binaries |
 

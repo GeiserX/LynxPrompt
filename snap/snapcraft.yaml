@@ -12,7 +12,7 @@ description: |
   A snap may not read hidden folders in your home folder. To use -g, install
   lynxprompt from npm or Homebrew.
 
-  Full documentation: https://lynxprompt.com/docs/cli
+  Full documentation: https://geiserx.github.io/LynxPrompt/usage/
 grade: stable
 confinement: strict
 base: core22
