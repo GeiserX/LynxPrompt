@@ -15,20 +15,13 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start",
     "lint": "eslint src",
     "lint:fix": "next lint --fix",
-    "format": "prettier --write .",
-    "format:check": "prettier --check .",
     "typecheck": "tsc --noEmit",
     "db:generate": "prisma generate --config=prisma/prisma.config.ts",
-    "db:migrate": "tsx src/server/command.ts migrate",
     "instance": "tsx src/server/command.ts",
     "build:instance": "esbuild src/server/command.ts --bundle --platform=node --target=node26 --outfile=.next/instance.cjs",
-    "test": "vitest",
-    "test:ui": "vitest --ui",
-    "test:coverage": "vitest --coverage",
-    "prepare": "husky"
+    "test": "vitest"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",
@@ -67,23 +60,11 @@
     "eslint-config-next": "^16.5.3",
     "eslint-config-prettier": "^10.2.0",
     "fake-indexeddb": "6.2.9",
-    "husky": "^9.1.7",
     "jsdom": "^27.4.0",
-    "lint-staged": "^16.4.0",
-    "prettier": "^3.10.3",
     "prisma": "^7.10.1",
     "tsx": "^4.23.16",
     "typescript": "^5.9.3",
     "vitest": "^4.1.2"
-  },
-  "lint-staged": {
-    "*.{js,jsx,ts,tsx}": [
-      "eslint --fix",
-      "prettier --write"
-    ],
-    "*.{json,md,yml,yaml}": [
-      "prettier --write"
-    ]
   },
   "engines": {
     "node": ">=20.0.0"
