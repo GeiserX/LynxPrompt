@@ -3,7 +3,7 @@
   "denied": {
     "notFound": "404 `not_found`, byte for byte the same as for an id that does not exist. This covers a known item too: a read token that tries to save gets 404.",
     "anonymousOnly": "An operation that never takes anonymous requests answers 401 `sign_in_required` when no credential is sent, before it reads any row.",
-    "order": "Credential, then `Origin`, then the shape of the request, then access, then everything else. `publishing_off`, `personal_collection` and conflicts are told only to an actor that has access."
+    "order": "Credential, then `X-For-Account` and `forAccount`, then `Origin`, then the shape of the request, then access, then everything else. `publishing_off`, `personal_collection` and conflicts are told only to an actor that has access."
   },
   "actors": {
     "owner": "Browser session of the account that owns the thing.",
