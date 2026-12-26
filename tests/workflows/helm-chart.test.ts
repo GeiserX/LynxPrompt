@@ -182,6 +182,17 @@ describe("what the chart makes", () => {
     }
   });
 
+  it("limits what a drain of a node may take, by the number that the operator set", () => {
+    const budget = (...values: string[]) => {
+      const { selector, ...limit } = the(rendered(...["enabled=true", ...values].flatMap((v) => set(`podDisruptionBudget.${v}`))), "PodDisruptionBudget").spec;
+      expect(selector.matchLabels).toBeTruthy();
+      return limit;
+    };
+    expect(budget()).toEqual({ minAvailable: 1 });
+    expect(budget("minAvailable=2")).toEqual({ minAvailable: 2 });
+    for (const maxUnavailable of [0, 1, "50%"]) expect(budget(`maxUnavailable=${maxUnavailable}`)).toEqual({ maxUnavailable });
+  });
+
   it("gives every pod the login of the registry", () => {
     const pods = rendered(...set("task=fresh"), ...set("imagePullSecrets[0].name=registry")).flatMap((k) => (k.kind === "Pod" ? [[k.kind, k.spec]] : k.spec?.template ? [[k.kind, k.spec.template.spec]] : []));
     expect(pods.map(([kind]) => kind).sort()).toEqual(["Deployment", "Job", "Pod", "StatefulSet"]);

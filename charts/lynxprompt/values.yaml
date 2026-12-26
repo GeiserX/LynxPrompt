@@ -80,6 +80,7 @@ resources:
 
 podDisruptionBudget:
   enabled: false
+  # With one replica this stops every drain of its node. maxUnavailable, when set, takes its place
   minAvailable: 1
 
 serviceAccount:
