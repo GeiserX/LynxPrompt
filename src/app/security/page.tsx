@@ -1,4 +1,4 @@
-import { Shell } from "@/components/shell";
+import { MANUAL, Shell, SOURCE } from "@/components/shell";
 import { visitor } from "@/server/web";
 import { LIMITS } from "../../../packages/core/src";
 
@@ -17,7 +17,7 @@ export default async function Security() {
         </ul>
         <h2>What it does not protect you from</h2>
         <ul>
-          <li><strong>Whoever runs this server.</strong> The running server holds the key, so its operator could read your files. Do not keep passwords or keys in them. If that is not enough for you, <a href="https://geiserx.github.io/LynxPrompt/">run your own server</a>.</li>
+          <li><strong>Whoever runs this server.</strong> The running server holds the key, so its operator could read your files. Do not keep passwords or keys in them. If that is not enough for you, <a href={MANUAL}>run your own server</a>.</li>
           <li><strong>What is stored in the clear.</strong> Names and descriptions of items and collections, sizes, dates and your mail address are not encrypted, because the search and the sign-in need them.</li>
           <li><strong>What a skill does on your computer.</strong> Nobody has checked the files that others share. This site lists scripts, hooks, commands and hidden characters, and that list can miss something. Read a skill before you install it.</li>
         </ul>
@@ -26,7 +26,7 @@ export default async function Security() {
         <h2>Deleting</h2>
         <p>What you delete is gone from the running server at once. A backup of its operator can hold it for longer.</p>
         <h2>Found a problem?</h2>
-        <p>Report it in private through <a href="https://github.com/GeiserX/LynxPrompt/security/policy">the security policy of the project</a>{rt.site.contact && <>, or write to <a href={`mailto:${rt.site.contact}`}>the operator of this server</a></>}.</p>
+        <p>Report it in private through <a href={`${SOURCE}/security/policy`}>the security policy of the project</a>{rt.site.contact && <>, or write to <a href={`mailto:${rt.site.contact}`}>the operator of this server</a></>}.</p>
       </div>
     </Shell>
   );

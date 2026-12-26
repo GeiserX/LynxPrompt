@@ -83,6 +83,13 @@ export function Visit({ endpoint, website }: { endpoint: string; website: string
   return null;
 }
 
+const DAYS = [1, 7, 30, 90, 365];
+/** For how many days a token lives. With `most`, no longer than that. */
+export function Days({ id, value, set, most }: { id: string; value: number; set: (days: number) => void; most?: number }) {
+  const choices = most === undefined ? DAYS : [...DAYS.filter((n) => n < most), most];
+  return <select id={id} value={value} onChange={(e) => set(Number(e.target.value))}>{choices.map((n) => <option key={n} value={n}>{count(n, "day")}</option>)}</select>;
+}
+
 /** Runs one action at a time and keeps what went wrong. */
 export function useWork() {
   const [busy, setBusy] = useState(false);

@@ -4,9 +4,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import { LIMITS } from "../../packages/core/src/limits";
 import { api } from "@/lib/api";
 import { startSignIn } from "@/lib/auth-client";
-import { count } from "@/lib/format";
 import { visible } from "@/lib/hidden";
-import { Form, useWork } from "./controls";
+import { Days, Form, useWork } from "./controls";
 import { Notice } from "./text";
 
 type Turnstile = { render: (box: HTMLElement, options: Record<string, unknown>) => string; reset: (id: string) => void; remove: (id: string) => void };
@@ -86,7 +85,6 @@ export function ApproveLogin({ login, places }: { login: Login; places: { id: st
   const [end, setEnd] = useState<"" | "approved" | "denied">("");
   const { busy, error, run } = useWork();
   const path = `/cli/logins/${login.id}`;
-  const choices = [...new Set([1, 7, 30, 90, 365, login.expiresInDays])].filter((n) => n <= login.expiresInDays).sort((a, b) => a - b);
   if (end === "approved") return <Notice tone="good" title="The terminal is signed in"><p>Go back to it. You can close this page, and revoke its token at any time in the <a href="/settings#tokens">settings</a>.</p></Notice>;
   if (end === "denied") return <Notice title="Denied"><p>The terminal got nothing. You can close this page.</p></Notice>;
   return (
@@ -120,7 +118,7 @@ export function ApproveLogin({ login, places }: { login: Login; places: { id: st
         </div>
         <div className="grow">
           <label htmlFor={`${id}d`}>For</label>
-          <select id={`${id}d`} value={days} onChange={(e) => setDays(Number(e.target.value))}>{choices.map((n) => <option key={n} value={n}>{count(n, "day")}</option>)}</select>
+          <Days id={`${id}d`} value={days} set={setDays} most={login.expiresInDays} />
         </div>
       </div>
       {error && <Notice tone="error">{error}</Notice>}

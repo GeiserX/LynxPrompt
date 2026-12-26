@@ -17,3 +17,6 @@ export async function all<T>(read: (paging: Paging) => Promise<Page<T>>): Promis
 
 /** Personal first, then by name. */
 export const allCollections = (rt: Runtime, who: Who) => all((paging) => listCollections(rt, who, paging));
+
+/** The collections as a page offers them, to save something in or to move it to. */
+export const placesOf = (collections: Awaited<ReturnType<typeof allCollections>>) => collections.map((c) => ({ id: c.id, name: c.name, public: c.visibility === "public" }));

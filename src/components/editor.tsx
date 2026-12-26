@@ -4,11 +4,11 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { flushSync } from "react-dom";
 import { asText, readFrontmatter } from "../../packages/core/src/kinds";
 import { LIMITS } from "../../packages/core/src/limits";
-import { byBytes, isJunk, pathRule, type FileContent } from "../../packages/core/src/paths";
+import { isJunk, pathRule, type FileContent } from "../../packages/core/src/paths";
 import { api, filesOf, filesOfVersion, Refusal } from "@/lib/api";
 import { Session, type EditDraft, type OtherDraft } from "@/lib/drafts";
 import { readUpload } from "@/lib/drop";
-import { byPath, editOf, join, mainFile, problemsOf, sameFile, textsOf, type Clash, type Joined } from "@/lib/files";
+import { byPath, editOf, isMarkdown, join, mainFile, problemsOf, sameFile, sameSet, sorted, textsOf, type Clash, type Joined } from "@/lib/files";
 import { ago, count } from "@/lib/format";
 import { visible } from "@/lib/hidden";
 import { pathText } from "@/lib/problems";
@@ -26,15 +26,12 @@ import { SecretTexts } from "./review";
 import { Reviewed } from "./reviewed";
 import { SecretsAsk } from "./secrets";
 import { MoreDrafts } from "./more-drafts";
-import { Name, Notice, OldTexts, Shown, Size } from "./text";
+import { Name, Notice, OldTexts, Problems, Shown, Size } from "./text";
 
 type Base = { version: number; collectionId: string; files: FileContent[] };
 type Props = { item: ItemDetail; accountId: string };
 
 const encode = (text: string) => new TextEncoder().encode(text);
-const byName = (files: FileContent[]) => [...files].sort((a, b) => byBytes(a.path, b.path));
-const same = (a: FileContent[], b: FileContent[]) => { const { changed, deleted } = editOf(a, b); return !changed.length && !deleted.length; };
-const isMarkdown = (path: string) => /\.(md|mdc|markdown)$/i.test(path);
 
 /** What the library shows, and has to change to follow the files. It follows the frontmatter as long as nobody gave the item other texts. */
 function newTexts(kind: ItemDetail["kind"], shown: { name: string; description: string | null }, before: FileContent[], after: FileContent[]): { name?: string; description?: string | null } | null {
@@ -87,7 +84,7 @@ export function Editor({ item, accountId }: Props) {
     const both = join(item.kind, from.files, mine, next.files);
     const left = editOf(next.files, both.files);
     const nothing = !both.clashes.length && !left.changed.length && !left.deleted.length;
-    const touched = !from.files || !same(from.files, mine);
+    const touched = !from.files || !sameSet(from.files, mine);
     // The answer to a save can have been lost. Then the version has the note as well, and nothing is left of it here
     const saved = nothing && touched && why.trim() !== "" && (await api<{ note: string | null }>("GET", `/items/${item.id}/versions/${next.version}`).catch(() => null))?.note === why.trim();
     // Then the library did not hear of a new name or description either
@@ -154,7 +151,7 @@ export function Editor({ item, accountId }: Props) {
 
   function add(more: FileContent[]) {
     const fresh = byPath(more);
-    change((all) => byName([...all.filter((f) => !fresh.has(f.path)), ...more]));
+    change((all) => sorted([...all.filter((f) => !fresh.has(f.path)), ...more]));
     if (more.length) show(more[0].path);
   }
   function remove(path: string) {
@@ -281,7 +278,7 @@ export function Editor({ item, accountId }: Props) {
       {news?.oldTexts && <OldTexts />}
       {clashes.length > 0 && (
         <Choices clashes={clashes} version={base.version} together={together} done={(chosen) => {
-          const all = byName([...latest.current, ...chosen]);
+          const all = sorted([...latest.current, ...chosen]);
           change(() => all);
           showOneOf(all);
           setClashes([]);
@@ -333,7 +330,7 @@ export function Editor({ item, accountId }: Props) {
                       <label className="check small"><input type="checkbox" checked={file.executable} onChange={(e) => set(open, { executable: e.target.checked })} /> Executable</label>
                       {mark(open) === "changed" && <button type="button" className="small" onClick={() => set(open, old.get(open)!)}>Undo changes</button>}
                       <Dialog title={`Rename ${open}`} open="Rename" openClass="small">
-                        {(close) => <PathForm taken={files.filter((f) => f !== file)} action="Rename" start={open} close={close} done={(path) => { change((all) => byName(all.map((f) => (f.path === open ? { ...f, path } : f)))); setOpen(path); }} />}
+                        {(close) => <PathForm taken={files.filter((f) => f !== file)} action="Rename" start={open} close={close} done={(path) => { change((all) => sorted(all.map((f) => (f.path === open ? { ...f, path } : f)))); setOpen(path); }} />}
                       </Dialog>
                       {one ? <button type="button" className="small" onClick={() => upload.current?.click()}>Replace</button>
                         : <button type="button" className="small" onClick={() => remove(open)}>Delete</button>}
@@ -349,11 +346,7 @@ export function Editor({ item, accountId }: Props) {
         </>
       )}
 
-      {problems.length > 0 && clashes.length === 0 && (
-        <Notice tone="error" title="This cannot be saved yet">
-          <ul>{problems.slice(0, 20).map((p, i) => <li key={i}>{p.path !== undefined && <><code><Name>{p.path}</Name></code>: </>}{p.text}</li>)}</ul>
-        </Notice>
-      )}
+      {clashes.length === 0 && <Problems problems={problems} />}
       <div className="savebar">
         <Waiting wait={wait} />
         {error && <Notice tone="error"><p>{error}</p></Notice>}

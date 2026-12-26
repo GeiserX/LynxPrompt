@@ -19,7 +19,8 @@ function foldersOf(path: string): string[] {
   return out;
 }
 const nameOf = (path: string) => path.slice(path.lastIndexOf("/") + 1);
-const sorted = (files: FileContent[]) => [...files].sort((a, b) => byBytes(a.path, b.path));
+export const isMarkdown = (path: string) => /\.(md|mdc|markdown)$/i.test(path);
+export const sorted = (files: FileContent[]) => [...files].sort((a, b) => byBytes(a.path, b.path));
 
 /** The first characters, counted like the limits. */
 const cut = (text: string, limit: number) => [...text.toWellFormed().replaceAll("\0", "")].slice(0, limit).join("");
@@ -178,7 +179,7 @@ export function join(kind: Kind, base: FileContent[] | null, mine: FileContent[]
   out.clashes.sort((x, y) => byBytes(x.path, y.path));
   return { ...out, files: sorted(out.files), onlyMine: out.onlyMine.sort(byBytes), onlyTheirs: out.onlyTheirs.sort(byBytes) };
 }
-const sameSet = (a: FileContent[], b: FileContent[]) => { const { changed, deleted } = editOf(a, b); return !changed.length && !deleted.length; };
+export const sameSet = (a: FileContent[], b: FileContent[]) => { const { changed, deleted } = editOf(a, b); return !changed.length && !deleted.length; };
 
 // ---- from one kind to another
 

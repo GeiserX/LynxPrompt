@@ -8,12 +8,11 @@ import { deleteAccount, signOutEverywhere } from "@/lib/auth-client";
 import { ago, count, day } from "@/lib/format";
 import type { Token } from "@/lib/types";
 import { visible } from "@/lib/hidden";
-import { Confirm, Copy, Dialog, Form, useFocusAfter, useWork } from "./controls";
+import { Confirm, Copy, Days, Dialog, Form, useFocusAfter, useWork } from "./controls";
 import { BACKUPS, Name, Notice } from "./text";
 
 type Place = { id: string; name: string };
 const ROLE = { read: "reads", write: "reads and saves", read_link: "read link" };
-const DAYS = [1, 7, 30, 90, 365];
 export const UNCLEAR_TOKEN = "The answer of the server got lost, and the secret with it. Load this page again. If the new one is in the list, revoke it and make another.";
 
 export function NameForm({ name: first }: { name: string }) {
@@ -104,7 +103,7 @@ function NewToken({ places, close, onMade }: { places: Place[]; close: () => voi
         <div><label htmlFor={`${id}n`}>Name</label><input id={`${id}n`} value={name} onChange={(e) => setName(e.target.value)} required maxLength={LIMITS.nameCharacters} placeholder="Build server" /></div>
         <div><label htmlFor={`${id}r`}>It may</label><select id={`${id}r`} value={role} onChange={(e) => setRole(e.target.value)}><option value="read">Read</option><option value="write">Read and save</option></select></div>
         <div><label htmlFor={`${id}p`}>In</label><select id={`${id}p`} value={place} onChange={(e) => setPlace(e.target.value)}><option value="">Everything</option>{places.map((p) => <option key={p.id} value={p.id}>Only {visible(p.name)}</option>)}</select></div>
-        <div><label htmlFor={`${id}d`}>For</label><select id={`${id}d`} value={days} onChange={(e) => setDays(Number(e.target.value))}>{DAYS.map((n) => <option key={n} value={n}>{count(n, "day")}</option>)}</select></div>
+        <div><label htmlFor={`${id}d`}>For</label><Days id={`${id}d`} value={days} set={setDays} /></div>
         <p className="hint">No token can publish, see old versions, move items between collections or change these settings.</p>
       </div>
       {error && <Notice tone="error">{error}</Notice>}

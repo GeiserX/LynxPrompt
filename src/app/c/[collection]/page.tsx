@@ -8,23 +8,19 @@ import { Shell } from "@/components/shell";
 import { Email, Empty, Name, Notice, Shown, When } from "@/components/text";
 import { login, pull } from "@/lib/commands";
 import { count } from "@/lib/format";
-import { isKind } from "@/lib/kinds";
 import { getCollection } from "@/server/collections";
 import { listItems } from "@/server/items";
-import { all, allCollections } from "@/server/lists";
+import { all, allCollections, placesOf } from "@/server/lists";
 import { withoutPlace } from "@/server/placement";
 import { listTokens } from "@/server/tokens";
-import { address, one, page, shown, visitor } from "@/server/web";
+import { address, listQuery, one, shown, visitor } from "@/server/web";
 
 export default async function CollectionPage({ params, searchParams }: { params: Promise<{ collection: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const [{ collection: id }, query] = await Promise.all([params, searchParams]);
   const { rt, who, me } = await visitor();
   const collection = await shown(getCollection(rt, who, id));
   const { mine } = collection;
-  const { q, cursor } = page(query);
-  const wanted = one(query, "kind");
-  const kind = isKind(wanted) ? wanted : undefined;
-  const sort = one(query, "sort") === "name" ? "name" : "updated";
+  const { q, kind, sort, cursor } = listQuery(query);
   const first = await shown(listItems(rt, who, { collection: id, q, kind, sort }, { limit: 50, cursor: mine ? undefined : cursor }));
   const [places, tokens] = mine ? await Promise.all([allCollections(rt, who), all((paging) => listTokens(rt, who, true, paging))]) : [[], []];
   const readLinks = tokens.filter((t) => t.collectionId === id && t.role === "read_link");
@@ -79,7 +75,7 @@ export default async function CollectionPage({ params, searchParams }: { params:
       <section aria-label="Items">
         {(collection.itemCount > 5 || q || kind) && <Filters q={q} kind={kind} sort={sort} />}
         {first.data.length ? (
-          mine ? <LibraryList key={JSON.stringify(asked)} first={first} query={asked} now={now} names={false} places={places.map((c) => ({ id: c.id, name: c.name, public: c.visibility === "public" }))} />
+          mine ? <LibraryList key={JSON.stringify(asked)} first={first} query={asked} now={now} names={false} places={placesOf(places)} />
             : <ul className="list">{first.data.map((item) => <ItemRow key={item.id} item={item} now={now} />)}</ul>
         ) : q || kind ? <Empty title="Nothing fits"><p>Try fewer words or another kind. <a href={here}>Show everything</a></p></Empty>
           : cursor ? <p>That was the last one.</p>

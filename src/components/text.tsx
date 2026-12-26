@@ -1,3 +1,4 @@
+import type { Problem } from "@/lib/files";
 import { ago, bytes, minute } from "@/lib/format";
 import { pieces } from "@/lib/hidden";
 import { KIND, type Kind } from "@/lib/kinds";
@@ -36,6 +37,13 @@ export function Notice({ tone = "info", title, children }: { tone?: "info" | "er
     </div>
   );
 }
+
+/** Why files cannot be saved as they are. */
+export const Problems = ({ problems }: { problems: Problem[] }) => problems.length > 0 && (
+  <Notice tone="error" title="This cannot be saved yet">
+    <ul>{problems.slice(0, 20).map((p, i) => <li key={i}>{p.path !== undefined && <><code><Name>{p.path}</Name></code>: </>}{p.text}</li>)}</ul>
+  </Notice>
+);
 
 /** After a save, when the library did not take over the name or the description of the files. */
 export const OldTexts = () => (

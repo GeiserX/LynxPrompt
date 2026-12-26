@@ -3,13 +3,13 @@ import { NewItems } from "@/components/new-items";
 import { Shell } from "@/components/shell";
 import { pull } from "@/lib/commands";
 import { starter } from "@/lib/kinds";
-import { allCollections } from "@/server/lists";
+import { allCollections, placesOf } from "@/server/lists";
 import { visitor } from "@/server/web";
 
 export default async function Home() {
   const { rt, who, me } = await visitor();
   const { name } = rt.site;
-  const places = me ? (await allCollections(rt, who)).map((c) => ({ id: c.id, name: c.name, public: c.visibility === "public" })) : [];
+  const places = me ? placesOf(await allCollections(rt, who)) : [];
   const [skill] = starter("skill");
   return (
     <Shell title={name} open={{ path: "/", description: "Keep, edit, version and share the skills, instructions, agents and MCP configs that steer coding agents." }}>

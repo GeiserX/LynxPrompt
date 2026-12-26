@@ -15,7 +15,7 @@ import { secretsIn, type Sending } from "@/lib/secrets";
 import { treeOf } from "@/lib/tree";
 import { useSecrets } from "@/lib/use-secrets";
 import { readSettings } from "@/server/settings";
-import { page } from "@/server/web";
+import { listQuery } from "@/server/web";
 import { asText } from "../../packages/core/src/kinds";
 import type { FileContent } from "../../packages/core/src/paths";
 import { Refused } from "../../packages/core/src/refused";
@@ -262,9 +262,13 @@ describe("Markdown that is taken apart", () => {
 
 describe("the place in a list", () => {
   it("goes on to the list as it stands in the address, and the search words within their limit", () => {
-    for (const cursor of ["abc", "%%%", "a b"]) expect(page({ cursor }).cursor).toBe(cursor);
-    expect([page({ cursor: "" }), page({ cursor: ["a", "b"] })]).toEqual([{}, {}]);
-    expect(page({ q: ` a\0\ud800${"b".repeat(5_000)} ` }).q).toMatch(/^a\ufffdb+$/);
-    expect(page({ q: "b".repeat(5_000) }).q!.length).toBeLessThan(1_000);
+    for (const cursor of ["abc", "%%%", "a b"]) expect(listQuery({ cursor }).cursor).toBe(cursor);
+    expect([listQuery({ cursor: "" }), listQuery({ cursor: ["a", "b"] })]).toEqual([{ sort: "updated" }, { sort: "updated" }]);
+    expect(listQuery({ q: ` a\0\ud800${"b".repeat(5_000)} ` }).q).toMatch(/^a\ufffdb+$/);
+    expect(listQuery({ q: "b".repeat(5_000) }).q!.length).toBeLessThan(1_000);
+  });
+  it("knows the kinds and the two orders, and takes nothing else for one", () => {
+    expect(listQuery({ kind: "mcp", sort: "name" })).toEqual({ kind: "mcp", sort: "name" });
+    for (const other of ["", "toString", ["mcp", "name"]]) expect(listQuery({ kind: other, sort: other })).toEqual({ sort: "updated" });
   });
 });

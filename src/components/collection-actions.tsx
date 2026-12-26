@@ -6,8 +6,8 @@ import { api, apiAll, Refusal, textOf } from "@/lib/api";
 import { count, day } from "@/lib/format";
 import { visible } from "@/lib/hidden";
 import type { CollectionDetail, ItemSummary, Review, Token } from "@/lib/types";
-import { Confirm, ConfirmBody, Dialog, Form, useFocusAfter, useWork } from "./controls";
-import { BeforePublic, ReviewItem, SecretTexts, stateOf } from "./review";
+import { Confirm, ConfirmBody, Days, Dialog, Form, useFocusAfter, useWork } from "./controls";
+import { BeforePublic, Looked, ReviewItem, SecretTexts, stateOf } from "./review";
 import { Secret, UNCLEAR_TOKEN } from "./settings";
 import { BACKUPS, Name, Notice, Shown } from "./text";
 
@@ -74,7 +74,7 @@ function PublishForm({ collection: { id, itemCount }, close }: { collection: Col
       )}
       <p role="status" className="muted">{state === "reading" ? `Reading the files… ${found.length} of ${now?.itemCount ?? itemCount}` : `${count(found.length, "item")}. Look at each one, above all for passwords and private names.`}</p>
       {found.map((review) => <ReviewItem key={review.itemId} review={review} href={`/c/${id}/${review.itemId}`} />)}
-      <label className="check"><input type="checkbox" checked={seen} disabled={state !== "ready"} onChange={(e) => setSeen(e.target.checked)} /> I looked at the files, and everyone may read them</label>
+      <Looked checked={seen} disabled={state !== "ready"} set={setSeen} />
       {error && <Notice tone="error">{error}</Notice>}
       <div className="actions">
         <button type="submit" className="primary" disabled={!seen || state !== "ready"}>Publish for everyone</button>
@@ -161,7 +161,7 @@ export function ReadLinks({ collection, first }: { collection: CollectionDetail;
         });
       }}>
         <div className="grow"><label htmlFor={`${id}n`}>For whom</label><input id={`${id}n`} value={name} onChange={(e) => setName(e.target.value)} required maxLength={LIMITS.nameCharacters} placeholder="Design team" /></div>
-        <div><label htmlFor={`${id}d`}>For how long</label><select id={`${id}d`} value={days} onChange={(e) => setDays(Number(e.target.value))}>{[1, 7, 30, 90, 365].map((n) => <option key={n} value={n}>{count(n, "day")}</option>)}</select></div>
+        <div><label htmlFor={`${id}d`}>For how long</label><Days id={`${id}d`} value={days} set={setDays} /></div>
         <button type="submit">Make a read link</button>
       </Form>
       {error && <Notice tone="error">{error}</Notice>}

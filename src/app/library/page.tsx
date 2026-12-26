@@ -3,18 +3,13 @@ import { Filters } from "@/components/filters";
 import { LibraryList } from "@/components/library-list";
 import { Shell } from "@/components/shell";
 import { Empty, Name } from "@/components/text";
-import { isKind } from "@/lib/kinds";
 import { listItems } from "@/server/items";
-import { allCollections } from "@/server/lists";
-import { one, page, shown, signedIn } from "@/server/web";
+import { allCollections, placesOf } from "@/server/lists";
+import { listQuery, shown, signedIn } from "@/server/web";
 
 export default async function Library({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { rt, who } = await signedIn("/library");
-  const query = await searchParams;
-  const { q } = page(query);
-  const wanted = one(query, "kind");
-  const kind = isKind(wanted) ? wanted : undefined;
-  const sort = one(query, "sort") === "name" ? "name" : "updated";
+  const { q, kind, sort } = listQuery(await searchParams);
   const [collections, first] = await Promise.all([allCollections(rt, who), shown(listItems(rt, who, { q, kind, sort }, { limit: 50 }))]);
   const total = collections.reduce((sum, c) => sum + c.itemCount, 0);
   const asked = { sort, ...(q ? { q } : {}), ...(kind ? { kind } : {}) };
@@ -34,7 +29,7 @@ export default async function Library({ searchParams }: { searchParams: Promise<
         <section aria-label="Items">
           {total > 0 && <Filters q={q} kind={kind} sort={sort} />}
           {first.data.length ? (
-            <LibraryList key={JSON.stringify(asked)} first={first} query={asked} now={Date.now()} names places={collections.map((c) => ({ id: c.id, name: c.name, public: c.visibility === "public" }))} />
+            <LibraryList key={JSON.stringify(asked)} first={first} query={asked} now={Date.now()} names places={placesOf(collections)} />
           ) : total ? (
             <Empty title="Nothing fits"><p>Try fewer words or another kind. <a href="/library">Show everything</a></p></Empty>
           ) : (

@@ -1,5 +1,6 @@
 import { asText } from "../../packages/core/src/kinds";
 import type { FileContent } from "../../packages/core/src/paths";
+import { isMarkdown } from "@/lib/files";
 import { count } from "@/lib/format";
 import { treeOf, type Branch } from "@/lib/tree";
 import { Lines } from "./lines";
@@ -40,7 +41,7 @@ export function FileView({ files, open, source, ...go }: Props) {
   const file = files.find((f) => f.path === open);
   if (!file) return <p>This version has no such file.</p>;
   const text = asText(file.data);
-  const markdown = /\.(md|mdc|markdown)$/i.test(open) && text !== null;
+  const markdown = isMarkdown(open) && text !== null;
   return (
     <div className={files.length > 1 ? "files" : "files single"}>
       {files.length > 1 && <nav className="tree" aria-label="Files"><Tree branches={treeOf(files)} open={open} go={go} /></nav>}
