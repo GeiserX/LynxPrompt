@@ -4,7 +4,7 @@ import { cache } from "react";
 import { sessionCookieName } from "@/lib/auth-cookies";
 import { getClientIP } from "@/lib/client-ip";
 import { isKind, type Kind } from "@/lib/kinds";
-import { LIMITS, openZip, type FileContent } from "../../packages/core/src";
+import { LIMITS } from "../../packages/core/src";
 import { cookieOf, whoAsks, type Session, type Who } from "./access";
 import { getMe } from "./accounts";
 import { ApiError } from "./api/errors";
@@ -68,10 +68,6 @@ export async function signedIn(here: string): Promise<Visitor & { who: Session; 
   if (!v.me) redirect(`/signin?to=${encodeURIComponent(here)}`);
   return v as Awaited<ReturnType<typeof signedIn>>;
 }
-
-/** Every file of a zip that the server wrote. */
-export const filesIn = (zip: Uint8Array, size: number): FileContent[] =>
-  openZip(zip, Infinity).map((entry) => ({ path: entry.shown, executable: entry.executable, data: entry.unpack(size)! }));
 
 export type Query = Record<string, string | string[] | undefined>;
 /** One value of the address, or nothing. */

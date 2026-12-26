@@ -7,7 +7,7 @@ import {
 import { isMine, may, need, type Action, type Place, type Who } from "./access";
 import { ApiError, fromRefused, invalid, overLimit } from "./api/errors";
 import { checkRepositoryPath, name as nameRule } from "./api/input";
-import { change, checkReviewed, checkRoom, later, look, newId } from "./change";
+import { change, checkReviewed, checkRoom, later, laterInSql, look, newId } from "./change";
 import { holdsWords, page, type Key, type Page, type Paging } from "./pages";
 import type { Db, Runtime } from "./runtime";
 import { open, seal } from "./sealing";
@@ -71,7 +71,7 @@ async function manifestFor(rt: Runtime, db: Db, versionId: string): Promise<Mani
  * then the seal opens, so a read looks at the shape alone. To check every path
  * again would let one item hold up all the others.
  */
-function openManifest(rt: Runtime, versionId: string, sealed: Uint8Array): Manifest {
+export function openManifest(rt: Runtime, versionId: string, sealed: Uint8Array): Manifest {
   const manifest = JSON.parse(open(rt.keys, "Version.manifest", versionId, sealed).toString("utf8")) as Manifest;
   if (manifest?.format !== 1 || !Array.isArray(manifest.files)) throw new Error("not a manifest");
   return manifest;
@@ -114,7 +114,7 @@ export const readItem = (rt: Runtime, who: Who, itemId: string) =>
     return { item: await detail(rt, db, who, row), files: await currentFiles(rt, db, row) };
   });
 
-export type ItemFilter = { collection?: string; kind?: ItemKind; q?: string; sort: "updated" | "name" };
+type ItemFilter = { collection?: string; kind?: ItemKind; q?: string; sort: "updated" | "name" };
 const TEXTS = [Prisma.sql`i."name"`, Prisma.sql`i."description"`];
 const byId: Key = { by: Prisma.sql`i."id"`, type: "text" };
 const byUpdate: Key[] = [{ by: Prisma.sql`i."updatedAt"`, down: true, type: "timestamptz" }, byId];
@@ -155,12 +155,10 @@ export async function archiveOf(rt: Runtime, db: Db, versionId: string): Promise
   return open(rt.keys, "Version.archive", versionId, archive);
 }
 
-/** The files of a stored version. An imported one may be above the limits, so none of them counts here. */
-export async function filesOf(rt: Runtime, db: Db, version: { id: string; size: number }): Promise<FileContent[]> {
-  return openZip(await archiveOf(rt, db, version.id), Infinity).map((entry) => ({
-    path: entry.shown, executable: entry.executable, data: entry.unpack(version.size)!,
-  }));
-}
+/** The files of a zip that the server wrote. An imported version may be above the limits, so none of them counts here. */
+export const filesIn = (zip: Uint8Array, size: number): FileContent[] =>
+  openZip(zip, Infinity).map((entry) => ({ path: entry.shown, executable: entry.executable, data: entry.unpack(size)! }));
+export const filesOf = async (rt: Runtime, db: Db, version: { id: string; size: number }) => filesIn(await archiveOf(rt, db, version.id), version.size);
 const currentFiles = (rt: Runtime, db: Db, row: Row) => filesOf(rt, db, { id: row.versionId, size: row.size });
 
 export const downloadItem = (rt: Runtime, who: Who, itemId: string) =>
@@ -217,7 +215,7 @@ function newVersion(rt: Runtime, itemId: string, number: number, files: FileCont
   };
 }
 
-export type NewItem = {
+type NewItem = {
   collectionId: string; kind: ItemKind; name?: string; description?: string | null; repositoryPath?: string | null; note?: string; publicReviewed: boolean;
 };
 
@@ -317,7 +315,7 @@ export const restoreVersion = (rt: Runtime, who: Who, itemId: string, number: nu
     return addVersion(rt, who, "item.restore", row, meta, files, old.id);
   });
 
-export type ItemUpdate = { baseUpdatedAt: Date; baseVisibility?: Place["visibility"]; name?: string; description?: string | null; repositoryPath?: string | null };
+type ItemUpdate = { baseUpdatedAt: Date; baseVisibility?: Place["visibility"]; name?: string; description?: string | null; repositoryPath?: string | null };
 
 export async function updateItem(rt: Runtime, who: Who, itemId: string, { baseUpdatedAt, baseVisibility, repositoryPath, ...texts }: ItemUpdate) {
   const { userId } = await itemFor(rt.db, who, "item.update", itemId);
@@ -372,7 +370,7 @@ export async function moveItems(rt: Runtime, who: Who, move: Move) {
       checkReviewed(changes.map((c) => c.row), move.reviewed);
     }
     await db.$executeRaw`UPDATE "Item" SET "collectionId" = ${to.id},
-      "updatedAt" = GREATEST(${new Date()}::timestamptz, "updatedAt" + interval '1 millisecond') WHERE "id" = ANY(${ids})`;
+      "updatedAt" = ${laterInSql(new Date())} WHERE "id" = ANY(${ids})`;
     const moved = new Map((await rowsOf(db, ids)).map((row) => [row.id, row]));
     return ids.map((id) => summary(who, moved.get(id)!));
   });
@@ -423,7 +421,7 @@ export const downloadVersion = (rt: Runtime, who: Who, itemId: string, number: n
     await itemFor(db, who, "history.download", itemId);
     const v = await db.version.findUnique({ where: { itemId_number: { itemId, number } }, select: { id: true, archive: true } });
     if (!v) throw new ApiError("not_found");
-    return { zip: open(rt.keys, "Version.archive", v.id, v.archive), version: number };
+    return open(rt.keys, "Version.archive", v.id, v.archive);
   });
 
 export async function deleteVersion(rt: Runtime, who: Who, itemId: string, number: number, base: Base): Promise<void> {

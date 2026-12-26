@@ -12,9 +12,9 @@ import { count } from "@/lib/format";
 import { ApiError } from "@/server/api/errors";
 import { getCollection } from "@/server/collections";
 import { reviewOf } from "../../../../../packages/core/src/findings";
-import { downloadVersion, getVersion, listVersions, readItem } from "@/server/items";
+import { downloadVersion, filesIn, getVersion, listVersions, readItem } from "@/server/items";
 import { allCollections, placesOf } from "@/server/lists";
-import { address, filesIn, listQuery, one, shown, versionIn, visitor, type Query } from "@/server/web";
+import { address, listQuery, one, shown, versionIn, visitor, type Query } from "@/server/web";
 
 type Current = Awaited<ReturnType<typeof readItem>>;
 type Item = Current["item"];
@@ -24,7 +24,7 @@ async function filesAt({ item, files }: Current, number: number) {
   const { rt, who } = await visitor();
   if (number === item.version) return files;
   const { size } = await shown(getVersion(rt, who, item.id, number));
-  return filesIn((await shown(downloadVersion(rt, who, item.id, number))).zip, size);
+  return filesIn(await shown(downloadVersion(rt, who, item.id, number)), size);
 }
 
 export default async function ItemPage({ params, searchParams }: { params: Promise<{ collection: string; item: string }>; searchParams: Promise<Query> }) {

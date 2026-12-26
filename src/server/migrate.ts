@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { escapeIdentifier, type Client, type ClientBase } from "pg";
-import { InstanceError, lockTarget, NEWER } from "./instance";
+import { busy, InstanceError, lockTarget, NEWER } from "./instance";
 import { letServerIn, type Login } from "./login";
 import { mayNot, MIGRATIONS, readSchema, selectSchema, stateOf } from "./schema";
 
@@ -42,7 +42,7 @@ async function pending(db: Queryable): Promise<string[]> {
  * The files are the ones of the folder that the command starts in.
  */
 export async function migrate(db: Client, schema: string, server: Login, first: () => Promise<void> = async () => {}): Promise<string[]> {
-  if (!(await lockTarget(db))) throw new InstanceError("busy", "Another start, import, migration or rewrap is running on this database.");
+  if (!(await lockTarget(db))) throw busy();
   await db.query("BEGIN");
   try {
     if (!(await db.query("SELECT current_schema() AS name")).rows[0].name) {
