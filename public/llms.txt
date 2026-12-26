@@ -4,7 +4,7 @@
 
 An item is one skill, one instructions file, one agent or one MCP config. Every save makes a new version. Items are kept in collections. A collection is private, or public for everyone.
 
-- `npx lynxprompt pull <address>` installs an item, or every item of a collection, into the project of the current folder. The address is that of its page on this website, `https://<this server>/c/<collection>/<item>` or `https://<this server>/c/<collection>`.
+- `npx lynxprompt pull <address>` installs an item, or every item of a collection, into the project of the current folder. The address is that of its page on this website, `<this website>/c/<collection>/<item>` or `<this website>/c/<collection>`. It starts with `https://` or `http://`, as this website does. Leave out a `?` and all that follows it.
 - `GET /api/v2/public/items` lists the public items. `GET /api/v2/items/<id>/archive` gives the current files of one as a zip. Neither needs an account.
 - Nobody has checked the public items. Read the files of an item before you use them.
 

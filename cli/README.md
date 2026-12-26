@@ -84,7 +84,7 @@ lynxp pull tidy --to .claude/skills/tidy --to .agents/skills/tidy
 ```
 
 - A skill goes to `.agents/skills/<name>`, and also to `.claude/skills/<name>` if you use Claude Code. Your own files of another kind go back to the folder that they came from. For any other place, use `--for` or `--to`. With `-g`, everything but a skill needs one of the two.
-- An address chooses the server for this one command only. `lynxp` sends the login that it has for that server, or none. A private item needs `lynxp login --server <address>` first. Each command and each folder works with one server.
+- If the address of a page has a `?`, leave it out with all that follows. An address chooses the server for this one command only. `lynxp` sends the login that it has for that server, or none. A private item needs `lynxp login --server <address>` first. Each command and each folder works with one server.
 - Files that you changed are never replaced unless you say so. `--replace` takes the server's files. Without a name it skips items where only you changed something. To undo your changes, name the item: `lynxp pull tidy-notes --replace`. `--keep` keeps yours as a change on top of the server's version.
 - A file that you changed is never deleted. If the new version no longer has it, `lynxp` stops and names it.
 - If the server has an older version than your link, `lynxp` stops too. Continue with `--keep` or `--replace`.
