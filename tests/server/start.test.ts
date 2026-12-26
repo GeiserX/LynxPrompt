@@ -3,8 +3,8 @@ import { randomBytes } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { useRuntime, type Runtime } from "@/server/runtime";
 import { start } from "@/server/start";
-import { base, dropDatabases, migrated, operate, urlOf } from "./databases";
-import { call, endWorld, person, world } from "./world";
+import { base, dropDatabases, migrated, operate, urlOf, withClient } from "./databases";
+import { call, endWorld, person, token, world } from "./world";
 
 afterAll(dropDatabases);
 
@@ -113,6 +113,23 @@ describe("the start of the server", () => {
       expect(listed.data.map((c: { id: string }) => c.id)).toContain(made.id);
       expect((await call(who.session, "GET", "/items", { query: { q: "x" } })).status).toBe(200);
       expect((await call(who.session, "POST", "/tokens", { json: { name: "t", role: "read", scope: "all", expiresInDays: 1 } })).status).toBe(201);
+    } finally {
+      await endWorld(rt);
+    }
+  }, 60_000);
+
+  it.runIf(base)("keeps every time right when the database is not in UTC", async () => {
+    const rt = await world("zone");
+    try {
+      const plain = await withClient(urlOf("zone"), (c) => c.query("SHOW TimeZone"));
+      expect(plain.rows).toEqual([{ TimeZone: "Asia/Kolkata" }]);
+      const who = await person(rt);
+      const { bearer, id } = await token(rt, who.id, "read");
+      expect((await call({ bearer }, "GET", "/items")).status).toBe(200);
+      const ended = new Date(Date.now() - 30 * 60_000);
+      await withClient(urlOf("zone"), (c) => c.query(`UPDATE "ApiToken" SET "createdAt" = $1, "expiresAt" = $1 WHERE "id" = $2`, [ended.toISOString(), id]));
+      expect((await rt.db.apiToken.findUniqueOrThrow({ where: { id } })).expiresAt).toEqual(ended);
+      expect((await call({ bearer }, "GET", "/items")).status).toBe(401);
     } finally {
       await endWorld(rt);
     }
