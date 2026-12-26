@@ -36,7 +36,7 @@ jobs:
         env:
           VERSION: ${{ github.event.client_payload.version || inputs.version }}
         run: |
-          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]; then
             echo "Invalid release version: $VERSION"
             exit 1
           fi
@@ -225,7 +225,9 @@ jobs:
           echo "::error::cosign could not verify the signature of $IMAGE"
           exit 1
 
+      # Production, the self-host pins and the chart never follow a prerelease
       - name: Trigger production convergence verification
+        if: ${{ !contains(needs.prepare.outputs.version, '-') }}
         uses: peter-evans/repository-dispatch@28959ce8df70de7be546dd1250a005dd32156697 # v4.0.1
         with:
           event-type: app-image-published
