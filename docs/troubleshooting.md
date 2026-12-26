@@ -18,8 +18,8 @@ On Kubernetes: `kubectl --namespace lynxprompt logs deployment/lynxprompt`.
 | `The import did not finish` | Step 3 of [the upgrade guide](https://github.com/GeiserX/LynxPrompt/blob/main/UPGRADING.md) says how to delete it and import again |
 | `DATA_ENCRYPTION_KEY is not the key that this database was written with` | Put the right key back into `.env`. It is where you keep [the key for your backups](backup.md) |
 | `This database has rows` | `fresh` needs an empty database. This one is in use, so start the server |
-| `This database does not have the schema of version 5` | It is not a LynxPrompt 5 database, or the login in `DATABASE_OWNER_URL` is not its owner. Use an empty database and its owner |
-| `it is not whole, as after a restore that stopped` | Make a new, empty database and [restore](backup.md#restore) again |
+| `This database holds something else than version 5, or it is not whole` | It has the tables of 4.x or of another program: name a new, empty database. After a restore that stopped: make a new, empty database and [restore](backup.md#restore) again |
+| `does not own this database and its tables` | Put the login of the owner into `DATABASE_OWNER_URL` |
 | `A newer version of LynxPrompt made these tables` | Put the newer version back into `compose.yml` |
 | `The database does not let the login in DATABASE_URL in` | New installation: run `fresh` once. After an update, a restore or a new `DB_PASSWORD`: run `migrate` |
 | `does not take the login in DATABASE_URL with this password` | The login has another password, and the command may not change it. Give the right password, change it with `ALTER ROLE`, or name another login. [The database and the disk](configuration.md#the-database-and-the-disk) says when this happens |
