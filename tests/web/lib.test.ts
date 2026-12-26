@@ -8,7 +8,7 @@ import { everywhere, hasPlace, login, pull, pullShared } from "@/lib/commands";
 import { changesBetween, newFacts } from "@/lib/compare";
 import { readEntries, readPicked } from "@/lib/drop";
 import { analytics } from "@/lib/env";
-import { asSkill, headOf, problemsOf } from "@/lib/files";
+import { asSkill, problemsOf } from "@/lib/files";
 import { MOST_CHARACTERS, tokensOf } from "@/lib/markdown-tokens";
 import { fits, roomFor } from "@/lib/room";
 import { secretsIn, type Sending } from "@/lib/secrets";
@@ -16,7 +16,7 @@ import { treeOf } from "@/lib/tree";
 import { useSecrets } from "@/lib/use-secrets";
 import { readSettings } from "@/server/settings";
 import { listQuery } from "@/server/web";
-import { asText } from "../../packages/core/src/kinds";
+import { asText, headOf } from "../../packages/core/src/kinds";
 import type { FileContent } from "../../packages/core/src/paths";
 
 const file = (path: string, text = "", executable = false): FileContent => ({ path, data: new TextEncoder().encode(text), executable });

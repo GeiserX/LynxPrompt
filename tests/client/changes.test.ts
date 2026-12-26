@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import YAML from "yaml";
-import { writeZip, type FileContent } from "../../packages/core/src";
+import { LIMITS, writeZip, type FileContent } from "../../packages/core/src";
 import { diff, Problem, pull, push, PushStopped, Settings, status, type Context } from "../../packages/client/src";
 import { oldChecksum } from "../../packages/client/src/old";
 import type { Runtime } from "@/server/runtime";
@@ -117,6 +117,20 @@ describe.skipIf(!base)("changes to files", () => {
   afterEach(() => {
     server.before = server.after = disk.before = disk.after = null;
     machines.splice(0).forEach((x) => x.remove());
+  });
+
+  it("sends an agent whose description is longer than the server takes, and cuts it as the website does", async () => {
+    const path = ".claude/agents/long.md";
+    const about = "é".repeat(LIMITS.descriptionCharacters);
+    const agent = (description: string) => `---\nname: long\ndescription: ${description}\n---\nText\n`;
+    const now = async (id: string) => (await call(me.session, "GET", `/items/${id}`)).body;
+    put(folder, { [path]: agent(`${about}x`) });
+    const { pushed: [{ id }] } = await push(context(), { ...here(), what: [path], yes: true });
+    expect((await now(id)).description).toBe(about);
+    // The cut one still counts as the one of the file, so it follows
+    put(folder, { [path]: agent("Short.") });
+    await push(context(), { ...here(), what: [path], yes: true });
+    expect(await now(id)).toMatchObject({ version: 2, description: "Short." });
   });
 
   describe("the other copies in a push", () => {

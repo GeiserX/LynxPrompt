@@ -25,8 +25,6 @@ export const sorted = (files: FileContent[]) => [...files].sort((a, b) => byByte
 /** The first characters, counted like the limits. */
 const cut = (text: string, limit: number) => [...text.toWellFormed().replaceAll("\0", "")].slice(0, limit).join("");
 
-export { headOf };
-
 /** The name and description that an item gets from its files. A skill has them in SKILL.md. */
 export function textsOf(kind: Kind, files: FileContent[]): { name: string; description: string } {
   const main = mainFile(kind, files);

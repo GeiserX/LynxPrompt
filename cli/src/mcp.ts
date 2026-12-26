@@ -1,4 +1,4 @@
-import { asText, checkKind, editFiles, headOf, holdsSecret, LIMITS, reviewOf, type FileContent } from "../../packages/core/src";
+import { asText, checkKind, editFiles, headOf, holdsSecret, reviewOf, type FileContent } from "../../packages/core/src";
 import { commandText, isId, isKind, json, line, openSession, Problem, type Api, type Context, type Line } from "../../packages/client/src";
 import { ruled } from "../../packages/client/src/problem";
 import { follow } from "../../packages/client/src/push";
@@ -132,9 +132,7 @@ function tools(api: Api, tell: (text: Line) => void, signedIn: boolean, write: b
         const collectionId = field(input, "collectionId", isId, "the id of a collection") ?? (await api.collections()).find((c) => c.personal)?.id;
         if (!collectionId) throw wrong("This login does not see a personal collection. Give collectionId.");
         const { description } = kind === "skill" || kind === "agent" ? headOf(sent.find((f) => f.path === "SKILL.md") ?? sent[0]) : {};
-        // An agent may have a longer one, and the server would refuse the whole item for it
-        const about = description === undefined ? {} : { description: [...description].slice(0, LIMITS.descriptionCharacters).join("") };
-        const made = await api.create({ collectionId, kind, ...about, ...(note !== undefined && { note }) }, sent);
+        const made = await api.create({ collectionId, kind, ...(description !== undefined && { description }), ...(note !== undefined && { note }) }, sent);
         return { id: made.id, name: made.name, version: made.version, created: true };
       }
       const { item } = before;

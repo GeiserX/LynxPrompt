@@ -45,10 +45,10 @@ export function readFrontmatter(text: string): { value: unknown } | null {
   }
 }
 
-/** The name and the description in the frontmatter of a file, when they are texts. */
+/** The name and the description in the frontmatter of a file, when they are texts. An agent may have a longer description than the server takes, so it is cut. */
 export function headOf(file: FileContent): { name?: string; description?: string } {
   const head = frontmatter(asText(file.data) ?? "") as { name?: unknown; description?: unknown } | null;
-  return { ...(typeof head?.name === "string" && { name: head.name }), ...(typeof head?.description === "string" && { description: head.description }) };
+  return { ...(typeof head?.name === "string" && { name: head.name }), ...(typeof head?.description === "string" && { description: [...head.description].slice(0, LIMITS.descriptionCharacters).join("") }) };
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
