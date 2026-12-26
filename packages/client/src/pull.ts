@@ -239,7 +239,7 @@ class Pull {
   private notShown(id: string): Problem {
     const { origin, token } = this.work.session;
     return new Problem("not_found", token === null
-      ? line`${origin} does not show ${id} without a login. If it is private, run npx lynxprompt login --server ${origin} first.`
+      ? line`${origin} does not show ${id} without a login. If it is private, run ${commandText("login", { server: origin })} first.`
       : line`${origin} does not show ${id} to you. It may be gone, or it needs another login.`);
   }
 

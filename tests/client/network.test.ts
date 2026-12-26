@@ -161,7 +161,7 @@ describe("one server per command", () => {
     for (const page of ["c1/private", "private"]) {
       const got = await m.run(folder, ["pull", `${second.url}/c/${page}`, "--json"]);
       expect(got).toMatchObject({ status: 2, json: { error: { code: "not_found" } } });
-      expect(got.err).toContain(`run npx lynxprompt login --server ${second.url} first`);
+      expect(got.err).toContain(`run \`lynxp login --server ${second.url}\` first`);
     }
     const signedIn = await two(undefined, {}, true);
     expect((await signedIn.m.run(signedIn.folder, ["pull", `${signedIn.second.url}/c/c1/private`])).err).toContain("needs another login");
