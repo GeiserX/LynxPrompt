@@ -1,6 +1,7 @@
-import { asText, checkKind, editFiles, holdsSecret, reviewOf, type FileContent } from "../../packages/core/src";
-import { commandText, isId, isKind, json, line, openSession, Problem, type Api, type Context } from "../../packages/client/src";
+import { asText, checkKind, editFiles, headOf, holdsSecret, LIMITS, reviewOf, type FileContent } from "../../packages/core/src";
+import { commandText, isId, isKind, json, line, openSession, Problem, type Api, type Context, type Line } from "../../packages/client/src";
 import { ruled } from "../../packages/client/src/problem";
+import { follow } from "../../packages/client/src/push";
 import { Whole } from "../../packages/client/src/text";
 import { entriesOf } from "../../packages/client/src/work";
 
@@ -45,7 +46,7 @@ const isText = (v: unknown): v is string => typeof v === "string";
 const isCount = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 1;
 const isTexts = (v: unknown): v is string[] => Array.isArray(v) && v.every(isText);
 
-function tools(api: Api, signedIn: boolean, write: boolean): Tool[] {
+function tools(api: Api, tell: (text: Line) => void, signedIn: boolean, write: boolean): Tool[] {
   /** The page of an item. In a terminal it names the server too, which may be another one there. */
   const addressOf = ({ id, collectionId }: { id: string; collectionId: string }) => `${api.connection.origin}/c/${collectionId}/${id}`;
   const read: Tool[] = [
@@ -130,7 +131,10 @@ function tools(api: Api, signedIn: boolean, write: boolean): Tool[] {
         ruled("The item", () => { editFiles([], [], sent); checkKind(kind, sent); });
         const collectionId = field(input, "collectionId", isId, "the id of a collection") ?? (await api.collections()).find((c) => c.personal)?.id;
         if (!collectionId) throw wrong("This login does not see a personal collection. Give collectionId.");
-        const made = await api.create({ collectionId, kind, ...(note !== undefined && { note }) }, sent);
+        const { description } = kind === "skill" || kind === "agent" ? headOf(sent.find((f) => f.path === "SKILL.md") ?? sent[0]) : {};
+        // An agent may have a longer one, and the server would refuse the whole item for it
+        const about = description === undefined ? {} : { description: [...description].slice(0, LIMITS.descriptionCharacters).join("") };
+        const made = await api.create({ collectionId, kind, ...about, ...(note !== undefined && { note }) }, sent);
         return { id: made.id, name: made.name, version: made.version, created: true };
       }
       const { item } = before;
@@ -142,7 +146,10 @@ function tools(api: Api, signedIn: boolean, write: boolean): Tool[] {
         return all;
       });
       const done = await api.save(item.id, { baseVersion, baseCollectionId: item.collectionId }, { files: sent, deleted, ...(note !== undefined && { note }) }, entriesOf(files));
-      return { id: item.id, name: done.item.name, version: done.item.version, created: done.created };
+      const main = sent.find((f) => f.path === "SKILL.md" || item.kind === "agent");
+      const old = main && before.files.find((f) => f.path === main.path);
+      const now = main && old ? await follow({ api, tell }, done.item, headOf(old), headOf(main)) : done.item;
+      return { id: item.id, name: now.name, version: done.item.version, created: done.created };
     },
   }];
 }
@@ -151,7 +158,7 @@ export async function serveMcp(context: Context, options: { write: boolean; vers
   // The server and the login of the whole session. A later login needs a restart, and an agent never gets another account by itself
   const session = await openSession(context);
   if (options.write && !session.token) throw new Problem("sign_in_required", line`mcp --write needs a login at ${session.origin}. Run ${commandText("login", { server: session.origin })}.`);
-  const all = tools(session.api, session.token !== null, options.write);
+  const all = tools(session.api, (text) => context.ui.tell(text), session.token !== null, options.write);
   const list = all.map(({ run: _, ...tool }) => tool);
   const serverInfo = { name: "lynxprompt", title: "LynxPrompt", version: options.version };
   const instructions = `The library of skills, instructions, agents and MCP configurations at ${session.origin}. Search first, then read an item by its id. To install an item into a project, the person runs lynxp pull with its address: lynxp pull ${session.origin}/c/<collectionId>/<id>`;

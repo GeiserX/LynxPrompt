@@ -1,6 +1,6 @@
 import { posix } from "node:path";
 import { checkKind, editFiles, headOf, holdsSecret, kindRule, mayInstall, pathKey, type FileContent, type FileEntry, type Kind } from "../../core/src";
-import { isId, type Collection, type Item, type Summary } from "./api";
+import { isId, type Api, type Collection, type Item, type Summary } from "./api";
 import { sha256 } from "./files";
 import type { Context } from "./login";
 import { skillName } from "./old";
@@ -243,7 +243,7 @@ class Push {
     const { item: saved, created } = isSent
       ? await api.save(item.id, { baseVersion: item.version, baseCollectionId: item.collectionId }, { files: send, deleted, ...(options.note !== undefined && { note: options.note }) }, wanted).catch((e) => this.explain(e))
       : { item, created: false };
-    const final = main && before ? await this.follow(saved, before, headOf(main)) : saved;
+    const final = main && before ? await follow(work, saved, before, headOf(main)) : saved;
 
     const { unconfirmed: _, ...kept } = entry;
     const local = new Map(entry.files.filter((f) => f.local !== undefined).map((f) => [f.path, f]));
@@ -267,20 +267,6 @@ class Push {
     } catch (error) {
       if (!(error instanceof Problem) || error.code === "stopped") throw error;
       throw new Problem(error.code, line`${name} is saved as version ${entry.version}, but this folder could not be brought up to date. ${error.line} ${again}`, { ...error.details, saved: { id: entry.id, name, version: entry.version } });
-    }
-  }
-
-  /** A name or description that came from the file follows the file. One that was given on the web page stays. */
-  private async follow(saved: Item, before: Head, head: Head): Promise<Item> {
-    const change: Head = {};
-    for (const key of ["name", "description"] as const) if (saved[key] === before[key] && head[key] !== undefined && head[key] !== before[key]) change[key] = head[key];
-    if (!Object.keys(change).length) return saved;
-    try {
-      return await this.work.api.update(saved.id, { baseUpdatedAt: saved.updatedAt, ...change });
-    } catch (error) {
-      if (!(error instanceof Problem)) throw error;
-      this.work.tell(line`${saved.name} is saved. Its name and description on the server stay as they were: ${error.line}`);
-      return saved;
     }
   }
 
@@ -431,6 +417,19 @@ class Push {
 }
 
 type Head = ReturnType<typeof headOf>;
+/** A name or description that came from the file follows the file. One that was given on the web page stays. */
+export async function follow(work: { api: Api; tell(text: Line): void }, saved: Item, before: Head, head: Head): Promise<Item> {
+  const change: Head = {};
+  for (const key of ["name", "description"] as const) if (saved[key] === before[key] && head[key] !== undefined && head[key] !== before[key]) change[key] = head[key];
+  if (!Object.keys(change).length) return saved;
+  try {
+    return await work.api.update(saved.id, { baseUpdatedAt: saved.updatedAt, ...change });
+  } catch (error) {
+    if (!(error instanceof Problem)) throw error;
+    work.tell(line`${saved.name} is saved. Its name and description on the server stay as they were: ${error.line}`);
+    return saved;
+  }
+}
 const sameFiles = (a: FileEntry[], b: FileEntry[]) => a.length === b.length && a.every((f, i) => f.path === b[i].path && f.sha256 === b[i].sha256 && f.executable === b[i].executable);
 const plain = (files: Entry["files"]): FileEntry[] => files.map(({ path, size, sha256: digest, executable }) => ({ path, size, sha256: digest, executable }));
 const changedCopy = (copies: Copy[]) => (copies.find((c) => c.states.some((s) => s.state === "changed" || s.state === "new")) ?? copies[0]).target;

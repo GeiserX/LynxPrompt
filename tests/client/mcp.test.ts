@@ -7,7 +7,7 @@ import { Client as OlderClient } from "@modelcontextprotocol/sdk/client/index.js
 import { StdioClientTransport as OlderStdio } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Runtime } from "@/server/runtime";
-import { writeZip } from "../../packages/core/src";
+import { LIMITS, writeZip } from "../../packages/core/src";
 import { base, dropDatabases } from "../server/databases";
 import { call, collection, endWorld, file, item, person, publicNow, skill, token, world, type Person } from "../server/world";
 import { CLI, Machine, put, serve, tree, type Served } from "./serve";
@@ -87,6 +87,31 @@ describe.skipIf(!base)("lynxp mcp", () => {
       expect(await folder({ path: `${secret}.md`, text: "x" })).toMatchObject({ failed: true, value: { error: "secret_like_text" } });
       expect(read(await client.callTool({ name: "save_item", arguments: { kind: "instructions", collectionId: open, files: [{ path: "AGENTS.md", text: "x" }] } }))).toMatchObject({ failed: true, value: { error: "not_found" } });
       expect((await call(me.session, "GET", `/items/${made.id}`)).body.version).toBe(2);
+      await client.close();
+    }, 30_000);
+
+    it("takes the name and description of a skill or an agent from its file, as a push does", async () => {
+      const client = await connect(["--write"]);
+      const save = async (more: object) => read(await client.callTool({ name: "save_item", arguments: more as Record<string, unknown> })).value;
+      const now = async (of: string) => (await call(me.session, "GET", `/items/${of}`)).body;
+      const text = (name: string, description: string) => `---\nname: ${name}\ndescription: ${description}\n---\nText\n`;
+      const files = (path: string, ...about: [string, string]) => ({ files: [{ path, text: text(...about) }] });
+      const made = await save({ kind: "skill", ...files("SKILL.md", "sorts", "Sorts things.") });
+      expect(await now(made.id)).toMatchObject({ name: "sorts", description: "Sorts things." });
+      expect(await save({ id: made.id, baseVersion: 1, ...files("SKILL.md", "orders", "Orders things.") })).toMatchObject({ name: "orders", version: 2 });
+      const second = await now(made.id);
+      expect(second).toMatchObject({ name: "orders", description: "Orders things." });
+      // One that was given on the page is left alone
+      await call(me.session, "PATCH", `/items/${made.id}`, { json: { baseUpdatedAt: second.updatedAt, description: "My own" } });
+      await save({ id: made.id, baseVersion: 2, ...files("SKILL.md", "orders", "Something else.") });
+      expect(await now(made.id)).toMatchObject({ version: 3, name: "orders", description: "My own" });
+
+      const agent = await save({ kind: "agent", ...files("reviewer.md", "reviewer", "Reviews.") });
+      expect(await now(agent.id)).toMatchObject({ name: "reviewer.md", description: "Reviews." });
+      const long = await save({ kind: "agent", ...files("long.md", "long", "é".repeat(LIMITS.descriptionCharacters + 1)) });
+      expect((await now(long.id)).description).toBe("é".repeat(LIMITS.descriptionCharacters));
+      const plain = await save({ kind: "instructions", ...files("AGENTS.md", "a", "Not one of the item.") });
+      expect((await now(plain.id)).description).toBeNull();
       await client.close();
     }, 30_000);
   });
