@@ -309,7 +309,7 @@ class Push {
     try {
       item = await api.create({ collectionId: collection.id, kind, ...(kind !== "mcp" && kind !== "instructions" && head.description !== undefined && { description: head.description }), ...placed, ...(options.note !== undefined && { note: options.note }) }, files);
     } catch (error) {
-      if (isProblem(error, "network")) throw new Problem("network", line`${error.line} Nobody knows whether the item was saved. Look at ${session.origin}/library before you push again. If it is there, link it with ${this.command(target, "<id>")}.`, error.details);
+      if (error instanceof Problem && error.details.unknown) throw new Problem(error.code, line`${error.line} If it is there, link it with ${this.command(target, "<id>")}.`, error.details);
       return this.explain(error);
     }
     if (!sameFiles(item.files, entriesOf(files))) throw new Problem("answer_refused", line`The files that ${session.origin} saved are not the ones that were sent. Look at the item ${item.id} there.`);

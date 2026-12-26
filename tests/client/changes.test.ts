@@ -1024,6 +1024,34 @@ describe.skipIf(!base)("changes to files", () => {
       expect(tracked()[0].version).toBe(3);
     });
 
+    it("says that nobody knows when the answer to a new item got lost", async () => {
+      put(folder, { "AGENTS.md": "a" });
+      const again = () => refusal(push(context(), { ...here(), what: ["AGENTS.md"] }));
+      const isPost = (request: { method?: string }) => request.method === "POST";
+      const saved = () => rt.db.item.count();
+      const told = (p: Awaited<ReturnType<typeof again>>) => [p.code, p.details.unknown === true, p.line.includes("Nobody knows whether the item was saved"), p.line.includes("--item")];
+
+      // The server is ready to answer, but not for this: nothing was saved
+      server.before = (request, response) => isPost(request) && (request.resume(), response.writeHead(503, { "content-type": "application/json" }).end('{"error":"unavailable","message":"Not ready."}'), true);
+      expect(told(await again())).toEqual(["unavailable", false, false, false]);
+      expect(await saved()).toBe(0);
+
+      // The page of a proxy that gave up waiting, while the server saved
+      server.before = (request, response) => {
+        const write = response.writeHead.bind(response);
+        if (isPost(request)) response.writeHead = (() => write(504, { "content-type": "text/html" })) as never;
+        return false;
+      };
+      expect(told(await again())).toEqual(["unavailable", true, true, true]);
+      expect(await saved()).toBe(1);
+
+      await rt.db.item.deleteMany();
+      server.before = null;
+      server.after = isPost;
+      expect(told(await again())).toEqual(["network", true, true, true]);
+      expect(await saved()).toBe(1);
+    });
+
     it("tells what it saved when the network fails after that", async () => {
       put(folder, { "GEMINI.md": "a", "CLAUDE.md": "b" });
       let posts = 0;

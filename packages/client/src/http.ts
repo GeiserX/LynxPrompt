@@ -85,8 +85,8 @@ export class Connection {
     if (status < 400) return new Problem("redirect", line`${this.origin} answered with a redirect${headers.location ? ` to ${headers.location.slice(0, 200)}` : ""}. This client never follows one, because the token belongs to one server. If the server has moved, run ${commandText("login", { server: "<address>" })}.`);
     if (status === 410 && code !== "login_closed") return new Problem("server_refused", line`${this.origin} no longer has this address. Install the newest version of this client.`);
     if (!code || typeof body.message !== "string") {
-      // 520 to 530 come from Cloudflare when the server behind it is down
-      if ((status >= 502 && status <= 504) || (status >= 520 && status <= 530)) return new Problem("unavailable", line`${this.origin} is not ready (${status}). Try again in a moment.`);
+      // A page of a proxy in front, which may have given up waiting while the server went on. 520 to 530 are those of Cloudflare
+      if ((status >= 502 && status <= 504) || (status >= 520 && status <= 530)) return new Problem("unavailable", line`${this.origin} is not ready (${status}). Try again in a moment.`, { sent: true });
       return new Problem("not_lynxprompt", line`${this.origin} did not answer like LynxPrompt 5 (${status}). Check the address, and that the server has version 5. A server with version 4 needs the client lynxprompt@4.`);
     }
     if (code === "invalid_credential") return new Problem(code, line`${this.origin} does not accept the login. It has expired or was revoked. Run ${commandText("login", { server: this.origin })}.`);

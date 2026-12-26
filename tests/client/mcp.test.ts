@@ -90,6 +90,15 @@ describe.skipIf(!base)("lynxp mcp", () => {
       await client.close();
     }, 30_000);
 
+    it("says that nobody knows when the answer to a new item got lost", async () => {
+      const client = await connect(["--write"]);
+      server.after = (request) => request.method === "POST";
+      const got = read(await client.callTool({ name: "save_item", arguments: { kind: "instructions", files: [{ path: "AGENTS.md", text: "One\n" }] } }));
+      server.after = null;
+      expect(got).toMatchObject({ failed: true, value: { error: "network", message: expect.stringContaining("Nobody knows whether the item was saved") } });
+      await client.close();
+    }, 30_000);
+
     it("takes the name and description of a skill or an agent from its file, as a push does", async () => {
       const client = await connect(["--write"]);
       const save = async (more: object) => read(await client.callTool({ name: "save_item", arguments: more as Record<string, unknown> })).value;

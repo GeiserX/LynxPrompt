@@ -137,8 +137,16 @@ export class Api {
     if (files.length) form.set("archive", new Blob([new Uint8Array(writeZip(files))]), "files.zip");
     return form;
   }
-  create(meta: { collectionId: string; kind: Kind; name?: string; description?: string; repositoryPath?: string; note?: string }, files: FileContent[]): Promise<Item> {
-    return this.write("/items", { method: "POST", form: this.form(meta, files) }, this.item_);
+  /** Two items may have the same name, so a create is never sent twice. When its answer got lost, the message says to look first. */
+  async create(meta: { collectionId: string; kind: Kind; name?: string; description?: string; repositoryPath?: string; note?: string }, files: FileContent[]): Promise<Item> {
+    try {
+      return await this.write("/items", { method: "POST", form: this.form(meta, files) }, this.item_);
+    } catch (error) {
+      if (!(error instanceof Problem) || !(error.code === "network" ? error.details.sent !== false : error.code === "unavailable" && error.details.sent)) throw error;
+      const { origin } = this.connection;
+      const why = error.code === "network" ? error.line : line`A proxy answered in place of ${origin}.`;
+      throw new Problem(error.code, line`${why} Nobody knows whether the item was saved. Look at ${origin}/library before you try again.`, { ...error.details, unknown: true });
+    }
   }
   /**
    * Saves files on top of a version. `wanted` is the whole version that has to
