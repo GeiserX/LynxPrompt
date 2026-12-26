@@ -55,3 +55,11 @@ export function whatOf(place: Place, kind: Kind, path: string, skill?: string): 
 
 /** Whether a client may write this path for an item of this kind. */
 export const mayInstall = (place: Place, kind: Kind, path: string, skill?: string): boolean => whatOf(place, kind, path, skill) !== null;
+
+/** The place in a project that a client proposes for a single file when the server names none, as `defaults` in install-paths.json says. Null when there is none. */
+export function proposePlace(kind: Kind, file: string): string | null {
+  // The file of an MCP config has one name there, whatever it is called here
+  if (kind === "mcp") return ".mcp.json";
+  const folders = { skill: [], agent: [".claude/agents"], instructions: ["", ...spec.defaults.unknownInstructions.folders] }[kind];
+  return folders.map((folder) => (folder ? `${folder}/${file}` : file)).find((path) => mayInstall("project", kind, path)) ?? null;
+}

@@ -1,4 +1,4 @@
-import { matches, mayInstall } from "../../packages/core/src/install";
+import { matches, mayInstall, proposePlace } from "../../packages/core/src/install";
 import type { Kind } from "../../packages/core/src/kinds";
 import spec from "../../spec/install-paths.json";
 
@@ -17,13 +17,11 @@ export const pullShared = (origin: string, secret: string, item?: string) => `np
 
 type Placed = { kind: Kind; /** The name of its only file. A skill has its own. */ file: string; repositoryPath?: string | null };
 
-/** The place that the client takes in a project when nobody names one, as `defaults` in install-paths.json says. Null when there is none. */
+/** The place that the client takes in a project when nobody names one. Null when there is none. */
 function placeOf({ kind, file, repositoryPath }: Placed): string | null {
-  const folders = { skill: [], mcp: [""], agent: [".claude/agents"], instructions: ["", ...spec.defaults.unknownInstructions.folders] }[kind];
-  // The file of an MCP config has one name there, whatever it is called here
-  const name = kind === "mcp" && typeof repositoryPath !== "string" ? ".mcp.json" : file;
-  const paths = (typeof repositoryPath === "string" ? [repositoryPath] : folders).map((folder) => (folder ? `${folder}/${name}` : name));
-  return paths.find((path) => mayInstall("project", kind, path)) ?? null;
+  if (typeof repositoryPath !== "string") return proposePlace(kind, file);
+  const path = repositoryPath ? `${repositoryPath}/${file}` : file;
+  return mayInstall("project", kind, path) ? path : null;
 }
 
 /** Whether `pull` knows where the item goes in a project. Otherwise it asks for a path, and a page offers only the download. */
