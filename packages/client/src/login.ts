@@ -7,7 +7,7 @@ import { setTimeout as wait } from "node:timers/promises";
 import { LIMITS } from "../../core/src";
 import { Api, isId } from "./api";
 import { Connection, type Answer } from "./http";
-import { isProblem, Problem } from "./problem";
+import { isProblem, Problem, unreadable } from "./problem";
 import { OFFICIAL, originOf } from "./server";
 import { isToken, Settings, type Env, type Login } from "./settings";
 import { commandText, count, line } from "./text";
@@ -159,7 +159,7 @@ export async function login(context: Context, options: LoginOptions = {}): Promi
   })).body;
   const ends = Date.parse(answer?.expiresAt);
   if (!isId(answer?.loginId) || typeof answer.code !== "string" || !/^[A-Z0-9]{8}$/.test(answer.code) || typeof answer.intervalSeconds !== "number" || !(answer.intervalSeconds >= 0 && answer.intervalSeconds <= 60) || typeof answer.expiresAt !== "string" || Number.isNaN(ends)) {
-    throw new Problem("answer_refused", line`${origin} sent an answer that this client does not understand. Check that the client and the server are up to date.`);
+    throw unreadable(origin);
   }
   const page = `${origin}/signin?cli=${answer.loginId}`;
   const code = `${answer.code.slice(0, 4)}-${answer.code.slice(4)}`;

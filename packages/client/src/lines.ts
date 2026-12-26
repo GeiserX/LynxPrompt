@@ -51,7 +51,7 @@ export function diffLines(before: string, after: string): Hunk[] | null {
   for (const [x, y] of [...same, [a.length, b.length] as [number, number]]) {
     while (i < x) all.push({ sign: "-", text: a[i], i: i++, j });
     while (j < y) all.push({ sign: "+", text: b[j], i, j: j++ });
-    if (x < a.length || y < b.length) if (x < a.length && y < b.length) all.push({ sign: " ", text: a[x], i: i++, j: j++ });
+    if (x < a.length && y < b.length) all.push({ sign: " ", text: a[x], i: i++, j: j++ });
   }
   const hunks: Hunk[] = [];
   let end = -1;

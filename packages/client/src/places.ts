@@ -84,6 +84,15 @@ export class Workspace {
     return commandText(name, { user: this.place !== "project", what: [...what, ...(at === undefined ? [] : [typed(at)])], to: to?.map(typed), ...options });
   }
 
+  /** The same, and a place outside is refused. */
+  inside(typed: string): string {
+    const target = this.target(typed);
+    if (target === null) throw new Problem("no_place", line`${typed} lies outside of ${this.folder}.`);
+    return target;
+  }
+
+  /** The kind of a single file by its place, or nothing where no agent reads one. */
+  kindAt(path: string): Exclude<Kind, "skill"> | undefined { return (["agent", "mcp", "instructions"] as const).find((kind) => this.what(kind, path) !== null); }
   what(kind: Kind, path: string, skill?: string): What | null { return whatOf(this.place, kind, path, skill); }
 
   private get claude(): boolean {
@@ -106,7 +115,7 @@ export class Workspace {
     return files.every(({ path }) => mayInstall(this.place, item.kind, item.kind === "skill" ? `${target}/${path}` : target, skill));
   }
 
-  /** The places of an item that nobody named. `ask` is set when the person has to agree to a guess. */
+  /** The places of an item that nobody named. `guessed` is set when the person has to agree to a guess. */
   defaults(item: Item, files: FileContent[], agent: string | undefined): { targets: string[]; guessed: boolean } {
     const skill = item.kind === "skill" ? skillName(files) : undefined;
     const name = files[0].path;

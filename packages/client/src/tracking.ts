@@ -87,7 +87,7 @@ export type Seen = { path: string; sha256: string; executable?: boolean; also?: 
 /** Windows has no execute bit, so there it is no difference. */
 export const hasExecuteBit = process.platform !== "win32";
 const asWritten = (f: { sha256: string; local?: string }) => f.local ?? f.sha256;
-export const equalFile = (a: { sha256: string; local?: string; executable?: boolean }, b: { sha256: string; local?: string; executable?: boolean }, bits = hasExecuteBit): boolean =>
+const equalFile = (a: { sha256: string; local?: string; executable?: boolean }, b: { sha256: string; local?: string; executable?: boolean }, bits = hasExecuteBit): boolean =>
   asWritten(a) === asWritten(b) && (!bits || (a.executable ?? false) === (b.executable ?? false));
 export const seen = (files: FileContent[]): Seen[] => files.map(({ path, data, executable }) => ({ path, sha256: sha256(data), executable }));
 
@@ -166,8 +166,7 @@ export function planUpdate(tracked: Tracked[], disk: Seen[], next: Tracked[], bi
 
 export type Change = "first" | "none" | "newer";
 export const changeOf = (agreed: number | null, version: number): Change => (agreed === null ? "first" : agreed === version ? "none" : "newer");
-/** Whether files of someone else need a yes, as `consent` of client.json says. */
-export function consentFor(c: { mine: boolean; kind: Kind; group: string; change: Change; terminal: boolean; exact: boolean }): "go" | "ask" | "refuse" {
-  if (c.mine || c.change === "none" || (c.kind === "instructions" && c.group === "instructions")) return "go";
-  return c.exact ? "go" : c.terminal ? "ask" : "refuse";
+/** Whether files of someone else need a yes, as `consent` of client.json says. Without a terminal nobody answers, and that is its `refuse`. */
+export function consentFor(c: { mine: boolean; kind: Kind; group: string; change: Change; exact: boolean }): "go" | "ask" {
+  return c.mine || c.change === "none" || (c.kind === "instructions" && c.group === "instructions") || c.exact ? "go" : "ask";
 }

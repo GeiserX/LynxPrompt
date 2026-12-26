@@ -1,7 +1,7 @@
 import { checkKind, LIMITS, manifestOf, manifestText, readManifest, readZip, writeZip, type FileContent, type FileEntry, type Kind, type Manifest } from "../../core/src";
 import kinds from "../../../spec/kinds.json";
 import { DOWNLOAD_BYTES, noSecretIn, type Connection } from "./http";
-import { Problem, ruled } from "./problem";
+import { Problem, ruled, unreadable } from "./problem";
 import { line } from "./text";
 
 // The calls of API v2 that a client needs. Every answer is read field by
@@ -70,7 +70,7 @@ export class Api {
       return reader(body);
     } catch (error) {
       if (!(error instanceof Unread) && !(error instanceof TypeError)) throw error;
-      throw new Problem("answer_refused", line`${this.connection.origin} sent an answer that this client does not understand. Check that the client and the server are up to date.`);
+      throw unreadable(this.connection.origin);
     }
   }
   private async get<T>(path: string, reader: (v: any) => T): Promise<T> {

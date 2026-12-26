@@ -26,7 +26,11 @@ const file = (path: string, text: string, executable = false): FileContent => ({
 
 describe("client.json", () => {
   it.each(client.server.cases)("$address is $expect", ({ address, expect: verdict }) => expect(judgeServer(address).verdict).toBe(verdict));
-  it.each(client.consent.cases)("consent: $what", ({ expect: answer, ...c }) => expect(consentFor(c as any)).toBe(answer));
+  it.each(client.consent.cases)("consent: $what", ({ expect: answer, terminal, ...c }) => {
+    const got = consentFor(c as any);
+    // Nobody answers a question without a terminal
+    expect(got === "ask" && !terminal ? "refuse" : got).toBe(answer);
+  });
   it.each(client.consent.changes)("agreed $agreed, version $version: $change", ({ agreed, version, change }) => expect(changeOf(agreed, version)).toBe(change));
   it("shows every text as `output` says", () => {
     for (const c of client.output.cases) expect(c.ci ? forCi(visible(c.text)) : visible(c.text)).toBe(c.shown);

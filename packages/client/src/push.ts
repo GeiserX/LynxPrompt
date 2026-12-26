@@ -8,7 +8,7 @@ import { samePlace } from "./places";
 import { Changes } from "./plan";
 import { isProblem, Problem, ruled } from "./problem";
 import { commandText, count, line, listed, type Line } from "./text";
-import { compare, decide, hasExecuteBit, localState, placeOf, seen, serverState, type Entry } from "./tracking";
+import { compare, decide, hasExecuteBit, placeOf, seen, serverState, type Entry } from "./tracking";
 import { describe, entriesOf, fileList, oldText, Question, takeAll, titleOf, Work, type Copy, type Where } from "./work";
 
 export type PushOptions = Where & {
@@ -95,9 +95,7 @@ class Push {
     this.work.noClash([...fresh].map(([id, paths]) => ({ id, paths })));
   }
   private targetOf(typed: string): string {
-    const target = this.work.ws.target(typed);
-    if (target === null) throw new Problem("no_place", line`${typed} lies outside of ${this.work.ws.folder}.`);
-    return target.replace(/\/SKILL\.md$/, "");
+    return this.work.ws.inside(typed).replace(/\/SKILL\.md$/, "");
   }
   /** One item that is refused does not keep the others from being saved. */
   private async unless(work: () => Promise<void>, goOn = true): Promise<void> {
@@ -132,11 +130,7 @@ class Push {
 
   private async linked(entry: Entry, now: Summary | null, named: string | null): Promise<void> {
     const { work, options } = this;
-    const copies = work.copies(entry, true);
-    const same = copies.every((c) => JSON.stringify(seen(c.files)) === JSON.stringify(seen(copies[0].files)));
-    // A file that the link does not know yet is a change to send
-    let local = localState(copies.map((c) => c.states), same);
-    if (local === "unchanged" && copies[0].states.some((s) => s.state === "new")) local = "changed";
+    const { copies, local } = work.state(entry, true);
     const copy = copies.find((c) => named !== null && samePlace(c.target, named)) ?? copies[0];
     const where = entry.targets[0];
     const compareThem = work.ws.command("diff", { at: where });
@@ -179,7 +173,7 @@ class Push {
     const { work, options } = this;
     const { ws, api } = work;
     const item = await api.item(entry.id);
-    if (item.kind !== entry.kind) throw new Problem("tracking", line`${item.name} is of the kind ${item.kind}, and the tracking file says ${entry.kind}. Repair ${ws.tracking}, or take it back from git.`);
+    work.sameKind(item, entry);
     if (!item.mine) throw new Problem("not_yours", line`${item.name} belongs to someone else, so it cannot be saved. Make a copy of your own under another name.`);
     const wanted = this.wanted(entry, copy);
     // The server may have the files of this copy already, from a push that ended before it was done here
@@ -280,7 +274,7 @@ class Push {
     const { files: names, junk } = isSkill ? ws.root.list(target) : { files: [posix.basename(target)], junk: [] };
     const files = work.readAt(isSkill ? "skill" : "instructions", target, names);
     const skill = isSkill ? skillName(files) : undefined;
-    const kind = isSkill ? "skill" : (["agent", "mcp", "instructions"] as const).find((k) => ws.what(k, target) !== null);
+    const kind = isSkill ? "skill" : ws.kindAt(target);
     if (isSkill && !names.includes("SKILL.md")) throw new Problem("kind_refused", line`${target} has no SKILL.md, so it is not the folder of a skill. Name the folder of one skill, or a file.`);
     if (!kind) throw new Problem("no_place", line`${target} is not a place that an agent reads, so it cannot be linked. Move it to one, for example AGENTS.md or .claude/agents/, or upload it on the web page ${session.origin}/new.`);
     ruled(target, () => { editFiles([], [], files); checkKind(kind, files); });

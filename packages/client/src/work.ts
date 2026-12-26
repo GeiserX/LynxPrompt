@@ -9,7 +9,7 @@ import { overlap, samePlace, Workspace } from "./places";
 import { isProblem, Problem } from "./problem";
 import type { Approval } from "./settings";
 import { count, line, listed, sizeOf, type Line } from "./text";
-import { clashes, compare, pathsOf, placeOf, readTracking, seen, TRACKING, trackingText, type Entry, type FileState } from "./tracking";
+import { clashes, compare, localState, pathsOf, placeOf, readTracking, seen, TRACKING, trackingText, type Entry, type FileState, type Local } from "./tracking";
 
 // What pull, push, status and diff share: one session, one folder, its links
 // and the answers that the person gave before.
@@ -54,6 +54,13 @@ export class Work {
       return { target, files, junk, states: compare(entry.files, seen(files)) };
     });
   }
+  /** The copies of an entry, and what differs in them from the link. With `all`, a file that the link does not know yet is a change too. */
+  state(entry: Entry, all: boolean): { copies: Copy[]; local: Local } {
+    const copies = this.copies(entry, all);
+    const same = copies.every((c) => JSON.stringify(seen(c.files)) === JSON.stringify(seen(copies[0].files)));
+    const local = localState(copies.map((c) => c.states), same);
+    return { copies, local: all && local === "unchanged" && copies[0].states.some((s) => s.state === "new") ? "changed" : local };
+  }
   /** The files that lie at these paths, each once and with the name that the disk has for it. */
   readAt(kind: Kind, target: string, paths: string[]): FileContent[] {
     const { root } = this.ws;
@@ -72,6 +79,11 @@ export class Work {
   }
 
   // ---- what the server has
+
+  /** The kind of an item never changes, so another one in the link is a mistake in the tracking file. */
+  sameKind(item: Item, entry: Entry): void {
+    if (item.kind !== entry.kind) throw new Problem("tracking", line`${item.name} is of the kind ${item.kind}, and the tracking file says ${entry.kind}. Repair ${this.ws.tracking}, or take it back from git.`);
+  }
 
   /** The items of the links as they are now. One request per collection, and one for each item that is not in the list. */
   async now(entries: Entry[]): Promise<Map<string, Summary | null>> {
