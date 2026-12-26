@@ -10,7 +10,6 @@ export default defineConfig({
     // Some clean-ups drop dozens of databases. One that runs out of time goes on beside the next one
     hookTimeout: 60_000,
     exclude: [...configDefaults.exclude, "**/.next/**"],
-    setupFiles: ["./tests/setup.ts"],
     include: ["**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}"],
     coverage: {
       provider: "v8",

@@ -46,7 +46,6 @@
     "@playwright/test": "^1.66.1",
     "@prisma/client": "^7.10.1",
     "@testing-library/dom": "^10.4.2",
-    "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.3",
     "@types/node": "^22.20.8",
     "@types/nodemailer": "^7.0.12",
