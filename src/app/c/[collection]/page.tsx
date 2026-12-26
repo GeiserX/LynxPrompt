@@ -60,7 +60,7 @@ export default async function CollectionPage({ params, searchParams }: { params:
           <h2 id="install">Install everything in it</h2>
           {homeless.length ? (
             <>
-              <p>One command cannot do it, because no agent reads {homeless.length === 1 ? "this file" : "these files"} by {homeless.length === 1 ? "its name" : "their names"}. Open an item for its own command or its download.</p>
+              <p>There is no single command for this collection, because no agent looks for {homeless.length === 1 ? "a file with this name" : "files with these names"}. Open an item for its own command or its download.</p>
               <ul className="plain">{homeless.slice(0, 20).map((item) => <li key={item.id}><a href={`${here}/${item.id}`}><Name>{item.name}</Name></a></li>)}</ul>
               {homeless.length > 20 && <p className="hint">And {homeless.length - 20} more.</p>}
             </>

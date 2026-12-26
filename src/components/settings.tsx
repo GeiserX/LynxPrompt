@@ -114,7 +114,7 @@ function NewToken({ places, close, onMade }: { places: Place[]; close: () => voi
 
 export const EverywhereOut = () => (
   <Confirm title="Sign out everywhere?" open="Sign out everywhere" action="Sign out everywhere" danger={false} act={signOutEverywhere}>
-    <p>Every browser is signed out, this one too. Terminals keep their tokens. You revoke those in the list above. Drafts of changes that you did not save go away in this browser.</p>
+    <p>This signs you out in every browser, including this one, and deletes the unsaved drafts here. Terminals keep their tokens. You can revoke those under Tokens and read links.</p>
   </Confirm>
 );
 

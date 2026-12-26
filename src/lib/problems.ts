@@ -50,13 +50,13 @@ const ZIPS: Record<string, string> = {
   duplicate_entry: "The zip holds two files with the same path.",
   size_mismatch: "A file in the zip has another size than the zip says. Make it again.",
 };
-export const ruleText = (rule: string) => RULES[rule] ?? ZIPS[rule] ?? "The files do not fit.";
+export const ruleText = (rule: string) => RULES[rule] ?? ZIPS[rule] ?? "These files cannot be saved.";
 
 const LIMIT: Partial<Record<Limit | "entries" | "bytes" | "folders" | "depth", (max: number, actual: number) => string>> = {
-  filesPerVersion: (max, n) => `These are ${number(n)} files. One item takes ${max}.`,
-  rawZipEntries: (max, n) => `The zip has ${number(n)} entries. One item takes ${max}.`,
+  filesPerVersion: (max, n) => `There are ${number(n)} files. An item can have at most ${max}.`,
+  rawZipEntries: (max, n) => `The zip has ${number(n)} entries. A zip can have at most ${max}.`,
   unpackedBytesPerVersion: (max) => `The files are larger than ${bytes(max)} together.`,
-  storedBytesPerUser: (max) => `Your ${bytes(max)} are used up. Delete old versions or items you do not need.`,
+  storedBytesPerUser: (max) => `This does not fit in your ${bytes(max)} of storage. Delete old versions or items you do not need.`,
   itemsPerUser: (max) => `You have ${number(max)} items, which is the most one account can keep. Delete some first.`,
   collectionsPerUser: (max) => `You have ${max} collections, which is the most one account can keep. Delete an empty one first.`,
   tokensPerUser: (max) => `You have ${max} live tokens and read links, which is the most one account can have. Revoke some first.`,
@@ -121,7 +121,7 @@ const TEXTS: Record<string, string | ((d: NonNullable<Details>) => string)> = {
       : d.max ? `The files are larger than ${bytes(d.max)} together.` : "This is larger than the server takes at once. Take less at a time.",
   stopped: "You stopped the wait. What is not saved yet is still here.",
   invalid_request: (d) => d.fields.map(fieldText).join(" "),
-  limit_exceeded: (d) => LIMIT[d.limit as Limit]?.(d.max, d.actual) ?? `This goes over a limit: ${number(d.actual)} of ${number(d.max)}.`,
+  limit_exceeded: (d) => LIMIT[d.limit as Limit]?.(d.max, d.actual) ?? `This goes over a limit: ${number(d.actual)}, and at most ${number(d.max)} are allowed.`,
   path_refused: (d) => d.paths.map((p: { path: string; rule: string }) => `${visible(p.path)}: ${pathText(p.rule)}`).join(" "),
   archive_refused: (d) => `${d.path ? `${visible(d.path)}: ` : ""}${ruleText(d.rule)}`,
   junk_files: (d) => `Leave out the files that the system or git left: ${d.paths.map(visible).join(", ")}`,

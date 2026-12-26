@@ -47,7 +47,7 @@ function Fields({ item, visibility, close }: { item: ItemDetail; visibility: str
           <div>
             <label htmlFor={`${id}w`}>Where it goes in a repository</label>
             <select id={`${id}w`} value={where} onChange={(e) => setWhere(e.target.value as typeof where)}>
-              <option value="unknown">Not said, the client proposes a place</option>
+              <option value="unknown">Not set, the CLI suggests a place</option>
               <option value="top">The top folder</option>
               <option value="folder">This folder</option>
             </select>

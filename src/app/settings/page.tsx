@@ -39,7 +39,7 @@ export default async function Settings() {
       </section>
       <section className="panel" aria-labelledby="delete">
         <h2 id="delete">Delete the account</h2>
-        <p>Your account and everything in it goes at once.</p>
+        <p>This deletes your account and everything in it immediately.</p>
         <DeleteAccount confirm={me.email ?? me.id} items={collections.reduce((sum, c) => sum + c.itemCount, 0)} />
       </section>
     </Shell>

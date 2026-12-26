@@ -206,7 +206,7 @@ export function SignOut({ className = "link" }: { className?: string }) {
   return (
     <>
       <Confirm title="Sign out and lose your drafts?" open="Sign out" openClass={className} ask={ask} disabled={busy} action="Sign out and lose them" act={signOut}>
-        <p>This browser keeps {count(drafts, "draft")} of changes that you have not saved. They go away with the sign-out. Cancel to save them first.</p>
+        <p>This browser keeps {count(drafts, "draft")} of changes that you have not saved. Signing out deletes {drafts === 1 ? "it" : "them"}. Cancel to save your changes first.</p>
       </Confirm>
       {error && <Notice tone="error">{error}</Notice>}
     </>

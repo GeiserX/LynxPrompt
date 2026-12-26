@@ -77,7 +77,7 @@ test("what looks like a password is asked about before it is sent, by its text a
   const save = page.getByRole("button", { name: "Save as version 2" });
   await page.getByLabel("What did you change?").fill(key);
   await save.click();
-  await expect(ask).toContainText("The note looks like one.");
+  await expect(ask).toContainText("The note looks like a password or key.");
   await page.getByLabel("What did you change?").fill("");
   await write(page, `${key}\n`);
   await save.click();

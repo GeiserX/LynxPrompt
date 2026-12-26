@@ -12,7 +12,7 @@ export function SecretsAsk({ found: { findings, texts }, save, disabled = false 
     <div ref={box} tabIndex={-1} role="group" aria-label="This may hold a password or a key">
       <Notice tone="error" title="This may hold a password or a key">
         {findings.length > 0 && <Findings findings={findings} />}
-        {texts.map((text) => <p key={text}>{text} looks like one.</p>)}
+        {texts.map((text) => <p key={text}>{text} looks like a password or key.</p>)}
         <p>Nothing is saved yet. What you save stays in the history and in backups, also after you take it out again. Change it, or save it when it is no secret.</p>
         <button type="button" disabled={disabled} onClick={save}>It is no secret, save it</button>
       </Notice>

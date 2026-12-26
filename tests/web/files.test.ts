@@ -193,12 +193,12 @@ describe("problems before an upload", () => {
     const most = 5_000_000;
     const skill = (bytes: number) => [file("SKILL.md", SKILL), file("a.bin", new Uint8Array(bytes - SKILL.length))];
     expect(problemsOf("skill", skill(most))).toEqual([]);
-    expect(problemsOf("skill", skill(most + 1)).map((p) => p.text)).toEqual(["The files have 5,000,001 bytes together. One item takes 5,000,000 bytes, so 1 byte must go."]);
+    expect(problemsOf("skill", skill(most + 1)).map((p) => p.text)).toEqual(["The files are 5,000,001 bytes in total. An item can have at most 5,000,000 bytes. Remove at least 1 byte."]);
   });
   it("takes 100 files and not one more", () => {
     const skill = (n: number) => [file("SKILL.md", SKILL), ...Array.from({ length: n - 1 }, (_, i) => file(`${i}.md`, ""))];
     expect(problemsOf("skill", skill(100))).toEqual([]);
-    expect(problemsOf("skill", skill(101)).map((p) => p.text)).toEqual(["These are 101 files. One item takes 100."]);
+    expect(problemsOf("skill", skill(101)).map((p) => p.text)).toEqual(["There are 101 files. An item can have at most 100."]);
   });
   it("names the file and what to do", () => {
     const problems = problemsOf("skill", [file("skill.md", SKILL), file("a?.md", ""), file("A.md", ""), file("a.md", "")]);

@@ -28,7 +28,7 @@ describe("the text of a refusal", () => {
     expect(text).not.toMatch(/undefined|NaN|goes over a limit/);
     expect(text).toMatch(/2,?000|2 kB/);
   });
-  it("names an unknown limit by its numbers", () => expect(explain("limit_exceeded", { limit: "new", max: 5, actual: 1200 })).toBe("This goes over a limit: 1,200 of 5."));
+  it("names an unknown limit by its numbers", () => expect(explain("limit_exceeded", { limit: "new", max: 5, actual: 1200 })).toBe("This goes over a limit: 1,200, and at most 5 are allowed."));
   it("shows what is hidden in every name, wherever the server puts one", () => {
     const name = "a\u202eb";
     for (const details of [

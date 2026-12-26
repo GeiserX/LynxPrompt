@@ -296,7 +296,7 @@ test("the answer about one item says nothing about what was typed into another o
   await about.fill(`Use ${KEY}`);
   const yes = ask(page).getByRole("button", { name: "It is no secret, save it" });
   await yes.click();
-  await expect(ask(page)).toContainText("A description looks like one.");
+  await expect(ask(page)).toContainText("A description looks like a password or key.");
   await expect(ask(page)).not.toContainText(".env");
   expect(sent).toEqual([]);
   // Nor does it save where the button would not
