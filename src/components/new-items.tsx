@@ -219,7 +219,7 @@ export function NewItems({ accountId, places: first, place, ready, home, title }
 
   /** Makes the collection that was asked for. Null when nobody knows whether it was made. A name is no proof, so then the person says where to go on. */
   async function makePlace(sent: Sent): Promise<string | null> {
-    setState("Making the collection…");
+    setState("Creating the collection…");
     const known = places.map((p) => p.id);
     await session?.mark({ ...sent, [NEW_PLACE]: { is: "sent", place: known.join(" ") } });
     try {
@@ -402,7 +402,7 @@ export function NewItems({ accountId, places: first, place, ready, home, title }
             <button type="submit" id={`${ids}go`} form={`${ids}save`} className="primary" disabled={!canSave}>
               {signedIn ? (waiting.length === 1 ? "Save" : `Save ${waiting.length} items`) : "Sign in and save"}
             </button>
-            <Confirm title="Start over?" open="Start over" disabled={busy} action="Throw them away" act={async () => { await draft.discard(); setEntries(saved); setLeft({ junk: [], rest: [] }); setNewPlace(""); setLostPlace(null); setTo((old) => old || (place ?? first[0]?.id ?? "")); }}>
+            <Confirm title="Start over?" open="Start over" disabled={busy} action="Discard them" act={async () => { await draft.discard(); setEntries(saved); setLeft({ junk: [], rest: [] }); setNewPlace(""); setLostPlace(null); setTo((old) => old || (place ?? first[0]?.id ?? "")); }}>
               <p>{count(waiting.length, "item")} below {waiting.length === 1 ? "is" : "are"} not saved, and what you wrote here goes away. Your own files on this computer stay as they are.</p>
             </Confirm>
             <span role="status" className="muted">{state ?? (blocked ? `${count(blocked, "item")} ${blocked === 1 ? "needs" : "need"} a change first.` : unclear ? "Say first what happened to the item above." : signedIn && to === "" ? "Choose first where to save." : DRAFT_TEXT[draft.state])}</span>
@@ -421,8 +421,8 @@ export function NewItems({ accountId, places: first, place, ready, home, title }
 /** After a collection whose answer got lost. The person says where to go on, because another one can have the same name. */
 function LostPlace({ name, fresh, chosen }: { name: string; fresh: Place[]; chosen: boolean }) {
   return (
-    <Notice tone="error" title="It is not clear whether the collection was made">
-      <p>The answer of the server got lost. No file was sent. {fresh.length ? "These collections are new since you opened this page:" : `No new collection was found. It can be that “${visible(name)}” was not made.`}</p>
+    <Notice tone="error" title="It is not clear whether the collection was created">
+      <p>The answer of the server got lost. No file was sent. {fresh.length ? "These collections are new since you opened this page:" : `No new collection was found, so “${visible(name)}” may not have been created.`}</p>
       {fresh.length > 0 && <ul>{fresh.map((p) => <li key={p.id}><Outside href={`/c/${p.id}`}><Name>{p.name}</Name></Outside>{p.items !== undefined && `, ${count(p.items, "item")}`}{p.public && ", public"}</li>)}</ul>}
       {!chosen && <p>Choose below where to save{fresh.length > 0 && ". Look into it first when you are not sure that it is yours from here"}.</p>}
     </Notice>
@@ -509,7 +509,7 @@ const Card = memo(function Card({ entry, checked, asPublic, disabled, change }: 
                 <Findings findings={findingsOf(checked.kind, checked.files)} />
                 {files.map((f) => (
                   <Fold key={f.path} summary={<span className="mono small"><Name>{f.path}</Name> <span className="muted"><Size>{f.data.length}</Size>{f.executable && ", executable"}</span></span>}>
-                    {() => { const shown = asText(f.data); return shown === null ? <p className="muted">Not text.</p> : <Lines text={shown} label={visible(f.path)} rest="Open your own file to see the rest." />; }}
+                    {() => { const shown = asText(f.data); return shown === null ? <p className="muted">This is not a text file.</p> : <Lines text={shown} label={visible(f.path)} rest="Open your own file to see the rest." />; }}
                   </Fold>
                 ))}
               </>

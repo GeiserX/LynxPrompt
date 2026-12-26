@@ -31,7 +31,7 @@ export default async function Library({ searchParams }: { searchParams: Promise<
           {first.data.length ? (
             <LibraryList key={JSON.stringify(asked)} first={first} query={asked} now={Date.now()} names places={placesOf(collections)} />
           ) : total ? (
-            <Empty title="Nothing fits"><p>Try fewer words or another kind. <a href="/library">Show everything</a></p></Empty>
+            <Empty title="No matches"><p>Try fewer words or another kind. <a href="/library">Show everything</a></p></Empty>
           ) : (
             <Empty title="Your library is empty">
               <p>Drop a folder of skills, a zip or a single AGENTS.md. You get a page for each item with the command that installs it.</p>

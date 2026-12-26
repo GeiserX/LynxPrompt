@@ -38,7 +38,7 @@ export default async function CollectionPage({ params, searchParams }: { params:
           {collection.description && <p className="muted plain-text"><Shown>{collection.description}</Shown></p>}
           <ul className="facts">
             <li>{count(collection.itemCount, "item")}</li>
-            <li>{isPublic ? (mine && !me?.canPublish ? "Marked public, but nobody else sees it while your account may not publish" : "Public") : "Private"}</li>
+            <li>{isPublic ? (mine && !me?.canPublish ? "Marked public, but only you can see it while your account cannot publish" : "Public") : "Private"}</li>
             <li>Changed <When at={collection.updatedAt} now={now} /></li>
             {collection.repositoryRoot && <li>Belongs to <span className="mono"><Name>{collection.repositoryRoot}</Name></span></li>}
           </ul>
@@ -77,7 +77,7 @@ export default async function CollectionPage({ params, searchParams }: { params:
         {first.data.length ? (
           mine ? <LibraryList key={JSON.stringify(asked)} first={first} query={asked} now={now} names={false} places={placesOf(places)} />
             : <ul className="list">{first.data.map((item) => <ItemRow key={item.id} item={item} now={now} />)}</ul>
-        ) : q || kind ? <Empty title="Nothing fits"><p>Try fewer words or another kind. <a href={here}>Show everything</a></p></Empty>
+        ) : q || kind ? <Empty title="No matches"><p>Try fewer words or another kind. <a href={here}>Show everything</a></p></Empty>
           : cursor ? <p>That was the last one.</p>
           : <Empty title="Nothing in here yet">{mine && <p>Add files to it, or select items in the <a href="/library">library</a> and move them here.</p>}</Empty>}
         {!mine && first.nextCursor && <p className="more"><a className="button" href={address(here, { q, kind, sort, cursor: first.nextCursor })}>Next page</a></p>}
@@ -87,7 +87,7 @@ export default async function CollectionPage({ params, searchParams }: { params:
       {mine && !collection.personal && !isPublic && !me?.canPublish && (
         <section className="panel" aria-labelledby="publish">
           <h2 id="publish">Publishing is off for your account</h2>
-          <p>An admin of this server switches it on, one account at a time. {rt.site.contact ? <>Write to <a href={`mailto:${rt.site.contact}`}><Email>{rt.site.contact}</Email></a> and say what you want to share.</> : "Ask the person who runs this server."} A read link works without it.</p>
+          <p>An admin of this server switches it on, one account at a time. {rt.site.contact ? <>Write to <a href={`mailto:${rt.site.contact}`}><Email>{rt.site.contact}</Email></a> and say what you want to share.</> : "Ask the operator of this server."} A read link works without it.</p>
         </section>
       )}
       {mine && collection.personal && <p className="hint">Personal is always private. To share something, move it to another collection.</p>}

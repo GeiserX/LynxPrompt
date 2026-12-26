@@ -162,7 +162,7 @@ export function ReadLinks({ collection, first }: { collection: CollectionDetail;
       }}>
         <div className="grow"><label htmlFor={`${id}n`}>For whom</label><input id={`${id}n`} value={name} onChange={(e) => setName(e.target.value)} required maxLength={LIMITS.nameCharacters} placeholder="Design team" /></div>
         <div><label htmlFor={`${id}d`}>For how long</label><Days id={`${id}d`} value={days} set={setDays} /></div>
-        <button type="submit">Make a read link</button>
+        <button type="submit">Create a read link</button>
       </Form>
       {error && <Notice tone="error">{error}</Notice>}
       {links.length > 0 && (

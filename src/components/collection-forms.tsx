@@ -38,8 +38,8 @@ function Fields({ from, close, action, save }: { from?: CollectionDetail; close:
 export const NewCollection = () => (
   <Dialog title="New collection" open="New collection" openClass="small">
     {(close) => (
-      <Fields close={close} action="Make the collection" save={async (texts) => {
-        const made = await api<CollectionDetail>("POST", "/collections", { json: texts, unclear: "The answer of the server got lost, so it is not clear whether the collection was made. Look into your library before you try again." });
+      <Fields close={close} action="Create collection" save={async (texts) => {
+        const made = await api<CollectionDetail>("POST", "/collections", { json: texts, unclear: "The server's answer got lost, so it is not clear whether the collection was created. Check your library before you try again." });
         location.assign(`/c/${made.id}`);
       }} />
     )}

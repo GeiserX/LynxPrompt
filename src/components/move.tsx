@@ -17,7 +17,7 @@ export function Move({ items, places, close }: { items: ItemSummary[]; places: M
   const [to, setTo] = useState(open[0]?.id ?? "");
   // What lies there already stays where it is
   const going = items.filter((item) => item.collectionId !== to);
-  if (!open.length) return <><p>There is no other collection yet. Make one in the library first.</p><div className="actions"><button type="button" onClick={close}>Close</button></div></>;
+  if (!open.length) return <><p>There is no other collection yet. Create one in the library first.</p><div className="actions"><button type="button" onClick={close}>Close</button></div></>;
   return (
     <Reviewed
       close={close} about={to} action={`Move to ${visible(open.find((p) => p.id === to)?.name ?? "")}`}

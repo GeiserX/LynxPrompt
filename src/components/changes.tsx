@@ -45,7 +45,7 @@ function OneChange({ of: { change, diff: compared, shown, left } }: { of: Compar
         <h3 className="mono"><Name>{change.path}</Name></h3>
         <span className="muted">{WHAT[what]}{compared && `, ${count(compared.added, "line")} added, ${compared.removed} removed`}{marks && `, ${marks}`}</span>
       </header>
-      {what !== "switched" && !compared && <p className="body muted">Not a text file. {before && <><Size>{before.data.length}</Size> before</>}{before && after && ", "}{after && <><Size>{after.data.length}</Size> after</>}.</p>}
+      {what !== "switched" && !compared && <p className="body muted">This is not a text file. {before && <><Size>{before.data.length}</Size> before</>}{before && after && ", "}{after && <><Size>{after.data.length}</Size> after</>}.</p>}
       {shown.length > 0 && (
         <pre className="lines diff" tabIndex={0} aria-label={`Changes in ${visible(change.path)}`}>
           {shown.map((hunk, h) => (

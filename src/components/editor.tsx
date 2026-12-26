@@ -228,7 +228,7 @@ export function Editor({ item, accountId }: Props) {
         const { collectionId } = await api<ItemDetail>("GET", `/items/${item.id}`);
         setBase({ ...base, collectionId });
         setReview(null);
-        return setNews({ title: "The item is in another collection now", text: "Somebody moved it in the meantime. Your changes are still here. Save again to save them there." });
+        return setNews({ title: "The item is in another collection now", text: "Someone moved it. Your changes are still here. Save again to save them there." });
       }
       if (problem.code === "review_required" && !review) return setReview({ files: mine, list: problem.details!.reviews });
       throw problem;
@@ -359,7 +359,7 @@ export function Editor({ item, accountId }: Props) {
           </form>
           <button type="submit" form={`${id}save`} className="primary" disabled={!ready}>{frozen ? "Saving…" : `Save as version ${base.version + 1}`}</button>
           {now && (
-            <Confirm title="Throw your changes away?" open="Discard" disabled={frozen} action="Throw them away" act={() => draft.leave(() => location.assign(`/c/${base.collectionId}/${item.id}`), false)}>
+            <Confirm title="Discard your changes?" open="Discard" disabled={frozen} action="Discard changes" act={() => draft.leave(() => location.assign(`/c/${base.collectionId}/${item.id}`), false)}>
               <p>{before ? "What you had before the choice above goes away." : changed ? `${count(changed, "changed file")} ${changed === 1 ? "goes" : "go"} back to version ${base.version}.` : "Your note goes away."} The draft in this browser goes too.</p>
             </Confirm>
           )}

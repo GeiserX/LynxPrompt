@@ -115,7 +115,7 @@ test("a mail link that is too old", async ({ visitor }) => {
 });
 
 test.describe("a way in that does not open", () => {
-  for (const [code, text] of [["TooManyTries", "Wait a minute"], ["SignupClosed", "takes no new ones"], ["Failed", "The server failed while it signed you in"], ["Other", "The sign-in did not work"], ["constructor", "The sign-in did not work"], ["__proto__", "The sign-in did not work"]]) {
+  for (const [code, text] of [["TooManyTries", "Wait a minute"], ["SignupClosed", "takes no new ones"], ["Failed", "The server could not sign you in"], ["Other", "The sign-in did not work"], ["constructor", "The sign-in did not work"], ["__proto__", "The sign-in did not work"]]) {
     test(`says why: ${code}`, async ({ visitor }) => {
       const page = await visitor();
       await page.goto(`/signin?error=${code}`);
@@ -264,9 +264,9 @@ test("a collection that becomes public, is read without an account, and becomes 
 
   await admin.page.goto(`/admin?q=${email}`);
   await accessible(admin.page);
-  await admin.page.getByLabel("May publish").click();
+  await admin.page.getByLabel("Can publish").click();
   // It shows what the server has stored
-  await expect(admin.page.getByLabel("May publish")).toBeChecked();
+  await expect(admin.page.getByLabel("Can publish")).toBeChecked();
 
   const guest = await visitor();
   expect((await guest.goto(`/c/${place.id}/${made.id}`))!.status()).toBe(404);
@@ -313,7 +313,7 @@ test("a read link opens one collection, and ends when it is revoked", async ({ p
   await item(place.id, skill("shared-skill", file("notes.md", "Read me\n")));
   await page.goto(`/c/${place.id}`);
   await page.getByLabel("For whom").fill("Design team");
-  await page.getByRole("button", { name: "Make a read link" }).click();
+  await page.getByRole("button", { name: "Create a read link" }).click();
   const link = await page.locator(".notice .command code").innerText();
   expect(link).toMatch(new RegExp(`^${ORIGIN}/share#lpr_[0-9a-f]{64}$`));
 
@@ -382,7 +382,7 @@ test("a token is shown once, works, and ends", async ({ person }) => {
   await page.getByRole("button", { name: "New token" }).click();
   await page.getByLabel("Name", { exact: true }).fill("Build server");
   await accessible(page);
-  await page.getByRole("button", { name: "Make the token" }).click();
+  await page.getByRole("button", { name: "Create token" }).click();
   const secret = await page.locator(".notice .command code").innerText();
   // The dialog is gone, so the person reaches the secret
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -394,7 +394,7 @@ test("a token is shown once, works, and ends", async ({ person }) => {
   await expect(page.locator("body")).not.toContainText(secret);
   await page.getByRole("button", { name: "Revoke" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Revoke" }).click();
-  await expect(page.getByText("No live tokens.")).toBeVisible();
+  await expect(page.getByText("No active tokens.")).toBeVisible();
   expect(await status()).toBe(401);
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();

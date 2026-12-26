@@ -25,8 +25,8 @@ export default async function ConfirmPage({ searchParams }: { searchParams: Prom
         {values.map(([field, value]) => <input key={field} type="hidden" name={field} value={value} />)}
         <button type="submit" className="primary">Sign in</button>
       </form>
-      <p className="muted">Go on only if you asked for this mail yourself. Otherwise close this page, and nothing happens.</p>
-      <p className="muted small">The button works once, and for {LIMITS.mailLinkMinutes} minutes after you asked for the mail. This browser is signed in then.</p>
+      <p className="muted">Continue only if you asked for this email yourself. Otherwise close this page, and nothing happens.</p>
+      <p className="muted small">The button works once, for {LIMITS.mailLinkMinutes} minutes after you asked for the email. It signs in this browser.</p>
     </Bare>
   );
 }

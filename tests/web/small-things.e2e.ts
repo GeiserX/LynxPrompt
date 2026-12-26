@@ -34,7 +34,7 @@ test("a read link shows and downloads the same files, survives a reload, and say
   const made = await item(place.id, skill("shared-skill"));
   await page.goto(`/c/${place.id}`);
   await page.getByLabel("For whom").fill("Design team");
-  await page.getByRole("button", { name: "Make a read link" }).click();
+  await page.getByRole("button", { name: "Create a read link" }).click();
   const link = await page.locator(".notice .command code").innerText();
 
   const guest = await visitor();
@@ -142,7 +142,7 @@ test("a read link shows what is there now, and a second try does not get between
   const made = await item(place.id, skill("newest"));
   await page.goto(`/c/${place.id}`);
   await page.getByLabel("For whom").fill("A friend");
-  await page.getByRole("button", { name: "Make a read link" }).click();
+  await page.getByRole("button", { name: "Create a read link" }).click();
   const link = await page.locator(".notice .command code").innerText();
   const guest = await visitor();
   await guest.goto(link);

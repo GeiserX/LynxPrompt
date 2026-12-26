@@ -21,8 +21,8 @@ export default async function PublicPage({ searchParams }: { searchParams: Promi
       <Filters q={q} kind={kind} />
       {data.length ? <ul className="list">{data.map((item) => <ItemRow key={item.id} item={item} now={now} from={item.collectionName} />)}</ul>
         : cursor ? <p>That was the last one.</p>
-        : q || kind ? <Empty title="Nothing fits"><p>Try fewer words or another kind. <a href="/public">Show all</a></p></Empty>
-        : <Empty title="Nothing is public yet"><p>People of this server can publish a collection when an admin has allowed it for their account.</p></Empty>}
+        : q || kind ? <Empty title="No matches"><p>Try fewer words or another kind. <a href="/public">Show everything</a></p></Empty>
+        : <Empty title="Nothing is public yet"><p>People on this server can publish a collection after an admin allows it for their account.</p></Empty>}
       {nextCursor && <p className="more"><a className="button" href={address("/public", { q, kind, cursor: nextCursor })}>Next page</a></p>}
     </Shell>
   );

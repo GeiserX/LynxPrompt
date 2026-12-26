@@ -171,14 +171,14 @@ test("what a page says about readers is what is so at that moment", async ({ per
   await page.goto(`/c/${place.id}?published=1`);
   await expect(page.getByText("This collection is public")).toBeVisible();
   await page.getByLabel("For whom").fill("Design team");
-  await page.getByRole("button", { name: "Make a read link" }).click();
+  await page.getByRole("button", { name: "Create a read link" }).click();
   await expect(page.getByRole("button", { name: "Revoke Design team" })).toBeVisible();
   await page.getByRole("button", { name: "Make private" }).click();
   await expect(page.getByRole("dialog")).toContainText("1 read link to this collection goes on working");
   await page.keyboard.press("Escape");
   await database((db) => db.query(`UPDATE "User" SET "canPublish" = false WHERE "email" = $1`, [email]));
   await page.reload();
-  await expect(page.getByText("Marked public, but nobody else sees it")).toBeVisible();
+  await expect(page.getByText("Marked public, but only you can see it")).toBeVisible();
   await expect(page.getByText("Everyone with this address can read it")).toHaveCount(0);
 });
 
@@ -188,7 +188,7 @@ test("a late answer does not replace the item that a guest has opened since", as
   const [slow] = [await item(place.id, skill("slow-one")), await item(place.id, skill("quick-one"))];
   await page.goto(`/c/${place.id}`);
   await page.getByLabel("For whom").fill("Guest");
-  await page.getByRole("button", { name: "Make a read link" }).click();
+  await page.getByRole("button", { name: "Create a read link" }).click();
   const guest = await visitor();
   // Going back and forth, or to the content, does not stop the page while it loads
   const list = await hold(guest, /\/api\/v2\/items\?/, "GET");

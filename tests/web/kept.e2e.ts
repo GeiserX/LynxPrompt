@@ -59,7 +59,7 @@ test("a draft that its tab changed since is not thrown away unseen", async ({ pe
   await expect(a.getByText(KEPT)).toBeVisible();
   const b = await context.newPage();
   await b.goto(address);
-  await b.getByRole("button", { name: /^Throw it away/ }).click();
+  await b.getByRole("button", { name: /^Discard the draft/ }).click();
   const kept = () => a.evaluate(() => new Promise<string>((done) => {
     const request = indexedDB.open("lynxprompt-drafts");
     request.onsuccess = () => {
@@ -69,12 +69,12 @@ test("a draft that its tab changed since is not thrown away unseen", async ({ pe
   }));
   await write(a, "BBB");
   await expect.poll(kept).toContain("AAABBB");
-  const sure = b.getByRole("dialog").getByRole("button", { name: "Throw it away" });
+  const sure = b.getByRole("dialog").getByRole("button", { name: "Discard", exact: true });
   await sure.click();
-  await expect(b.getByRole("dialog").getByRole("alert")).toContainText("The other tab changed this draft since you opened the page");
+  await expect(b.getByRole("dialog").getByRole("alert")).toContainText("The other tab changed this draft after you opened the page");
   expect(await kept()).toContain("AAABBB");
   await sure.click();
-  await expect(b.getByRole("button", { name: /^Throw it away/ })).toHaveCount(0);
+  await expect(b.getByRole("button", { name: /^Discard the draft/ })).toHaveCount(0);
   expect(await draftKeys(b)).toEqual([]);
 });
 
@@ -87,9 +87,9 @@ test("a draft that another tab threw away is not called kept any more", async ({
   await expect(a.getByText(KEPT)).toBeVisible();
   const b = await context.newPage();
   await b.goto(address);
-  await b.getByRole("button", { name: /^Throw it away/ }).click();
-  await b.getByRole("dialog").getByRole("button", { name: "Throw it away" }).click();
-  await expect(a.getByText("thrown away in another tab, so this is not kept")).toBeVisible();
+  await b.getByRole("button", { name: /^Discard the draft/ }).click();
+  await b.getByRole("dialog").getByRole("button", { name: "Discard", exact: true }).click();
+  await expect(a.getByText("discarded in another tab, so your changes are not kept")).toBeVisible();
   await expect(a.getByText(KEPT)).toHaveCount(0);
   // Leaving asks now
   let asked = "";
@@ -112,7 +112,7 @@ test("a browser that does not let go of a draft or cannot keep one says so", asy
   await expect(page.getByText(KEPT)).toBeVisible();
   await breakStorage(page);
   await page.getByRole("button", { name: "Discard" }).click();
-  await page.getByRole("button", { name: "Throw them away" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Discard changes" }).click();
   await expect(page.getByRole("dialog").getByRole("alert")).toContainText("did not let go of the draft");
   await expect(page).toHaveURL(address);
   await page.keyboard.press("Escape");
@@ -120,7 +120,7 @@ test("a browser that does not let go of a draft or cannot keep one says so", asy
   await expect(page.getByText("This browser cannot keep a draft, so save before you leave.")).toBeVisible();
   await page.evaluate(() => (window as unknown as { mend: () => void }).mend());
   await page.getByRole("button", { name: "Discard" }).click();
-  await page.getByRole("button", { name: "Throw them away" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Discard changes" }).click();
   await expect(page).toHaveURL(`/c/${made.collectionId}/${made.id}`);
   expect(await draftKeys(page)).toEqual([]);
 });
@@ -226,7 +226,7 @@ test("a collection whose answer got lost is chosen by the person, never by its n
   page.on("request", (r) => { if (r.method() === "POST" && r.url().endsWith("/api/v2/items")) sent.push(r.url()); });
   await page.route(/\/api\/v2\/collections$/, (route) => (route.request().method() === "POST" ? route.abort() : route.fallback()), { times: 1 });
   await save(page).click();
-  await expect(page.getByText("It is not clear whether the collection was made")).toBeVisible();
+  await expect(page.getByText("It is not clear whether the collection was created")).toBeVisible();
   await expect(page.getByLabel("Save in")).toHaveValue("");
   await expect(save(page)).toBeDisabled();
   await expect(page.getByRole("link", { name: /^Work/ })).toHaveAttribute("href", `/c/${other.id}`);
@@ -236,7 +236,7 @@ test("a collection whose answer got lost is chosen by the person, never by its n
   await expect.poll(() => draftKeys(page)).toHaveLength(1);
   await page.waitForTimeout(1_000);
   await page.reload();
-  await expect(page.getByText("It is not clear whether the collection was made")).toBeVisible();
+  await expect(page.getByText("It is not clear whether the collection was created")).toBeVisible();
   await expect(page.getByLabel("Save in")).toHaveValue("");
   await page.getByLabel("Save in").selectOption({ label: "Personal" });
   await save(page).click();
@@ -255,7 +255,7 @@ test("a collection whose answer got lost is chosen by the person, never by its n
   await expect(save(page)).toBeDisabled();
   // To start over is a way out of it
   await page.getByRole("button", { name: "Start over" }).click();
-  await page.getByRole("button", { name: "Throw them away" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Discard them" }).click();
   await page.getByRole("button", { name: "Start with an instructions file" }).click();
   await expect(page.getByLabel("Save in")).not.toHaveValue("");
   await expect(save(page)).toBeEnabled();
@@ -391,7 +391,7 @@ test("a batch that was saved does not come back as unclear", async ({ person }) 
 test("the question about a lost collection is over with the batch that it was about", async ({ person }) => {
   const { page } = await person();
   const start = page.getByRole("button", { name: "Start with an instructions file" });
-  const lost = page.getByText("It is not clear whether the collection was made");
+  const lost = page.getByText("It is not clear whether the collection was created");
   await page.goto("/new");
   await page.getByTestId("files").setInputFiles(["one", "two"].map((name) => ({ name: `${name}.zip`, mimeType: "application/zip", buffer: Buffer.from(writeZip(skill(name))) })));
   await page.getByLabel("Save in").selectOption({ label: "A new collection…" });

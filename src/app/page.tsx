@@ -34,7 +34,7 @@ export default async function Home() {
           <h2>What you get</h2>
           <ul>
             <li>A new version with every save. Compare any two, and restore the old one.</li>
-            <li>Private by default. A read link opens one collection to somebody without an account.</li>
+            <li>Private by default. A read link opens one collection to someone without an account.</li>
             <li>Before you install or publish, a list of the scripts, hooks, commands and hidden characters in the files.</li>
             <li>An export of everything, at any time.</li>
           </ul>

@@ -99,7 +99,7 @@ export function ApproveLogin({ login, places }: { login: Login; places: { id: st
       <div>
         <label htmlFor={`${id}c`}>Code from the terminal</label>
         <input id={`${id}c`} className="mono" value={code} onChange={(e) => setCode(e.target.value)} autoComplete="one-time-code" autoCapitalize="characters" spellCheck={false} required minLength={LIMITS.cliCodeCharacters} maxLength={LIMITS.cliCodeCharacters + 4} />
-        <p className="hint">{LIMITS.cliCodeCharacters} letters and digits. If your terminal shows no code, somebody else sent you here. Deny it then.</p>
+        <p className="hint">{LIMITS.cliCodeCharacters} letters and digits. If your terminal shows no code, someone else sent you here. Press Deny.</p>
       </div>
       <div className="row">
         <div className="grow">

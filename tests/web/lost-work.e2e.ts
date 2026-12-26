@@ -131,8 +131,8 @@ test("two tabs keep two drafts, and a later one offers what is there", async ({ 
   await expect(c.locator(".cm-content")).toContainText("First text.");
   await expect(c.locator(".cm-content")).not.toContainText(/AAA|BBB/);
   await expect(c.getByRole("button", { name: /^Open this draft/ })).toHaveCount(2);
-  await c.getByRole("button", { name: /^Throw it away/ }).first().click();
-  await c.getByRole("dialog").getByRole("button", { name: "Throw it away" }).click();
+  await c.getByRole("button", { name: /^Discard the draft/ }).first().click();
+  await c.getByRole("dialog").getByRole("button", { name: "Discard", exact: true }).click();
   await expect(c.getByRole("button", { name: /^Open this draft/ })).toHaveCount(1);
   await c.getByRole("button", { name: /^Open this draft/ }).click();
   await expect(c.locator(".cm-content")).toContainText(/AAA|BBB/);
@@ -173,7 +173,7 @@ test("throwing the changes away drops the draft and saves nothing", async ({ per
   await write(page, "Never mind");
   await expect(page.getByText(KEPT)).toBeVisible();
   await page.getByRole("button", { name: "Discard" }).click();
-  await page.getByRole("button", { name: "Throw them away" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Discard changes" }).click();
   await expect(page).toHaveURL(`/c/${made.collectionId}/${made.id}`);
   expect(await draftKeys(page)).toEqual([]);
   await page.goto(`/c/${made.collectionId}/${made.id}/edit`);
@@ -539,7 +539,7 @@ test("a role that is gone changes nothing, and a terminal cannot be let in after
   await database((db) => db.query(`UPDATE "User" SET "role" = 'user' WHERE "email" = $1`, [email]));
   const open = page.getByLabel("New people can make an account");
   await open.click();
-  await expect(page.getByText("You are no admin any more")).toBeVisible();
+  await expect(page.getByText("You are no longer an admin")).toBeVisible();
   await expect(open).toBeChecked();
 
   const login = await (await fetch(`${ORIGIN}/api/v2/cli/logins`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ codeChallenge: "a".repeat(43), machine: "laptop", role: "write", scope: "all", expiresInDays: 30 }) })).json();
