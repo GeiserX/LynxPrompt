@@ -7,7 +7,8 @@ description: |
   projects and machines, and shows what changed.
 
   Commands: login, logout, push, pull, status, diff, check and mcp.
-  Available as both `lynxprompt` and the short alias `lynxp`.
+  The snap installs the command `lynxprompt`. To use the short name `lynxp` too,
+  run `sudo snap alias lynxprompt lynxp` once.
 
   A snap may not read hidden folders in your home folder. To use -g, install
   lynxprompt from npm or Homebrew.

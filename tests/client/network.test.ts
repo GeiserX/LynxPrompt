@@ -734,7 +734,7 @@ describe("the command line", () => {
 
     put(folder, { [`${place}/bin`]: "y", [`${place}/new.md`]: "z" });
     const note = `Differs from the linked version: bin (changed), new.md (new). Push it, or take the files of the server with \`lynxp pull ${ID} --to ${place} --replace\`.`;
-    expect(await m.run(folder, ["check"])).toMatchObject({ status: 1, out: `! ${place} (skill)\n    ${note}\n1 place checked, 1 problem place.\n` });
+    expect(await m.run(folder, ["check"])).toMatchObject({ status: 1, out: `! ${place} (skill)\n    ${note}\n1 place checked, 1 with problems or changes.\n` });
     const edited = await m.run(folder, ["check", "--json"]);
     expect(edited).toMatchObject({ status: 1, json: { clean: false } });
     expect(edited.json.places).toEqual([{ target: place, kind: "skill", problems: [], changes: { files: [{ path: "bin", state: "changed" }, { path: "new.md", state: "new" }], note }, notes: [] }]);

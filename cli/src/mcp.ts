@@ -60,9 +60,9 @@ function tools(api: Api, signedIn: boolean, write: boolean): Tool[] {
       annotations: { readOnlyHint: true, openWorldHint: true },
       async run(input) {
         const where = field(input, "where", (v): v is "mine" | "public" => v === "mine" || v === "public", "mine or public") ?? (signedIn ? "mine" : "public");
-        const filter = { q: field(input, "query", isText, "text")?.trim() || undefined, kind: field(input, "kind", isKind, "a kind") };
+        const filter = { q: field(input, "query", isText, "text")?.trim() || undefined, kind: field(input, "kind", isKind, "skill, instructions, agent or mcp") };
         const most = Math.min(field(input, "limit", isCount, "a number from 1") ?? 20, 100);
-        if (where === "mine" && !signedIn) throw new Problem("sign_in_required", line`This server runs without a login. The person can run ${commandText("login", { server: api.connection.origin })}, or search with where set to public.`);
+        if (where === "mine" && !signedIn) throw new Problem("sign_in_required", line`This MCP server runs without a login, so it can only search with where set to public. To search the library of an account, the person runs ${commandText("login", { server: api.connection.origin })} and then restarts this MCP server.`);
         const items = where === "mine" ? await api.items(filter, most) : await api.publicItems(filter, most);
         return { where, items: items.map(({ id, kind, name, description, version, collectionId, updatedAt, fileCount }) => ({ id, kind, name, description, version, collectionId, updatedAt, fileCount, address: addressOf({ id, collectionId }) })) };
       },
@@ -129,7 +129,7 @@ function tools(api: Api, signedIn: boolean, write: boolean): Tool[] {
       if (shown) throw new Problem("secret_like_text", line`The name or description in ${shown.path} looks like a secret, so nothing was saved. Take it out.`);
 
       if (!before) {
-        const kind = field(input, "kind", isKind, "a kind");
+        const kind = field(input, "kind", isKind, "skill, instructions, agent or mcp");
         if (!kind || !given.length) throw wrong("A new item needs kind and files. To change an item, give id and baseVersion.");
         ruled("The item", () => { editFiles([], [], sent); checkKind(kind, sent); });
         const collectionId = field(input, "collectionId", isId, "the id of a collection") ?? (await api.collections()).find((c) => c.personal)?.id;

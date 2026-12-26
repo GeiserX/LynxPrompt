@@ -188,7 +188,7 @@ const COMMANDS: Record<string, Command> = {
       if (!places.length) throw new Problem("nothing", line`No agent reads anything here, so nothing was checked. Run it in the folder of a project, or name a place.`);
       const bad = places.filter(isBad);
       places.filter((p) => isBad(p) || p.notes.length).forEach((place) => sayChecked(place, out));
-      out.say(line`${count(places.length, "place", "places")} checked, ${count(bad.length, "problem place", "places with problems")}.`);
+      out.say(line`${count(places.length, "place", "places")} checked, ${bad.length} with problems or changes.`);
       out.result({ clean: !bad.length, places });
       return bad.length ? EXIT.differences : EXIT.clean;
     },
@@ -286,8 +286,8 @@ Usage: lynxp <command> [options]
 ${rows(Object.entries(COMMANDS).map(([key, c]) => [key, c.about]))}
 
 lynxp <command> --help shows the options of a command. All commands but mcp take --json.
-Exit codes: 0 clean, 1 status found differences, or check found a problem or nothing to check, 2 failed or stopped at a question that nobody answered.
-Settings from the environment: LYNXPROMPT_API_URL with LYNXPROMPT_TOKEN, LYNXPROMPT_CONFIG_DIR.` as Line;
+Exit codes: 0 done, 1 status or check found differences, or check found a problem or nothing to check, 2 failed, or nobody answered a question.
+Environment variables: LYNXPROMPT_API_URL, LYNXPROMPT_TOKEN (only together with LYNXPROMPT_API_URL) and LYNXPROMPT_CONFIG_DIR.` as Line;
 }
 
 function sayHelp(name: string | undefined, out: Out): void {

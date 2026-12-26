@@ -170,7 +170,8 @@ describe.skipIf(!base)("lynxp mcp", () => {
   it("shows public items without a login, and does not start to write without one", async () => {
     const client = await ways["2026-07-28"]([], {});
     expect(read(await client.callTool({ name: "search", arguments: {} })).value).toMatchObject({ where: "public", items: [{ name: "everyone" }] });
-    expect(read(await client.callTool({ name: "search", arguments: { where: "mine" } }))).toMatchObject({ failed: true, value: { error: "sign_in_required" } });
+    expect(read(await client.callTool({ name: "search", arguments: { where: "mine" } }))).toMatchObject({ failed: true, value: { error: "sign_in_required", message: expect.stringContaining("then restarts this MCP server") } });
+    expect(read(await client.callTool({ name: "search", arguments: { kind: "plugin" } }))).toMatchObject({ failed: true, value: { error: "usage", message: "kind has to be skill, instructions, agent or mcp." } });
     await client.close();
     expect(await m.run(m.home, ["mcp", "--write"])).toMatchObject({ status: 2, out: "" });
   }, 30_000);
