@@ -58,6 +58,25 @@ A pull removes a file only when the new version no longer has it, the link track
 
 The tracking file is written last, after all files are in place.
 
+### Keep both sides
+
+A person can keep the files here and go on from the version of the server. The client then compares every file of every target with the link, and moves the link to that version last:
+
+| Here | On the server | The client |
+|---|---|---|
+| unchanged | changed | writes the server's file |
+| absent, and not in the link | added | writes the server's file |
+| unchanged | removed | removes the file |
+| changed, added or deleted | unchanged, or not there | leaves the file as it is here |
+| changed, added or deleted | changed, added or removed in another way | leaves it as it is here, and names it: the next push replaces the server's text |
+
+So the next push undoes no change of someone else in a file that the person did not touch. Also:
+
+- The writes follow every rule of a pull, with its questions. After a no, the link stays too.
+- When the server has a lower version than the link, the client writes and removes nothing. The files here can be the only copy of what the server lost. It names every file that differs.
+- A target without any of its files gets none. When this is so for all targets, there is nothing to keep, and the client stops.
+- A place that may hold filled-in values is refused, as for a push.
+
 ## From 4 to 5
 
 A 5.x client looks at `.lynxprompt/blueprints.yml` on `status`, `pull`, `push` and `diff`, and handles every entry whose file, or folder for a skill, is not yet in the `targets` of its item in `items.json`. The same item may stand at two places. Copies of one item that get a link in the same run share one entry, and each copy keeps its own comparison. It removes `bp_` or `usr_` from the id, reads the current version from the server, and makes a fresh comparison. The first line that fits decides:

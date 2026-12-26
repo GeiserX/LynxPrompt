@@ -179,7 +179,7 @@ class Push {
     // The server may have the files of this copy already, from a push that ended before it was done here
     if (!sameFiles(wanted, item.files)) {
       if (item.version !== entry.version) throw new Problem("conflict", line`${item.name} was changed on the server just now. Run the command again.`);
-      if (!sameFiles(plain(entry.files), item.files)) throw new Problem("conflict", line`${item.name}: version ${item.version} on the server is not the version ${item.version} that this folder knows. Compare with ${ws.command("diff", { at: copy.target })}. Then ${ws.command("pull", { at: copy.target, keep: true })} links your files to the one on the server, and the next push saves them on top of it.`);
+      if (!sameFiles(plain(entry.files), item.files)) throw new Problem("conflict", line`${item.name}: version ${item.version} on the server is not the version ${item.version} that this folder knows. Compare with ${ws.command("diff", { at: copy.target })}. Then ${ws.command("pull", { at: copy.target, keep: true })} takes from the server what was not changed here, and the next push saves the rest on top of it.`);
     }
     const files = this.whole(item, copy, wanted);
     const skill = item.kind === "skill" ? skillName(files) : undefined;

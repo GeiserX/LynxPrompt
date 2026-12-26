@@ -108,7 +108,7 @@ describe.skipIf(!base)("lynxp against the server of version 5", () => {
 
     // Change it on both sides
     put(work, { [`${place}/SKILL.md`]: `${SKILL}Mine.\n` });
-    put(away, { [`${place}/SKILL.md`]: `${SKILL}Theirs.\n` });
+    put(away, { [`${place}/SKILL.md`]: `${SKILL}Theirs.\n`, [`${place}/extra.md`]: "Extra\n" });
     expect(await desktop.run(away, ["push"])).toMatchObject({ status: 0 });
     for (const command of ["pull", "push"]) {
       const conflict = await laptop.run(work, [command]);
@@ -116,7 +116,11 @@ describe.skipIf(!base)("lynxp against the server of version 5", () => {
       expect(conflict.err).toContain("changed here and on the server");
     }
     expect(get(work, `${place}/SKILL.md`)).toBe(`${SKILL}Mine.\n`);
-    expect(await laptop.run(work, ["pull", place, "--keep"])).toMatchObject({ status: 0 });
+    const kept = await laptop.run(work, ["pull", place, "--keep"]);
+    expect(kept, kept.err).toMatchObject({ status: 0 });
+    expect(kept.out).toContain(`Taken from the server:\n  ${place}/extra.md\n`);
+    expect(get(work, `${place}/extra.md`)).toBe("Extra\n");
+    expect((await laptop.run(work, ["pull", place, "--keep", "--json"])).json.items).toMatchObject([{ result: "kept", version: 3, written: [], removed: [] }]);
     expect(get(work, `${place}/SKILL.md`)).toBe(`${SKILL}Mine.\n`);
     expect((await laptop.run(work, ["push", "--json"])).json.items[0].version).toBe(4);
     expect(await desktop.run(away, ["pull", place, "--replace"])).toMatchObject({ status: 0 });

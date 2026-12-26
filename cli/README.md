@@ -62,7 +62,7 @@ lynxp push .agents/skills/tidy --collection Work
 
 A new item is private and goes to your Personal collection, unless you name another one. A place has to be one that an agent reads, such as `AGENTS.md`, `.claude/skills/<name>`, `.cursor/rules/<name>.mdc` or `.mcp.json`.
 
-- If someone saved a newer version in the meantime, nothing is sent. Compare with `lynxp diff`. Then `lynxp pull <item> --keep` links your files to that version, and the next push saves them on top of it. `--replace` takes the server's files.
+- If someone saved a newer version in the meantime, nothing is sent. Compare with `lynxp diff`. Then `lynxp pull <item> --keep` takes everything from that version that you did not change, and the next push saves your changes on top of it. `--replace` takes the server's files.
 - `lynxp` names every file that it sends for the first time.
 - `lynxp` asks before a push deletes files. It also asks before it sends text that looks like a password or key, or a file whose name usually means one, such as `.env` or `id_ed25519`. It also asks if the item was moved to another collection, or if the collection already has an item with that name. `--yes` answers yes.
 - If an item is installed in several places, a push also updates the other copies, and `lynxp` names every file that it writes there. It asks before it replaces or deletes your files there, or changes whether one can be executed. A file that you changed in another copy is never deleted.
@@ -85,9 +85,10 @@ lynxp pull tidy --to .claude/skills/tidy --to .agents/skills/tidy
 
 - A skill goes to `.agents/skills/<name>`, and also to `.claude/skills/<name>` if you use Claude Code. Your own files of another kind go back to the folder that they came from. For any other place, use `--for` or `--to`. With `-g`, everything but a skill needs one of the two.
 - If the address of a page has a `?`, leave it out with all that follows. An address chooses the server for this one command only. `lynxp` sends the login that it has for that server, or none. A private item needs `lynxp login --server <address>` first. Each command and each folder works with one server.
-- Files that you changed are never replaced unless you say so. `--replace` takes the server's files. Without a name it skips items where only you changed something. To undo your changes, name the item: `lynxp pull tidy-notes --replace`. `--keep` keeps yours as a change on top of the server's version.
+- Files that you changed are never replaced unless you say so. `--replace` takes the server's files. Without a name it skips items where only you changed something. To undo your changes, name the item: `lynxp pull tidy-notes --replace`.
+- `--keep` keeps every file that you changed, added or deleted here. The others it takes from the server. `lynxp` names the files that it left, and those that were also changed on the server. The next push replaces the server's text of these, so look at them first with `lynxp diff`.
 - A file that you changed is never deleted. If the new version no longer has it, `lynxp` stops and names it.
-- If the server has an older version than your link, `lynxp` stops too. Continue with `--keep` or `--replace`.
+- If the server has an older version than your link, `lynxp` stops too. Continue with `--replace`, or with `--keep`. Here `--keep` takes nothing from the server, because your files may be newer.
 - If a skill was renamed on the server, `lynxp` asks before it moves the link to the new folder. The old folder stays as it is. To choose the place yourself, use `--to`.
 - Someone else's files can run on your machine. `lynxp` lists them and asks before it writes the first one, and again for every new version. Without a login, every item counts as someone else's. In a script, name the exact version: `lynxp pull <id>@<version> --allow-commands`.
 - `[[NAME]]` in a text is filled in with `--vars NAME=value`. The values stay on this machine. `.lynxprompt/items.json` lists the places that may hold them, never the values, and nothing from there is pushed. To remove the values, run `lynxp pull <item> --replace` without `--vars`. It replaces every copy with the server's files. To send such a file on purpose, copy it to another place.

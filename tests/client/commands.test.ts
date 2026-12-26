@@ -552,6 +552,19 @@ describe.skipIf(!base)("the commands of the shared client", () => {
       expect((await current(id)).version).toBe(2);
     });
 
+    it("keep the changed file of a skill, and take the files that version 4 did not know", async () => {
+      const { id } = await make([file("SKILL.md", head("tidy", "Server\n")), file("notes.md", "Notes\n")]);
+      old([entry(id, `${place}/SKILL.md`, head("tidy", "Before\n"))]);
+      put(folder, { [`${place}/SKILL.md`]: head("tidy", "Mine\n") });
+      const keep = () => pull(context(), { ...here(), what: [place], keep: true, yes: true });
+      expect([(await refusal(keep())).code, fs.existsSync(join(folder, place, "notes.md"))]).toEqual(["needs_answer", false]);
+      answers = [true];
+      expect((await keep())[0]).toMatchObject({ result: "kept", written: [`${place}/notes.md`], removed: [] });
+      expect(get(folder, `${place}/SKILL.md`)).toBe(head("tidy", "Mine\n"));
+      answers = [true];
+      expect((await push(context(), here())).pushed[0]).toMatchObject({ version: 2, sent: ["SKILL.md"], deleted: [] });
+    });
+
     it("take a newer version after one yes, and stop at a file that cannot be read", async () => {
       const { id } = await single("New\n");
       old([entry(id, "AGENTS.md", "Before\n"), { ...entry("sys_x", "b.md", ""), id: "sys_x" }, entry(id, "../AGENTS.md", "")]);

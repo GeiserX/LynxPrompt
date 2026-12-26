@@ -1,10 +1,10 @@
 import { pathKey, type FileContent, type Kind } from "../../core/src";
 import { isId, type Item, type Summary } from "./api";
-import { sha256 } from "./files";
+import { sha256, type Write } from "./files";
 import { linkOf, openSession, type Context } from "./login";
 import { skillName } from "./old";
 import { overlap, samePlace } from "./places";
-import { Changes, planAt } from "./plan";
+import { Changes, keepAt, planAt } from "./plan";
 import { isProblem, Problem } from "./problem";
 import { originOf } from "./server";
 import { commandText, count, holdsAccess, line, listed, type Line, type Options } from "./text";
@@ -37,6 +37,8 @@ type Job = {
   bases?: Map<string, Tracked[]>;
   /** Values may lie in one of the targets. With `reset`, this pull takes them out. */
   isFilled: boolean; reset: boolean;
+  /** `--keep`: the files that were changed here stay. */
+  keep: boolean;
 };
 
 export async function pull(context: Context, options: PullOptions): Promise<Pulled[]> {
@@ -201,7 +203,9 @@ class Pull {
         await this.fromOld(one.old, one);
         continue;
       }
-      if (entry && !options.to && !options.agent && !options.values) {
+      // With --keep, --to only says that the person knows the places of the link
+      const isLinked = options.keep && options.to?.every((typed) => entry?.targets.some((t) => samePlace(t, work.ws.inside(typed))));
+      if (entry && (!options.to || isLinked) && !options.agent && !options.values) {
         await this.exact(one);
         await this.update([entry], one);
         continue;
@@ -245,15 +249,10 @@ class Pull {
     const { item } = server;
     this.versions.set(item.id, Promise.resolve(server));
     const base = { id: item.id, kind: item.kind, version: item.version, collectionId: item.collectionId, updatedAt: item.updatedAt, targets: [target], unconfirmed: true as const };
-    if (options.keep) {
-      await work.notFilled([target], null);
-      work.put({ ...base, files: item.files });
-      this.out.push({ id: item.id, name: item.name, kind: item.kind, version: item.version, targets: [target], result: "kept", written: [], removed: [] });
-      return;
-    }
+    if (options.keep) await work.notFilled([target], null);
     // What 4.x left there is the base: the pull may replace that file and no other one
     const main = item.files.find((f) => f.path === "SKILL.md") ?? item.files[0];
-    const known = (o: Old): Tracked[] => (o.outcome === "pull" ? [withLocal({ ...main, executable: main.executable && this.executableAt(o.entry.file) }, sha256(o.disk!))] : []);
+    const known = (o: Old): Tracked[] => (options.keep && o.outcome === "missing" ? item.files : o.outcome === "pull" ? [withLocal({ ...main, executable: main.executable && this.executableAt(o.entry.file) }, sha256(o.disk!))] : []);
     const bases = new Map([old, ...more].map((o) => [o.target!, known(o)]));
     const targets = [...bases.keys()];
     await this.add(item.id, { ...base, targets, files: known(old), ...(entry.variables && { filled: [target] }) }, targets, targets, found, { fresh: true, bases });
@@ -261,6 +260,9 @@ class Pull {
   private needsValues({ item, files }: { item: Item; files: FileContent[] }, targets: string[]): Problem {
     const now = placesNow({ targets }, { item, files });
     return new Problem("filled", line`${item.name} was written at ${listed(targets)} with values of your own.${now.yes ? ` The skill is called ${skillName(files)!} now, so it needs another folder.` : ""} To fill them in again, run ${this.command(item, { ...now, vars: ["NAME=<value>"] })}. ${resetText(this.command(item, { ...now, replace: true }))}`);
+  }
+  private renamed({ item, files }: { item: Item; files: FileContent[] }, targets: string[], old: string[]): Problem {
+    return new Problem("no_place", line`The skill ${item.name} is called ${skillName(files)!} now, so it can no longer be at ${listed(old)}. Nothing was changed. To link it at its new place, run ${this.command(item, { ...this.given, ...placesNow({ targets }, { item, files }) })}. The files that are here stay.`);
   }
   private executableAt(path: string): boolean { return this.work.ws.root.read(path)?.executable ?? false; }
 
@@ -270,30 +272,33 @@ class Pull {
   ): Promise<void> {
     const { item, files } = await this.version(id);
     if (entry) this.work.sameKind(item, entry);
-    if (entry && !this.options.replace && serverState(entry, item) === "older") throw new Problem("conflict", olderText(this.work.ws, item, entry));
+    const { keep = false } = this.options;
+    if (entry && !this.options.replace && !keep && serverState(entry, item) === "older") throw new Problem("conflict", olderText(this.work.ws, item, entry));
     const isFilled = this.work.holder(targets, entry) !== null;
     if (isFilled && !this.options.values && !this.options.replace) throw this.needsValues({ item, files }, targets);
     const skill = item.kind === "skill" ? skillName(files) : undefined;
     const old = targets.filter((t) => entry?.targets.includes(t) && skill !== undefined && t.split("/").at(-1) !== skill);
-    if (old.length) {
-      throw new Problem("no_place", line`The skill ${item.name} is called ${skill!} now, so it can no longer be at ${listed(old)}. Nothing was changed. To link it at its new place, run ${this.command(item, { ...this.given, ...placesNow({ targets }, { item, files }) })}. The files that are here stay.`);
-    }
-    for (const target of targets) this.work.ws.check(item, files, target, skill);
+    if (old.length && !keep) throw this.renamed({ item, files }, targets, old);
+    if (!keep) for (const target of targets) this.work.ws.check(item, files, target, skill);
     const reset = Boolean(this.options.replace) && !this.options.values && (isFilled || entry?.filled !== undefined);
     this.jobs.push({
-      isFilled, reset,
+      isFilled, reset, keep,
       item, files, entry, fresh: more.fresh ?? entry === null, targets, write: reset ? targets : write, guessed: more.guessed ?? false, unconfirmed: entry?.unconfirmed ?? false, mayReplace: more.mayReplace ?? entry === null, leaves: more.leaves ?? [], bases: more.bases,
       named: { item: found?.byId ?? false, places: more.places ?? [], version: found?.version !== undefined },
     });
   }
 
-  /** Links to the current version and leaves the files as they are. The next push saves them on top of it. */
+  /** Links to the current version, and takes from it what was not changed here. The next push saves the rest on top of it. */
   private async keep(entry: Entry, found: Found | null): Promise<void> {
-    if (!found) return;
-    const { item } = await this.version(entry.id);
     await this.work.notFilled(entry.targets, entry);
-    this.work.put({ ...entry, version: item.version, updatedAt: item.updatedAt, files: item.files });
-    this.out.push({ id: item.id, name: item.name, kind: item.kind, version: item.version, targets: entry.targets, result: "kept", written: [], removed: [] });
+    await this.add(entry.id, entry, entry.targets, entry.targets, found, { places: this.options.to?.map((typed) => this.work.ws.inside(typed)) });
+  }
+  /** Where the files that `--keep` takes may lie. A skill needs the folder with the name that its SKILL.md has after the pull, and that can be the one from here. */
+  private checkKept({ item, files, targets }: Job, target: string, writes: Write[], isMainKept: boolean): void {
+    const folder = target.split("/").at(-1);
+    const skill = item.kind !== "skill" ? undefined : skillName(isMainKept ? this.work.readAt(item.kind, target, ["SKILL.md"]) : files) ?? folder;
+    if (!isMainKept && skill !== undefined && skill !== folder) throw this.renamed({ item, files }, targets, [target]);
+    this.work.ws.check(item, files.filter((f) => writes.some((w) => w.data === f.data)), target, skill);
   }
 
   // ---- names
@@ -377,6 +382,7 @@ class Pull {
     const reset = { places: [] as string[], files: new Map<string, string>() };
     const after: Entry[] = [];
     const results: Pulled[] = [];
+    const keptLines: Line[] = [];
 
     for (const job of jobs) {
       const { item, targets, entry, named, leaves } = job;
@@ -391,8 +397,12 @@ class Pull {
       const valued = options.values ? fill(job.files, options.values, (text) => work.tell(text)) : null;
       const files = valued ?? job.files;
       const next = item.files.map((f, i) => withLocal(f, sha256(files[i].data)));
+      const parts = job.keep ? write.map((target) => keepAt(ws.root, item.kind, target, job.bases?.get(target) ?? entry!.files, files, next, serverState(entry!, item) === "older")) : null;
+      if (parts?.every((p) => p.isMissing)) throw new Problem("missing", line`${item.name}: every file is gone from ${listed(write)}, so there is nothing to keep. Get them back with ${this.command(item, placesNow({ targets: write }, job))}.`);
+      const left = parts?.flatMap((p) => p.kept) ?? [];
       // A new place of a linked item holds nothing that the link covers
-      const plans = write.map((target) => changes.add(item.kind, target, job.bases?.get(target) ?? (entry?.targets.includes(target) ? entry.files : []), files, next, job.isFilled ? line`move it to another place` : line`keep your files for the next push with ${ws.command("pull", { at: target, keep: true })}`, Boolean(options.replace)));
+      const plans = write.map((target, i) => changes.add(item.kind, target, parts?.[i].base ?? job.bases?.get(target) ?? (entry?.targets.includes(target) ? entry.files : []), parts?.[i].files ?? files, parts?.[i].next ?? next, job.isFilled ? line`move it to another place` : line`keep your files for the next push with ${ws.command("pull", { at: target, keep: true })}`, Boolean(options.replace)));
+      parts?.forEach((p, i) => this.checkKept(job, write[i], plans[i].writes, p.kept.some((k) => pathKey(k.path) === pathKey(`${write[i]}/SKILL.md`))));
       const written = plans.flatMap((p) => p.writes.map((w) => w.path));
       const removes = plans.flatMap((p) => p.removals.map((r) => r.path));
       const replaces = plans.flatMap((p) => p.replaces);
@@ -408,7 +418,7 @@ class Pull {
       const about: Line[] = [];
       // How a script agrees: the whole command, with all that it needs
       const asked = question.about.length;
-      const agree: Parameters<Pull["command"]>[1] = { ...this.given, to: job.write, exact: named.version };
+      const agree: Parameters<Pull["command"]>[1] = { ...this.given, keep: job.keep, to: job.write, exact: named.version };
 
       if (isWork) {
         const agreed = write.map((t) => work.approval(item.id, t));
@@ -460,10 +470,14 @@ class Pull {
       if (isValued) first.push(entry?.files.length ? { ...entry, filled: filled! } : after.at(-1)!);
       // Someone's own item may also be sent from here. An item of others is only received, and nobody agreed to it when nothing was written
       answers.push({
-        id: item.id, targets: isWork || job.fresh ? job.write : job.write.filter(isNamed),
-        approval: { receive: true, ...(mine && (job.fresh || !entry) && { send: true as const }), ...(!mine && isWork && { agreed: item.version }) },
+        id: item.id, targets: isWork || (job.fresh && !job.keep) ? job.write : job.write.filter(isNamed),
+        approval: { receive: true, ...(mine && !job.keep && (job.fresh || !entry) && { send: true as const }), ...(!mine && isWork && { agreed: item.version }) },
       });
-      results.push({ id: item.id, name: item.name, kind: item.kind, version: item.version, targets, result: job.fresh ? "installed" : isWork ? "updated" : "unchanged", written, removed: removes });
+      results.push({ id: item.id, name: item.name, kind: item.kind, version: item.version, targets, result: left.length ? "kept" : job.fresh ? "installed" : isWork ? "updated" : "unchanged", written, removed: removes });
+      if (left.length) keptLines.push(line`Left as they are here: ${listed(left.map((k) => line`${k.path}${k.isGone ? " (deleted)" : ""}`))}.`);
+      const both = left.filter((k) => k.both).map((k) => k.path);
+      const at = parts?.findIndex((p) => p.kept.some((k) => k.both)) ?? -1;
+      if (both.length) keptLines.push(line`Changed on the server too: ${listed(both)}. The next push replaces what the server has there. To see the difference first, run ${ws.command("diff", { at: write[at] })}.`);
     }
 
     await question.settle(work, line`Write these files?`, shown);
@@ -471,6 +485,7 @@ class Pull {
     work.approve(answers);
     await work.write(after, { writes: changes.writes, removals: changes.removals, first, ...(reset.places.length && { reset }) }, () => {
       this.out.push(...results);
+      keptLines.forEach((text) => work.tell(text));
     });
   }
 }
