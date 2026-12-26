@@ -14,8 +14,8 @@ const sources = (dir: string) => readdirSync(resolve(root, dir), { recursive: tr
 
 /** The image, Next.js or the platform sets these. */
 const NOT_FOR_OPERATORS = ["NODE_ENV", "NEXT_RUNTIME", "NEXT_PHASE", "APP_REVISION"];
-/** Names of 4.x. The start looks for two of them to point at the upgrade guide, and files of 4.x that nothing serves read the others. */
-const OLD_NAMES = /^(APP_LOGO_URL|AUTH_SECRET|DATABASE_URL_(APP|BLOG|SUPPORT|USERS)|DB_USERS_HOST|FEDERATION_REGISTRY_URL|MOCK|SSO_\w+|STATUS_PAGE_URL|UPLOAD_DIR)$/;
+/** Names of 4.x. The start looks for them to point at the upgrade guide. */
+const OLD_NAMES = ["DATABASE_URL_USERS", "DB_USERS_HOST"];
 
 /** Every variable that the server and its commands read, by name. */
 function readByTheCode(): string[] {
@@ -28,7 +28,7 @@ function readByTheCode(): string[] {
     if (/\btmpdir\(\)/.test(text)) vars.add("TMPDIR"); // Node reads it
   }
   vars.delete("NEXT_PUBLIC_"); // a prefix in a comment
-  return [...vars].filter((name) => !NOT_FOR_OPERATORS.includes(name) && !OLD_NAMES.test(name)).sort();
+  return [...vars].filter((name) => !NOT_FOR_OPERATORS.includes(name) && !OLD_NAMES.includes(name)).sort();
 }
 
 /** What only the compose files read, from .env. */
