@@ -46,7 +46,7 @@ const isText = (v: unknown): v is string => typeof v === "string";
 const isCount = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 1;
 const isTexts = (v: unknown): v is string[] => Array.isArray(v) && v.every(isText);
 
-function tools(api: Api, tell: (text: Line) => void, signedIn: boolean, write: boolean): Tool[] {
+function tools(api: Api, signedIn: boolean, write: boolean): Tool[] {
   /** The page of an item. In a terminal it names the server too, which may be another one there. */
   const addressOf = ({ id, collectionId }: { id: string; collectionId: string }) => `${api.connection.origin}/c/${collectionId}/${id}`;
   const read: Tool[] = [
@@ -124,6 +124,9 @@ function tools(api: Api, tell: (text: Line) => void, signedIn: boolean, write: b
       if ([note ?? "", ...given.map((f) => f.path)].some(holdsSecret)) throw new Problem("secret_like_text", line`The note or a path looks like a secret, so nothing was saved. Take it out.`);
       const secret = findings.find((f) => f.fact === "secret_like_text");
       if (secret) throw new Problem("secret_like_text", line`${secret.path} line ${secret.line ?? 0} looks like a secret, so nothing was saved. Take it out. When it is no secret, the person can send the file with ${commandText("push", { what: ["<file or folder>"] })}.`);
+      // As the library shows it. YAML can write a secret in a way that the file itself does not show
+      const shown = sent.find((f) => Object.values(textsOf(f)).some(holdsSecret));
+      if (shown) throw new Problem("secret_like_text", line`The name or description in ${shown.path} looks like a secret, so nothing was saved. Take it out.`);
 
       if (!before) {
         const kind = field(input, "kind", isKind, "a kind");
@@ -146,8 +149,9 @@ function tools(api: Api, tell: (text: Line) => void, signedIn: boolean, write: b
       const done = await api.save(item.id, { baseVersion, baseCollectionId: item.collectionId }, { files: sent, deleted, ...(note !== undefined && { note }) }, entriesOf(files));
       const main = sent.find((f) => f.path === "SKILL.md" || item.kind === "agent");
       const old = main && before.files.find((f) => f.path === main.path);
-      const now = main && old ? await follow({ api, tell }, done.item, textsOf(old), textsOf(main)) : done.item;
-      return { id: item.id, name: now.name, version: done.item.version, created: done.created };
+      const told: Line[] = [];
+      const now = main && old ? await follow({ api, tell: (text) => told.push(text) }, done.item, textsOf(old), textsOf(main)) : done.item;
+      return { id: item.id, name: now.name, version: done.item.version, created: done.created, ...(told.length > 0 && { warning: told[0] }) };
     },
   }];
 }
@@ -156,7 +160,7 @@ export async function serveMcp(context: Context, options: { write: boolean; vers
   // The server and the login of the whole session. A later login needs a restart, and an agent never gets another account by itself
   const session = await openSession(context);
   if (options.write && !session.token) throw new Problem("sign_in_required", line`mcp --write needs a login at ${session.origin}. Run ${commandText("login", { server: session.origin })}.`);
-  const all = tools(session.api, (text) => context.ui.tell(text), session.token !== null, options.write);
+  const all = tools(session.api, session.token !== null, options.write);
   const list = all.map(({ run: _, ...tool }) => tool);
   const serverInfo = { name: "lynxprompt", title: "LynxPrompt", version: options.version };
   const instructions = `The library of skills, instructions, agents and MCP configurations at ${session.origin}. Search first, then read an item by its id. To install an item into a project, the person runs lynxp pull with its address: lynxp pull ${session.origin}/c/<collectionId>/<id>`;

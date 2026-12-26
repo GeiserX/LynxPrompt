@@ -411,10 +411,11 @@ class Push {
 }
 
 type Head = ReturnType<typeof headOf>;
-/** `headOf` in the form that the server takes. The description of an agent has no limit in its file. */
+/** `headOf` in the form that the server takes. The description of an agent has no limit in its file, and a YAML escape can write a character that the database does not keep. */
 export function textsOf(file: FileContent): Head {
   const { description, ...name } = headOf(file);
-  return { ...name, ...(description !== undefined && { description: [...description].slice(0, LIMITS.descriptionCharacters).join("") }) };
+  const isKept = description?.isWellFormed() && !description.includes("\0");
+  return { ...name, ...(isKept && { description: [...description!].slice(0, LIMITS.descriptionCharacters).join("") }) };
 }
 /** A name or description that came from the file follows the file. One that was given on the web page stays. Only a skill has its name in the file. */
 export async function follow(work: { api: Api; tell(text: Line): void }, saved: Item, before: Head, head: Head): Promise<Item> {
@@ -426,7 +427,7 @@ export async function follow(work: { api: Api; tell(text: Line): void }, saved: 
     return await work.api.update(saved.id, { baseUpdatedAt: saved.updatedAt, ...change });
   } catch (error) {
     if (!(error instanceof Problem)) throw error;
-    work.tell(line`${saved.name} is saved. Its name and description on the server stay as they were: ${error.line}`);
+    work.tell(line`${saved.name} is saved. The server did not confirm the new name or description from its file: ${error.line}`);
     return saved;
   }
 }

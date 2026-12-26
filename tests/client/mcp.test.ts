@@ -112,6 +112,21 @@ describe.skipIf(!base)("lynxp mcp", () => {
       expect((await now(long.id)).description).toBe("é".repeat(LIMITS.descriptionCharacters));
       const plain = await save({ kind: "instructions", ...files("AGENTS.md", "a", "Not one of the item.") });
       expect((await now(plain.id)).description).toBeNull();
+
+      // YAML escapes: a character that the server refuses, and a secret that the file does not show
+      for (const escape of ["\\0", "\\uD800"]) {
+        const odd = await save({ kind: "agent", ...files("odd.md", "odd", `"a${escape}b"`) });
+        expect(await now(odd.id)).toMatchObject({ version: 1, description: null });
+      }
+      const hidden = { kind: "agent", ...files("hidden.md", "hidden", `"\\x67hp_${"a".repeat(36)}"`) };
+      expect(await save(hidden)).toMatchObject({ error: "secret_like_text", message: expect.stringContaining("description in hidden.md") });
+
+      // The files are saved, and the answer says that the description may not be
+      server.before = (request, response) => request.method === "PATCH" && Boolean(response.writeHead(503).end());
+      const half = await save({ id: agent.id, baseVersion: 1, ...files("reviewer.md", "reviewer", "Reviews more.") });
+      server.before = null;
+      expect(half).toMatchObject({ version: 2, created: true, warning: expect.stringContaining("did not confirm the new name or description") });
+      expect(await now(agent.id)).toMatchObject({ version: 2, description: "Reviews." });
       await client.close();
     }, 30_000);
   });
