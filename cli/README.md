@@ -1,14 +1,14 @@
 # lynxp
 
-`lynxp` keeps the files that steer coding agents on a LynxPrompt server: skills, instructions such as `AGENTS.md`, agents and MCP configurations. It sends them, brings them to other projects and machines, and shows what changed.
+`lynxp` keeps the files that steer coding agents on a LynxPrompt server: skills, instructions such as `AGENTS.md`, agents and MCP configurations. It saves them there, installs them in other projects and on other machines, and shows what changed.
 
-It needs Node 22 from 22.21 on, or Node 24.5 or newer. Without Node, take one of the ready-made programs of a [release](https://github.com/GeiserX/LynxPrompt/releases). The package installs nothing else. It sends no usage data and calls no AI service.
+It needs Node 22 from 22.21 on, or Node 24.5 or newer. Without Node, download a ready-made program from a [release](https://github.com/GeiserX/LynxPrompt/releases). The package installs nothing else. It sends no usage data and calls no AI service.
 
 ```bash
 npm install -g lynxprompt                     # macOS, Linux and Windows
 brew install GeiserX/lynxprompt/lynxprompt    # macOS and Linux
 choco install lynxprompt                      # Windows
-sudo snap install lynxprompt                  # Linux, without -g: a snap may not read hidden folders in your home
+sudo snap install lynxprompt                  # Linux. -g does not work, because a snap cannot read hidden folders in your home
 ```
 
 `npx lynxprompt <command>` works without installing. `lynxprompt` and `lynxp` are the same program.
@@ -32,25 +32,25 @@ lynxp status                                  # what differs between here and th
 | Command | What it does |
 |---|---|
 | `lynxp login` | Signs in this machine |
-| `lynxp logout` | Ends the login of this machine, on the server first |
+| `lynxp logout` | Signs out this machine and revokes its login on the server |
 | `lynxp push [<place> ...]` | Saves changed files as a new version, or sends something new |
-| `lynxp pull [<what> ...]` | Brings linked files up to date, or installs something |
+| `lynxp pull [<what> ...]` | Updates linked files, or installs something |
 | `lynxp status` | Shows what differs between here and the server |
 | `lynxp diff [<what> ...]` | Compares files here with the current version on the server |
 | `lynxp check [<place> ...]` | Checks files here without the network |
 | `lynxp mcp` | Serves your library to an agent over MCP |
 
-`lynxp <command> --help` shows every option. `push`, `pull`, `status`, `diff` and `check` work in the project around the current folder. With `-g` they work with the files of your own agents in your home folder.
+`lynxp <command> --help` shows every option. `push`, `pull`, `status`, `diff` and `check` work in the project around the current folder. With `-g` they work with the agent files in your home folder.
 
 ### login
 
 ```bash
-lynxp login --server https://lynxprompt.example    # a server of your own, kept for later commands
+lynxp login --server https://lynxprompt.example    # your own server, also used by later commands
 lynxp login --read-only --days 90
 lynxp login --collection <id>                      # this machine may use one collection only
 ```
 
-`lynxp` shows a code and opens the page where you confirm it. `--no-browser` only prints the address. The address has to start with `https://`. Plain `http://` works for this computer, and for a private network after you said yes once.
+`lynxp` shows a code and opens the page where you confirm it. `--no-browser` only prints the address. The address has to start with `https://`. Plain `http://` works for this computer, and for a private network after you say yes once.
 
 ### push
 
@@ -62,43 +62,43 @@ lynxp push .agents/skills/tidy --collection Work
 
 A new item is private and goes to your Personal collection, unless you name another one. A place has to be one that an agent reads, such as `AGENTS.md`, `.claude/skills/<name>`, `.cursor/rules/<name>.mdc` or `.mcp.json`.
 
-- When someone saved another version meanwhile, nothing is sent. `lynxp pull` brings the two together.
-- `lynxp` names every file that goes up for the first time.
-- Files that you deleted, and text that looks like a password or key, need a yes. So do file names that mostly stand for one, such as `.env` or `id_ed25519`. `--yes` gives it.
-- When an item lies at several places, the other copies follow, and `lynxp` names every file that it writes there. It needs a yes too when it replaces or deletes files of yours there, or changes who can execute one. A file that you changed in another copy is never deleted.
-- When the server has no room for an upload, `lynxp` waits as long as the server says, 90 seconds at most. When an answer gets lost on the way, `lynxp` looks whether the item was saved. If it cannot find out, it says so. Run the same command again: it looks first and saves nothing twice.
-- A collection that is public takes no push. Save there on the web page, where you see what everyone will be able to read.
+- If someone saved a newer version in the meantime, nothing is sent. Compare with `lynxp diff`. Then `lynxp pull <item> --keep` links your files to that version, and the next push saves them on top of it. `--replace` takes the server's files.
+- `lynxp` names every file that it sends for the first time.
+- `lynxp` asks before a push deletes files. It also asks before it sends text that looks like a password or key, or a file whose name usually means one, such as `.env` or `id_ed25519`. `--yes` answers yes.
+- If an item is installed in several places, a push also updates the other copies, and `lynxp` names every file that it writes there. It asks before it replaces or deletes your files there, or changes whether one can be executed. A file that you changed in another copy is never deleted.
+- If the server is too busy for an upload, `lynxp` waits as long as the server says, 90 seconds at most. If an answer gets lost on the way, `lynxp` checks whether the item was saved. If it cannot find out, it says so. Then run the same command again. It checks first and saves nothing twice.
+- You cannot push to a public collection. Save there on the website, where you see what everyone will be able to read.
 
 ### pull
 
 ```bash
 lynxp pull                                    # everything that is linked here
-lynxp pull tidy-notes                         # an item of yours by its name or id
+lynxp pull tidy-notes                         # one of your items, by its name or id
 lynxp pull Work                               # a whole collection
 lynxp pull https://lynxprompt.example/c/<collection>/<item>   # the address of its page
 lynxp pull 'https://lynxprompt.example/share#lpr_â€¦'   # a read link, in quotes and as the first argument
-lynxp pull tidy --for claude-code             # at the place that this agent reads
+lynxp pull tidy --for claude-code             # in the place that this agent reads
 lynxp pull tidy --to .claude/skills/tidy --to .agents/skills/tidy
 ```
 
-- An address chooses the server for this one command and is not kept. `lynxp` sends the login that it has for that server, or none. A private item needs `lynxp login --server <address>` first. One command, and one folder, works with one server.
-- Files that you changed are never replaced without your word. `--replace` takes the files of the server. Without a name it skips items where only you changed something. To undo your changes, name the item: `lynxp pull tidy-notes --replace`. `--keep` keeps yours as a change on top of the version of the server.
-- A file that you changed is never deleted. When the new version no longer has it, `lynxp` stops and names it.
-- When the server has an older version than your link, `lynxp` stops too. Go on with `--keep` or `--replace`.
-- When a skill got another name on the server, `lynxp` asks before it moves the link to the new folder. The old folder stays as it is. To choose the place yourself, use `--to`.
-- Files of someone else can run on your machine. `lynxp` lists them and asks before it writes the first one, and again for every new version. Without a login, every item counts as one of someone else. In a script, name the exact version: `lynxp pull <id>@<version> --allow-commands`.
-- `[[NAME]]` in a text is filled in with `--vars NAME=value`. The values stay on this machine. `.lynxprompt/items.json` lists the places that may hold them, never the values, and nothing from there is pushed. To go on without the values, run `lynxp pull <item> --replace` without `--vars`. It writes the files of the server over every copy. To send such a file on purpose, copy it to another place.
+- An address chooses the server for this one command only. `lynxp` sends the login that it has for that server, or none. A private item needs `lynxp login --server <address>` first. Each command and each folder works with one server.
+- Files that you changed are never replaced unless you say so. `--replace` takes the server's files. Without a name it skips items where only you changed something. To undo your changes, name the item: `lynxp pull tidy-notes --replace`. `--keep` keeps yours as a change on top of the server's version.
+- A file that you changed is never deleted. If the new version no longer has it, `lynxp` stops and names it.
+- If the server has an older version than your link, `lynxp` stops too. Continue with `--keep` or `--replace`.
+- If a skill was renamed on the server, `lynxp` asks before it moves the link to the new folder. The old folder stays as it is. To choose the place yourself, use `--to`.
+- Someone else's files can run on your machine. `lynxp` lists them and asks before it writes the first one, and again for every new version. Without a login, every item counts as someone else's. In a script, name the exact version: `lynxp pull <id>@<version> --allow-commands`.
+- `[[NAME]]` in a text is filled in with `--vars NAME=value`. The values stay on this machine. `.lynxprompt/items.json` lists the places that may hold them, never the values, and nothing from there is pushed. To remove the values, run `lynxp pull <item> --replace` without `--vars`. It replaces every copy with the server's files. To send such a file on purpose, copy it to another place.
 - `pull` writes everything or nothing. If the disk stops it in the middle, it names the files that are done, and each of them is whole.
-- `--yes` deletes files that the new version no longer has, and moves the link of a skill that got another name. `lynxp` still names them first. It answers nothing else.
-- Two commands never write in one folder at the same time. The second one waits a moment and then stops with the code `busy`. It names the lock file. Delete that file when no other command runs, for example after a restart of another computer that uses the same folder.
+- `--yes` deletes files that the new version no longer has, and moves the link of a renamed skill. `lynxp` still names them first. `--yes` says yes to nothing else.
+- Two commands never write in one folder at the same time. The second one waits a moment and then stops with the code `busy`. It names the lock file. If no other command is running, delete that file. This can happen after a restart of another computer that uses the same folder.
 
 ### status, diff and check
 
-`status` changes nothing. `diff` shows the server with `-` and your files with `+`. `check` finds files that an agent or the server would not take, and hidden characters, which an agent reads and a person does not see. It also names scripts, and text that looks like a password or key, but these do not make it fail. It needs no login and no network, so it fits in a CI job. Without a place it looks at everything that is linked, at the folders of the agents, and at files such as `AGENTS.md` in every folder without a dot. To check a file in another folder with a dot, name it.
+`status` changes nothing. `diff` shows the server with `-` and your files with `+`. `check` finds files that an agent or the server would refuse, and hidden characters, which an agent reads and a person does not see. It also names scripts, and text that looks like a password or key, but these do not make it fail. It needs no login and no network, so you can use it in a CI job. Without a place it checks everything that is linked, at the folders of the agents, and at files such as `AGENTS.md` in every folder without a dot. To check a file in another folder with a dot, name it.
 
 ### mcp
 
-`lynxp mcp` is an MCP server on standard input and output. It offers `search` and `get_item`. With `--write` it also offers `save_item`, which can make private items and new versions, and refuses text and file names that look like a password or key. Each item comes with its `address`. `lynxp pull <address>` installs it from the same server, whatever server your terminal uses.
+`lynxp mcp` is an MCP server on standard input and output. It offers `search` and `get_item`. With `--write` it also offers `save_item`, which can create private items and new versions, and refuses text and file names that look like a password or key. Each item comes with its `address`. `lynxp pull <address>` installs it from the same server, whatever server your terminal uses.
 
 ```json
 { "mcpServers": { "lynxprompt": { "command": "npx", "args": ["-y", "lynxprompt", "mcp"] } } }
@@ -114,7 +114,7 @@ It uses the login of this machine. Without one it finds public items.
 | 1 | `status` or `check` found differences, or `check` found a problem or nothing to check |
 | 2 | The command failed, or stopped at a question that nobody answered |
 
-Without a terminal, the answer to every question is no. The message then has the whole command that says yes.
+Without a terminal, the answer to every question is no. The message then shows the full command that says yes.
 
 Every command but `mcp` takes `--json`. It prints one JSON object to standard output, and messages go to standard error. The object has `"ok": true` and the result. A command that failed prints `"ok": false` and an `error` with `code`, `message` and `details`. The codes do not change between minor versions. `lynxp --help --json` gives `help`, and `lynxp --version --json` gives `version`.
 
@@ -132,7 +132,7 @@ Secrets of tokens and read links never appear in the output. They show as `lp_â€
 
 | Variable | What it does |
 |---|---|
-| `LYNXPROMPT_TOKEN` | A token to use in place of the saved login. It needs `LYNXPROMPT_API_URL`, so it never goes to another server |
+| `LYNXPROMPT_TOKEN` | A token to use instead of the saved login. It needs `LYNXPROMPT_API_URL`, so it never goes to another server |
 | `LYNXPROMPT_API_URL` | The server of this command, for example `https://lynxprompt.example` |
 | `LYNXPROMPT_CONFIG_DIR` | The folder for the login and your answers |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` | The proxy |
@@ -145,9 +145,9 @@ Secrets of tokens and read links never appear in the output. They show as `lp_â€
 
 ## What it keeps on your machine
 
-The login and your answers lie in `~/.config/lynxprompt`, or in `%APPDATA%\lynxprompt` on Windows, and only you can read them. An answer counts for one server, one item and one folder, and apart for receiving and for sending. So a link that comes with a repository does nothing until you said yes to it on your machine.
+The login and your answers are stored in `~/.config/lynxprompt`, or in `%APPDATA%\lynxprompt` on Windows, and only you can read them. An answer counts for one server, one item and one place. Pulling and pushing count separately. So a link that comes with a repository does nothing until you say yes to it on your machine.
 
-`lynxp` writes only below the project, or below the folders of your agents with `-g`, and only at [places that an agent reads](https://github.com/GeiserX/LynxPrompt/blob/main/spec/install-paths.md). It writes through no symbolic link.
+`lynxp` writes only below the project, or below the folders of your agents with `-g`, and only at [places that an agent reads](https://github.com/GeiserX/LynxPrompt/blob/main/spec/install-paths.md). It never writes through a symbolic link.
 
 ## From 4.x
 
