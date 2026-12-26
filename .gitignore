@@ -4,9 +4,6 @@
 
 # Dependencies
 node_modules/
-.pnp
-.pnp.js
-.yarn/install-state.gz
 
 # Testing
 coverage/
@@ -21,6 +18,7 @@ build/
 
 # Production
 dist/
+cli/binaries/
 
 # Misc
 .DS_Store
@@ -29,9 +27,6 @@ Thumbs.db
 
 # Debug
 npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-.pnpm-debug.log*
 
 # Environment files
 .env
@@ -40,9 +35,6 @@ yarn-error.log*
 .env.test.local
 .env.production.local
 .env*.local
-
-# Vercel
-.vercel
 
 # TypeScript
 *.tsbuildinfo
@@ -59,7 +51,6 @@ next-env.d.ts
 *~
 
 # Prisma
-prisma/migrations/**/migration_lock.toml
 src/generated/
 
 # Temporary files
@@ -74,7 +65,6 @@ logs/
 *.log
 
 # OS generated files
-.DS_Store
 .DS_Store?
 ._*
 .Spotlight-V100
@@ -82,15 +72,17 @@ logs/
 ehthumbs.db
 
 # Docker
+compose.override.yml
 docker-compose.override.yml
 
 # Private configuration (contains secrets)
 AGENTS.md.old
 
-# Blog drafts (local only)
-blog-drafts/
-
 # Beads: bead text lives in the Dolt tracker only, never in git
 .beads/issues.jsonl
 .beads/interactions.jsonl
 .beads/events.jsonl
+
+# Playwright
+/test-results/
+/playwright-report/

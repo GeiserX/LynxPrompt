@@ -5,6 +5,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { parse } from "yaml";
+import { job } from "./job";
 
 // From 2.1.29 the Homebrew formula carried the sha256 of npm's 404 body: the
 // tarball was fetched with `curl -sL` ten seconds after publish, before the
@@ -13,14 +15,6 @@ const script = resolve(process.cwd(), ".github/scripts/npm-tarball-sha256.sh");
 const workflows = resolve(process.cwd(), ".github/workflows");
 const read = (name: string) => readFileSync(resolve(workflows, name), "utf8");
 const dirs: string[] = [];
-
-function job(workflow: string, name: string): string {
-  const start = workflow.indexOf(`\n  ${name}:\n`);
-  expect(start, `job ${name} not found`).toBeGreaterThan(-1);
-  const rest = workflow.slice(start + 1);
-  const next = rest.slice(1).search(/\n  [\w-]+:\n/);
-  return next === -1 ? rest : rest.slice(0, next + 1);
-}
 
 function tarball(version: string): Buffer {
   const dir = mkdtempSync(join(tmpdir(), "npm-pack-"));
@@ -127,6 +121,15 @@ describe("CLI release pipeline", () => {
     expect(job(publish, "verify")).toContain('gh release view "v$VERSION"');
   });
 
+  it("lets only the jobs that attach files write to the repository", () => {
+    const publish = read("publish-cli.yml");
+    const { permissions, jobs } = parse(publish);
+    expect(permissions).toEqual({ contents: "read" });
+    const may = Object.entries<any>(jobs).filter(([, { permissions: own }]) => own?.contents === "write").map(([name]) => name);
+    const attach = Object.entries<any>(jobs).filter(([, { steps = [] }]) => steps.some((s: any) => /action-gh-release/.test(s.uses ?? "") || /gh release (create|edit|upload|delete)/.test(s.run ?? ""))).map(([name]) => name);
+    expect([may, may]).toEqual([attach, ["publish-binaries", "sign-macos"]]);
+  });
+
   // Every merge that ships now releases, so two publishes can overlap. Run them
   // one at a time and never drop one, or an older version can land last.
   it("publishes run one at a time, in order, none cancelled", () => {
@@ -155,6 +158,13 @@ describe("CLI channels report what really happened", () => {
     expect(summary).toContain("needs.publish-chocolatey.outputs.published == 'true'");
     expect(summary).toContain("needs.publish-snap.result == 'success'");
     expect(summary).toContain("needs.publish-aur.result == 'success'");
+  });
+
+  // `nodejs` hangs in the test machines of Chocolatey
+  it("Chocolatey installs and recommends the LTS package of Node.js", () => {
+    const text = (path: string) => readFileSync(resolve(process.cwd(), "cli/chocolatey", path), "utf8");
+    expect(text("lynxprompt.nuspec")).toContain('<dependency id="nodejs-lts"');
+    expect(text("tools/chocolateyinstall.ps1").match(/choco install \S+(?=")/g)).toEqual(["choco install nodejs-lts"]);
   });
 
   it("the run ends by installing the version from npm and Homebrew", () => {

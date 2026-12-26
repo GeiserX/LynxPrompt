@@ -81,8 +81,7 @@ describe("Publish CLI workflow", () => {
   });
 });
 
-// A prerelease (X.Y.Z-rc.N) comes from the v5 branch, and these two workflows publish
-// it, because a dispatch always runs the ones of main. Each expression below is
+// These two workflows also publish a prerelease (X.Y.Z-rc.N). Each expression below is
 // evaluated for a prerelease and for a normal release.
 describe("a prerelease", () => {
   type Job = { if?: string; steps?: { name: string; if?: string; run?: string; with?: Record<string, string> }[] };

@@ -1,0 +1,239 @@
+{
+  "about": "Who may do what. Every action has a cell for every actor. `private` and `public` are the visibility of the collection concerned; `any` is used where there is none. A denied action answers as `denied` says, unless the action has `onDeny`.",
+  "denied": {
+    "notFound": "404 `not_found`, byte for byte the same as for an id that does not exist. This covers a known item too: a read token that tries to save gets 404.",
+    "anonymousOnly": "An operation that never takes anonymous requests answers 401 `sign_in_required` when no credential is sent, before it reads any row.",
+    "order": "Credential, then `X-For-Account` and `forAccount`, then `Origin`, then the shape of the request, then access, then everything else. `publishing_off`, `personal_collection` and conflicts are told only to an actor that has access."
+  },
+  "actors": {
+    "owner": "Browser session of the account that owns the thing.",
+    "stranger": "Browser session of another account.",
+    "admin": "Browser session of an instance admin. For `admin.*` this includes the own account. Everywhere else: of an admin who does not own the thing, and who sees no more than a stranger.",
+    "write_token": "Live write token of the owner whose scope covers the collection.",
+    "write_token_outside": "Live write token whose scope does not cover the collection, or that belongs to another account.",
+    "read_token": "Live read token of the owner whose scope covers the collection.",
+    "read_token_outside": "Live read token whose scope does not cover the collection, or that belongs to another account.",
+    "read_link": "Live read link that the owner made for the collection.",
+    "read_link_outside": "Live read link for another collection, or made by another account.",
+    "anonymous": "No credential."
+  },
+  "rules": [
+    "A request with an `Authorization` header is judged by that header alone. The cookie is ignored, and a header that is not live gives 401, never anonymous access.",
+    "Scope `all` covers every collection the owner has now or later. Scope `collection` covers one. The scope is stored as its own value, so a missing collection id never means all.",
+    "Two things decide about `public`. For the actions in `readsPublic`, a collection is public when it is marked public and its owner can publish. For all other actions the mark alone counts. So when an admin stops an account from publishing, others lose sight of its public collections at once, and write tokens still cannot write there.",
+    "No token and no read link reaches history, whoever owns it.",
+    "The actions in `makesPublic` answer 403 `publishing_off` when their collection is marked public, or would become so, and its owner cannot publish. That comes after the access check."
+  ],
+  "readsPublic": ["public.search", "collection.read", "collection.read_root", "item.list", "item.read", "item.read_placement", "item.download"],
+  "makesPublic": ["collection.publish", "item.create", "item.save", "item.restore", "item.move_in"],
+  "suspended": {
+    "about": "A collection that is marked public while its owner cannot publish.",
+    "cases": [
+      { "action": "item.read", "actor": "owner", "answer": "allow" },
+      { "action": "item.read", "actor": "stranger", "answer": "not_found" },
+      { "action": "item.read", "actor": "anonymous", "answer": "not_found" },
+      { "action": "item.read", "actor": "read_token", "answer": "allow" },
+      { "action": "collection.read", "actor": "read_link", "answer": "allow" },
+      { "action": "item.create", "actor": "write_token", "answer": "not_found" },
+      { "action": "item.save", "actor": "write_token", "answer": "not_found" },
+      { "action": "item.update", "actor": "write_token", "answer": "not_found" },
+      { "action": "item.create", "actor": "owner", "answer": "publishing_off" },
+      { "action": "item.save", "actor": "owner", "answer": "publishing_off" },
+      { "action": "item.restore", "actor": "owner", "answer": "publishing_off" },
+      { "action": "item.move_in", "actor": "owner", "answer": "publishing_off" },
+      { "action": "collection.publish", "actor": "owner", "answer": "publishing_off" },
+      { "action": "collection.unpublish", "actor": "owner", "answer": "allow" },
+      { "action": "item.move_out", "actor": "owner", "answer": "allow" },
+      { "action": "item.delete", "actor": "owner", "answer": "allow" },
+      { "action": "history.delete", "actor": "owner", "answer": "allow" },
+      { "action": "item.update", "actor": "owner", "answer": "allow" }
+    ]
+  },
+  "actions": {
+    "account.read": {
+      "does": "See the account or credential in use, and what it covers",
+      "any": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "allow", "write_token_outside": "deny", "read_token": "allow", "read_token_outside": "deny", "read_link": "allow", "read_link_outside": "deny", "anonymous": "deny" }
+    },
+    "account.read_email": {
+      "does": "See the email address and the use of storage",
+      "onDeny": "leave the field out",
+      "any": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "deny", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" }
+    },
+    "account.update": {
+      "does": "Change the account name",
+      "any": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "deny", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" }
+    },
+    "account.export": {
+      "does": "Download everything",
+      "any": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "deny", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" }
+    },
+    "account.delete": {
+      "does": "Delete the account",
+      "any": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "deny", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" }
+    },
+    "account.sign_out": {
+      "does": "End every browser session",
+      "any": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "deny", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" }
+    },
+    "token.list": {
+      "does": "List tokens and read links",
+      "any": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "deny", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" }
+    },
+    "token.create": {
+      "does": "Create a token or a read link",
+      "any": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "deny", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" }
+    },
+    "token.revoke": {
+      "does": "Revoke any token or read link of the account",
+      "any": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "deny", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" }
+    },
+    "token.revoke_self": {
+      "does": "Revoke the token in use",
+      "any": { "owner": "deny", "stranger": "deny", "admin": "deny", "write_token": "allow", "write_token_outside": "deny", "read_token": "allow", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" }
+    },
+    "cli.start": {
+      "does": "Start a CLI login",
+      "any": { "owner": "allow", "stranger": "allow", "admin": "allow", "write_token": "allow", "write_token_outside": "allow", "read_token": "allow", "read_token_outside": "allow", "read_link": "allow", "read_link_outside": "allow", "anonymous": "allow" }
+    },
+    "cli.collect": {
+      "does": "Collect the token of an approved CLI login with the PKCE verifier",
+      "any": { "owner": "allow", "stranger": "allow", "admin": "allow", "write_token": "allow", "write_token_outside": "allow", "read_token": "allow", "read_token_outside": "allow", "read_link": "allow", "read_link_outside": "allow", "anonymous": "allow" }
+    },
+    "cli.decide": {
+      "does": "See, approve or deny a CLI login for one's own account",
+      "any": { "owner": "allow", "stranger": "allow", "admin": "allow", "write_token": "deny", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" }
+    },
+    "admin.users": {
+      "does": "List users and allow or stop publishing",
+      "any": { "owner": "deny", "stranger": "deny", "admin": "allow", "write_token": "deny", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" }
+    },
+    "admin.settings": {
+      "does": "See the storage in use, and open or close sign-up",
+      "any": { "owner": "deny", "stranger": "deny", "admin": "allow", "write_token": "deny", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" }
+    },
+    "public.search": {
+      "does": "Search public items",
+      "any": { "owner": "allow", "stranger": "allow", "admin": "allow", "write_token": "allow", "write_token_outside": "allow", "read_token": "allow", "read_token_outside": "allow", "read_link": "allow", "read_link_outside": "allow", "anonymous": "allow" }
+    },
+    "collection.list": {
+      "does": "List the collections in reach",
+      "any": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "allow", "write_token_outside": "deny", "read_token": "allow", "read_token_outside": "deny", "read_link": "allow", "read_link_outside": "deny", "anonymous": "deny" }
+    },
+    "collection.create": {
+      "does": "Create a private collection",
+      "any": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "deny", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" }
+    },
+    "collection.read": {
+      "does": "See name, description, visibility and dates",
+      "private": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "allow", "write_token_outside": "deny", "read_token": "allow", "read_token_outside": "deny", "read_link": "allow", "read_link_outside": "deny", "anonymous": "deny" },
+      "public": { "owner": "allow", "stranger": "allow", "admin": "allow", "write_token": "allow", "write_token_outside": "allow", "read_token": "allow", "read_token_outside": "allow", "read_link": "allow", "read_link_outside": "allow", "anonymous": "allow" }
+    },
+    "collection.read_root": {
+      "does": "See the repository root",
+      "onDeny": "leave the field out",
+      "private": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "allow", "write_token_outside": "deny", "read_token": "allow", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" },
+      "public": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "allow", "write_token_outside": "deny", "read_token": "allow", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" }
+    },
+    "collection.update": {
+      "does": "Change name, description or repository root",
+      "private": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "deny", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" },
+      "public": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "deny", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" }
+    },
+    "collection.publish": {
+      "does": "Make it public",
+      "private": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "deny", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" },
+      "public": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "deny", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" }
+    },
+    "collection.unpublish": {
+      "does": "Make it private",
+      "private": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "deny", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" },
+      "public": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "deny", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" }
+    },
+    "collection.delete": {
+      "does": "Delete it when it is empty",
+      "private": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "deny", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" },
+      "public": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "deny", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" }
+    },
+    "item.list": {
+      "does": "List and search current items",
+      "private": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "allow", "write_token_outside": "deny", "read_token": "allow", "read_token_outside": "deny", "read_link": "allow", "read_link_outside": "deny", "anonymous": "deny" },
+      "public": { "owner": "allow", "stranger": "allow", "admin": "allow", "write_token": "allow", "write_token_outside": "allow", "read_token": "allow", "read_token_outside": "allow", "read_link": "allow", "read_link_outside": "allow", "anonymous": "allow" }
+    },
+    "item.read": {
+      "does": "See the details and file list of the current version",
+      "private": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "allow", "write_token_outside": "deny", "read_token": "allow", "read_token_outside": "deny", "read_link": "allow", "read_link_outside": "deny", "anonymous": "deny" },
+      "public": { "owner": "allow", "stranger": "allow", "admin": "allow", "write_token": "allow", "write_token_outside": "allow", "read_token": "allow", "read_token_outside": "allow", "read_link": "allow", "read_link_outside": "allow", "anonymous": "allow" }
+    },
+    "item.read_placement": {
+      "does": "See the repository path",
+      "onDeny": "leave the field out",
+      "private": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "allow", "write_token_outside": "deny", "read_token": "allow", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" },
+      "public": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "allow", "write_token_outside": "deny", "read_token": "allow", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" }
+    },
+    "item.download": {
+      "does": "Download the current version",
+      "private": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "allow", "write_token_outside": "deny", "read_token": "allow", "read_token_outside": "deny", "read_link": "allow", "read_link_outside": "deny", "anonymous": "deny" },
+      "public": { "owner": "allow", "stranger": "allow", "admin": "allow", "write_token": "allow", "write_token_outside": "allow", "read_token": "allow", "read_token_outside": "allow", "read_link": "allow", "read_link_outside": "allow", "anonymous": "allow" }
+    },
+    "item.create": {
+      "does": "Create an item in it",
+      "private": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "allow", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" },
+      "public": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "deny", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" }
+    },
+    "item.save": {
+      "does": "Save a new version",
+      "private": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "allow", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" },
+      "public": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "deny", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" }
+    },
+    "item.update": {
+      "does": "Change name, description or repository path",
+      "private": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "allow", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" },
+      "public": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "deny", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" }
+    },
+    "item.review": {
+      "does": "See the facts to review before the current version becomes public",
+      "private": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "deny", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" },
+      "public": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "deny", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" }
+    },
+    "item.move_out": {
+      "does": "Move items out of it",
+      "private": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "deny", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" },
+      "public": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "deny", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" }
+    },
+    "item.move_in": {
+      "does": "Move items into it",
+      "private": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "deny", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" },
+      "public": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "deny", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" }
+    },
+    "item.delete": {
+      "does": "Delete an item and all its versions",
+      "private": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "deny", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" },
+      "public": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "deny", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" }
+    },
+    "item.restore": {
+      "does": "Make an old version current again, as a new version",
+      "private": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "deny", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" },
+      "public": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "deny", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" }
+    },
+    "history.list": {
+      "does": "List old versions",
+      "private": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "deny", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" },
+      "public": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "deny", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" }
+    },
+    "history.read": {
+      "does": "See the details and file list of an old version",
+      "private": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "deny", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" },
+      "public": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "deny", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" }
+    },
+    "history.download": {
+      "does": "Download an old version",
+      "private": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "deny", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" },
+      "public": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "deny", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" }
+    },
+    "history.delete": {
+      "does": "Delete an old version for good",
+      "private": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "deny", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" },
+      "public": { "owner": "allow", "stranger": "deny", "admin": "deny", "write_token": "deny", "write_token_outside": "deny", "read_token": "deny", "read_token_outside": "deny", "read_link": "deny", "read_link_outside": "deny", "anonymous": "deny" }
+    }
+  }
+}

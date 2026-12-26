@@ -7,8 +7,9 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     globals: true,
+    // Some clean-ups drop dozens of databases. One that runs out of time goes on beside the next one
+    hookTimeout: 60_000,
     exclude: [...configDefaults.exclude, "**/.next/**"],
-    setupFiles: ["./tests/setup.ts"],
     include: ["**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}"],
     coverage: {
       provider: "v8",
@@ -23,21 +24,12 @@ export default defineConfig({
         "**/*.config.*",
         "**/types/**",
         "packages/**",
-        "src/lib/db-app.ts",
-        "src/lib/db-blog.ts",
-        "src/lib/db-support.ts",
-        "src/lib/db-users.ts",
       ],
     },
   },
   resolve: {
-    alias: [
-      { find: "@", replacement: path.resolve(__dirname, "./src") },
-      // lynxp wizard imports the built shared options, which the test job does not build
-      {
-        find: /^(?:\.\.\/)+packages\/shared\/dist\/wizard\/index\.js$/,
-        replacement: path.resolve(__dirname, "./packages/shared/src/wizard/index.ts"),
-      },
-    ],
+    alias: {
+      "@": path.resolve(__dirname, "./src"),
+    },
   },
 });

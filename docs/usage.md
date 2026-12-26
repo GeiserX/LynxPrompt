@@ -1,85 +1,87 @@
 # Usage
 
-## The web app
+An item is one skill, one file with instructions such as `AGENTS.md`, one agent or one MCP configuration. Every save makes a new version. Items are kept in collections, and a collection is private until you share it.
 
-- **Wizard** (`/wizard`): twelve steps (Project Basics, Tech Stack, Repository Setup, Security, Commands, Code
-  Style, AI Behavior, Boundaries, Testing Strategy, Static Files, Anything Else?, Generate). Every step is
-  available to every account. It works signed out; sign in to keep the result as a blueprint or a draft.
+On this page, `https://prompts.example.com` stands for the address of your server.
 
-![The wizard on its last step, with the generated rules and the formats to export](images/screenshots/wizard.png)
+## The website
 
-- **Blueprints** (`/blueprints`): the public list, searchable and sortable; each blueprint page shows the
-  content, its `[[VARIABLE|default]]` placeholders, tags, the author and a download button. Your own
-  blueprints are private, shared with a team or public.
+- **New** (`/new`, and the home page): drop a folder with one or more skills, a zip, or a single file. The page shows what it will save and names the files that it leaves out. You can do this before you sign in.
+- **Library** (`/library`): all your items, with a search. Select several to move them into another collection.
 
-![The public blueprint list with six seeded blueprints from two authors](images/screenshots/blueprints.png)
+![The library with skills, instructions, an agent and an MCP configuration in two collections](images/screenshots/library.png)
 
-![One blueprint: a Next.js AGENTS.md with a package-manager variable, tags and the download button](images/screenshots/blueprint.png)
+- **Item**: its files, the command that installs it, and a list of the scripts, hooks, commands and hidden characters in it. **History** restores an old version, and **Compare** shows what changed between two.
 
-- **Dashboard** (`/dashboard`): Quick Actions, My Blueprints, Team Blueprints, Saved Drafts and the
-  hierarchical `AGENTS.md` sets for monorepos.
-- **Teams** (`/teams`): create a team with a name and a slug, invite members (the invite is mailed when
-  `SMTP_*` is set, and the team page always has a link to copy), and share blueprints with the team only. Team blueprints show on the
-  dashboard.
+![A skill with its install command, its file tree and a preview of SKILL.md](images/screenshots/item.png)
 
-![A team page with two members and the invite form](images/screenshots/teams.png)
-
-- **Settings** (`/settings`): profile, security (passkeys), API tokens.
+- **Editor**: your draft stays in the browser until you save or sign out. If someone saves a newer version while you edit, the page combines the two. For a file that both of you changed, you choose which one to keep.
+- **Collection**: a **read link** lets someone without an account read and install it, until the link expires or you revoke it. **Publish** opens it to everyone, after you have looked at its files. An admin has to allow publishing for your account first.
+- **Public** (`/public`): what people have published on this server.
+- **Settings** (`/settings`): create tokens for programs, export everything you have, and delete your account.
+- **Admin** (`/admin`): who can publish, and whether new people can create an account.
 
 ## The CLI
 
-The CLI tool mirrors the web platform and works against any LynxPrompt instance. By default it connects to `lynxprompt.com`, but you can point it to any self-hosted deployment.
+Sign in once on each machine. Then save something from one project and install it in another:
 
 ```bash
-# Install
 npm install -g lynxprompt
-
-# (Optional) Point to a self-hosted instance — two ways:
-lynxp config set-url https://lynxprompt.your-company.com
-# or: export LYNXPROMPT_API_URL=https://lynxprompt.your-company.com
-
-# Authenticate (opens browser on the configured instance)
-lynxp login
-
-# Generate AI config files interactively
-lynxp wizard
-
-# Pull a blueprint
-lynxp pull bp_abc123
-
-# Push local configs
-lynxp push
-
-# View current CLI configuration
-lynxp config
+lynxp login --server https://prompts.example.com
+lynxp push .claude/skills/tidy-notes
+cd ../other-project
+lynxp pull tidy-notes
 ```
 
-The API URL is stored in the CLI config file (see `lynxp config path`). The `LYNXPROMPT_API_URL` environment variable takes precedence if set.
+`lynxp` keeps the server for later commands. Without `--server`, the first login goes to the hosted instance.
 
-Also available via Homebrew (`brew install GeiserX/lynxprompt/lynxprompt`) and Chocolatey (`choco install lynxprompt`).
+`push` and `pull` link the files to their item in `.lynxprompt/items.json`. Commit that file. After that, the commands need no name:
 
-A recording of `lynxp wizard`, `check`, `push`, `diff` and `analyze` against the hosted instance:
-[demo.gif](images/demo.gif) (6.5 MB). The full command reference is in the
-[product manual](https://lynxprompt.com/docs/cli).
+```bash
+lynxp status   # what differs between here and the server
+lynxp diff     # the same, line by line
+lynxp pull     # gets newer versions
+lynxp push     # saves your changes as a new version
+lynxp check    # finds broken files, without a login or the network
+```
 
-## VS Code extension
+`lynxp pull` also takes the address of an item or collection, or a read link. `lynxp mcp` lets an agent search your library over MCP.
 
-Prefer managing configs without leaving the editor? LynxPrompt also has an official VS Code extension. The extension is
-[`LynxPrompt.lynxprompt` on the Marketplace](https://marketplace.visualstudio.com/items?itemName=LynxPrompt.lynxprompt);
-source in [lynxprompt-vscode](https://github.com/GeiserX/lynxprompt-vscode).
+The [CLI page](https://github.com/GeiserX/LynxPrompt/blob/main/cli/README.md) describes every command, the questions that it asks, and how to use it in a script. Other ways to install it are in [Getting started](getting-started.md#install-the-other-parts).
 
-From inside VS Code you can:
+## The VS Code extension
 
-- Browse your cloud blueprints and local AI config files in a dedicated sidebar
-- Pull `AGENTS.md`, `CLAUDE.md`, `.cursor/rules/`, and more into the correct workspace paths
-- Diff local files against their cloud versions with the built-in editor
-- Push updates back to LynxPrompt without leaving VS Code
+1. Install [`LynxPrompt.lynxprompt`](https://marketplace.visualstudio.com/items?itemName=LynxPrompt.lynxprompt) from the Marketplace.
+2. Run **LynxPrompt: Sign In** in the command palette, and enter the address of your server.
+3. Run **LynxPrompt: Pull**, **LynxPrompt: Push** or **LynxPrompt: Compare with the Server**.
 
-Install it from the Marketplace or run `ext install LynxPrompt.lynxprompt`.
+The extension shares its login and its links with `lynxp`, so you can use both. [Its page](https://github.com/GeiserX/lynxprompt-vscode) describes the rest.
+
+## The GitHub Action
+
+The action checks the agent files in a repository, and a broken file fails the job. If you name a server, it also lists the files that differ from the server. Those do not fail the job. The action changes nothing.
+
+```yaml
+- uses: GeiserX/lynxprompt-action@<commit> # v2.0.0
+  with:
+    server: https://prompts.example.com       # without it, only the files are checked
+    token: ${{ secrets.LYNXPROMPT_TOKEN }}    # only for private items
+```
+
+A token that can only read is enough, limited to the collection that the repository uses. [The page of the action](https://github.com/GeiserX/lynxprompt-action) has a whole workflow and the commit to use.
 
 ## The API
 
-Create a token in Settings > API Tokens (`/settings?tab=api-tokens`); tokens have a role (full or read-only
-blueprint access, profile access) and an expiry. Send it as `Authorization: Bearer <token>` to `/api/v1/`:
-`GET` and `POST /api/v1/blueprints`, `/api/v1/hierarchies`, `/api/v1/user`. The API reference in the
-[product manual](https://lynxprompt.com/docs/api) lists every field.
+The API is at `/api/v2` of your server. Create a token under **Settings** and send it with each request:
+
+```bash
+curl -fsS -H "Authorization: Bearer $LYNXPROMPT_TOKEN" "https://prompts.example.com/api/v2/items?q=notes"
+curl -fsS -H "Authorization: Bearer $LYNXPROMPT_TOKEN" -o item.zip "https://prompts.example.com/api/v2/items/$ID/archive"
+curl -fsS "https://prompts.example.com/api/v2/public/items"
+```
+
+The first command searches your items by name and description. The second downloads the files of one item by its `id`. The third lists the public items and needs no token.
+
+A token can read, or read and save. It works for all your collections or for one. It cannot publish, move items or change settings.
+
+[openapi.yaml](https://github.com/GeiserX/LynxPrompt/blob/main/spec/openapi.yaml) lists every operation, and [API v2](https://github.com/GeiserX/LynxPrompt/blob/main/spec/api-v2.md) has the rules that all of them follow. The old `/api/v1` is gone and answers 410.

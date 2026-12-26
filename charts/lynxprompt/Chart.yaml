@@ -1,10 +1,10 @@
 apiVersion: v2
 name: lynxprompt
-description: A Helm chart for LynxPrompt - Self-hosted AI IDE configuration hub
+description: LynxPrompt, a self-hosted home for the skills, instructions, agents and MCP files of AI coding tools
 type: application
 kubeVersion: ">=1.21.0-0"
-version: 0.1.16
-appVersion: "4.1.0"
+version: 1.0.0
+appVersion: "5.0.0"
 keywords:
   - lynxprompt
   - ai
@@ -24,4 +24,4 @@ annotations:
   category: AI
   artifacthub.io/changes: |
     - kind: changed
-      description: Run app 4.1.0
+      description: Run app 5.0.0. It installs next to a release of chart 0.x and refuses to replace one

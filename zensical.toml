@@ -1,10 +1,7 @@
-# Generated from mkdocs.yml by mkdocs-to-zensical.py; the why of every block is in
-# new-repo/templates/zensical.toml. Edit this file, not mkdocs.yml, which is gone.
-
 [project]
 site_name = "LynxPrompt"
 site_url = "https://geiserx.github.io/LynxPrompt/"
-site_description = "Self-hosted web app that turns one set of AI coding rules into AGENTS.md, CLAUDE.md, .cursor/rules and 30 rule-file formats, with a wizard, shared blueprints, a CLI and a VS Code extension."
+site_description = "Self-hosted home for the skills, instructions, agents and MCP files of AI coding tools: versions, sharing, a CLI and a VS Code extension."
 repo_url = "https://github.com/GeiserX/LynxPrompt"
 repo_name = "GeiserX/LynxPrompt"
 edit_uri = "edit/main/docs/"
@@ -12,21 +9,18 @@ strict = true
 extra_css = ["stylesheets/theme.css"]
 exclude_docs = """
 [A-Z]*.md
-design/
-research/
-notes/
 requirements-docs.txt
 """
 nav = [
   { Home = "index.md" },
   { "Get started" = [
       { "Getting started" = "getting-started.md" },
+      { Kubernetes = "kubernetes.md" },
       { Usage = "usage.md" },
     ] },
-  { Reference = [
+  { Operate = [
       { Configuration = "configuration.md" },
-      { Features = "features.md" },
-      { "How it works" = "how-it-works.md" },
+      { "Backup and restore" = "backup.md" },
       { Troubleshooting = "troubleshooting.md" },
       { Development = "development.md" },
     ] },

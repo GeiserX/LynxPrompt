@@ -19,7 +19,7 @@ import {
   convertCommand,
   getCommandDirectories,
   COMMAND_COUNT,
-} from "@/lib/platforms";
+} from "../../packages/shared/src/platforms";
 
 // ============================================================================
 // PLATFORMS data

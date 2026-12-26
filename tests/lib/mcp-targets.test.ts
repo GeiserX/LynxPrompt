@@ -5,7 +5,7 @@ import {
   extractMcpConfig,
   mergeMcpConfig,
   mcpConfigForPath,
-} from "@/lib/platforms";
+} from "../../packages/shared/src/platforms";
 
 // MCP configs for every tool: each target's file, key and entry shape, the
 // way back, and writing into a settings file without losing its settings

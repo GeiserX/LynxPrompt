@@ -7,6 +7,9 @@ on:
     paths:
       - 'charts/lynxprompt/**'
       - '.github/workflows/release-chart.yml'
+  # A chart that waited for its image goes out once the image is there
+  repository_dispatch:
+    types: [app-image-published]
   workflow_dispatch:
 
 # One chart release at a time per ref. GitHub keeps only one pending job per
@@ -19,7 +22,57 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # A push to main can bring a chart that no pull request has tested as it is now
+  check:
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      published: ${{ steps.image.outputs.published }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      # The chart of a new major version names an image that is not released yet
+      - name: Look for the image that the chart installs
+        id: image
+        run: |
+          TAG=$(sed -n 's/^appVersion: *"\(.*\)"$/\1/p' charts/lynxprompt/Chart.yaml)
+          IMAGE_TAG=$(sed -n '/^image:/,/^[^ ]*$/s/^  tag: *"\(.*\)"$/\1/p' charts/lynxprompt/values.yaml)
+          if [[ ! "$TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || "$TAG" != "$IMAGE_TAG" ]]; then
+            echo "::error::appVersion ($TAG) and image.tag ($IMAGE_TAG) of the chart have to be the same release"
+            exit 1
+          fi
+          STATUS=$(curl -sS -o /dev/null -w '%{http_code}' --retry 5 "https://hub.docker.com/v2/repositories/drumsergio/lynxprompt/tags/$TAG")
+          case "$STATUS" in
+            200) echo "published=true" >> "$GITHUB_OUTPUT" ;;
+            404) echo "::notice::drumsergio/lynxprompt:$TAG is not on Docker Hub yet, so this chart waits for it" ;;
+            *) echo "::error::Docker Hub answered $STATUS for drumsergio/lynxprompt:$TAG"; exit 1 ;;
+          esac
+
+      - name: Set up chart-testing
+        uses: helm/chart-testing-action@720270857a28afd41e2426521a7801db09e9b510 # v2.9.0
+
+      - name: Lint the chart
+        run: ct lint --config .github/ct.yaml --all
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26"
+
+      - name: Test the chart
+        run: |
+          npm ci
+          npx vitest run tests/workflows/helm-chart.test.ts
+
   release:
+    needs: check
+    if: needs.check.outputs.published == 'true'
     permissions:
       contents: write
     runs-on: ubuntu-latest

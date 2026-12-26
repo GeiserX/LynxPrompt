@@ -2,6 +2,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { job } from "./job";
 
 // Snap and AUR stayed on 2.1.1 for months: the release built a second, broken
 // cli/snap/snapcraft.yaml and swallowed the error, and nothing updated the AUR.
@@ -11,14 +12,6 @@ const publish = read(".github/workflows/publish-cli.yml");
 const snap = read(".github/workflows/snap.yml");
 const aur = read(".github/workflows/aur.yml");
 const cliLicense = JSON.parse(read("cli/package.json")).license as string;
-
-function job(workflow: string, name: string): string {
-  const start = workflow.indexOf(`\n  ${name}:\n`);
-  expect(start, `job ${name} not found`).toBeGreaterThan(-1);
-  const rest = workflow.slice(start + 1);
-  const next = rest.slice(1).search(/\n  [\w-]+:\n/);
-  return next === -1 ? rest : rest.slice(0, next + 1);
-}
 
 // The names of the steps that can read a secret. Every `${{ secrets.X }}` in the
 // workflow must sit inside one of the returned steps, never in job-level env.
@@ -162,7 +155,7 @@ describe("no :latest image", () => {
   }
 
   it("no workflow, doc, chart or compose file names drumsergio/lynxprompt:latest", () => {
-    const paths = [".github", "docs", "charts", "src/app/docs", "README.md", "RELEASING.md", "CONTRIBUTING.md"]
+    const paths = [".github", "docs", "charts", "README.md", "RELEASING.md", "CONTRIBUTING.md"]
       .flatMap(files)
       .concat(readdirSync(root).filter((name) => /^docker-compose.*\.ya?ml$/.test(name)).map((name) => resolve(root, name)));
     expect(paths.length).toBeGreaterThan(20);

@@ -1,10 +1,2 @@
-import { redirect } from "next/navigation";
-
-export default async function TemplateDetailRedirect({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  const { id } = await params;
-  redirect(`/blueprints/${id}`);
-}
+// 4.x led these addresses to /blueprints/<id>
+export { default } from "../../blueprints/[id]/page";

@@ -1,91 +1,134 @@
 # Configuration
 
-Every setting is an environment variable read by the container. `docker-compose.selfhost.yml` takes them from
-`.env`; the Helm chart maps them from `values.yaml`. Defaults below are what the app uses when the variable is
-unset; "compose" means the self-host compose file sets it for you.
+Every setting is an environment variable. With Docker Compose they are in `.env`, and [env.example](https://github.com/GeiserX/LynxPrompt/blob/main/env.example) has a line for each. With Kubernetes, secrets are in a Secret and the others under `settings` ([Kubernetes](kubernetes.md)).
+
+The server reads them when it starts. If a needed one is missing or one is wrong, the server names it and does not start. After a change, run `docker compose up -d --wait`.
 
 ## Required
 
-| Variable | Default | What it does |
-|---|---|---|
-| `NEXTAUTH_SECRET` | none, required | Signs sessions. `openssl rand -base64 32`. Changing it signs everyone out. |
-| `DB_PASSWORD` | none, required | Used by the compose file for PostgreSQL and for the four `DB_*_PASSWORD` values below. |
-| `APP_URL` | `http://localhost:3000` | The URL browsers use. Sign-in links and OAuth callbacks are built from it; the compose file also sets `NEXTAUTH_URL` to it. |
-| `ADMIN_EMAIL` | empty | Compose only: copied into `SUPERADMIN_EMAIL`. When it is empty, `SUPERADMIN_EMAIL` from `.env` is used. |
-| `SUPERADMIN_EMAIL` | empty | The account with this address becomes superadmin when it signs in. |
-| `PORT` | `3000` | Compose only: the host port published for the app. |
+| Setting | What it does |
+|---|---|
+| `DATA_ENCRYPTION_KEY` | Seals the contents in the database: `openssl rand -hex 32`. Without it the data is lost. Keep a copy apart from the backups |
+| `NEXTAUTH_SECRET` | Signs the steps of a sign-in: `openssl rand -hex 32` |
+| `NEXTAUTH_URL` | The address that people open. Only pages at this address can save changes, and the links in emails start with it. The old name `APP_URL` works too, but not in the compose file or the chart |
+| `TRUSTED_PROXY` | How many reverse proxies are in front of the server. See [Behind a proxy](#behind-a-proxy) |
+| `DB_PASSWORD` | The server's password for the bundled PostgreSQL: `openssl rand -hex 24`. After you change it, run `migrate` |
+| `DB_OWNER_PASSWORD` | The password of the owner of the tables: `openssl rand -hex 24`. Only the [commands](#commands) use it, and the server never gets it. The database takes it only at its first start |
 
-## Database
+## Behind a proxy
 
-The entrypoint builds one connection string per schema (app, users, blog, support) from these, unless the
-full `DATABASE_URL_APP`, `DATABASE_URL_USERS`, `DATABASE_URL_BLOG` or `DATABASE_URL_SUPPORT` is set. The self-host
-compose file uses one PostgreSQL server and one database per schema: `lynxprompt`, `lynxprompt_users`,
-`lynxprompt_blog` and `lynxprompt_support`. The first start creates `lynxprompt_users`. The blog and support
-databases are only created and migrated while `ENABLE_BLOG` or `ENABLE_SUPPORT_FORUM` is on, so an instance
-without those features runs on two databases. Turning a feature off leaves its database as it is, and turning
-it back on migrates it from where it stopped. Never point two schemas
-at the same database: `prisma db push` drops the tables it does not know, so each start would delete the other
-schema's tables.
+The server limits how often one network address can try something, such as a sign-in. To find a visitor's address, it has to know how many proxies are in front.
 
-| Variable (per `APP`, `USERS`, `BLOG`, `SUPPORT`) | Default | What it does |
-|---|---|---|
-| `DB_<NAME>_HOST` | compose: `postgres` | PostgreSQL host |
-| `DB_<NAME>_PORT` | `5432` | Port |
-| `DB_<NAME>_USER` | compose: `lynxprompt` | User |
-| `DB_<NAME>_PASSWORD` | compose: `DB_PASSWORD` | Password |
-| `DB_<NAME>_NAME` | compose: `lynxprompt`, `lynxprompt_users`, `lynxprompt_blog`, `lynxprompt_support` | Database name, one per schema |
-| `DB_<NAME>_SCHEMA` | `public` | Schema |
-| `DATABASE_URL_<NAME>` | built from the above | Full connection string; wins when set |
+| `TRUSTED_PROXY` | When |
+|---|---|
+| `0` | People reach the server directly |
+| `1` | One proxy, such as Caddy or nginx. This is the usual case |
+| `2` or more | That many proxies in a row |
+| `cloudflare` | Cloudflare is in front, and nobody can reach the server around it |
 
-| Variable | Default | What it does |
-|---|---|---|
-| `DB_SSL` | `false` | `true` makes the app's own connections to PostgreSQL use TLS. The migrations at start connect with the connection string as written. |
-| `DB_SSL_REJECT_UNAUTHORIZED` | `true` | With `DB_SSL=true`, `false` accepts a server certificate that does not verify, such as a self-signed one. |
+**Every proxy that you count has to add the address it was called from to the header `X-Forwarded-For`.** Caddy and Traefik do. nginx passes on what the client sent, unless you add this next to `proxy_pass`:
+
+```nginx
+proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+```
+
+With two or more proxies, an inner Caddy or Traefik drops what the one in front of it added, unless you tell it to trust that one: `trusted_proxies` in Caddy, `forwardedHeaders.trustedIPs` in Traefik.
+
+- **Too low:** everyone shares one limit, and one person can lock the others out.
+- **Too high:** anyone can put a false address into the request and avoid the limits.
+
+The server asks browsers to use HTTPS for its own host name only (`Strict-Transport-Security`). If you want that for all subdomains too, set the header in your proxy.
 
 ## Sign-in
 
-| Variable | Default | What it does |
-|---|---|---|
-| `ENABLE_EMAIL_AUTH` | `true` | Magic-link login by mail. Needs the `SMTP_*` variables. |
-| `SMTP_HOST` | empty | Mail server for the sign-in link. Without it, no one can sign in by mail. |
-| `SMTP_PORT` | `587` | `465` switches to implicit TLS. |
-| `SMTP_USER`, `SMTP_PASSWORD` | empty | Mail server login. The app logs in whenever the server offers AUTH, so a server that offers it needs both. |
-| `SMTP_FROM` | `noreply@<host of APP_URL>` | Sender address. |
-| `ENABLE_PASSKEYS` | `true` | WebAuthn passkeys, for accounts that already exist. |
-| `ENABLE_GITHUB_OAUTH` | `false` | GitHub login. Needs `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`; callback `<APP_URL>/api/auth/callback/github`. |
-| `ENABLE_GOOGLE_OAUTH` | `false` | Google login. Needs `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`; callback `<APP_URL>/api/auth/callback/google`. |
-| `ENABLE_SSO` | `false` | OpenID Connect sign-in, configured per team in the UI. A team's IdP signs in only addresses on a domain the team verified with a TXT record at `_lynxprompt-sso.<domain>`. Needs `SSO_ENCRYPTION_KEY`. |
-| `SSO_ENCRYPTION_KEY` | empty | 64 hex characters (32 bytes, `openssl rand -hex 32`). Encrypts the SSO client secrets at rest; without it a team cannot save an SSO configuration. Keep it: changing it makes the stored secrets unreadable. |
-| `SSO_ALLOW_PRIVATE_IDP` | `false` | `true` lets a team's IdP live on a private or loopback address and use plain `http://`. Leave it off on an instance strangers can sign up to: the server calls the IdP's URLs itself. |
-| `ENABLE_USER_REGISTRATION` | `true` | `false` lets only existing accounts and addresses with a pending team invitation sign in (others get `RegistrationDisabled`). |
-| `ENABLE_TURNSTILE` | `false` | Cloudflare Turnstile on the sign-in forms. Needs both keys below. |
-| `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | empty | Turnstile site key, read when the container starts. |
-| `TURNSTILE_SECRET_KEY` | empty | Turnstile secret key. With `ENABLE_TURNSTILE=true` and no secret, the server skips the check. |
+Set up at least one way: email, GitHub or Google. Without one the server starts, but nobody can sign in.
 
-## Client address
+| Setting | What it does |
+|---|---|
+| `SMTP_HOST` | The mail server that sends sign-in links. Without it there is no sign-in by email |
+| `SMTP_PORT` | Default: `587`. `465` uses TLS from the first byte |
+| `SMTP_USER`, `SMTP_PASSWORD` | The login for the mail server, if it needs one |
+| `SMTP_FROM` | The sender. Default: `noreply@` and the host of `NEXTAUTH_URL` |
+| `ENABLE_EMAIL_AUTH` | `false` turns off the sign-in by email |
+| `ENABLE_GITHUB_OAUTH` | `true` offers GitHub. It needs `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`. The callback address is `<NEXTAUTH_URL>/api/auth/callback/github` |
+| `ENABLE_GOOGLE_OAUTH` | `true` offers Google. It needs `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. The callback address is `<NEXTAUTH_URL>/api/auth/callback/google` |
+| `ENABLE_TURNSTILE` | `true` asks Cloudflare Turnstile before a link is sent. It needs `NEXT_PUBLIC_TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` |
 
-Rate limits and download counts key on the client's address, so the app needs to know which header your proxy writes.
+## People and space
 
-| Variable | Default | What it does |
-|---|---|---|
-| `TRUSTED_PROXY` | `1` | How many reverse proxies sit in front of the app. The app reads the X-Forwarded-For entry that many places from the right, the one your outermost proxy wrote; anything to its left came from the client. `cloudflare` reads CF-Connecting-IP instead; set it only when the app cannot be reached except through Cloudflare. With no proxy at all, a client can choose its own X-Forwarded-For, so put the app behind one. |
+| Setting | What it does |
+|---|---|
+| `SUPERADMIN_EMAIL` | The account with this verified email address becomes admin at the next start |
+| `ALLOW_SIGNUP` | `false` closes sign-up, and no admin can open it. Otherwise an admin decides |
+| `INSTANCE_STORAGE_BYTES` | How many bytes all accounts may store together. The default is in [limits.json](https://github.com/GeiserX/LynxPrompt/blob/main/spec/limits.json) |
 
-## Features
+## The website
 
-| Variable | Default | What it does |
-|---|---|---|
-| `APP_NAME` | `LynxPrompt` | Name shown in the UI and in mail. |
-| `APP_LOGO_URL` | empty | Your own logo in the sign-in mail and in search-engine metadata. The header keeps the LynxPrompt logo. |
-| `ENABLE_BLOG` | `false` | The blog module. Its database is migrated only while this is on. |
-| `ENABLE_SUPPORT_FORUM` | `false` | The support forum module. Its database is migrated only while this is on. |
-| `UMAMI_SCRIPT_URL` | empty | URL of the Umami analytics script. The app loads it when it has a website ID. |
-| `UMAMI_WEBSITE_IDS_BY_HOST` | empty | JSON object mapping lowercase hostnames to website IDs. Unlisted hosts use `NEXT_PUBLIC_UMAMI_WEBSITE_ID`. |
-| `NEXT_PUBLIC_UMAMI_WEBSITE_ID` | empty | Umami website id. |
-| `CONTACT_EMAIL` | `info@<host of APP_URL>` | Where the contact form sends. The form needs `SMTP_HOST`, `SMTP_USER` and `SMTP_PASSWORD`, so it does not work against a mail server without a login. |
-| `STATUS_PAGE_URL` | empty | Status page link in the footer. |
-| `UPLOAD_DIR` | `/data/uploads/blog` | Where blog images go; avatars and team logos go one level up. The self-host compose file mounts the `uploads` volume at `/data/uploads`. |
-| `ENABLE_FEDERATION` | `false` | `true` registers the instance's domain with the federation registry at start and every six hours, and serves `/.well-known/lynxprompt.json`. Needs an `APP_URL` on https with a public domain name. Off, the instance makes no call to the registry. |
-| `FEDERATION_REGISTRY_URL` | `https://lynxprompt.com` | The registry the instance registers with. |
+| Setting | What it does |
+|---|---|
+| `APP_NAME` | The name on the pages and in emails. Default: LynxPrompt |
+| `CONTACT_EMAIL` | The email address that the pages show, for example to people who want to publish |
+| `TERMS_FILE`, `PRIVACY_FILE` | Markdown files with your texts. The pages `/terms` and `/privacy` exist only if you set these |
+| `TERMS_VERSION`, `PRIVACY_VERSION` | The version that people accept when they sign in, saved with their account. Each one needs its file |
+| `UMAMI_SCRIPT_URL`, `NEXT_PUBLIC_UMAMI_WEBSITE_ID` | The address of the script of your own Umami, and the website id there. They count visits only on the pages that are the same for everyone, and only for people without an account. The website does not load the script. For each visit the browser sends one request to `api/send` in the folder of the script. It sends none if the browser asks not to be tracked |
+| `UMAMI_WEBSITE_IDS_BY_HOST` | A JSON object from host names to website ids, for a server with several names |
 
-The CLI has two settings of its own: `lynxp config set-url <url>` (stored in the file `lynxp config path`
-prints) and the `LYNXPROMPT_API_URL` environment variable, which wins when set. See [Usage](usage.md#the-cli).
+The files have to be inside the container. Put them next to `compose.yml` in a folder `legal`, and write this into `compose.override.yml`:
+
+```yaml
+services:
+  lynxprompt:
+    volumes:
+      - ./legal:/legal:ro
+```
+
+Then set `TERMS_FILE=/legal/terms.md` and `PRIVACY_FILE=/legal/privacy.md`. The server needs permission to read them: `chmod -R a+rX legal`.
+
+A command that names its files with `-f` does not read `compose.override.yml`. So with the test mailbox, start with `docker compose -f compose.yml -f compose.override.yml -f compose.trial.yml up -d --wait`.
+
+## The database and the disk
+
+The compose file sets the two addresses itself. You need these settings for your own PostgreSQL.
+
+| Setting | What it does |
+|---|---|
+| `DATABASE_URL` | The one database with the login of the server, such as `postgresql://lynxprompt_server@host:5432/lynxprompt`. The password comes after the login and a colon. If the address has none, the commands take it from `DB_PASSWORD`, and the server from `PGPASSWORD`. Use printable ASCII characters only: `openssl rand -hex 32` makes a password. With `?schema=name`, LynxPrompt uses that schema. Connect directly, not through a pooler that shares connections between transactions |
+| `DATABASE_OWNER_URL` | The same address with the login of the owner of the database. Only the commands use it. Never give it to the server |
+| `DB_SSL` | `true` uses TLS to the database. Then neither address can have `sslmode` or any other parameter that begins with `ssl` |
+| `DB_SSL_REJECT_UNAUTHORIZED` | `false` accepts any certificate from the database |
+| `TMPDIR` | The folder for temporary files, `/data/tmp` in the image. A container with a read-only file system needs a writable `/data/tmp`, or a `TMPDIR` of its own. An export of a large account needs up to 3 GB there, and three can run at once. Use a disk, not a file system in memory |
+
+**Two logins.** The server reads and writes rows, and cannot change a table. `fresh`, `import` and `migrate` make its login and give it these rights. If the owner is not allowed to create logins, create it by hand first and run the command again:
+
+```sql
+CREATE ROLE lynxprompt_server LOGIN PASSWORD 'the password in DATABASE_URL';
+```
+
+Give it no other rights, and do not make it a member of another role. The commands and the server refuse a login that can do more, even if the right comes through `PUBLIC`. That includes a right on a function, a tablespace or a setting. On PostgreSQL 14 and older they can refuse it because everyone can create tables in `public`. Then a superuser has to run `REVOKE CREATE ON SCHEMA public FROM PUBLIC;` in this database.
+
+The commands do not change the password of the login in two cases: the owner is not allowed to change it, or the login is also used by another database of the same PostgreSQL. The second case happens after a restore into a new database, for example. The commands then try the password in `DATABASE_URL`, and stop if it is wrong. Give the right one, change it yourself with `ALTER ROLE`, or name another login.
+
+The bundled PostgreSQL has version 18, no port on your machine and a network of its own.
+
+## The compose file
+
+| Setting | What it does |
+|---|---|
+| `LISTEN` | The address and port on your machine. Default: `127.0.0.1:3000` |
+| `MAILPIT_PORT` | The port of the test mailbox. Default: `8025` |
+
+## Commands
+
+The image also holds commands for you as the operator. `docker compose run --rm instance <command>` runs one. It prints numbers and ids, never contents or a key. If it fails, it says why and exits with 1.
+
+| Command | What it does |
+|---|---|
+| `fresh` | Creates the tables in an empty database, for a new installation |
+| `import` | Creates the tables in an empty database, and copies a 4.x installation into it. See [the upgrade guide](https://github.com/GeiserX/LynxPrompt/blob/main/UPGRADING.md) |
+| `migrate` | Updates the tables to the version of the image, after [an update](getting-started.md#update). Also gives the server its login, after [a restore](backup.md#restore) or a new `DB_PASSWORD` |
+| `rewrap` | Seals everything with a new key. See [Change the key](backup.md#change-the-key) |
+| `admin <account id>` | Makes an account an admin. The server can keep running. To name the account by its email address, use `SUPERADMIN_EMAIL` instead |
+
+`DATA_ENCRYPTION_KEY_PREVIOUS` holds the old key while you change the key. Leave it empty at any other time. The settings that start with `IMPORT_` are for the import only.
+
+`fresh`, `import`, `migrate` and `rewrap` refuse a database that holds something else, and change nothing in it.

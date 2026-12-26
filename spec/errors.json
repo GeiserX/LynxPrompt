@@ -1,0 +1,147 @@
+{
+  "about": "Every error code of API v2. The body is `{ error, message, details? }`. Clients branch on `error` and never on `message`. `details` names the keys that are always present for that code.",
+  "errors": {
+    "sign_in_required": {
+      "status": 401,
+      "when": "No credential was sent to an operation that needs one. Decided before any row is read."
+    },
+    "invalid_credential": {
+      "status": 401,
+      "when": "A credential was sent and is not live: unknown, malformed, expired or revoked. The answer does not say which. Also when `X-For-Account` or `forAccount` names an account and no credential was sent."
+    },
+    "other_account": {
+      "status": 409,
+      "when": "The request names in `X-For-Account` or `forAccount` the account that its page was made for, and the credential belongs to another one. Also when it names `nobody` and there is a credential. Nothing was read or changed."
+    },
+    "origin_refused": {
+      "status": 403,
+      "when": "A browser write without an `Origin` header equal to the configured origin."
+    },
+    "publishing_off": {
+      "status": 403,
+      "when": "The account may not make anything public, and the request would. Also when the collection is marked public already."
+    },
+    "not_found": {
+      "status": 404,
+      "when": "The thing does not exist, or this actor has no access to it. Both give the same bytes: `body`.",
+      "body": { "error": "not_found", "message": "Not found." }
+    },
+    "method_not_allowed": { "status": 405, "when": "The path exists and does not take this method." },
+    "version_conflict": {
+      "status": 409,
+      "when": "`baseVersion` is not the current version.",
+      "details": ["itemId", "baseVersion", "currentVersion"]
+    },
+    "changed_since_read": {
+      "status": 409,
+      "when": "`baseUpdatedAt` is not the current `updatedAt`, or `baseCollectionId` is not the collection that the item is in now. `itemId` is present for an item.",
+      "details": ["currentUpdatedAt"]
+    },
+    "review_required": {
+      "status": 409,
+      "when": "The change adds public bytes and the request does not say that a person reviewed them.",
+      "details": ["reviews"]
+    },
+    "review_outdated": {
+      "status": 409,
+      "when": "The items named in `reviewed`, their versions or their `updatedAt` are not exactly the current ones.",
+      "details": ["items"]
+    },
+    "collection_not_empty": {
+      "status": 409,
+      "when": "A collection that still holds items cannot be deleted.",
+      "details": ["itemCount"]
+    },
+    "current_version": {
+      "status": 409,
+      "when": "The current version cannot be deleted. Save a new one first.",
+      "details": ["currentVersion"]
+    },
+    "login_closed": {
+      "status": 410,
+      "when": "The CLI login can no longer do this: it has expired, was approved, denied or collected, or ended after too many wrong codes.",
+      "details": ["reason"]
+    },
+    "request_too_large": {
+      "status": 413,
+      "when": "The body is larger than `limit`: `requestBytes` for an upload, `jsonRequestBytes` for every other request.",
+      "details": ["limit", "max"]
+    },
+    "unsupported_media_type": { "status": 415, "when": "The body is not in the content type of the operation." },
+    "invalid_request": {
+      "status": 422,
+      "when": "A field is missing, unknown, has the wrong type or an invalid value, or a text or number in the request is over its limit.",
+      "details": ["fields"]
+    },
+    "limit_exceeded": {
+      "status": 422,
+      "when": "The files, the account or the token count would pass a limit. `path` is present when unpacking stopped in that file.",
+      "details": ["limit", "max", "actual"]
+    },
+    "path_refused": { "status": 422, "when": "One or more paths break a rule of `paths.json`.", "details": ["paths"] },
+    "archive_refused": { "status": 422, "when": "The zip breaks a rule of `archive.json`.", "details": ["rule"] },
+    "junk_files": {
+      "status": 422,
+      "when": "The zip holds files that the operating system or git left there. Send it again without them after the person has seen the list.",
+      "details": ["paths"]
+    },
+    "kind_refused": { "status": 422, "when": "The resulting files do not fit the kind.", "details": ["kind", "rule"] },
+    "edit_refused": {
+      "status": 422,
+      "when": "`deleted` names a file that the base version does not have, or a file that is also in the zip.",
+      "details": ["rule", "paths"]
+    },
+    "personal_collection": {
+      "status": 422,
+      "when": "Personal cannot be renamed, published, deleted or given a read link."
+    },
+    "scope_widened": {
+      "status": 422,
+      "when": "An approval asks for more than the CLI login did.",
+      "details": ["fields"]
+    },
+    "wrong_code": { "status": 422, "when": "The typed code is wrong and tries are left.", "details": ["triesLeft"] },
+    "rate_limited": {
+      "status": 429,
+      "when": "Too many requests. The `Retry-After` header holds the seconds to wait.",
+      "details": ["retryAfterSeconds"]
+    },
+    "internal": { "status": 500, "when": "The server failed. Nothing was saved." },
+    "unavailable": {
+      "status": 503,
+      "when": "The server is not ready: the import has no success record, or the data key does not open the test value."
+    },
+    "instance_full": { "status": 507, "when": "The instance has reached `storedBytesPerInstance`." }
+  },
+  "detailShapes": {
+    "about": "What each key of `details` holds. A path, name or value is given as it was sent.",
+    "fields": "List of `{ field, reason, limit? }`. `field` is the name in the request, with dots for inner fields. `reason` is `missing`, `unknown`, `type`, `value` or `limit`. With `limit`, the key of limits.json is in `limit`.",
+    "limit": "Key of limits.json.",
+    "max": "Number: the limit.",
+    "actual": "Number: what the request would give. When unpacking stops early, the count at that moment.",
+    "path": "Text: one file of the version, without a top folder that is removed. Only in `limit_exceeded` and `archive_refused`, when one file is the reason.",
+    "paths": "For `path_refused` a list of `{ path, rule }` with a rule of paths.json. For `junk_files` and `edit_refused` a list of paths.",
+    "rule": "Text: for `archive_refused` a rule of archive.json, for `kind_refused` a rule of kinds.json, for `edit_refused` either `delete_unknown` or `delete_and_upload`.",
+    "kind": "One of the four kinds.",
+    "itemId": "Id.",
+    "baseVersion": "Number: what the request named.",
+    "currentVersion": "Number.",
+    "currentUpdatedAt": "Date and time: `updatedAt` of the row now.",
+    "items": "List of `{ itemId, version }`.",
+    "reviews": "List of `Review` of openapi.yaml.",
+    "itemCount": "Number.",
+    "triesLeft": "Number, at least 1.",
+    "reason": "`expired`, `approved`, `denied`, `collected` or `too_many_tries`.",
+    "retryAfterSeconds": "Number."
+  },
+  "onEveryOperation": [
+    "invalid_credential",
+    "other_account",
+    "not_found",
+    "method_not_allowed",
+    "invalid_request",
+    "rate_limited",
+    "internal",
+    "unavailable"
+  ]
+}

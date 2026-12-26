@@ -21,7 +21,6 @@ reviews:
     - "!**/node_modules/**"
     - "!**/.next/**"
     - "!**/package-lock.json"
-    - "!**/pnpm-lock.yaml"
   tools:
     gitleaks:
       enabled: true
