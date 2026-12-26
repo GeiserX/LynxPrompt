@@ -46,7 +46,7 @@ jobs:
           fi
           # Fails the job, rather than skipping the tests, if the diff cannot be read.
           files=$(git diff --name-only HEAD^1 HEAD)
-          if grep -qE '^(cli/|packages/client/|packages/core/|spec/|src/server/|src/lib/auth-cookies\.ts$|src/lib/client-ip\.ts$|prisma/|tests/client/|tests/server/|tests/setup\.ts$|vitest\.config\.ts$|tsconfig\.json$|package\.json$|package-lock\.json$|\.github/scripts/start-postgres\.sh$|\.github/workflows/cli-tests\.yml$)' <<< "$files"; then
+          if grep -qE '^(cli/|packages/client/|packages/core/|spec/|src/server/|src/lib/auth-cookies\.ts$|src/lib/client-ip\.ts$|prisma/|tests/client/|tests/server/|docs/usage\.md$|tests/setup\.ts$|vitest\.config\.ts$|tsconfig\.json$|package\.json$|package-lock\.json$|\.github/scripts/start-postgres\.sh$|\.github/workflows/cli-tests\.yml$)' <<< "$files"; then
             echo "cli=true" >> "$GITHUB_OUTPUT"
           else
             echo "cli=false" >> "$GITHUB_OUTPUT"

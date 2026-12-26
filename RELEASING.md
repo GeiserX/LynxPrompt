@@ -43,7 +43,7 @@ To try the whole way out first, add `-f prerelease=true`:
 gh workflow run release.yml -R GeiserX/LynxPrompt -f bump=major -f prerelease=true   # with --ref v5 before v5 is merged
 ```
 
-This releases `X.Y.Z-rc.1`, and the next try is `-rc.2`. Nobody gets it without naming it: the GitHub release is a prerelease, npm has it under `next`, and the image has only its own tag. Homebrew, Chocolatey, the Snap Store, the AUR, the Helm chart, the self-host pins and the production check are left out. Its notes are the `## [X.Y.Z]` section, so write that first.
+This releases `X.Y.Z-rc.1`, and the next try is `-rc.2`. Nobody gets it without naming it: the GitHub release is a prerelease, npm has it under `next`, and the image has only its own tag. Homebrew, Chocolatey, the Snap Store, the AUR, the Helm chart, the self-host pins and the production check are left out. Its notes are the `## [X.Y.Z]` section, so write that first. The publishes run the workflow files of `main`, also for a prerelease of `v5`. When a prerelease fails halfway, do not start it again: release the next number.
 
 ### 2. What the release triggers
 
@@ -84,12 +84,13 @@ Production runs the image pinned by tag and digest in the GitOps repo's `docker-
 
 - **A minor or a patch** goes to production by itself. Renovate opens the pin bump and merges it, with no waiting day.
 - **A major** never goes by itself. Renovate opens the bump, and a person merges it after a backup of the databases.
-- **A release of version 5 with a migration** needs a person too, also when it is a minor or a patch. The server does not start before the command `migrate` has run. So stop Renovate for this image before you release it, back up, run `migrate` with the new image, and then move the pin.
+- **A release of version 5 with a migration** needs a person too, also when it is a minor or a patch. The server does not start before the command `migrate` has run. So stop Renovate for this image before you release it. After the release, stop the running server, back up, run `migrate` with the new image, and then move the pin. When `migrate` fails, keep the server stopped until you know why.
 - **By hand.** Set the pin yourself to `drumsergio/lynxprompt:X.Y.Z@sha256:<digest>` (digest from `docker buildx imagetools inspect drumsergio/lynxprompt:X.Y.Z --format '{{.Manifest.Digest}}'`), commit and push. Changing only the tag deploys nothing new, because Docker resolves the image by digest.
 
 The "Verify Production Deployment" workflow starts after the image and polls `/api/health` for the new version. It fails after 20 minutes without it: look whether the bump is merged and the stack redeployed. When production runs another major, it does not wait. It says that a major is deployed by hand, and ends green. A prerelease does not start it. After you deployed a major, check it with a run of your own, which does wait:
 
 ```bash
+git fetch origin tag vX.0.0
 gh workflow run deploy-production.yml -R GeiserX/LynxPrompt -f version=X.0.0 -f revision=$(git rev-list -n 1 vX.0.0)
 ```
 
