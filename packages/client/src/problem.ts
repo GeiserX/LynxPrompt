@@ -23,9 +23,9 @@ const RULES: Record<string, string> = {
   path_empty_segment: "holds an empty part", path_dot_segment: "holds . or ..", path_segment_too_long: "has a part that is too long",
   path_reserved_character: "holds a character that Windows reserves", path_trailing_dot_or_space: "has a part that ends in a dot or a space",
   path_reserved_name: "holds a name that Windows reserves", path_not_nfc: "is not in Unicode form NFC", path_duplicate: "is there twice",
-  path_file_and_folder: "is a file and a folder", path_collision: "is the same file as another one on macOS and Windows",
-  skill_file_missing: "SKILL.md is missing", skill_frontmatter_invalid: "SKILL.md needs a frontmatter with a name (a-z, 0-9 and single hyphens, at most 64 characters) and a description (at most 1024 characters)",
-  not_one_file: "it has to be exactly one file", file_in_folder: "the file may not lie in a folder", not_text: "the file is not text", not_markdown: "the file name has to end in .md",
+  path_file_and_folder: "is both a file and a folder", path_collision: "is the same file as another one on macOS and Windows",
+  skill_file_missing: "SKILL.md is missing", skill_frontmatter_invalid: "SKILL.md needs frontmatter with a name (a-z, 0-9 and single hyphens, at most 64 characters) and a description (at most 1024 characters)",
+  not_one_file: "it has to be exactly one file", file_in_folder: "the file must not be in a folder", not_text: "the file is not text", not_markdown: "the file name has to end in .md",
   not_mcp_json: "the file has to be JSON with mcpServers as its only key",
 };
 export const ruleText = (rule: string): Line => visible(RULES[rule] ?? rule);
@@ -53,7 +53,7 @@ export function ruled<T>(of: string, work: () => T): T {
   }
 }
 
-const REASONS: Record<string, string> = { missing: "is missing", unknown: "is not known there", type: "has the wrong type", value: "has a value that does not count" };
+const REASONS: Record<string, string> = { missing: "is missing", unknown: "is not a known field", type: "has the wrong type", value: "has a value that is not valid" };
 const isText = (v: unknown): v is string => typeof v === "string" && v.length <= 1000;
 const MOST = 100;
 
@@ -61,7 +61,7 @@ const MOST = 100;
 export function detailsText(code: string, details: Record<string, any>): Line | null {
   if (code === "request_too_large") {
     return details.limit === "requestBytes"
-      ? line`The files together are too large for one upload, also when they are packed. Nothing was saved. Leave some out, or make two items of them.`
+      ? line`The files together are too large for one upload, even when they are packed. Nothing was saved. Leave some out, or make two items of them.`
       : line`Nothing was saved. Make the texts of the request shorter.`;
   }
   const all = code === "invalid_request" ? details.fields : ["path_refused", "junk_files", "edit_refused"].includes(code) ? details.paths : null;

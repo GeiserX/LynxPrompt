@@ -29,7 +29,7 @@ export class Workspace {
   static open(cwd: string, user: boolean, env: Env = process.env, platform: NodeJS.Platform = process.platform): Workspace {
     const home = homeFolder(env, platform);
     if (user) {
-      if (!home) throw new Problem("no_folder", line`No home folder was found, so there is no place for -g.`);
+      if (!home) throw new Problem("no_folder", line`No home folder was found, so -g cannot be used.`);
       return new Workspace(userPlace(platform), Root.user(home, platform === "win32" ? env.APPDATA : undefined), home, home, cwd);
     }
     let folder = resolve(cwd);
@@ -106,8 +106,8 @@ export class Workspace {
       const full = item.kind === "skill" ? `${target}/${path}` : target;
       if (mayInstall(this.place, item.kind, full, skill)) continue;
       throw new Problem("no_place", item.kind === "skill" && target.split("/").at(-1) !== skill
-        ? line`The skill in ${item.name} is called ${skill ?? "nothing"}, and the folder ${target} is not. The folder has to have the name that stands in SKILL.md.`
-        : line`${full} is not a place that this client may write for ${item.kind} files. Take one that the agent reads, for example with --for <agent>, or download the item from its web page.`);
+        ? line`The skill in ${item.name} is called ${skill ?? "nothing"}, and the folder ${target} is not. Give the folder the name from SKILL.md.`
+        : line`This client may not write a file of the kind ${item.kind} to ${full}. Use a place that the agent reads, for example with --for <agent>, or download the item from its web page.`);
     }
   }
 
@@ -127,7 +127,7 @@ export class Workspace {
     if (this.place !== "project") throw new Problem("no_place", line`Say for which agent ${item.name} is: --for ${[...AGENTS.keys()].join(" | ")}. Or name the file with --to.`);
     if (item.repositoryPath !== null) return { targets: [posix.join(item.repositoryPath, name)], guessed: false };
     const target = proposePlace(item.kind, name);
-    if (target === null) throw new Problem("no_place", line`Nobody knows the place of ${item.name}. Name the file with --to, for example --to .claude/commands/${name}.`);
+    if (target === null) throw new Problem("no_place", line`The server does not say where ${item.name} goes. Name the file with --to, for example --to .claude/commands/${name}.`);
     return { targets: [target], guessed: true };
   }
 

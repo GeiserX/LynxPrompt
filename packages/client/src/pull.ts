@@ -82,12 +82,12 @@ class Pull {
 
   async run(what: string[], link: boolean): Promise<Pulled[]> {
     const { options } = this;
-    if ((options.to || options.agent || options.keep || options.values) && !what.length && !link) throw new Problem("usage", line`Name the item that this is for.`);
+    if ((options.to || options.agent || options.keep || options.values) && !what.length && !link) throw new Problem("usage", line`Name the item that --to, --for, --keep or --vars is for.`);
     this.byAddress = what.some((typed) => addressOf(typed) !== null);
-    if (options.keep && options.replace) throw new Problem("usage", line`--keep and --replace exclude each other.`);
+    if (options.keep && options.replace) throw new Problem("usage", line`Use --keep or --replace, not both.`);
     if (what.length || link) await this.named(what, link);
     else await this.everything();
-    if (options.to && this.jobs.length > 1) throw new Problem("usage", line`--to names a place for one item, and this names ${this.jobs.length}.`);
+    if (options.to && this.jobs.length > 1) throw new Problem("usage", line`--to works for one item only, and this pull has ${this.jobs.length}.`);
     await this.carryOut();
     return this.out;
   }
@@ -132,7 +132,7 @@ class Pull {
       const server = serverState(entry, at);
       const isFilled = work.holder(entry.targets, entry) !== null;
       const say = (result: Pulled["result"]) => this.out.push({ id: entry.id, name: at?.name ?? null, kind: entry.kind, version: entry.version, targets: entry.targets, result, written: [], removed: [] });
-      if (at && at.collectionId !== entry.collectionId) work.tell(line`${at.name} was moved to another collection. The next push asks before it follows.`);
+      if (at && at.collectionId !== entry.collectionId) work.tell(line`${at.name} was moved to another collection. The next push asks before it saves there.`);
       if (options.keep && at) {
         await this.keep(entry, found);
         continue;
@@ -276,7 +276,7 @@ class Pull {
     const skill = item.kind === "skill" ? skillName(files) : undefined;
     const old = targets.filter((t) => entry?.targets.includes(t) && skill !== undefined && t.split("/").at(-1) !== skill);
     if (old.length) {
-      throw new Problem("no_place", line`The skill ${item.name} is called ${skill!} now, so ${listed(old)} is no place for it any more. Nothing was changed. To link it at its new place, run ${this.command(item, { ...this.given, ...placesNow({ targets }, { item, files }) })}. The files that are here stay.`);
+      throw new Problem("no_place", line`The skill ${item.name} is called ${skill!} now, so it can no longer be at ${listed(old)}. Nothing was changed. To link it at its new place, run ${this.command(item, { ...this.given, ...placesNow({ targets }, { item, files }) })}. The files that are here stay.`);
     }
     for (const target of targets) this.work.ws.check(item, files, target, skill);
     const reset = Boolean(this.options.replace) && !this.options.values && (isFilled || entry?.filled !== undefined);
@@ -351,7 +351,7 @@ class Pull {
     const wanted = items.filter((i) => ws.place === "project" || i.kind === "skill" || (i.kind === "agent" && this.options.agent !== undefined));
     if (items.length && !wanted.length) throw new Problem("no_place", line`Nothing in this collection goes to the home folder by itself. Name the item, and the agent with --for.`);
     if (!items.length) this.work.tell(line`The collection is empty.`);
-    if (wanted.length < items.length) this.work.tell(line`${count(items.length - wanted.length, "item is", "items are")} left out: with -g a collection gives skills, and agents with --for.`);
+    if (wanted.length < items.length) this.work.tell(line`${count(items.length - wanted.length, "item is", "items are")} left out. With -g, a collection installs only its skills, and its agents if you use --for.`);
     return wanted.map((i) => ({ id: i.id }));
   }
 
@@ -420,24 +420,24 @@ class Pull {
         const consent = [...groups].map((group) => consentFor({ mine, kind: item.kind, group, change, exact: named.version && Boolean(options.allowCommands) }));
         // Someone who agrees to files of others sees all of them, not only the new ones
         about.push(line`${title}${mine ? "" : `, from someone else on ${session.origin}`}, to ${listed(write)}:`, ...describe(item.kind, consent.includes("ask") ? files : fresh).lines);
-        if (unknown.length) question.need(line`  ${title} is linked by a file of this folder. This machine never agreed that it writes to ${listed(unknown)}.`);
+        if (unknown.length) question.need(line`  ${title} is linked in the tracking file of this folder. You have not allowed writes to ${listed(unknown)} on this machine yet.`);
         agree.to = [...new Set([...job.write, ...unknown])];
         if (consent.includes("ask")) {
-          question.need(line`  ${title} belongs to someone else, and programs run or follow what lies there.${change === "newer" ? " You agreed to another version of it." : ""}`);
+          question.need(line`  ${title} belongs to someone else, and agents run or follow files in that place.${change === "newer" ? " You agreed to another version of it." : ""}`);
           Object.assign(agree, { exact: true, "allow-commands": true });
         }
         if (job.unconfirmed) question.need(line`  ${title} was linked by version 4. This is the first write from that link.`);
-        if (job.guessed) question.need(line`  Nobody knows the place of ${title}. ${listed(write)} is a guess. To name another place, use --to.`);
+        if (job.guessed) question.need(line`  The server does not say where ${title} goes. ${listed(write)} is a guess. Use --to for another place.`);
         if (replaces.length) {
           agree.replace = true;
-          if (!options.replace && !job.mayReplace) throw new Problem("conflict", line`${item.name}: ${fileList(replaces)} would be replaced, and the link does not cover what is in there. Nothing was changed. To replace, run ${this.command(item, agree)}.`);
+          if (!options.replace && !job.mayReplace) throw new Problem("conflict", line`${item.name}: this pull would replace ${fileList(replaces)}, and the link does not cover what is in there. Nothing was changed. To replace, run ${this.command(item, agree)}.`);
           ask(line`  This replaces files that are here already: ${listed(replaces)}.`, options.replace === true);
         }
         // The link covers a file with values, so it is not among the ones above
         const valued = job.reset && options.replace === "ask" ? plans.flatMap((p) => p.writes).filter((w) => w.before !== null && !replaces.includes(w.path)).map((w) => w.path) : [];
         if (valued.length) {
           agree.replace = true;
-          question.need(line`  This takes out the values that were filled in here. The server's files replace ${listed(valued)}.`);
+          question.need(line`  This removes the values that were filled in here. The server's files replace ${listed(valued)}.`);
         }
         if (gone.length) {
           agree.yes = true;

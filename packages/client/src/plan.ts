@@ -81,7 +81,7 @@ export class Changes {
   add(kind: Kind, target: string, base: Tracked[], files: FileContent[], next: Tracked[], keepThem: Line, exact: boolean): Plan {
     const plan = planAt(this.root, kind, target, base, files, next, exact);
     if (plan.stays.length) throw new Problem("conflict", stayText(plan.stays, keepThem));
-    if (plan.inTheWay.length) throw new Problem("conflict", line`${listed(plan.inTheWay)} ${plan.inTheWay.length === 1 ? "stands" : "stand"} where the new version has something else. Nothing was changed. Move ${plan.inTheWay.length === 1 ? "it" : "them"} away, and run the command again.${leftBehind(plan.inTheWay)}`);
+    if (plan.inTheWay.length) throw new Problem("conflict", line`${listed(plan.inTheWay)} ${plan.inTheWay.length === 1 ? "is" : "are"} in the way of the new version. Nothing was changed. Move ${plan.inTheWay.length === 1 ? "it" : "them"} away, and run the command again.${leftBehind(plan.inTheWay)}`);
     this.writes.push(...plan.writes);
     this.removals.push(...plan.removals);
     return plan;

@@ -90,7 +90,7 @@ describe.skipIf(!base)("lynxp against the server of version 5", () => {
     expect(await desktop.run(away, ["status"])).toMatchObject({ status: 1 });
     const refused = await desktop.run(away, ["push"]);
     expect(refused, refused.out).toMatchObject({ status: 2 });
-    expect(refused.err).toContain("Gone here, and gone from the new version: scripts/run.sh");
+    expect(refused.err).toContain("Deleted here, so the new version will not have it: scripts/run.sh.");
     expect((await call(me.session, "GET", `/items/${id}`)).body.version).toBe(1);
     const saved = await desktop.run(away, ["push", "--yes", "-m", "Shorter", "--json"]);
     expect(saved, saved.err).toMatchObject({ status: 0, json: { items: [{ version: 2, sent: ["SKILL.md", "notes.md"], deleted: ["scripts/run.sh"] }] } });

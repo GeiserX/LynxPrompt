@@ -617,7 +617,7 @@ describe("a network that fails", () => {
   it("names every problem that the server found, and what to do about a request that is too large", async () => {
     const answers: [number, object, string[]][] = [
       [422, { error: "invalid_request", message: "Something is wrong.", details: { fields: [{ field: "meta.name", reason: "limit", limit: "nameCharacters" }, { field: "archive", reason: "missing" }, { field: "meta.x\u001b[2J", reason: "unknown" }, { field: "baseUpdatedAt", reason: "value" }] } },
-        ["meta.name is over the limit nameCharacters", "archive is missing", "meta.x\\u{1b}[2J is not known there", "baseUpdatedAt has a value that does not count"]],
+        ["meta.name is over the limit nameCharacters", "archive is missing", "meta.x\\u{1b}[2J is not a known field", "baseUpdatedAt has a value that is not valid"]],
       [422, { error: "invalid_request", message: "Something is wrong.", details: { fields: [{ field: "body", reason: "value" }] } }, ["did not arrive whole or in time, so try again"]],
       [422, { error: "invalid_request", message: "Something is wrong.", details: { fields: [{ field: "body", reason: "unknown" }] } }, ["takes no body"]],
       [422, { error: "path_refused", message: "Not allowed.", details: { paths: [{ path: "a:b", rule: "path_reserved_character" }, { path: "nul", rule: "path_reserved_name" }] } }, ["a:b holds a character that Windows reserves", "nul holds a name that Windows reserves"]],
@@ -788,7 +788,7 @@ describe("the command line", () => {
     put(folder, { ".claude/skills/other/SKILL.md": "---\nname: good\ndescription: d\n---\n", ".mcp.json": "{" });
     const got = await m.run(folder, ["check"]);
     expect(got).toMatchObject({ status: 1 });
-    expect(got.out).toContain("The folder has to have the name that stands in SKILL.md");
+    expect(got.out).toContain("Give the folder the name from SKILL.md.");
     expect(got.out).toContain("mcpServers");
     expect(await m.run(folder, ["check", "AGENTS.md"])).toMatchObject({ status: 0 });
     fs.symlinkSync(join(folder, ".agents"), join(folder, ".cursor"), "junction");

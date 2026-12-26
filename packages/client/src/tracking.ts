@@ -50,21 +50,21 @@ export function readTracking(text: string, server: string | null, where = TRACKI
   try {
     value = JSON.parse(text);
   } catch {
-    throw stop(/^(<{7}|={7}|>{7})/m.test(text) ? "holds a merge conflict of git. Settle it first." : "is not JSON. Repair it, or take it back from git.");
+    throw stop(/^(<{7}|={7}|>{7})/m.test(text) ? "holds a merge conflict of git. Resolve it first." : "is not JSON. Repair it, or restore it from git.");
   }
   if (typeof value !== "object" || value === null || value.format !== 2) throw stop("has a format that this version does not know. Install the newest version of this client.");
-  if (typeof value.server !== "string") throw stop("names no server. Repair it, or take it back from git.");
-  if (server !== null && value.server !== server) throw stop(`belongs to the server ${value.server}, and this command is set up for ${server}. A folder works with one server. Choose the right one with ${commandText("login", { server: value.server })} or LYNXPROMPT_API_URL, or use another folder.`);
+  if (typeof value.server !== "string") throw stop("names no server. Repair it, or restore it from git.");
+  if (server !== null && value.server !== server) throw stop(`belongs to the server ${value.server}, but this command uses ${server}. A folder works with one server. Choose the right one with ${commandText("login", { server: value.server })} or LYNXPROMPT_API_URL, or use another folder.`);
   let items: Entry[];
   try {
     if (Object.keys(value).sort().join() !== "format,items,server") throw new Error();
     items = value.items.map(readEntry);
     if (new Set(items.map((e) => e.id)).size !== items.length) throw new Error();
   } catch {
-    throw stop("holds an entry that this version does not understand. Repair it, or take it back from git.");
+    throw stop("holds an entry that this version does not understand. Repair it, or restore it from git.");
   }
   const clash = clashes(items.map((e) => ({ id: e.id, paths: pathsOf(e, e.files) })));
-  if (clash.ids.length) throw stop(`links ${clash.ids.join(" and ")} to one place (${clash.paths.join(", ")}). Repair it, or take it back from git.`);
+  if (clash.ids.length) throw stop(`links ${clash.ids.join(" and ")} to one place (${clash.paths.join(", ")}). Repair it, or restore it from git.`);
   return { server: value.server, items };
 }
 export const trackingText = (server: string, items: Entry[]): string => `${JSON.stringify({ format: 2, server, items }, null, 2)}\n`;

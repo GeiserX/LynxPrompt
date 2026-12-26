@@ -55,7 +55,7 @@ export function tryLock(folder: string): Lock | Taken {
         continue;
       }
       release();
-      return { text: line`${at} is the lock of ${host === HOST ? `the process ${pid}` : "a command on another computer"}${stat ? `, made ${stat.mtime.toISOString()}` : ""}. When no other command of this client runs there, delete that file.` };
+      return { text: line`${at} is the lock of ${host === HOST ? `the process ${pid}` : "a command on another computer"}${stat ? `, made ${stat.mtime.toISOString()}` : ""}. If no other command of this client is running there, delete that file.` };
     }
   } catch (error) {
     release();

@@ -110,7 +110,7 @@ export async function login(context: Context, options: LoginOptions = {}): Promi
   const { signal } = options;
   const { env } = settings;
   if (env.LYNXPROMPT_TOKEN) throw new Problem("settings", line`LYNXPROMPT_TOKEN is set, and it wins over a saved login. Remove it first.`);
-  if (options.days !== undefined && !(Number.isInteger(options.days) && options.days >= 1 && options.days <= LIMITS.tokenDaysMax)) throw new Problem("usage", line`A login lives 1 to ${LIMITS.tokenDaysMax} days.`);
+  if (options.days !== undefined && !(Number.isInteger(options.days) && options.days >= 1 && options.days <= LIMITS.tokenDaysMax)) throw new Problem("usage", line`A login can last 1 to ${LIMITS.tokenDaysMax} days.`);
   if (options.collection !== undefined && !isId(options.collection)) throw new Problem("bad_id", line`${options.collection} is not the id of a collection.`);
   if (signal?.aborted) throw new Problem("stopped", stoppedText);
   const current = settings.logins();
@@ -197,7 +197,7 @@ export async function login(context: Context, options: LoginOptions = {}): Promi
         continue;
       }
       if (!isProblem(error, "login_closed")) throw error;
-      const why: Record<string, string> = { denied: "It was denied in the browser.", expired: "Nobody approved it in time.", too_many_tries: "The code was wrong too often.", collected: "It was collected already." };
+      const why: Record<string, string> = { denied: "It was denied in the browser.", expired: "Nobody approved it in time.", too_many_tries: "The code was wrong too often.", collected: "Its token was already given out." };
       throw new Problem("login_closed", line`The login has ended. ${why[String(error.details.reason)] ?? "The server closed it."} Run ${commandText("login", { server: origin })} again.`, error.details);
     }
   }
@@ -216,7 +216,7 @@ export async function login(context: Context, options: LoginOptions = {}): Promi
   }
   for (const old of before) if (old !== fresh.token) {
     // The new login is saved already, so an old one that stays is worth a line and no failure
-    await revoke(connect(context, origin, old)).catch(() => ui.tell(line`An older login of this machine could not be revoked. Look at ${origin}/settings.`));
+    await revoke(connect(context, origin, old)).catch(() => ui.tell(line`An older login of this machine could not be revoked. Revoke it at ${origin}/settings.`));
   }
   if (settings.old().logins.has(origin)) {
     try {

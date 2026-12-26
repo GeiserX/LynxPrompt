@@ -19,8 +19,8 @@ const DEADLINE_MS = 180_000;
 const LONGEST_WAIT_S = 90;
 
 const NETWORK: Record<string, string> = {
-  ENOTFOUND: "its name was not found", EAI_AGAIN: "its name was not found", ECONNREFUSED: "it refused the connection", ECONNRESET: "the connection broke off",
-  ETIMEDOUT: "it did not answer in time", EHOSTUNREACH: "it cannot be reached", ENETUNREACH: "the network cannot be reached", EPIPE: "the connection broke off",
+  ENOTFOUND: "its name was not found", EAI_AGAIN: "its name was not found", ECONNREFUSED: "it refused the connection", ECONNRESET: "the connection was lost",
+  ETIMEDOUT: "it did not answer in time", EHOSTUNREACH: "it cannot be reached", ENETUNREACH: "the network cannot be reached", EPIPE: "the connection was lost",
 };
 const isCertificate = (code: string) => /CERT|SIGNATURE|SELF_SIGNED|ALTNAME/.test(code);
 
@@ -82,14 +82,14 @@ export class Connection {
 
   private problem({ status, body, headers }: Answer): Problem {
     const code = typeof body?.error === "string" && /^[a-z_]{1,40}$/.test(body.error) ? (body.error as string) : null;
-    if (status < 400) return new Problem("redirect", line`${this.origin} answered with another address${headers.location ? ` (${headers.location.slice(0, 200)})` : ""}. This client follows none, because the token belongs to one server. When the server has moved, run ${commandText("login", { server: "<address>" })}.`);
+    if (status < 400) return new Problem("redirect", line`${this.origin} answered with a redirect${headers.location ? ` to ${headers.location.slice(0, 200)}` : ""}. This client never follows one, because the token belongs to one server. If the server has moved, run ${commandText("login", { server: "<address>" })}.`);
     if (status === 410 && code !== "login_closed") return new Problem("server_refused", line`${this.origin} no longer has this address. Install the newest version of this client.`);
     if (!code || typeof body.message !== "string") {
       // 520 to 530 come from Cloudflare when the server behind it is down
       if ((status >= 502 && status <= 504) || (status >= 520 && status <= 530)) return new Problem("unavailable", line`${this.origin} is not ready (${status}). Try again in a moment.`);
       return new Problem("not_lynxprompt", line`${this.origin} did not answer like LynxPrompt 5 (${status}). Check the address, and that the server has version 5. A server with version 4 needs the client lynxprompt@4.`);
     }
-    if (code === "invalid_credential") return new Problem(code, line`${this.origin} does not take the login: it has expired or was revoked. Run ${commandText("login", { server: this.origin })}.`);
+    if (code === "invalid_credential") return new Problem(code, line`${this.origin} does not accept the login. It has expired or was revoked. Run ${commandText("login", { server: this.origin })}.`);
     if (code === "sign_in_required") return new Problem(code, line`This needs a login at ${this.origin}. Run ${commandText("login", { server: this.origin })}.`);
     if (code === "internal") return new Problem(code, line`${this.origin} failed. Nothing was saved. Try again later.`);
     const details = typeof body.details === "object" && body.details ? body.details : {};
@@ -114,22 +114,22 @@ export class Connection {
       };
       const broken = (error: NodeJS.ErrnoException) => {
         const why = error.code ?? "";
-        if (isCertificate(why)) return stop(line`The certificate of ${this.origin} is not trusted here (${why}). When your company uses its own certificates, set NODE_EXTRA_CA_CERTS to their file.`, "certificate");
+        if (isCertificate(why)) return stop(line`The certificate of ${this.origin} is not trusted here (${why}). If your company uses its own certificates, set NODE_EXTRA_CA_CERTS to their file.`, "certificate");
         const proxy = this.proxy(url);
-        stop(line`${this.origin} was not reached: ${NETWORK[why] ?? visible(error.message || why)}${proxy ? `. The environment names the proxy ${proxy}` : ""}. Check the network and the address.`, "network", { sent: request.reusedSocket || request.socket?.bytesWritten !== 0 });
+        stop(line`Could not reach ${this.origin}: ${NETWORK[why] ?? visible(error.message || why)}${proxy ? `. The environment sets the proxy ${proxy}` : ""}. Check the network and the address.`, "network", { sent: request.reusedSocket || request.socket?.bytesWritten !== 0 });
       };
       const request = (url.protocol === "https:" ? https : http).request(url, { method: ask.method ?? "GET", headers, agent: this.agent(url) }, (response) => {
         const parts: Buffer[] = [];
         let size = 0;
         response.on("data", (part: Buffer) => {
           size += part.length;
-          if (size > max) return stop(line`${this.origin} sent more than ${max} bytes. Nothing was used.`, "answer_refused");
+          if (size > max) return stop(line`${this.origin} sent more than ${max} bytes, so the answer was not used.`, "answer_refused");
           parts.push(part);
         });
         response.on("error", broken);
         response.on("end", () => {
           clearTimeout(deadline);
-          if (!response.complete) return stop(line`The answer of ${this.origin} broke off.`);
+          if (!response.complete) return stop(line`The answer from ${this.origin} is incomplete.`);
           const bytes = Buffer.concat(parts);
           let value: unknown;
           if (/^application\/json\b/.test(response.headers["content-type"] ?? "")) {

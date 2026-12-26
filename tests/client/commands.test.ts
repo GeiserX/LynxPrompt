@@ -89,7 +89,7 @@ describe.skipIf(!base)("the commands of the shared client", () => {
         expect(get(cloned, `${place}/SKILL.md`)).toBe(head("tidy"));
         answers = [true];
         await pull(there(), { cwd: cloned });
-        expect(asked.at(-1)).toContain("This machine never agreed that it writes to");
+        expect(asked.at(-1)).toContain("You have not allowed writes to");
         expect(get(cloned, `${place}/SKILL.md`)).toBe(head("tidy", "Two\n"));
 
         // Not asked again to receive, but asked to send
@@ -120,7 +120,7 @@ describe.skipIf(!base)("the commands of the shared client", () => {
         answers = [true];
         expect((await push(context(mine, second), { cwd: cloned })).pushed[0].version).toBe(2);
         await save(me, id, 2, [file("AGENTS.md", "Three\n")]);
-        expect((await refusal(pull(context(mine, second), { cwd: cloned }))).line).toContain("never agreed that it writes");
+        expect((await refusal(pull(context(mine, second), { cwd: cloned }))).line).toContain("You have not allowed writes to AGENTS.md on this machine yet.");
         expect(get(cloned, "AGENTS.md")).toBe("Two\n");
       } finally {
         second.remove();
@@ -288,7 +288,7 @@ describe.skipIf(!base)("the commands of the shared client", () => {
       answers = [false];
       expect((await refusal(reset("ask"))).code).toBe("declined");
       // Only the file with a value is written, so only that one is named
-      expect(asked.at(-1)).toContain(`This takes out the values that were filled in here. The server's files replace ${place}/SKILL.md.`);
+      expect(asked.at(-1)).toContain(`This removes the values that were filled in here. The server's files replace ${place}/SKILL.md.`);
       expect(tree(folder)).toEqual(before);
       answers = [true];
       await reset("ask");
