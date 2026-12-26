@@ -54,7 +54,7 @@ export function readTracking(text: string, server: string | null, where = TRACKI
   }
   if (typeof value !== "object" || value === null || value.format !== 2) throw stop("has a format that this version does not know. Install the newest version of this client.");
   if (typeof value.server !== "string") throw stop("names no server. Repair it, or restore it from git.");
-  if (server !== null && value.server !== server) throw stop(`belongs to the server ${value.server}, but this command uses ${server}. A folder works with one server. Choose the right one with ${commandText("login", { server: value.server })} or LYNXPROMPT_API_URL, or use another folder.`);
+  if (server !== null && value.server !== server) throw stop(`belongs to the server ${value.server}, but this command uses ${server}. A folder works with one server. Choose the right one with ${commandText("login", { server: value.server })} or LYNXPROMPT_API_URL, or use another folder. To update what you installed from an address, ${commandText("pull", { what: ["<address>"] })} needs neither.`);
   let items: Entry[];
   try {
     if (Object.keys(value).sort().join() !== "format,items,server") throw new Error();

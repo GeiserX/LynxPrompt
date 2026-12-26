@@ -155,6 +155,11 @@ describe.skipIf(!base)("lynxp against the server of version 5", () => {
     expect(Object.keys(tree(folder))).toEqual([".agents/skills/shared-skill/SKILL.md", ".agents/skills/shared-skill/run.sh", ".lynxprompt/items.json"]);
     expect(JSON.stringify(tree(friend.home))).not.toContain(secret);
     expect(JSON.stringify(tree(folder))).not.toContain(secret);
+
+    // Whoever got a link has no login, and none would help
+    await rt.db.apiToken.updateMany({ where: { collectionId: shared, role: "read_link" }, data: { revokedAt: new Date() } });
+    const ended = await friend.run(folder, ["pull", link]);
+    expect([ended.status, ended.err.includes("Ask the person who sent it for a new one."), ended.err.includes("lynxp login")]).toEqual([2, true, false]);
   }, 60_000);
 
   it("names commands that a shell runs as they stand", async () => {
@@ -271,6 +276,12 @@ describe.skipIf(!base)("lynxp against the server of version 5", () => {
     expect(done, done.err).toMatchObject({ status: 0 });
     expect(get(folder, "AGENTS.md")).toBe("Use tabs.\n");
     expect(server.seen.at(-1)!.authorization).toBeUndefined();
+    // This machine is set up for another server, and the same command still brings the newest version
+    const lost = await guest.run(folder, ["status"], { LYNXPROMPT_API_URL: "https://lynxprompt.example" });
+    expect([lost.status, lost.err.includes("`lynxp pull \"<address>\"` needs neither")], lost.err).toEqual([2, true]);
+    expect((await call(me.session, "POST", `/items/${id}/versions`, { meta: { baseVersion: 1, baseCollectionId: open, deleted: [], publicReviewed: true }, archive: writeZip([file("AGENTS.md", "Use two spaces.\n")]) })).status).toBe(201);
+    expect(await guest.run(folder, ["pull", `${server.url}/c/${open}/${id}`])).toMatchObject({ status: 0 });
+    expect(get(folder, "AGENTS.md")).toBe("Use two spaces.\n");
 
     // Nothing of a machine goes there: a change needs a review in the browser
     const writer = machine({ LYNXPROMPT_TOKEN: (await token(rt, me.id, "write")).bearer! });
@@ -294,6 +305,9 @@ describe.skipIf(!base)("lynxp against the server of version 5", () => {
       put(folder, { "AGENTS.md": "Two\n" });
       const got = await m.run(folder, [...args, "--json"]);
       expect(got, args[0]).toMatchObject({ status: 2, json: { ok: false, error: { code: "invalid_credential" } } });
+      // The variable wins over a login, so a login would change nothing
+      const { message } = got.json.error;
+      expect([message.includes("LYNXPROMPT_TOKEN"), message.includes(`${server.url}/settings`), message.includes("lynxp login")]).toEqual([true, true, false]);
     }
     expect(tree(folder)).toEqual({ ...before, "AGENTS.md": "Two\n" });
     expect((await m.run(folder, ["logout"])).err).toContain("LYNXPROMPT_TOKEN");
