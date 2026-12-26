@@ -38,7 +38,7 @@ export default async function CollectionPage({ params, searchParams }: { params:
           {collection.description && <p className="muted plain-text"><Shown>{collection.description}</Shown></p>}
           <ul className="facts">
             <li>{count(collection.itemCount, "item")}</li>
-            <li>{isPublic ? (mine && !me?.canPublish ? "Marked public, but only you can see it while your account cannot publish" : "Public") : "Private"}</li>
+            <li>{isPublic ? (mine && !me?.canPublish ? "Marked public, but only you and people with a read link can see it while your account cannot publish" : "Public") : "Private"}</li>
             <li>Changed <When at={collection.updatedAt} now={now} /></li>
             {collection.repositoryRoot && <li>Belongs to <span className="mono"><Name>{collection.repositoryRoot}</Name></span></li>}
           </ul>
@@ -87,7 +87,7 @@ export default async function CollectionPage({ params, searchParams }: { params:
       {mine && !collection.personal && !isPublic && !me?.canPublish && (
         <section className="panel" aria-labelledby="publish">
           <h2 id="publish">Publishing is off for your account</h2>
-          <p>An admin of this server switches it on, one account at a time. {rt.site.contact ? <>Write to <a href={`mailto:${rt.site.contact}`}><Email>{rt.site.contact}</Email></a> and say what you want to share.</> : "Ask the operator of this server."} A read link works without it.</p>
+          <p>An admin of this server switches it on, one account at a time. {rt.site.contact ? <>Write to <a href={`mailto:${rt.site.contact}`}><Email>{rt.site.contact}</Email></a> and say what you want to share.</> : "Ask an admin of this server."} A read link works without it.</p>
         </section>
       )}
       {mine && collection.personal && <p className="hint">Personal is always private. To share something, move it to another collection.</p>}

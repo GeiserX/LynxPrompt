@@ -178,7 +178,7 @@ test("what a page says about readers is what is so at that moment", async ({ per
   await page.keyboard.press("Escape");
   await database((db) => db.query(`UPDATE "User" SET "canPublish" = false WHERE "email" = $1`, [email]));
   await page.reload();
-  await expect(page.getByText("Marked public, but only you can see it")).toBeVisible();
+  await expect(page.getByText("Marked public, but only you and people with a read link can see it")).toBeVisible();
   await expect(page.getByText("Everyone with this address can read it")).toHaveCount(0);
 });
 

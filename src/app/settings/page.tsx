@@ -15,7 +15,7 @@ export default async function Settings() {
       <h1>Settings</h1>
       <section className="panel" aria-labelledby="account">
         <h2 id="account">Account</h2>
-        <p className="muted">{me.email ? <Email>{me.email}</Email> : "No email address"}, since {day(me.createdAt)}. {me.canPublish ? "You can publish collections." : "You cannot publish yet."}</p>
+        <p className="muted">{me.email ? <Email>{me.email}</Email> : "No email address"}, since {day(me.createdAt)}. {me.canPublish ? "You can publish collections." : "You cannot publish."}</p>
         <NameForm name={me.name ?? ""} />
         <div className="actions"><SignOut className="" /><EverywhereOut /></div>
       </section>

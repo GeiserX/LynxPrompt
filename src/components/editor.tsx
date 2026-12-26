@@ -383,7 +383,7 @@ function WithoutQuestion({ joined: { onlyMine, onlyTheirs }, version }: { joined
   const line = (text: string, paths: string[]) => paths.length > 0 && (
     <p>{text} <span className="mono small">{paths.slice(0, 20).map((path, i) => <span key={path}>{i > 0 && ", "}<Name>{path}</Name></span>)}{paths.length > 20 && ` and ${paths.length - 20} more`}</span></p>
   );
-  return <>{line(`Taken from version ${version}, because only that version changed them:`, onlyTheirs)}{line("Your version was kept, because only you changed them:", onlyMine)}</>;
+  return <>{line(`Taken from version ${version}, where only that version has changes:`, onlyTheirs)}{line("Kept as you have it, where only you have changes:", onlyMine)}</>;
 }
 
 function PathForm({ taken, action, start, close, done }: { taken: FileContent[]; action: string; start: string; close: () => void; done: (path: string) => void }) {

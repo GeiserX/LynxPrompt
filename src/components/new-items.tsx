@@ -310,7 +310,7 @@ export function NewItems({ accountId, places: first, place, ready, home, title }
       <Waiting wait={wait} />
       {session && <MoreDrafts session={session} others={others} setOthers={setOthers} what="of new items" now={today} busy={busy} open={goOn} />}
       {back && <Notice title={back.title}><p>{back.text}</p></Notice>}
-      {over && <Notice title="The files are not here any more"><p>We keep them for one sign-in, for {NEW_MINUTES} minutes. Add them again.</p></Notice>}
+      {over && <Notice title="The files are no longer here"><p>This browser keeps them for one sign-in, for {NEW_MINUTES} minutes. Add them again.</p></Notice>}
       {!home && !entries.length && (
         <section className="panel">
           <h2>Or start from an example</h2>
@@ -353,12 +353,12 @@ export function NewItems({ accountId, places: first, place, ready, home, title }
           <form ref={form} id={`${ids}save`} onSubmit={(event) => { event.preventDefault(); if (signedIn) trySave(); else void alone(toSignIn); }}>
             {left.junk.length > 0 && (
               <Notice title={`${count(left.junk.length, "file or folder", "files and folders")} left out`}>
-                <p>The operating system, git or a package manager created them: <span className="mono small">{left.junk.slice(0, 20).map(visible).join(", ")}{left.junk.length > 20 && ` and ${left.junk.length - 20} more`}</span></p>
+                <p>Created by the operating system, git or a package manager: <span className="mono small">{left.junk.slice(0, 20).map(visible).join(", ")}{left.junk.length > 20 && ` and ${left.junk.length - 20} more`}</span></p>
               </Notice>
             )}
             {left.rest.length > 0 && (
               <Notice title={`${count(left.rest.length, "file")} not used`}>
-                <p>They are not part of a skill, and no agent looks for them there.</p>
+                <p>Not part of a skill, and in a place where no agent looks.</p>
                 <details><summary>Show them</summary><ul className="mono small">{left.rest.slice(0, 500).map((path) => <li key={path}><Name>{path}</Name></li>)}{left.rest.length > 500 && <li>and {left.rest.length - 500} more</li>}</ul></details>
               </Notice>
             )}

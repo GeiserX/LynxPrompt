@@ -220,8 +220,8 @@ test("a newer version is never overwritten", async ({ person }) => {
   await page.getByRole("button", { name: "Save as version 2" }).click();
   await expect(page.getByText("Version 2 was saved while you were editing")).toBeVisible();
   // It names what came together without a question
-  await expect(page.getByText("Taken from version 2, because only that version changed them: b.md")).toBeVisible();
-  await expect(page.getByText("Your version was kept, because only you changed them: a.md")).toBeVisible();
+  await expect(page.getByText("Taken from version 2, where only that version has changes: b.md")).toBeVisible();
+  await expect(page.getByText("Kept as you have it, where only you have changes: a.md")).toBeVisible();
   // And now the same file
   await save(second, [file("a.md", "theirs a\n")]);
   await page.getByRole("button", { name: "Save as version 3" }).click();

@@ -367,7 +367,7 @@ test("files that wait for a sign-in come back to who dropped them, and to nobody
     await signIn("next@example.com");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     await expect(dropped).toHaveCount(0);
-    await expect(page.getByText("The files are not here any more")).toHaveCount(next.includes("draft") ? 1 : 0);
+    await expect(page.getByText("The files are no longer here")).toHaveCount(next.includes("draft") ? 1 : 0);
     await page.context().clearCookies();
   }
 });
