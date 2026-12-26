@@ -179,7 +179,7 @@ export class Work {
         const read = other.root.read(other.tracking);
         by = read ? readTracking(Buffer.from(read.data).toString("utf8"), null, file).items.find((e) => e.filled?.some((f) => full.some((path) => overlap(plain(other.absolute(f)), plain(path))))) : undefined;
       } catch (error) {
-        throw stop(line`${file} may say more about these places, but it cannot be read: ${error instanceof Problem ? error.line : String(error)}`);
+        throw stop(line`${file} may say more about this, but it cannot be read: ${error instanceof Problem ? error.line : String(error)}`);
       }
       if (by) throw stop(line`${file} says so. In ${folder}: ${await this.withoutValues(by, other)}`);
     }
@@ -276,7 +276,7 @@ export class Work {
       this.entries = before;
       throw error;
     }
-    for (const [place, paths] of left) if (paths.length) this.tell(line`${place} may still hold values that were filled in, so nothing from there is sent. These files are not the server's: ${listed(paths)}. Move them away, and run the same command again.${leftBehind(paths)}`);
+    for (const [place, paths] of left) if (paths.length) this.tell(line`${place} may still hold values that were filled in, so nothing from there is sent. ${paths.length === 1 ? "This file is" : "These files are"} not the server's: ${listed(paths)}. Move ${paths.length === 1 ? "it" : "them"} away, and run the same command again.${leftBehind(paths)}`);
     done();
     const paths = [...writes, ...removals].map((w) => w.path);
     if (stopped) throw new Problem("stopped", line`Stopped. What was running is complete${paths.length ? line`: ${listed(paths)}` : ""}.`, { done: paths });

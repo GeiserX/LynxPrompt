@@ -216,7 +216,7 @@ class Push {
       id = item.id;
     }
     const unknown = touched.filter((target) => !work.approval(item.id, target).receive);
-    if (unknown.length && !entry.unconfirmed) question.need(line`  The same file links ${listed(unknown)}. You have not allowed writes there on this machine yet.`, true);
+    if (unknown.length && !entry.unconfirmed) question.need(line`  The tracking file also links ${listed(unknown)}. You have not allowed writes there on this machine yet.`, true);
     if (entry.unconfirmed) question.need(line`  It was linked by version 4. This is the first push from that link.`, true);
     if (gone.length) question.need(line`  Deleted here, so the new version will not have ${gone.length === 1 ? "it" : "them"}: ${listed(gone)}.`);
     this.secrets(question, findings);
