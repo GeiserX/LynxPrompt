@@ -16,7 +16,6 @@ vi.setConfig({ testTimeout: 60_000 });
 
 const NO = "42501";
 const code = (work: Promise<unknown>) => work.then(() => "done", (error) => error.code ?? error);
-const tableNames = `"User", "Account", "Session", "VerificationToken", "CliSession", "ApiToken", "Collection", "Item", "Version"`;
 
 /** What the login of the server may not do. Each one goes through for the owner of the database. */
 const REFUSED = {

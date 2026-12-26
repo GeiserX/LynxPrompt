@@ -1,4 +1,4 @@
-import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { fireEvent } from "@testing-library/dom";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,7 +10,7 @@ import { Lines } from "@/components/lines";
 import { Findings } from "@/components/review";
 import { Reviewed } from "@/components/reviewed";
 import { Name } from "@/components/text";
-import { api, Refusal, textOf } from "@/lib/api";
+import { Refusal } from "@/lib/api";
 import type { Review } from "@/lib/types";
 import { reviewOf } from "../../packages/core/src/findings";
 import type { FileContent } from "../../packages/core/src/paths";
