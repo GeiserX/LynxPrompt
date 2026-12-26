@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { exec } from "node:child_process";
+import { exec, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -160,6 +160,26 @@ describe.skipIf(!base)("lynxp against the server of version 5", () => {
     await rt.db.apiToken.updateMany({ where: { collectionId: shared, role: "read_link" }, data: { revokedAt: new Date() } });
     const ended = await friend.run(folder, ["pull", link]);
     expect([ended.status, ended.err.includes("Ask the person who sent it for a new one."), ended.err.includes("lynxp login")]).toEqual([2, true, false]);
+  }, 60_000);
+
+  it.skipIf(process.platform === "win32")("prints a difference that `patch` can apply", async () => {
+    const who = await person(rt);
+    const one = machine({ LYNXPROMPT_TOKEN: (await token(rt, who.id, "write")).bearer! });
+    const folder = one.project("p");
+    const lines = Array.from({ length: 30 }, (_, i) => `line ${i}`);
+    for (const [name, from, to] of [
+      ["changed", lines, ["first", ...lines.slice(0, 4), ...lines.slice(6), "last"]], ["emptied", ["only"], []], ["filled", [], ["one", "two"]], ["cut", lines, lines.slice(3)],
+    ] as [string, string[], string[]][]) {
+      const text = (all: string[]) => all.map((l) => `${l}\n`).join("");
+      const { id } = await item(who.session, who.personal, skill(name, file("a.txt", text(from))));
+      const place = `.agents/skills/${name}`;
+      expect(await one.run(folder, ["pull", id, "--to", place])).toMatchObject({ status: 0 });
+      put(folder, { [`${place}/a.txt`]: text(to) });
+      const { out } = await one.run(folder, ["diff", place]);
+      put(folder, { [`${name}.server`]: text(from), [`${name}.patch`]: out });
+      const ran = spawnSync("patch", ["-s", "-o", `${name}.out`, `${name}.server`, `${name}.patch`], { cwd: folder, encoding: "utf8" });
+      expect([ran.status, get(folder, `${name}.out`)], `${name}: ${ran.stdout}${ran.stderr}${out}`).toEqual([0, text(to)]);
+    }
   }, 60_000);
 
   it("names commands that a shell runs as they stand", async () => {

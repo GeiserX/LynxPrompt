@@ -223,6 +223,11 @@ function sayStatus({ name, kind, targets, version, currentVersion, local, server
   files.forEach((f) => out.say(line`    ${f.path} (${f.state})`));
   notes.forEach((note) => out.say(line`    ${note}`));
 }
+/** The lines of one side of a hunk, as `patch` wants them: the first one and how many. Without a line, it is the one before. */
+const range = (first: number, lines: { sign: string }[], other: string): string => {
+  const count = lines.filter((l) => l.sign !== other).length;
+  return `${count ? first : first - 1},${count}`;
+};
 function sayDiff({ name, version, target, files, unavailable }: ItemDiff, out: Out): void {
   if (unavailable) return out.say(line`${target}: not compared, because the server does not show this item to you.`);
   out.say(colored("bold", line`${name!}, version ${version!} on the server against ${target} here`));
@@ -232,7 +237,7 @@ function sayDiff({ name, version, target, files, unavailable }: ItemDiff, out: O
     if (state === "execute bit") continue;
     if (!hunks) out.say(line`    not text, or too different to show line by line`);
     for (const { from, to, lines } of hunks ?? []) {
-      out.say(colored("cyan", line`@@ -${from} +${to} @@`));
+      out.say(colored("cyan", line`@@ -${range(from, lines, "+")} +${range(to, lines, "-")} @@`));
       for (const { sign, text, noNewline } of lines) {
         const shown = line`${sign}${text}`;
         out.say(sign === " " ? shown : colored(sign === "-" ? "red" : "green", shown));
