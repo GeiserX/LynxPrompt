@@ -220,6 +220,7 @@ jobs:
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           tag_name: v${{ needs.check.outputs.version }}
+          prerelease: ${{ contains(needs.check.outputs.version, '-') && 'true' || '' }}
           files: |
             cli/binaries/lynxprompt-*.tar.gz
             cli/binaries/lynxprompt-*.zip
@@ -353,6 +354,7 @@ jobs:
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           tag_name: v${{ needs.check.outputs.version }}
+          prerelease: ${{ contains(needs.check.outputs.version, '-') && 'true' || '' }}
           files: cli/binaries/*.tar.gz
           fail_on_unmatched_files: true
 
@@ -538,6 +540,9 @@ jobs:
           for target in linux-x64.tar.gz linux-arm64.tar.gz macos-x64.tar.gz macos-arm64.tar.gz win-x64.zip; do
             grep -qx "lynxprompt-$VERSION-$target" <<<"$assets" || { echo "::error::v$VERSION has no lynxprompt-$VERSION-$target"; status=1; }
           done
+          if [[ "$VERSION" == *-* ]] && [ "$(gh release view "v$VERSION" -R "${{ github.repository }}" --json isPrerelease --jq .isPrerelease)" != true ]; then
+            echo "::error::v$VERSION is not marked as a prerelease"; status=1
+          fi
           exit $status
 
       - name: Homebrew installs the version

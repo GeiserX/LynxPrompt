@@ -85,7 +85,7 @@ describe("Publish CLI workflow", () => {
 // it, because a dispatch always runs the ones of main. Each expression below is
 // evaluated for a prerelease and for a normal release.
 describe("a prerelease", () => {
-  type Job = { if?: string; steps?: { name: string; if?: string; run?: string }[] };
+  type Job = { if?: string; steps?: { name: string; if?: string; run?: string; with?: Record<string, string> }[] };
   const jobsOf = (name: string): Record<string, Job> => parse(readFileSync(resolve(process.cwd(), ".github/workflows", name), "utf8")).jobs;
   const { jobs, image } = { jobs: jobsOf("publish-cli.yml"), image: jobsOf("docker-publish.yml") };
   const step = (job: Job, name: string) => job.steps!.find((s) => s.name === name)!;
@@ -114,6 +114,23 @@ describe("a prerelease", () => {
     expect(published("5.0.0-rc.1", "false")).toBe("npm publish --access public --tag next --loglevel verbose");
     expect(published("4.1.1", "true")).toBe("npm publish --access public --loglevel verbose");
     expect(published("4.1.0", "false")).toBe("npm publish --access public --tag previous --loglevel verbose");
+  });
+
+  it("is a prerelease on GitHub too, also when its release does not exist yet", () => {
+    const uploads = Object.values(jobs).flatMap((job) => job.steps ?? []).filter((s) => s.with?.tag_name);
+    expect(uploads.map((s) => s.name)).toEqual(["Upload binary to GitHub Release", "Upload macOS binaries to GitHub Release"]);
+    // An empty input leaves a normal release as it is
+    for (const { with: inputs } of uploads) {
+      expect([evaluate(inputs!.prerelease, "5.0.0-rc.1", "false"), evaluate(inputs!.prerelease, "4.1.1", "true")]).toEqual(["true", ""]);
+    }
+
+    const check = Object.values(jobs).flatMap((job) => job.steps ?? []).find((s) => s.name === "The release holds every binary")!.run!;
+    const passes = (version: string, prerelease: boolean) => {
+      const assets = ["linux-x64.tar.gz", "linux-arm64.tar.gz", "macos-x64.tar.gz", "macos-arm64.tar.gz", "win-x64.zip"].map((target) => `lynxprompt-${version}-${target}`);
+      const gh = `gh() { case "$*" in *isPrerelease*) echo ${prerelease};; *) printf '%s\\n' ${assets.join(" ")};; esac; }`;
+      return spawnSync("bash", ["-e", "-c", `${gh}\n${check.replaceAll("${{ github.repository }}", "o/r")}`], { env: { ...process.env, VERSION: version } }).status === 0;
+    };
+    expect([passes("5.0.0-rc.1", true), passes("5.0.0-rc.1", false), passes("4.1.1", false)]).toEqual([true, false, true]);
   });
 
   it("gets an image, and production, the pins and the chart do not follow it", () => {
