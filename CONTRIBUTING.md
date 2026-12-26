@@ -35,8 +35,8 @@ Types: `feat`, `fix`, `docs`, `style`, `refactor`, `test`, `chore`
 
 Examples:
 
-- `feat(wizard): add language selection step`
-- `fix(generator): handle empty template variables`
+- `feat(cli): show the changes of one item line by line`
+- `fix(web): keep the draft when a save fails`
 - `docs(readme): update installation instructions`
 
 ### Pull Requests
@@ -64,18 +64,15 @@ npm run test:coverage
 
 ```
 src/
-├── app/              # Next.js App Router pages and API routes (api/v1 is the public API)
-├── components/       # React components
-│   └── ui/           # Base UI components (shadcn/ui)
-├── lib/              # Shared code
-│   ├── db-*.ts       # One Prisma client per database
-│   ├── platforms.ts  # Every supported AI platform
-│   └── file-generator.ts # Wizard downloads (content from packages/shared)
-└── types/            # TypeScript types
+├── app/              # The pages, and the routes of the API
+├── components/       # What the pages show
+├── lib/              # Code of the pages that runs in the browser too
+├── server/           # The server and the commands of the operator
+└── proxy.ts          # The addresses that are served
 cli/                  # The lynxprompt CLI (npm package)
 packages/core/        # Rules that the server and the clients share
 packages/client/      # The client that the CLI, the editor extension and the Action use
-packages/shared/      # Platform table and rules generator of the web wizard
+packages/shared/      # Tables of 4.x for the tests of the import
 spec/                 # The contract of version 5: API, files, places, tracking
 prisma/               # The database, and the four schemas of 4.x for the tests of the import
 tests/                # Vitest tests for the app
@@ -87,17 +84,10 @@ tests/                # Vitest tests for the app
 - Run `npm run format` to format code
 - Run `npx eslint src --fix` to fix linting issues
 
-## 📝 Adding New AI Platforms
+## 📝 Adding an agent
 
-1. Add the platform to the `PLATFORMS` array in `src/lib/platforms.ts`
-2. Add its generation logic in `packages/shared/src/generator.ts`
-3. Update documentation
-
-## 📝 Adding New Templates
-
-1. Add template type to `TemplateType` enum in schema
-2. Create template content with variables
-3. Add generator logic
+1. Add its places to `spec/install-paths.json`, with the page of the vendor that names them in `source`
+2. Run `npx vitest run tests/spec tests/core tests/client`
 
 ## 🐛 Reporting Bugs
 

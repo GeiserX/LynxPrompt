@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-LynxPrompt is a self-hostable web app and CLI (`lynxp`, npm package `lynxprompt`) that generates AI IDE configuration files (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules/*.mdc`, Copilot instructions, Agent Skills, MCP configs) through a wizard and stores them as blueprints. Production is https://lynxprompt.com.
+LynxPrompt is a self-hostable web app and CLI (`lynxp`, npm package `lynxprompt`) that keeps, versions and shares the files that steer coding agents: skills, instructions such as `AGENTS.md`, agents and MCP configurations. Production is https://lynxprompt.com.
 
 This repository is public. Secrets live in GitHub Secrets, the private GitOps repo and local gitignored `.env` files; `env.example` holds placeholders only.
 
@@ -37,7 +37,7 @@ The branch `v5` is a rebuild. `spec/` is the contract: when code and contract di
 - One image holds the server and the operator's commands (`node instance.cjs <command>`, bundled from `src/server/command.ts`). The server never changes a table. Only `fresh`, `import` and `migrate` do, with the login in `DATABASE_OWNER_URL`. The login of the server, in `DATABASE_URL`, reads and writes rows only (`src/server/login.ts`).
 - `tests/web/*.e2e.ts` are the journeys through the website: `npx playwright test`, with `MIGRATE_TEST_DATABASE_URL`. They start the development server, or the image that `IMAGE` names.
 
-The web app of 4.x is not served any more. What is left of 4.x in the tree: its four schemas with their migrations, for the tests of the import, and files in `src/` that nothing serves.
+The web app of 4.x is not served any more. What is left of 4.x in the tree: its four schemas with their migrations, and `packages/shared`, for the tests of the import.
 
 ## Databases and migrations
 
@@ -67,7 +67,6 @@ bash cli/test/package.sh /tmp/packed    # packs the npm package, installs it and
 
 - Never reveal whether an email exists, check ownership on every user resource, and accept only relative or same-origin `callbackUrl` values.
 - `packages/client` is the one client for the CLI, the editor extension and the Action, and `spec/` is its contract. The checks are inside its functions, so no caller has to remember one. The CLI bundles it and publishes it as `lynxprompt/client`. `cli/src` holds the arguments, the output and the MCP server only.
-- Cursor configs are `.cursor/rules/*.mdc`; `.cursorrules` is deprecated. Generate the `.mdc` form only.
 - There is no billing. Add no pricing, plan checks or checkout.
 - Docker images use pinned semver tags, never `:latest`.
 

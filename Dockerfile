@@ -49,13 +49,7 @@ WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
-# The client of version 5, and the four of 4.x for the pages that still import them
-RUN npx prisma generate --config=prisma/prisma.config.ts && \
-    npx prisma generate --config=prisma/prisma.config-app.ts & \
-    npx prisma generate --config=prisma/prisma.config-users.ts & \
-    npx prisma generate --config=prisma/prisma.config-blog.ts & \
-    npx prisma generate --config=prisma/prisma.config-support.ts & \
-    wait
+RUN npx prisma generate --config=prisma/prisma.config.ts
 
 # Build the application with Next.js build cache.
 # No NEXT_PUBLIC_* build args: Next would inline them into the server code too,
