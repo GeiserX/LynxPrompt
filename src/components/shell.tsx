@@ -1,5 +1,4 @@
-import { headers } from "next/headers";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { NOBODY } from "@/lib/api";
 import { analytics } from "@/lib/env";
 import { visible } from "@/lib/hidden";

@@ -203,7 +203,6 @@ test("what was saved before the page was left does not come back", async ({ pers
   page.on("dialog", (dialog) => void dialog.accept());
   await page.goto(`/new?collection=${place.id}`);
   await page.getByRole("button", { name: "Start with an instructions file" }).click();
-  await page.getByTestId("files").count();
   await text(page).fill("Mine\n");
   const post = await hold(page, /\/api\/v2\/items$/);
   await save(page).click();

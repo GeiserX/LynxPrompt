@@ -14,10 +14,10 @@ import { runtime, type Runtime } from "./runtime";
 // Pages read through the service like the API does, and write through the API.
 
 type Account = { id: string; name: string | null; email: string | null; role: "user" | "admin"; canPublish: boolean; personalCollectionId: string; createdAt: Date };
-export type Visitor = { rt: Runtime; who: Who; me: Account | null; storage: { usedBytes: number; maxBytes: number } | null };
+type Visitor = { rt: Runtime; who: Who; me: Account | null; storage: { usedBytes: number; maxBytes: number } | null };
 
 /** Only a session opens a page. A cookie that is not live counts as nobody. */
-export async function visitorOf(rt: Runtime, request: { headers: Headers }): Promise<Visitor> {
+async function visitorOf(rt: Runtime, request: { headers: Headers }): Promise<Visitor> {
   const cookie = cookieOf(request, sessionCookieName());
   const nobody = { kind: "nobody" } as const;
   const who: Who = cookie

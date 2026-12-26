@@ -272,8 +272,7 @@ ul.plain { list-style: none; padding: 0; margin: 0.4rem 0; }
 
 /* ---- editor */
 /* 24 whole lines, and the space above and below them */
-.editor { height: calc(24 * 0.87 * 1.6 * 1rem + 8px); border: 0; }
-.editor { isolation: isolate; }
+.editor { height: calc(24 * 0.87 * 1.6 * 1rem + 8px); border: 0; isolation: isolate; }
 .cm-editor { height: 100%; font-size: 0.87rem; }
 .cm-editor .cm-scroller { font-family: var(--mono), monospace; line-height: 1.6; font-variant-ligatures: none; }
 .cm-editor.cm-focused { outline: none; }
