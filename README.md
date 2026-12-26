@@ -65,9 +65,9 @@ Open http://localhost:3000 and sign in with any address. The mail is at http://l
 
 | Project | Type | Description |
 |---------|------|-------------|
-| [lynxprompt-vscode](https://github.com/GeiserX/lynxprompt-vscode) | VS Code extension | Pull, diff and push AI config files without leaving the editor |
+| [lynxprompt-vscode](https://github.com/GeiserX/lynxprompt-vscode) | VS Code extension | Pull, push and compare items without leaving the editor |
 | [homebrew-lynxprompt](https://github.com/GeiserX/homebrew-lynxprompt) | Homebrew tap | `brew install GeiserX/lynxprompt/lynxprompt` on macOS and Linux |
-| [lynxprompt-action](https://github.com/GeiserX/lynxprompt-action) | GitHub Action | Sync, validate, generate and diff AI IDE configuration files in CI |
+| [lynxprompt-action](https://github.com/GeiserX/lynxprompt-action) | GitHub Action | Check the files of agents in CI, and compare them with a server |
 
 ## Useful tools & discounts
 

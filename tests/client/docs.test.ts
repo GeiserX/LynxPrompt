@@ -6,8 +6,7 @@ import * as client from "../../packages/client/src";
 import { CLI } from "./serve";
 
 // Every command, option, exit code and name in the pages of the client is one that it has.
-// The pages of the site describe 4.x until they are rewritten. Add them to PAGES then.
-const PAGES = ["cli/README.md", "packages/client/README.md"];
+const PAGES = ["cli/README.md", "packages/client/README.md", "docs/usage.md"];
 
 const env = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, LYNXPROMPT_CONFIG_DIR: "unused" } as unknown as NodeJS.ProcessEnv;
 const run = (...args: string[]) => spawnSync(process.execPath, [CLI, ...args], { env, encoding: "utf8" });

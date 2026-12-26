@@ -36,12 +36,14 @@ body:
     attributes:
       label: Feature Area
       options:
-        - Wizard / Generator
-        - Marketplace / Blueprints
-        - User Account / Settings
-        - Teams
-        - Documentation
+        - Website
+        - CLI (lynxp)
+        - VS Code extension or GitHub Action
+        - Sharing and publishing
+        - Account and settings
+        - Installation and upgrade
         - API
+        - Documentation
         - Other
     validations:
       required: true

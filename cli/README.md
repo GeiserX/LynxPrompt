@@ -82,7 +82,7 @@ lynxp pull tidy --to .claude/skills/tidy --to .agents/skills/tidy
 ```
 
 - An address chooses the server for this one command and is not kept. `lynxp` sends the login that it has for that server, or none. A private item needs `lynxp login --server <address>` first. One command, and one folder, works with one server.
-- Files that you changed are never replaced without your word. `--replace` takes the files of the server. `--keep` keeps yours as a change on top of the version of the server.
+- Files that you changed are never replaced without your word. `--replace` takes the files of the server. Without a name it skips items where only you changed something. To undo your changes, name the item: `lynxp pull tidy-notes --replace`. `--keep` keeps yours as a change on top of the version of the server.
 - A file that you changed is never deleted. When the new version no longer has it, `lynxp` stops and names it.
 - When the server has an older version than your link, `lynxp` stops too. Go on with `--keep` or `--replace`.
 - When a skill got another name on the server, `lynxp` asks before it moves the link to the new folder. The old folder stays as it is. To choose the place yourself, use `--to`.
