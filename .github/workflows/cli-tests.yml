@@ -1,9 +1,8 @@
 name: CLI Integration Tests
 
 on:
-  # No path filter on pull requests: "Build CLI from Source" and "Public CLI
-  # Tests" are required checks, and a required check that never starts blocks
-  # the PR forever.
+  # No path filter on pull requests: "Build CLI from Source" is a required
+  # check, and a required check that never starts blocks the PR forever.
   pull_request:
     branches: [main, v5]
   # On main, release.yml runs all of it on every push, before it tags a release.
