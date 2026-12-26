@@ -25,8 +25,8 @@ function addresses(): string[] {
 describe("the addresses of version 5", () => {
   afterEach(() => vi.unstubAllEnvs());
 
-  it("serves these pages and routes of the tree, and no other one", () => {
-    expect(addresses().filter((path) => !guarded(path) || passes(path))).toEqual([
+  it("has these pages and routes, and serves every one", () => {
+    expect(addresses()).toEqual([
       "/",
       "/admin",
       "/api/auth/session",
@@ -51,6 +51,7 @@ describe("the addresses of version 5", () => {
       "/sitemap.xml",
       "/terms",
     ]);
+    expect(addresses().filter((path) => guarded(path) && !passes(path))).toEqual([]);
   });
 
   it.each(["/api/uploads/blog/a.png", "/api/user/profile/avatar/abc/a.jpg", "/blog/a.svg", "/users/a.webp"])("keeps %s closed too, though it looks like an image", (path) => {
