@@ -32,7 +32,7 @@ lynxp status                                  # what differs between here and th
 | Command | What it does |
 |---|---|
 | `lynxp login` | Signs in this machine |
-| `lynxp logout` | Signs out this machine and revokes its login on the server |
+| `lynxp logout` | Revokes the login of this machine on the server, then forgets it here |
 | `lynxp push [<place> ...]` | Saves changed files as a new version, or sends something new |
 | `lynxp pull [<what> ...]` | Updates linked files, or installs something |
 | `lynxp status` | Shows what differs between here and the server |
@@ -94,7 +94,7 @@ lynxp pull tidy --to .claude/skills/tidy --to .agents/skills/tidy
 
 ### status, diff and check
 
-`status` changes nothing. `diff` shows the server with `-` and your files with `+`. `check` finds files that an agent or the server would refuse, and hidden characters, which an agent reads and a person does not see. It also names scripts, and text that looks like a password or key, but these do not make it fail. It needs no login and no network, so you can use it in a CI job. Without a place it checks everything that is linked, at the folders of the agents, and at files such as `AGENTS.md` in every folder without a dot. To check a file in another folder with a dot, name it.
+`status` changes nothing. `diff` shows the server with `-` and your files with `+`. `check` finds files that an agent or the server would refuse, and hidden characters, which an agent reads and a person does not see. It also names scripts, and text that looks like a password or key, but these do not make it fail. It needs no login and no network, so you can use it in a CI job. Without a place it checks everything that is linked, the folders of the agents, and files such as `AGENTS.md` in every folder without a dot. To check a file in another folder with a dot, name it.
 
 ### mcp
 

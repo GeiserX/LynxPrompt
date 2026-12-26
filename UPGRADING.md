@@ -15,7 +15,7 @@ Version 5 is a new installation next to your 4.x one. You copy the data over onc
 - **The API and the CLI are new.** The API of 4.x answers 410. Update `lynxp`, the editor extension and the GitHub Action after the server.
 - **These parts of 4.x are gone:** the wizards, the blueprint pages, teams, the blog, the support forum, public profiles, favourites, uploads and federation. The blueprints themselves come over as items. The import puts the rest into export files, for each person and for you. If people still need one of these parts, stay on 4.x for now.
 - **Tables change only when you run a command.** The server never changes them by itself.
-- **There are fewer settings.** [Configuration](docs/configuration.md) lists them. `ADMIN_EMAIL` is now `SUPERADMIN_EMAIL`, and `PORT` is now `LISTEN`. `NEXTAUTH_URL` is the main name of `APP_URL`, which still works. `ALLOW_SIGNUP` takes the place of `ENABLE_USER_REGISTRATION`, and only `false` closes the sign-up.
+- **There are fewer settings.** [Configuration](docs/configuration.md) lists them. `ADMIN_EMAIL` is now `SUPERADMIN_EMAIL`, `PORT` is now `LISTEN`, and `APP_URL` is now `NEXTAUTH_URL`. The compose file takes only the new names. `ALLOW_SIGNUP` takes the place of `ENABLE_USER_REGISTRATION`, and only `false` closes the sign-up.
 - **The Helm chart 1.0 has new values**, and refuses to replace a release of chart 0.x.
 
 ### Check your settings
@@ -161,7 +161,7 @@ old stop
 docker compose -f compose.yml -f compose.upgrade.yml run --rm instance import
 ```
 
-This loads the dumps into a throwaway PostgreSQL and checks them. Then it writes the new database, reads everything again and compares each record. Only if everything matches, it marks the new database as ready and prints `"ready": true` with a report of counts.
+This loads the dumps into a throwaway PostgreSQL and checks them. Then it writes the new database, reads everything again and compares each record. It marks the new database as ready only if everything matches. Then it prints `"ready": true` with a report of counts.
 
 If it fails, it says why, and the new server does not start on that database:
 

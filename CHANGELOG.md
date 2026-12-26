@@ -47,7 +47,7 @@ If you only use `lynxp` with someone else's server, wait until that server runs 
 - **New pages in the docs** for backup, Kubernetes and troubleshooting, and a new usage page. CI runs the documented commands of the installation and the upgrade as they are written, with a real 4.1.0 as the start.
 - `env.example` lists every setting once, with a line that says what it does.
 - The review of files finds more hidden characters: blank fillers, variation selectors that hide a text, and a carriage return inside a line. It also names files such as `.env` or `id_rsa`, and files whose header cannot be read for sure. The website asks before it saves what looks like a password or a key.
-- `TERMS_FILE` and `PRIVACY_FILE` give the server your own legal pages, and `CONTACT_EMAIL` is the contact address on them.
+- `TERMS_FILE` and `PRIVACY_FILE` give the server your own legal pages, and `CONTACT_EMAIL` is the contact address that the website shows.
 
 ### Changed
 - **The Docker image** holds the server and its commands only. It starts with `node server.js`, checks the database and the key, and stops with a message when they do not match. `fresh` or `import` creates the tables before the first start, and `migrate` updates them. A restore that stopped, a database of 4.x and one of a newer version are refused.

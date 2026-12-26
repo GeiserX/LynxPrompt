@@ -80,7 +80,7 @@ If a publish did not start or failed, run it by hand for the released version:
 
 ### 5. Deploy
 
-Production runs the image pinned by tag and digest in the GitOps repo's `docker-compose.yml`, and a webhook redeploys the stack on every push to that repo. Redeploy only through such a push: a `docker compose up` or `docker restart` by hand runs at the same time as the webhook.
+Production runs the image pinned by tag and digest in `lynxprompt/docker-compose.yml` of the private GitOps repo, and a webhook redeploys the stack on every push to that repo. Redeploy only through such a push: a `docker compose up` or `docker restart` by hand races the webhook.
 
 - **A minor or a patch** goes to production by itself. Renovate opens the pin bump and merges it, with no waiting day.
 - **A major** never goes by itself. Renovate opens the bump, and a person merges it after a backup of the databases.

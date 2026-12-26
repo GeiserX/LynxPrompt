@@ -4,7 +4,15 @@
 
 [docs/configuration.md](../../docs/configuration.md) lists every setting and every command, and [env.example](../../env.example) has a line for each setting. `tests/workflows/selfhost-docs.test.ts` compares both with this folder, so a new `env.NAME` needs its line there.
 
-The server reads the settings at its start. It stops with a message in these cases: a setting is wrong or missing, a migration is missing, the database was never prepared, the key is not the one of the database, or its database login can do more than read and write rows. It never changes a table itself. `GET /api/health` answers 200 when the server is ready.
+The server reads the settings at its start. It stops with a message in these cases:
+
+- A setting is wrong or missing.
+- The database was never prepared, is incomplete, or belongs to another version. A migration that is missing counts too.
+- An import did not finish.
+- The key does not match the database.
+- PostgreSQL refuses the login, or the login can do more than read and write rows.
+
+The server never changes a table itself. `GET /api/health` answers 200 when the server is ready.
 
 `command.ts` holds the commands. `npm run build:instance` bundles it into one file, which the image runs as `node instance.cjs <command>`. From a checkout it is `npm run instance -- <command>`. A command prints counts and ids as JSON. It never prints content, a person's email address or a key. A command that fails exits with 1 and writes the reason to standard error.
 

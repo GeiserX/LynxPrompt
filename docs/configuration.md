@@ -10,7 +10,7 @@ The server reads them when it starts. If a needed one is missing or one is wrong
 |---|---|
 | `DATA_ENCRYPTION_KEY` | Seals the contents in the database: `openssl rand -hex 32`. Without it the data is lost. Keep a copy apart from the backups |
 | `NEXTAUTH_SECRET` | Signs the steps of a sign-in: `openssl rand -hex 32` |
-| `NEXTAUTH_URL` | The address that people open. Only pages at this address can save changes, and the links in emails start with it. `APP_URL` is another name for it |
+| `NEXTAUTH_URL` | The address that people open. Only pages at this address can save changes, and the links in emails start with it. The old name `APP_URL` works too, but not in the compose file or the chart |
 | `TRUSTED_PROXY` | How many reverse proxies are in front of the server. See [Behind a proxy](#behind-a-proxy) |
 | `DB_PASSWORD` | The server's password for the bundled PostgreSQL: `openssl rand -hex 24`. After you change it, run `migrate` |
 | `DB_OWNER_PASSWORD` | The password of the owner of the tables: `openssl rand -hex 24`. Only the [commands](#commands) use it, and the server never gets it. The database takes it only at its first start |
@@ -129,4 +129,4 @@ The image also holds commands for you as the operator. `docker compose run --rm 
 
 `DATA_ENCRYPTION_KEY_PREVIOUS` holds the old key while you change the key. Leave it empty at any other time. The settings that start with `IMPORT_` are for the import only.
 
-None of these commands changes a database that holds something else. `fresh`, `import` and `migrate` refuse it.
+`fresh`, `import`, `migrate` and `rewrap` refuse a database that holds something else, and change nothing in it.
