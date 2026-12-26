@@ -278,7 +278,7 @@ function help(name?: string): Line {
     return list.map(([left, right]) => `  ${left.padEnd(width)}  ${right}`).join("\n");
   };
   const flags = (all: Command["flags"]) => rows(Object.entries(all).map(([key, f]) => [`${f.short ? `-${f.short}, ` : ""}--${key}${f.value ? ` <${f.value}>` : ""}`, f.about]));
-  if (name) return `Usage: lynxp ${COMMANDS[name].usage}\n\n${COMMANDS[name].about}.\n\n${flags({ ...COMMANDS[name].flags, ...GLOBAL })}` as Line;
+  if (name) return `Usage: lynxp ${COMMANDS[name].usage}\n\n${COMMANDS[name].about}.\n\n${flags({ ...COMMANDS[name].flags, ...(name === "mcp" ? { help: GLOBAL.help } : GLOBAL) })}` as Line;
   return `lynxp ${VERSION}: keep, version and share the files that steer coding agents
 
 Usage: lynxp <command> [options]
