@@ -18,7 +18,7 @@ import type { CollectionDetail, CollectionSummary, ItemDetail } from "@/lib/type
 import { DRAFT_TEXT, useDraft } from "@/lib/use-draft";
 import { reviewOf } from "../../packages/core/src/findings";
 import { NotAllShown } from "./changes";
-import { Confirm, Waiting, useFocusBack, usePatience, useStarted } from "./controls";
+import { Confirm, Waiting, useFocusAfter, useFocusBack, usePatience, useStarted } from "./controls";
 import { DropZone } from "./drop-zone";
 import { Fold, Lines } from "./lines";
 import { MoreDrafts } from "./more-drafts";
@@ -97,6 +97,8 @@ export function NewItems({ accountId, places: first, place, ready, home, title }
   const ids = useId();
   const form = useRef<HTMLFormElement>(null);
   const busy = state !== null;
+  // The button that starts an example goes away with the others
+  const [heading, focusHeading] = useFocusAfter<HTMLHeadingElement>();
   const remember = useFocusBack(busy, () => document.getElementById(`${ids}go`));
 
   const add = (found: Omit<Kept, "key">[]) => setEntries((old) => [...old, ...found.map((f) => filled({ ...f, key: next.current++ }))]);
@@ -324,7 +326,7 @@ export function NewItems({ accountId, places: first, place, ready, home, title }
             {KINDS.map((kind) => (
               <div key={kind} className="row">
                 <div className="grow"><strong>{KIND[kind].name}</strong><p className="hint">{KIND[kind].what}</p></div>
-                <button type="button" onClick={() => { const files = starter(kind); setError(null); setOver(false); add([{ kind, files, typed: {}, open: true }]); }}>Start with {kind === "instructions" || kind === "agent" ? "an" : "a"} {kind === "mcp" ? "config" : kind === "instructions" ? "instructions file" : kind}</button>
+                <button type="button" onClick={() => { const files = starter(kind); setError(null); setOver(false); add([{ kind, files, typed: {}, open: true }]); focusHeading(); }}>Start with {kind === "instructions" || kind === "agent" ? "an" : "a"} {kind === "mcp" ? "config" : kind === "instructions" ? "instructions file" : kind}</button>
               </div>
             ))}
           </div>
@@ -368,7 +370,7 @@ export function NewItems({ accountId, places: first, place, ready, home, title }
                 <details><summary>Show them</summary><ul className="mono small">{left.rest.slice(0, 500).map((path) => <li key={path}><Name>{path}</Name></li>)}{left.rest.length > 500 && <li>and {left.rest.length - 500} more</li>}</ul></details>
               </Notice>
             )}
-            <h2>{waiting.length === 1 ? "One item to save" : `${waiting.length} items to save`}</h2>
+            <h2 ref={heading} tabIndex={-1}>{waiting.length === 1 ? "One item to save" : `${waiting.length} items to save`}</h2>
             {waiting.map((entry) => <Card key={entry.key} entry={entry} checked={checked.get(entry.key) ?? entry} asPublic={toPublic} disabled={busy} change={change} />)}
             {signedIn ? (
               <div className="stack">
