@@ -52,7 +52,7 @@ ingress:
 
 - `trustedProxy` counts the ingress too. [Behind a proxy](configuration.md#behind-a-proxy) says why the number matters.
 - `prompts-example-com` is the Secret with your certificate. You or cert-manager create it.
-- Secrets such as `SMTP_PASSWORD` belong in the Secret. The chart refuses them in `settings`.
+- Secrets such as `SMTP_PASSWORD` belong in the Secret, so add yours before you install. The chart refuses them in `settings`. If you change the Secret later, run `kubectl --namespace lynxprompt rollout restart deployment/lynxprompt`.
 - For your own PostgreSQL, set `database.bundled: false`. The Secret then has `DATABASE_URL` and `DATABASE_OWNER_URL` in place of the two passwords: see [two logins](configuration.md#the-database-and-the-disk).
 - `database.size` is used at the first install only. The default has room for everything that accounts can store.
 - All values are in [values.yaml](https://github.com/GeiserX/LynxPrompt/blob/main/charts/lynxprompt/values.yaml).
@@ -64,6 +64,8 @@ helm repo add lynxprompt https://geiserx.github.io/LynxPrompt &&
 helm install lynxprompt lynxprompt/lynxprompt --namespace lynxprompt --values values.yaml --set task=fresh --wait --wait-for-jobs &&
 helm upgrade lynxprompt lynxprompt/lynxprompt --namespace lynxprompt --values values.yaml --wait
 ```
+
+To become the admin, sign in once. Then add `SUPERADMIN_EMAIL: you@example.com` to `settings` in `values.yaml`, and run the `helm upgrade` command again.
 
 With `task`, the chart runs one [command](configuration.md#commands) as a Job. While `fresh`, `migrate` or `rewrap` runs, there is no server.
 

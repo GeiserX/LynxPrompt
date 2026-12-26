@@ -98,8 +98,8 @@ docker compose up -d --wait
 | CLI `lynxp` | Homebrew (macOS, Linux) | `brew install GeiserX/lynxprompt/lynxprompt` |
 | CLI `lynxp` | Chocolatey (Windows) | `choco install lynxprompt` |
 | CLI `lynxp` | AUR (Arch) | [`lynxprompt`](https://aur.archlinux.org/packages/lynxprompt) |
-| CLI `lynxp` | Snap | `snap install lynxprompt` |
-| CLI `lynxp` | Binaries | attached to each [release](https://github.com/GeiserX/LynxPrompt/releases) |
+| CLI, as `lynxprompt` | Snap | `snap install lynxprompt` |
+| CLI, as `lynxprompt` | Binaries | attached to each [release](https://github.com/GeiserX/LynxPrompt/releases) |
 | VS Code | Marketplace | [`LynxPrompt.lynxprompt`](https://marketplace.visualstudio.com/items?itemName=LynxPrompt.lynxprompt) |
 | CI | GitHub Action | [lynxprompt-action](https://github.com/GeiserX/lynxprompt-action) |
 

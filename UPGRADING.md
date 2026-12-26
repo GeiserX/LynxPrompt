@@ -14,6 +14,7 @@ Version 5 is a new installation next to your 4.x one. You copy the data over onc
 - **Everyone signs in again**, by email link, GitHub or Google. Passkeys and SSO are gone. Tokens for programs keep working, and so do old links to items.
 - **The API and the CLI are new.** The API of 4.x answers 410. Update `lynxp`, the editor extension and the GitHub Action after the server.
 - **These parts of 4.x are gone:** the wizards, the blueprint pages, teams, the blog, the support forum, public profiles, favourites, uploads and federation. The blueprints themselves come over as items. The import puts the rest into export files, for each person and for you. If people still need one of these parts, stay on 4.x for now.
+- **Some people lose rights.** Only a superadmin of 4.x is an admin now. Only accounts that own something public after the import can still publish, and an admin can allow others. A public blueprint becomes private if 4.x did not show its file name. The report counts these as `public_path_changed`.
 - **Tables change only when you run a command.** The server never changes them by itself.
 - **There are fewer settings.** [Configuration](docs/configuration.md) lists them. `ADMIN_EMAIL` is now `SUPERADMIN_EMAIL`, `PORT` is now `LISTEN`, and `APP_URL` is now `NEXTAUTH_URL`. The compose file takes only the new names. `ALLOW_SIGNUP` takes the place of `ENABLE_USER_REGISTRATION`, and only `false` closes the sign-up.
 - **The Helm chart 1.0 has new values**, and refuses to replace a release of chart 0.x.
@@ -105,7 +106,7 @@ EOF
 | Setting | Value |
 |---|---|
 | `NEXTAUTH_URL` | `APP_URL` of 4.x |
-| `TRUSTED_PROXY` | The same as in 4.x, and `0` when no proxy is in front ([why](docs/configuration.md#behind-a-proxy)) |
+| `TRUSTED_PROXY` | The same as in 4.x. If the old `.env` does not have it, write how many reverse proxies are in front of the server, `0` for none ([why](docs/configuration.md#behind-a-proxy)) |
 | `IMPORT_OLD_SIGN_IN` | How people signed in to 4.x, with commas: `mail`, `github`, `google`, `sso` |
 | `IMPORT_NEW_SIGN_IN` | How they will sign in now: `mail`, `github`, `google` |
 | `IMPORT_OLD_SIGN_UP` | `open` or `closed`: could new people create an account in 4.x? |
@@ -117,6 +118,10 @@ Each way to sign in that you name in `IMPORT_NEW_SIGN_IN` needs its own lines in
 
 - `mail`: the `SMTP_` lines. Without `mail`, leave them out.
 - `github` and `google`: `ENABLE_GITHUB_OAUTH=true` or `ENABLE_GOOGLE_OAUTH=true`, and the lines with the id and the secret.
+
+Copy the other settings that you use too, such as `APP_NAME`, `CONTACT_EMAIL` and the lines for Turnstile and Umami.
+
+The new server listens on `127.0.0.1:3000` only. 4.x listened on every address of the machine. If your proxy runs on another machine or in a container, add `LISTEN=0.0.0.0:3000`, and make sure that people cannot reach that port without the proxy.
 
 ### 2. Freeze 4.x and copy it
 

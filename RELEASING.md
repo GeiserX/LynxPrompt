@@ -10,7 +10,7 @@ LynxPrompt uses [Semantic Versioning](https://semver.org/):
 
 The app and the CLI share one version and ship together: one tag `vX.Y.Z`, one GitHub release "LynxPrompt vX.Y.Z" (marked Latest), the image `drumsergio/lynxprompt:X.Y.Z` and `lynxprompt@X.Y.Z` on npm. Before 3.0.0, the first joined version, the two had their own versions, with `app-v*` and `cli-v*` tags and releases. Those stay.
 
-`.github/scripts/release-version.sh` picks the version: the highest of the root `package.json`, `cli/package.json` and the last release (the highest `v*`, `app-v*` or `cli-v*` tag) plus one patch. The release bumps both `package.json` files only in its own tagged commit, so on `main` they lag behind the tags. Raise them in a pull request only to choose a minor or major version.
+`.github/scripts/release-version.sh` picks the version: the highest of the root `package.json`, `cli/package.json` and the last release (the highest `v*`, `app-v*` or `cli-v*` tag), raised by the `bump` that you choose, a patch by default. The release bumps both `package.json` files only in its own tagged commit, so on `main` they lag behind the tags. Raise them in a pull request only for a version that no `bump` gives.
 
 ## Release Process
 

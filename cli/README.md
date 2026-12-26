@@ -11,7 +11,7 @@ choco install lynxprompt                      # Windows
 sudo snap install lynxprompt                  # Linux. -g does not work, because a snap cannot read hidden folders in your home
 ```
 
-`npx lynxprompt <command>` works without installing. `lynxprompt` and `lynxp` are the same program. The snap installs only `lynxprompt`. To get the short name too, run `sudo snap alias lynxprompt lynxp`.
+`npx lynxprompt <command>` works without installing. `lynxprompt` and `lynxp` are the same program. The snap and the ready-made programs have only the name `lynxprompt`. To use the short name with the snap, run `sudo snap alias lynxprompt lynxp`. With a ready-made program, rename the file.
 
 Version 5 of `lynxp` needs a server of version 5. If you used 4.x before, read [From 4.x](#from-4x).
 
@@ -64,9 +64,11 @@ A new item is private and goes to your Personal collection, unless you name anot
 
 - If someone saved a newer version in the meantime, nothing is sent. Compare with `lynxp diff`. Then `lynxp pull <item> --keep` links your files to that version, and the next push saves them on top of it. `--replace` takes the server's files.
 - `lynxp` names every file that it sends for the first time.
-- `lynxp` asks before a push deletes files. It also asks before it sends text that looks like a password or key, or a file whose name usually means one, such as `.env` or `id_ed25519`. `--yes` answers yes.
+- `lynxp` asks before a push deletes files. It also asks before it sends text that looks like a password or key, or a file whose name usually means one, such as `.env` or `id_ed25519`. It also asks if the item was moved to another collection, or if the collection already has an item with that name. `--yes` answers yes.
 - If an item is installed in several places, a push also updates the other copies, and `lynxp` names every file that it writes there. It asks before it replaces or deletes your files there, or changes whether one can be executed. A file that you changed in another copy is never deleted.
-- If the server is too busy for an upload, `lynxp` waits as long as the server says, 90 seconds at most. If an answer gets lost on the way, `lynxp` checks whether the item was saved. If it cannot find out, it says so. Then run the same command again. It checks first and saves nothing twice.
+- If the server is too busy for an upload, `lynxp` waits as long as the server says, 90 seconds at most.
+- If the answer to a new version gets lost on the way, `lynxp` checks whether the version was saved. If it cannot find out, it says so. Then run the same command again. It checks first and saves nothing twice.
+- If the answer to a new item gets lost, look in your library before you push again, because a second push makes a second item. If the item is there, link it with the command that `lynxp` prints.
 - You cannot push to a public collection. Save there on the website, where you see what everyone will be able to read.
 
 ### pull
@@ -81,6 +83,7 @@ lynxp pull tidy --for claude-code             # in the place that this agent rea
 lynxp pull tidy --to .claude/skills/tidy --to .agents/skills/tidy
 ```
 
+- A skill goes to `.agents/skills/<name>`, and also to `.claude/skills/<name>` if you use Claude Code. Your own files of another kind go back to the folder that they came from. For any other place, use `--for` or `--to`. With `-g`, everything but a skill needs one of the two.
 - An address chooses the server for this one command only. `lynxp` sends the login that it has for that server, or none. A private item needs `lynxp login --server <address>` first. Each command and each folder works with one server.
 - Files that you changed are never replaced unless you say so. `--replace` takes the server's files. Without a name it skips items where only you changed something. To undo your changes, name the item: `lynxp pull tidy-notes --replace`. `--keep` keeps yours as a change on top of the server's version.
 - A file that you changed is never deleted. If the new version no longer has it, `lynxp` stops and names it.
