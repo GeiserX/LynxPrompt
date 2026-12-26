@@ -99,7 +99,7 @@ img { display: block; }
 .bottom button.link { margin-left: auto; }
 
 /* ---- controls */
-button, .button { font: inherit; }
+button, .button { font: inherit; overflow-wrap: break-word; }
 button, .button, input, select, textarea { border-radius: 5px; }
 button, .button {
   display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; min-height: 2.35rem; padding: 0.3rem 0.95rem; cursor: pointer;
@@ -149,7 +149,7 @@ dialog::backdrop { background: var(--shade); }
 /* Not in the dialogs that open from a button in here */
 .head > :first-child p { margin: 0.35rem 0 0; max-width: 46rem; }
 .head > .actions { margin: 0; }
-.actions.tight { margin: 0; gap: 0.35rem; justify-content: flex-end; flex-wrap: nowrap; }
+.actions.tight { margin: 0; gap: 0.35rem; justify-content: flex-end; }
 .crumbs { font-size: 0.87rem; color: var(--muted); margin: 0 0 0.45rem; }
 .crumbs a { color: var(--muted); }
 .kind {
@@ -169,7 +169,7 @@ dialog::backdrop { background: var(--shade); }
 .panel > :last-child { margin-bottom: 0; }
 .command { display: flex; align-items: center; gap: 0.6rem; margin-block: 0.45rem; padding: 0.35rem 0.4rem 0.35rem 0.8rem; background: var(--bg); border: 1px solid var(--line); border-radius: 5px; }
 .command code { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; padding-block: 0.2rem; }
-.command code::before { content: "$ "; color: var(--muted); }
+.command:not(.secret) code::before { content: "$ "; color: var(--muted); }
 
 /* ---- lists */
 .list { list-style: none; padding: 0; margin: 0; border-top: 1px solid var(--line); }
@@ -204,6 +204,10 @@ table { width: 100%; border-collapse: collapse; font-size: 0.93rem; }
 th { text-align: left; font-weight: 500; color: var(--muted); font-size: 0.87rem; white-space: nowrap; }
 th, td { padding: 0.55rem 0.9rem 0.55rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }
 td:last-child, th:last-child { padding-right: 0; }
+/* A narrow window scrolls the table. It does not break its words */
+.markdown :is(td, th) { overflow-wrap: break-word; }
+.table .words { min-width: 11rem; }
+.table :is(button, .button) { white-space: nowrap; }
 
 /* ---- files */
 .tabs { display: flex; flex-wrap: wrap; gap: 0 1.4rem; border-bottom: 1px solid var(--line); margin: 1.6rem 0 1.1rem; }
