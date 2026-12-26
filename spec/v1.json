@@ -47,7 +47,9 @@
       { "path": "/blueprints/bp_tpl0000000000000000000001", "mayRead": false, "redirect": null },
       { "path": "/blueprints/bp_usr_tpl0000000000000000000001", "mayRead": true, "redirect": null },
       { "path": "/blueprints/sys_tpl0000000000000000000001", "mayRead": true, "redirect": null },
-      { "path": "/blueprints/bp_tpl0000000000000000000404", "mayRead": true, "redirect": null }
+      { "path": "/blueprints/bp_tpl0000000000000000000404", "mayRead": true, "redirect": null },
+      { "path": "/templates/bp_tpl0000000000000000000001", "mayRead": true, "redirect": "tpl0000000000000000000001" },
+      { "path": "/templates/tpl0000000000000000000001", "mayRead": false, "redirect": null }
     ]
   }
 }

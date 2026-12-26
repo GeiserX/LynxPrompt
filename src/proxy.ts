@@ -22,7 +22,7 @@ const SERVED = [
   /^\/api\/cli-auth\/revoke$/,
   /^\/api\/health(\/live)?$/,
   // Old addresses of items. `create` was a page of its own
-  /^\/blueprints\/(?!create$)[\w-]+$/,
+  /^\/(blueprints|templates)\/(?!create$)[\w-]+$/,
   // Files of `public`
   /^\/(robots\.txt|sitemap\.xml|site\.webmanifest|llms\.txt|\.well-known\/security\.txt)$/,
   /^\/[\w-]+\.(png|svg|ico)$/,

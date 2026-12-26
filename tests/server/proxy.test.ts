@@ -49,6 +49,7 @@ describe("the addresses of version 5", () => {
       "/signin",
       "/signin/confirm",
       "/sitemap.xml",
+      "/templates/abc",
       "/terms",
     ]);
     expect(addresses().filter((path) => guarded(path) && !passes(path))).toEqual([]);
