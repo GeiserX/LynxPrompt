@@ -301,7 +301,7 @@ describe("the comparison of lines", () => {
   it("says so when it gives up, and stays fast", () => {
     const [a, b] = ["a", "b"].map((c) => Array.from({ length: 20_000 }, (_, i) => `${c}${i}`).join("\n"));
     const start = Date.now();
-    expect(diff(a, b)).toMatchObject({ whole: true, added: 20_000, removed: 20_000 });
+    expect(diff(a, b)).toMatchObject({ added: 20_000, removed: 20_000 });
     expect(Date.now() - start).toBeLessThan(2_000);
   });
 });

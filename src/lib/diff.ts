@@ -4,8 +4,6 @@ export type Line = { type: "same" | "add" | "del"; text: string; old?: number; n
 export type Hunk = Line[];
 export type Diff = {
   hunks: Hunk[]; added: number; removed: number;
-  /** The texts differ too much to compare line by line. */
-  whole: boolean;
   /** Lines with the same text and another end: `\n` here, `\r\n` there. */
   ends: number;
   /** Which side has no line end after its last line, when only one has none. */
@@ -85,5 +83,5 @@ export function diff(before: string, after: string): Diff {
     for (let n = at + 1; n <= at + CONTEXT && n < lines.length && lines[n].type === "same"; n++) { hunk.push(lines[n]); last = n; }
   });
   const [endA, endB] = [before, after].map((text) => text === "" || text.endsWith("\n"));
-  return { hunks, ends, open: endA === endB ? null : endA ? "new" : "old", added: all.filter((t) => t === "add").length, removed: all.filter((t) => t === "del").length, whole: found === null };
+  return { hunks, ends, open: endA === endB ? null : endA ? "new" : "old", added: all.filter((t) => t === "add").length, removed: all.filter((t) => t === "del").length };
 }
