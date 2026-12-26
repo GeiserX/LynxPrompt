@@ -1,6 +1,3 @@
-# Generated from mkdocs.yml by mkdocs-to-zensical.py; the why of every block is in
-# new-repo/templates/zensical.toml. Edit this file, not mkdocs.yml, which is gone.
-
 [project]
 site_name = "LynxPrompt"
 site_url = "https://geiserx.github.io/LynxPrompt/"
@@ -12,9 +9,6 @@ strict = true
 extra_css = ["stylesheets/theme.css"]
 exclude_docs = """
 [A-Z]*.md
-design/
-research/
-notes/
 requirements-docs.txt
 """
 nav = [

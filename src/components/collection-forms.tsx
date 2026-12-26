@@ -29,7 +29,7 @@ function Fields({ from, close, action, save }: { from?: CollectionDetail; close:
       {error && <Notice tone="error">{error}</Notice>}
       <div className="actions">
         <button type="submit" className="primary">{action}</button>
-        <button type="button" className="quiet" onClick={close}>Cancel</button>
+        <button type="button" onClick={close}>Cancel</button>
       </div>
     </Form>
   );

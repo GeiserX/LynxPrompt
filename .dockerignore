@@ -4,8 +4,6 @@
 
 # Dependencies (will be installed in container)
 node_modules/
-.pnp
-.pnp.js
 
 # Build outputs
 .next/
@@ -17,7 +15,6 @@ dist/
 # Environment files (NEVER include in Docker image)
 .env
 .env.*
-!.env.example
 
 # Git
 .git/
@@ -37,7 +34,8 @@ tests/
 
 # Documentation
 *.md
-!README.md
+docs/
+overrides/
 
 # Private configuration (contains secrets)
 AGENTS.md.old
@@ -65,10 +63,13 @@ temp/
 # Generated code
 src/generated/
 
-# Internal tooling (separate tools, have their own node_modules)
-tooling/
+# Shipped in other ways than the image
+cli/
+charts/
+snap/
+packaging/
+.github/
 
 # Misc
 *.pem
 LICENSE
-CONTRIBUTING.md

@@ -18,9 +18,6 @@ import { base, dropDatabases } from "./databases";
 import { mailbox } from "./mailbox";
 import { call, endWorld, ORIGIN, person, signIn, token, world } from "./world";
 
-// The page needs the real one
-vi.unmock("next/navigation");
-
 describe.runIf(base)("the sign-in", () => {
   let rt: Runtime;
   let app: Server;

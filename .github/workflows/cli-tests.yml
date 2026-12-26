@@ -5,7 +5,7 @@ on:
   # Tests" are required checks, and a required check that never starts blocks
   # the PR forever.
   pull_request:
-    branches: [main, develop, v5]
+    branches: [main, v5]
   # On main, release.yml runs all of it on every push, before it tags a release.
   workflow_call:
   workflow_dispatch:
@@ -34,9 +34,10 @@ jobs:
           fetch-depth: 2
 
       # A pull request that changes neither the CLI, nor the packages and rules
-      # it is built from, nor the server it talks to, nor its tests and their
-      # setup cannot change what the other jobs check. They are skipped there. This job stays, because it is
-      # the required check. Every other event tests.
+      # it is built from, nor the server it talks to (which uses src/lib/ too),
+      # nor its tests and their setup cannot change what the other jobs check.
+      # They are skipped there. This job stays, because it is the required check.
+      # Every other event tests.
       - name: Did the CLI change?
         id: changes
         run: |
@@ -46,7 +47,7 @@ jobs:
           fi
           # Fails the job, rather than skipping the tests, if the diff cannot be read.
           files=$(git diff --name-only HEAD^1 HEAD)
-          if grep -qE '^(cli/|packages/client/|packages/core/|spec/|src/server/|src/lib/auth-cookies\.ts$|src/lib/client-ip\.ts$|prisma/|tests/client/|tests/server/|docs/usage\.md$|tests/setup\.ts$|vitest\.config\.ts$|tsconfig\.json$|package\.json$|package-lock\.json$|\.github/scripts/start-postgres\.sh$|\.github/workflows/cli-tests\.yml$)' <<< "$files"; then
+          if grep -qE '^(cli/|packages/client/|packages/core/|spec/|src/server/|src/lib/|prisma/|tests/client/|tests/server/|docs/usage\.md$|vitest\.config\.ts$|tsconfig\.json$|package\.json$|package-lock\.json$|\.github/scripts/start-postgres\.sh$|\.github/workflows/cli-tests\.yml$)' <<< "$files"; then
             echo "cli=true" >> "$GITHUB_OUTPUT"
           else
             echo "cli=false" >> "$GITHUB_OUTPUT"
@@ -127,8 +128,6 @@ jobs:
         run: |
           npx --yes npm@11 ci
           npx prisma generate --config=prisma/prisma.config.ts
-        env:
-          DATABASE_URL: "postgresql://mock:mock@localhost:5432/mock"
 
       - name: Download the package
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

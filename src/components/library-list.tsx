@@ -47,7 +47,7 @@ export function LibraryList({ first, query, now, places, names }: Props) {
           <Dialog title={`Move ${count(chosen.length, "item")}`} open="Move…" openClass="primary" wide>
             {(close) => <Move items={chosen} places={places} close={close} />}
           </Dialog>
-          <button type="button" className="quiet" onClick={() => { setPicked(new Set()); all.current?.focus(); }}>Clear</button>
+          <button type="button" onClick={() => { setPicked(new Set()); all.current?.focus(); }}>Clear</button>
         </div>
       )}
     </>

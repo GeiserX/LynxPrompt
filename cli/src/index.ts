@@ -2,18 +2,17 @@ import { parseArgs, styleText, type ParseArgsConfig } from "node:util";
 import { check, commandText, diff, forCi, json, line, listed, login, logout, Problem, pull, push, PushStopped, Settings, status, visible, count, type Checked, type ItemDiff, type ItemStatus, type Line, type Pushed, type Ui, type Values } from "../../packages/client/src";
 import { serveMcp } from "./mcp";
 
-export const VERSION = process.env.LYNXP_VERSION ?? "0.0.0";
+const VERSION = process.env.LYNXP_VERSION ?? "0.0.0";
 const USER_AGENT = `lynxp/${VERSION}`;
 
 type Flags = NonNullable<ParseArgsConfig["options"]>;
-type Values_ = Record<string, string | boolean | (string | boolean)[] | undefined>;
+type GivenFlags = Record<string, string | boolean | (string | boolean)[] | undefined>;
 type Command = {
   about: string;
   usage: string;
   flags: Record<string, Flags[string] & { about: string; value?: string }>;
-  /** How many arguments it takes. */
-  most?: number;
-  run(args: string[], flags: Values_, out: Out): Promise<number>;
+  noArguments?: true;
+  run(args: string[], flags: GivenFlags, out: Out): Promise<number>;
 };
 
 const EXIT = { clean: 0, differences: 1, failed: 2, interrupted: 130 };
@@ -59,7 +58,7 @@ const colored = (color: "red" | "green" | "cyan" | "bold", text: Line): Line => 
 
 // ---- commands
 
-const whereOf = (flags: Values_) => ({ cwd: process.cwd(), user: flags.user === true });
+const whereOf = (flags: GivenFlags) => ({ cwd: process.cwd(), user: flags.user === true });
 
 function valuesOf(given: unknown): Values | undefined {
   if (!Array.isArray(given)) return undefined;
@@ -73,7 +72,7 @@ function valuesOf(given: unknown): Values | undefined {
 
 const COMMANDS: Record<string, Command> = {
   login: {
-    about: "Sign in this machine", usage: "login [--server <address>]", most: 0,
+    about: "Sign in this machine", usage: "login [--server <address>]", noArguments: true,
     flags: {
       server: { type: "string", value: "address", about: "The server, for example https://lynxprompt.example. It is kept for later commands" },
       "read-only": { type: "boolean", about: "This machine may only read" },
@@ -99,7 +98,7 @@ const COMMANDS: Record<string, Command> = {
     },
   },
   logout: {
-    about: "End the login of this machine, on the server first", usage: "logout", most: 0,
+    about: "End the login of this machine, on the server first", usage: "logout", noArguments: true,
     flags: { local: { type: "boolean", about: "Forget the login here also when the server cannot be reached" } },
     async run(_, flags, out) {
       const done = await logout(contextOf(out), { local: flags.local === true });
@@ -160,7 +159,7 @@ const COMMANDS: Record<string, Command> = {
     },
   },
   status: {
-    about: "Show what differs between here and the server", usage: "status", most: 0, flags: { ...USER },
+    about: "Show what differs between here and the server", usage: "status", noArguments: true, flags: { ...USER },
     async run(_, flags, out) {
       const found = await status(contextOf(out), whereOf(flags));
       out.say(line`${found.server}${found.signedIn ? "" : ", without a login"}`);
@@ -195,7 +194,7 @@ const COMMANDS: Record<string, Command> = {
     },
   },
   mcp: {
-    about: "Serve your library to an agent over MCP, on stdin and stdout", usage: "mcp [--write]", most: 0,
+    about: "Serve your library to an agent over MCP, on stdin and stdout", usage: "mcp [--write]", noArguments: true,
     flags: { write: { type: "boolean", about: "Also offer save_item" } },
     async run(_, flags, out) {
       await serveMcp(contextOf(out), { write: flags.write === true, version: VERSION });
@@ -314,7 +313,7 @@ async function main(argv: string[]): Promise<number> {
     if (Object.hasOwn(OLD, name)) throw new Problem("old_command", visible(OLD[name]));
     if (!Object.hasOwn(COMMANDS, name)) throw new Problem("usage", line`${name} is not a command. lynxp has ${listed(Object.keys(COMMANDS))}.`);
     const command = COMMANDS[name];
-    let parsed: { values: Values_; positionals: string[] };
+    let parsed: { values: GivenFlags; positionals: string[] };
     try {
       parsed = parseArgs({ args: rest, options: { ...command.flags, ...GLOBAL }, allowPositionals: true, strict: true }) as typeof parsed;
     } catch (error) {
@@ -324,7 +323,7 @@ async function main(argv: string[]): Promise<number> {
       sayHelp(name, out);
       return EXIT.clean;
     }
-    if (parsed.positionals.length > (command.most ?? Infinity)) throw new Problem("usage", line`lynxp ${name} takes no ${parsed.positionals[0]}. See lynxp ${name} --help.`);
+    if (command.noArguments && parsed.positionals.length) throw new Problem("usage", line`lynxp ${name} takes no ${parsed.positionals[0]}. See lynxp ${name} --help.`);
     if (parsed.positionals.includes("")) throw new Problem("usage", line`An argument is empty. See lynxp ${name} --help.`);
     return await command.run(parsed.positionals, parsed.values, out);
   } catch (error) {

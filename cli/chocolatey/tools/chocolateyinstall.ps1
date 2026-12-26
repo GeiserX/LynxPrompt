@@ -9,7 +9,7 @@ Update-SessionEnvironment
 # Check if Node.js is installed
 $node = Get-Command node -ErrorAction SilentlyContinue
 if (-not $node) {
-    throw "Node.js is required but not installed. Please install Node.js first: choco install nodejs"
+    throw "Node.js is required but not installed. Please install Node.js first: choco install nodejs-lts"
 }
 
 # npm.ps1 (Node's PowerShell wrapper) propagates stderr as terminating errors
@@ -30,5 +30,3 @@ if ($npmExitCode -ne 0) {
 }
 
 Write-Host "$packageName $version installed successfully!" -ForegroundColor Green
-
-

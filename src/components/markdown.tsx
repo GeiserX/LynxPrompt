@@ -126,10 +126,10 @@ export function Markdown({ children, whole = false }: { children: string; whole?
   const tokens = hides || children.length > MOST_CHARACTERS || !fits([children]) ? null : tokensOf(head ? children.slice(head[0].length) : children);
   if (!tokens) {
     return (
-      <div className="plain-source">
+      <>
         <p className="muted">This {whole ? "text" : "file"} {hides ? "has line ends that a formatted view would hide" : "is too long or too tangled for a formatted view"}, so here is its source.</p>
         {whole ? <pre className="plain-text" tabIndex={0} aria-label="Source"><Shown>{children}</Shown></pre> : <Lines text={children} label="Source" />}
-      </div>
+      </>
     );
   }
   return (

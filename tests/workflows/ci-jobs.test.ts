@@ -4,6 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { job } from "./job";
 
 // CI jobs waited for a free runner far longer than they ran: a 2-minute suite
 // sat up to 20 minutes in the queue while several PRs ran at once. So CI uses
@@ -12,14 +13,6 @@ import { afterEach, describe, expect, it } from "vitest";
 const workflows = resolve(process.cwd(), ".github/workflows");
 const read = (name: string) => readFileSync(resolve(workflows, name), "utf8");
 const dirs: string[] = [];
-
-function job(workflow: string, name: string): string {
-  const start = workflow.indexOf(`\n  ${name}:\n`);
-  expect(start, `job ${name} not found`).toBeGreaterThan(-1);
-  const rest = workflow.slice(start + 1);
-  const next = rest.slice(1).search(/\n  [\w-]+:\n/);
-  return next === -1 ? rest : rest.slice(0, next + 1);
-}
 
 // The run script of the build job's "Did the CLI change?" step.
 function changeScript(): string {
@@ -61,7 +54,7 @@ afterEach(() => {
 
 describe("CLI test jobs on pull requests", () => {
   it("run when the PR changes the CLI, what it is built from, its server or the workflow", () => {
-    for (const path of ["cli/src/index.ts", "packages/client/src/pull.ts", "packages/core/src/paths.ts", "spec/client.json", "src/server/items.ts", "prisma/schema.prisma", "tests/client/serve.ts", "tests/server/world.ts", "docs/usage.md", "vitest.config.ts", "tests/setup.ts", "tsconfig.json", "src/lib/client-ip.ts", "package-lock.json", ".github/scripts/start-postgres.sh", ".github/workflows/cli-tests.yml"]) {
+    for (const path of ["cli/src/index.ts", "packages/client/src/pull.ts", "packages/core/src/paths.ts", "spec/client.json", "src/server/items.ts", "prisma/schema.prisma", "tests/client/serve.ts", "tests/server/world.ts", "docs/usage.md", "vitest.config.ts", "tsconfig.json", "src/lib/client-ip.ts", "src/lib/commands.ts", "src/lib/safe-callback-url.ts", "package-lock.json", ".github/scripts/start-postgres.sh", ".github/workflows/cli-tests.yml"]) {
       expect(cliChanged("pull_request", [path]), path).toEqual({ status: 0, output: "cli=true" });
     }
   });
@@ -140,12 +133,13 @@ describe("the required check of the CLI tests", () => {
 describe("CI jobs", () => {
   const ci = read("ci.yml");
 
-  it("type checks and builds in one job, before the build", () => {
+  it("type checks and lints in the job of the build, before it", () => {
     expect(ci).not.toMatch(/\n  lint:\n/);
     const build = job(ci, "build");
     expect(build).toContain("name: Type Check & Build");
     expect(build.indexOf("run: npm run typecheck")).toBeGreaterThan(build.indexOf("npm run db:generate"));
     expect(build.indexOf("run: npm run typecheck")).toBeLessThan(build.indexOf("run: npm run build"));
+    expect(build).toMatch(/^ {8}run: npm run lint\n[\s\S]*run: npm run build$/m);
   });
 
   it("CI Summary fails unless the tests, the type check and build, and the image pass", () => {

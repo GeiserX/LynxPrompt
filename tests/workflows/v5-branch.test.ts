@@ -21,7 +21,7 @@ const CALLED = ["aur.yml", "snap.yml"];
 
 describe("the v5 branch", () => {
   it("gets CI and the CLI tests on its pull requests", () => {
-    for (const name of ["ci.yml", "cli-tests.yml"]) expect(read(name).on.pull_request?.branches, name).toEqual(["main", "develop", "v5"]);
+    for (const name of ["ci.yml", "cli-tests.yml"]) expect(read(name).on.pull_request?.branches, name).toEqual(["main", "v5"]);
   });
 
   it("is reviewed by CodeRabbit", () => {

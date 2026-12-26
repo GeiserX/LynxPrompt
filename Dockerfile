@@ -1,12 +1,7 @@
 # syntax=docker/dockerfile:1
-# =============================================================================
-# LynxPrompt Dockerfile
-# Multi-stage build for production (optimized with BuildKit)
-# =============================================================================
+# One image with the server and the commands of the operator.
 # Build with: docker buildx build --platform linux/amd64,linux/arm64 -t <tag> .
 # (Releases build each platform natively; see .github/workflows/docker-publish.yml.)
-# Requires: DOCKER_BUILDKIT=1 (default in modern Docker)
-# =============================================================================
 
 # -----------------------------------------------------------------------------
 # Base stage - shared dependencies
@@ -31,10 +26,10 @@ RUN apk add --no-cache openssl
 FROM tools AS deps
 
 # Copy package files
-COPY package.json package-lock.json* ./
+COPY package.json package-lock.json ./
 
 # npm ci installs exactly what package-lock.json pins.
-# Cache keyed by TARGETPLATFORM to avoid ETXTBSY on QEMU cross-compilation
+# Two platforms that build at once each have their own cache.
 ARG TARGETPLATFORM
 RUN --mount=type=cache,target=/root/.npm,id=npm-${TARGETPLATFORM} \
     npm ci
@@ -43,8 +38,6 @@ RUN --mount=type=cache,target=/root/.npm,id=npm-${TARGETPLATFORM} \
 # Builder stage - build the application
 # -----------------------------------------------------------------------------
 FROM tools AS builder
-
-WORKDIR /app
 
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
@@ -69,8 +62,6 @@ RUN npm run build:instance
 # -----------------------------------------------------------------------------
 FROM base AS production
 
-WORKDIR /app
-
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 # Trust the system CA bundle instead of Node's built-in roots, which still trust
@@ -87,7 +78,6 @@ RUN adduser --system --uid 1001 nextjs
 RUN rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /sbin/apk /usr/sbin/apk
 
 # Everything in /app belongs to root, so the server cannot change its own files
-
 COPY --from=builder /app/public ./public
 
 # The commands of the operator: `node instance.cjs fresh`, and the others in

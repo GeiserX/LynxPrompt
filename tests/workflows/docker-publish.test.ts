@@ -4,6 +4,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { job } from "./job";
 
 // The release image was built for linux/amd64 only, so ARM hosts (Apple
 // Silicon, Raspberry Pi, Graviton) had to emulate it or could not pull it.
@@ -11,14 +12,6 @@ const script = resolve(process.cwd(), ".github/scripts/check-image-platforms.sh"
 const workflows = resolve(process.cwd(), ".github/workflows");
 const read = (name: string) => readFileSync(resolve(workflows, name), "utf8");
 const dirs: string[] = [];
-
-function job(workflow: string, name: string): string {
-  const start = workflow.indexOf(`\n  ${name}:\n`);
-  expect(start, `job ${name} not found`).toBeGreaterThan(-1);
-  const rest = workflow.slice(start + 1);
-  const next = rest.slice(1).search(/\n  [\w-]+:\n/);
-  return next === -1 ? rest : rest.slice(0, next + 1);
-}
 
 // What `docker buildx imagetools inspect` prints for an image index pushed by
 // the workflow: one manifest per platform plus an attestation manifest each,

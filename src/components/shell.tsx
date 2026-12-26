@@ -1,5 +1,4 @@
-import { headers } from "next/headers";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { NOBODY } from "@/lib/api";
 import { analytics } from "@/lib/env";
 import { visible } from "@/lib/hidden";
@@ -18,8 +17,8 @@ type Props = {
   current?: Place;
   /** A page that search engines may list. */
   open?: { path: string; description: string };
-  /** `wide` is for lists and files, `narrow` for forms and text. */
-  size?: "wide" | "narrow";
+  /** For forms and text. Lists and files take the whole width. */
+  size?: "narrow";
   children: React.ReactNode;
 };
 

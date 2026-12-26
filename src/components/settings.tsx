@@ -67,7 +67,7 @@ export function Tokens({ origin, first, places, now }: { origin: string; first: 
                   <td className="nowrap">{t.lastUsedAt ? ago(t.lastUsedAt, now) : "never"}</td>
                   <td className="nowrap">{day(t.expiresAt)}</td>
                   <td>
-                    <Confirm title={`Revoke ${t.name}?`} open={<>Revoke<span className="sr"> {visible(t.name)}</span></>} openClass="quiet small" action="Revoke" act={async () => {
+                    <Confirm title={`Revoke ${t.name}?`} open={<>Revoke<span className="sr"> {visible(t.name)}</span></>} openClass="small" action="Revoke" act={async () => {
                       await api("DELETE", `/tokens/${t.id}`);
                       setMade((old) => (old?.id === t.id ? null : old));
                       setTokens((old) => old.filter((o) => o.id !== t.id));
@@ -108,7 +108,7 @@ function NewToken({ places, close, onMade }: { places: Place[]; close: () => voi
         <p className="hint">No token can publish, see old versions, move items between collections or change these settings.</p>
       </div>
       {error && <Notice tone="error">{error}</Notice>}
-      <div className="actions"><button type="submit" className="primary">Make the token</button><button type="button" className="quiet" onClick={close}>Cancel</button></div>
+      <div className="actions"><button type="submit" className="primary">Make the token</button><button type="button" onClick={close}>Cancel</button></div>
     </Form>
   );
 }
@@ -132,7 +132,7 @@ export function DeleteAccount({ confirm, items }: { confirm: string; items: numb
           <label htmlFor={id}>Type <strong className="mono">{confirm}</strong> to go on</label>
           <input id={id} value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} />
           {error && <Notice tone="error">{error}</Notice>}
-          <div className="actions"><button type="submit" className="danger" disabled={typed !== confirm}>Delete everything</button><button type="button" className="quiet" onClick={close}>Cancel</button></div>
+          <div className="actions"><button type="submit" className="danger" disabled={typed !== confirm}>Delete everything</button><button type="button" onClick={close}>Cancel</button></div>
         </Form>
       )}
     </Dialog>

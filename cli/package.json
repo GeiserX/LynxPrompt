@@ -42,10 +42,7 @@
     "build": "tsup",
     "build:bundle": "tsup && node scripts/bundle.mjs",
     "pkg:bundle": "pkg binaries/lynxprompt.cjs --no-bytecode --public-packages \"*\" --public",
-    "build:binaries": "npm run build:bundle && npm run pkg:bundle -- --targets node22-linux-x64,node22-linux-arm64,node22-macos-x64,node22-macos-arm64,node22-win-x64 --out-path binaries",
-    "start": "node dist/index.js",
-    "typecheck": "tsc",
-    "clean": "rm -rf dist binaries"
+    "typecheck": "tsc"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

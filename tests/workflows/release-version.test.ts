@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
+import { job } from "./job";
 
 // The app and the CLI were released as app-v* and cli-v* with two version
 // lines. They now share one version and one v<version> tag, which must come out
@@ -115,14 +116,6 @@ describe("release version", () => {
     expect(version("package-lock.json")).toBe(version("package.json"));
   });
 });
-
-function job(workflow: string, name: string): string {
-  const start = workflow.indexOf(`\n  ${name}:\n`);
-  expect(start, `job ${name} not found`).toBeGreaterThan(-1);
-  const rest = workflow.slice(start + 1);
-  const next = rest.slice(1).search(/\n  [\w-]+:\n/);
-  return next === -1 ? rest : rest.slice(0, next + 1);
-}
 
 // Each step of the release job, keyed by its name.
 function steps(body: string): Record<string, string> {
@@ -258,8 +251,6 @@ describe("one release workflow", () => {
   });
 
   it("main's CI is the release run, so ci.yml and cli-tests.yml skip pushes to main", () => {
-    const push = (file: string) => read(file).match(/\n  push:\n((?: {4}.*\n)*)/)?.[1];
-    expect(push("ci.yml")).toContain("branches: [develop]");
-    expect(push("cli-tests.yml")).toBeUndefined();
+    for (const file of ["ci.yml", "cli-tests.yml"]) expect(Object.keys(parse(read(file)).on), file).not.toContain("push");
   });
 });

@@ -11,15 +11,10 @@ const releasing = readFileSync(resolve(process.cwd(), "RELEASING.md"), "utf8");
 
 describe("development server", () => {
   // The dev and test instances were retired on 2026-10-30. The CLI tests start
-  // their own server, and the smoke job skips without DEV_URL.
+  // their own server.
   it("no workflow names a lynxprompt.com dev or test host", () => {
     const hits = Object.entries(workflows).filter(([, t]) => /(dev|test)\.lynxprompt\.com/.test(t)).map(([f]) => f);
     expect(hits).toEqual([]);
-  });
-
-  it("every dev-server job is gated on DEV_URL", () => {
-    expect(workflows["deploy-development.yml"]).toBeUndefined();
-    expect(workflows["ci.yml"]).toMatch(/integration-smoke:[\s\S]*?if: .*vars\.DEV_URL != ''/);
   });
 
   it("the CLI tests call no hosted server and read no secret", () => {

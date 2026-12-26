@@ -16,7 +16,6 @@ const FACTS: [string, string][] = [
   ["executable", "Files marked as executable"],
   ["binary", "Files that are not text"],
 ];
-export const factText = (fact: string) => FACTS.find(([key]) => key === fact)?.[1] ?? fact;
 
 export function Findings({ findings }: { findings: Review["findings"] }) {
   const groups = FACTS.map(([fact, text]) => ({ fact, text, at: findings.filter((f) => f.fact === fact) })).filter((g) => g.at.length);
