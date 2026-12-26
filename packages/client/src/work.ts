@@ -276,7 +276,7 @@ export class Work {
       this.entries = before;
       throw error;
     }
-    for (const [place, paths] of left) if (paths.length) this.tell(line`${place} may still hold values that were filled in, so nothing from there is sent. These files are not the ones of the server: ${listed(paths)}. Move them away, and run the same command again.${leftBehind(paths)}`);
+    for (const [place, paths] of left) if (paths.length) this.tell(line`${place} may still hold values that were filled in, so nothing from there is sent. These files are not the server's: ${listed(paths)}. Move them away, and run the same command again.${leftBehind(paths)}`);
     done();
     const paths = [...writes, ...removals].map((w) => w.path);
     if (stopped) throw new Problem("stopped", line`Stopped. What was running is complete${paths.length ? line`: ${listed(paths)}` : ""}.`, { done: paths });
@@ -304,7 +304,10 @@ export function placesNow({ targets }: Pick<Entry, "targets">, now?: Now): { to:
 }
 /** The command that takes the server's files at every copy. It names all places, so it also works where nobody agreed to them yet. */
 export const takeAll = (ws: Workspace, link: Linked, now?: Now): Line => ws.command("pull", { what: [link.id], ...placesNow(link, now), replace: true });
-export const resetText = (command: Line): Line => line`To go on without the values, run ${command}. It writes the files of the server over every copy. When the server no longer has a file that is here, it asks before it deletes that file, and \`--yes\` agrees to it.`;
+export const resetText = (command: Line): Line => line`To go on without the values, run ${command}. It replaces every copy with the server's files. When the server no longer has a file that is here, it asks before it deletes that file, and \`--yes\` agrees to it.`;
+
+export const olderText = (ws: Workspace, at: { name: string; version: number }, entry: Entry): Line =>
+  line`${at.name}: the server has version ${at.version}, and this folder has version ${entry.version}. The server went back to an older version, or someone changed the tracking file. Compare with ${ws.command("diff", { at: entry.targets[0] })}. Then ${ws.command("pull", { at: entry.targets[0], keep: true })} links your files to version ${at.version} for the next push, and ${takeAll(ws, entry)} takes the server's files.`;
 
 export const orNull = (error: unknown): null => {
   if (isProblem(error, "not_found")) return null;
@@ -361,7 +364,7 @@ export function describe(kind: Kind, files: FileContent[], apart?: string): { li
   const findings = all.filter((f) => f.fact !== apart);
   const FACTS: Record<string, string> = {
     script: "a script", executable: "can be executed", binary: "not text", hook: "sets a hook", mcp_command: "starts an MCP server", shell_line: "runs a shell line",
-    hidden_character: "hidden characters", secret_like_text: "looks like a secret", secret_file_name: "a name that stands for passwords or keys",
+    hidden_character: "hidden characters", secret_like_text: "looks like a secret", secret_file_name: "a name that usually means a password or key",
     unclear_frontmatter: "a frontmatter that other programs may read in another way",
   };
   const lines = files.map((file) => {

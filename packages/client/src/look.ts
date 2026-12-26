@@ -34,7 +34,7 @@ export async function status(context: Context, where: Where): Promise<Status> {
       const { copies, local } = work.state(entry, true);
       const server = serverState(entry, at);
       const notes: Line[] = [];
-      if (server === "older") notes.push(line`The server went back, or somebody changed the tracking file. ${work.ws.command("pull", { at: entry.targets[0], keep: true })} links your files to version ${at!.version}, and ${takeAll(work.ws, entry)} takes the server's files.`);
+      if (server === "older") notes.push(line`The server went back to an older version, or someone changed the tracking file. ${work.ws.command("pull", { at: entry.targets[0], keep: true })} links your files to version ${at!.version}, and ${takeAll(work.ws, entry)} takes the server's files.`);
       if (at && at.collectionId !== entry.collectionId) notes.push(line`It was moved to another collection. The next push asks before it follows.`);
       if (at && at.updatedAt !== entry.updatedAt && entry.kind !== "skill" && work.ws.place === "project") {
         const { repositoryPath, files } = await work.api.item(entry.id);
@@ -185,7 +185,7 @@ function checkOne(ws: Workspace, target: string, kind: Kind, entry: Entry | unde
     const states = compare(entry.files, seen(here)).filter((s) => s.state !== "unchanged");
     if (states.length) changes = {
       files: states.map(({ path, state }) => ({ path, state })),
-      note: line`Differs from the linked version: ${states.map((s) => `${s.path} (${s.state})`).join(", ")}. Push it, or take the files of the server with ${takeAll(ws, entry)}.`,
+      note: line`Differs from the linked version: ${states.map((s) => `${s.path} (${s.state})`).join(", ")}. Push it, or take the server's files with ${takeAll(ws, entry)}.`,
     };
   }
   if (files.length) {

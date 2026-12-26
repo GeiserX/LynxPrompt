@@ -288,7 +288,7 @@ describe.skipIf(!base)("the commands of the shared client", () => {
       answers = [false];
       expect((await refusal(reset("ask"))).code).toBe("declined");
       // Only the file with a value is written, so only that one is named
-      expect(asked.at(-1)).toContain(`This takes out the values that were filled in here. The files of the server replace ${place}/SKILL.md.`);
+      expect(asked.at(-1)).toContain(`This takes out the values that were filled in here. The server's files replace ${place}/SKILL.md.`);
       expect(tree(folder)).toEqual(before);
       answers = [true];
       await reset("ask");
@@ -339,7 +339,7 @@ describe.skipIf(!base)("the commands of the shared client", () => {
       expect((await refusal(pull(context(), { cwd: m.home, what: [id] }))).code).toBe("no_folder");
     });
 
-    it("gives the same items of a collection by its share link", async () => {
+    it("gives the same items of a collection by its read link", async () => {
       const all = await collection(rt, me.id, { name: "Both" });
       await make([file("SKILL.md", head("tidy"))], "skill", me, all);
       await make([file("AGENTS.md", "Tabs\n")], "instructions", me, all, { repositoryPath: "" });

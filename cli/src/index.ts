@@ -20,7 +20,7 @@ const GLOBAL = {
   json: { type: "boolean", about: "Print the result as JSON" },
   help: { type: "boolean", short: "h", about: "Show this help" },
 } as const satisfies Command["flags"];
-const USER = { user: { type: "boolean", short: "g", about: "The files of your own agents in your home folder, not a project" } } as const;
+const USER = { user: { type: "boolean", short: "g", about: "Use the agent files in your home folder, not a project" } } as const;
 const YES = { type: "boolean", short: "y" } as const;
 
 // ---- output
@@ -213,7 +213,7 @@ function sayPushed(pushed: Pushed[], out: Out): void {
 function sayStatus({ name, kind, targets, version, currentVersion, local, server, files, notes, clean }: ItemStatus, out: Out): void {
   const states: string[] = [];
   if (local === "copies differ") states.push("the copies differ");
-  else if (local !== "unchanged") states.push(local === "missing" ? "gone here" : "changed here");
+  else if (local !== "unchanged") states.push(local === "missing" ? "missing here" : "changed here");
   if (server === "newer") states.push(`version ${currentVersion} on the server, ${version} here`);
   if (server === "older") states.push(`only version ${currentVersion} on the server, ${version} here`);
   if (server === "gone") states.push("not shown by the server");
@@ -226,7 +226,7 @@ function sayDiff({ name, version, target, files, unavailable }: ItemDiff, out: O
   if (unavailable) return out.say(line`${target}: not compared, because the server does not show this item to you.`);
   out.say(colored("bold", line`${name!}, version ${version!} on the server against ${target} here`));
   for (const { path, state, facts, hunks } of files) {
-    out.say(line`${path}: ${state}`);
+    out.say(line`${path}: ${state === "execute bit" ? "only the execute permission differs" : state}`);
     if (facts) out.say(facts);
     if (state === "execute bit") continue;
     if (!hunks) out.say(line`    not text, or too different to show line by line`);
@@ -258,8 +258,8 @@ const OLD: Record<string, string> = {
   convert: "convert is gone. Most agents read AGENTS.md and .agents/skills, so one file is enough.",
   merge: "merge is gone. Bring the files together by hand, then send them with lynxp push <file>.",
   import: "import is now lynxp push <file or folder>.",
-  search: "search is now on the web page of your server, and for agents in lynxp mcp.",
-  list: "list is now lynxp status for what is linked here, and the library on the web page for the rest.",
+  search: "search is now on the website of your server, and for agents in lynxp mcp.",
+  list: "list is now lynxp status for what is linked here, and the library on the website for the rest.",
   hierarchies: "Hierarchies are collections now. Get a whole one with lynxp pull <collection>.",
   link: "link is now lynxp push <place> --item <id>, or lynxp pull <id> --to <place>.",
   unlink: "unlink is gone. Remove the entry from .lynxprompt/items.json.",

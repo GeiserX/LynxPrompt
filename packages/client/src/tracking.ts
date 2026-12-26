@@ -113,7 +113,7 @@ export function localState(copies: FileState[][], sameCopies: boolean): Local {
   return states.every((s) => s === "missing") ? "missing" : states.every((s) => s === "unchanged") ? "unchanged" : "changed";
 }
 export type Server = "same" | "newer" | "older" | "gone";
-/** What the server has against a link. `older` is a server that went back, or a tracking file that somebody changed. */
+/** What the server has against a link. `older` is a server that went back, or a tracking file that someone changed. */
 export const serverState = (entry: { version: number }, at: { version: number } | null): Server =>
   !at ? "gone" : at.version === entry.version ? "same" : at.version > entry.version ? "newer" : "older";
 /** What pull and push do, as `v5.states` of tracking.json says. */

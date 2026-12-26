@@ -8,7 +8,7 @@ export type Line = string & { readonly visible: true };
 
 const UNSEEN = new RegExp(`\\p{Cc}|${HIDDEN.source}`, "gu");
 
-/** What gives access: the secret of a token, or of a share link. Also one that was cut or typed in capitals, and whatever stands before it. */
+/** What gives access: the secret of a token, or of a read link. Also one that was cut or typed in capitals, and whatever stands before it. */
 const SECRET = /(lpr?_)[0-9a-f]{16,}[0-9a-z]*/gi;
 export const holdsAccess = (text: string): boolean => text.search(SECRET) >= 0;
 const redacted = (text: string): string => text.replace(SECRET, "$1…");

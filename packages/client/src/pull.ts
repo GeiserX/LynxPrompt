@@ -3,14 +3,14 @@ import { isId, type Item, type Summary } from "./api";
 import { sha256 } from "./files";
 import { linkOf, openSession, type Context } from "./login";
 import { skillName } from "./old";
-import { overlap, samePlace, type Workspace } from "./places";
+import { overlap, samePlace } from "./places";
 import { Changes, planAt } from "./plan";
 import { isProblem, Problem } from "./problem";
 import { originOf } from "./server";
 import { commandText, count, holdsAccess, line, listed, type Line, type Options } from "./text";
 import { changeOf, clashes, consentFor, decide, pathsOf, placeOf, serverState, withLocal, type Entry, type Tracked } from "./tracking";
 import { fill, type Values } from "./variables";
-import { describe, fileList, oldText, orNull, placesNow, Question, resetText, takeAll, titleOf, Work, type Copy, type Old, type Where } from "./work";
+import { describe, fileList, olderText, oldText, orNull, placesNow, Question, resetText, takeAll, titleOf, Work, type Copy, type Old, type Where } from "./work";
 
 export type PullOptions = Where & {
   /** Items, collections, names, addresses, or places that are linked. None is everything that is linked. */
@@ -44,12 +44,12 @@ export async function pull(context: Context, options: PullOptions): Promise<Pull
   const link = what[0] === undefined ? null : linkOf(what[0]);
   if (link) what.shift();
   const loose = what.find(holdsAccess);
-  if (loose !== undefined) throw new Problem("usage", line`${loose} is not a share link that can be used here. It has to be the first thing after lynxp pull, whole, in quotes and only one: https://<server>/share#lpr_….`);
+  if (loose !== undefined) throw new Problem("usage", line`${loose} is not a read link that can be used here. Give one whole read link, in quotes, as the first argument of lynxp pull: https://<server>/share#lpr_….`);
   // All that names a server, before a question or a request: one command talks to one server
   const typed = context.settings.env.LYNXPROMPT_API_URL?.trim();
   const servers = [
     ...(typed ? [{ typed: "LYNXPROMPT_API_URL", origin: originOf(typed).origin }] : []),
-    ...(link ? [{ typed: typed ? "the share link" : "The share link", origin: link.origin }] : []),
+    ...(link ? [{ typed: typed ? "the read link" : "The read link", origin: link.origin }] : []),
     ...what.map(addressOf).filter((a) => a !== null),
   ];
   const stray = servers.find((s) => s.origin !== servers[0].origin);
@@ -68,7 +68,7 @@ type Address = { typed: string; origin: string; collection: string; item?: strin
 function addressOf(typed: string): Address | null {
   if (!/^https?:/i.test(typed)) return null;
   const match = /^(https?:\/\/[^/?#]+)\/c\/([^/?#]+)(?:\/([^/?#@]+))?\/?(?:@(\d+))?$/i.exec(typed);
-  if (!match) throw new Problem("usage", line`${typed} is not the address of an item, a collection or a share link.`);
+  if (!match) throw new Problem("usage", line`${typed} is not the address of an item, a collection or a read link.`);
   const [, server, collection, item, version] = match;
   return { typed, origin: originOf(server).origin, collection, ...(item !== undefined && { item }), ...(version !== undefined && { version: Number(version) }) };
 }
@@ -95,7 +95,7 @@ class Pull {
   private command({ id, collectionId, version }: Pick<Item, "id" | "collectionId" | "version">, { exact, ...more }: Options & { to: string[]; exact?: boolean }): Line {
     const { ws, session } = this.work;
     const name = `${this.byAddress ? `${session.origin}/c/${collectionId}/` : ""}${id}${exact ? `@${version}` : ""}`;
-    return ws.command("pull", { what: [...(session.from === "link" ? ["<share link>"] : []), name], ...more });
+    return ws.command("pull", { what: [...(session.from === "link" ? ["<read link>"] : []), name], ...more });
   }
   /** The options that the person gave, without the values. */
   private get given(): Options {
@@ -398,7 +398,7 @@ class Pull {
       const replaces = plans.flatMap((p) => p.replaces);
       const gone = plans.flatMap((p) => p.deletes);
       const bits = plans.flatMap((p) => p.bits);
-      if (bits.length) work.tell(line`  This changes who can execute: ${listed(bits)}.`);
+      if (bits.length) work.tell(line`  This changes the execute permission of ${listed(bits)}.`);
       const fresh = files.filter((file) => plans.some((p) => p.writes.some((w) => w.data === file.data)));
       const isValued = next.some((f) => f.local !== undefined);
       const filled = isValued ? [...new Set([...(entry?.filled ?? []), ...targets])] : entry?.filled;
@@ -437,7 +437,7 @@ class Pull {
         const valued = job.reset && options.replace === "ask" ? plans.flatMap((p) => p.writes).filter((w) => w.before !== null && !replaces.includes(w.path)).map((w) => w.path) : [];
         if (valued.length) {
           agree.replace = true;
-          question.need(line`  This takes out the values that were filled in here. The files of the server replace ${listed(valued)}.`);
+          question.need(line`  This takes out the values that were filled in here. The server's files replace ${listed(valued)}.`);
         }
         if (gone.length) {
           agree.yes = true;
@@ -475,8 +475,6 @@ class Pull {
   }
 }
 
-const olderText = (ws: Workspace, at: { name: string; version: number }, entry: Entry): Line =>
-  line`${at.name}: the server has version ${at.version}, and this folder has version ${entry.version}. The server went back, or somebody changed the tracking file. Compare with ${ws.command("diff", { at: entry.targets[0] })}. Then ${ws.command("pull", { at: entry.targets[0], keep: true })} links your files to version ${at.version} for the next push, and ${takeAll(ws, entry)} takes the server's files.`;
 const changedIn = (copies: Copy[]) => [...new Set(copies.flatMap((c) => c.states.filter((s) => s.state === "changed" || s.state === "missing").map((s) => s.path)))];
 /** The copy that a pull most likely has to write: one that is gone or changed. */
 const worst = (copies: Copy[]) => (copies.find((c) => c.states.every((s) => s.state === "missing")) ?? copies.find((c) => c.states.some((s) => s.state !== "unchanged")) ?? copies[0]).target;

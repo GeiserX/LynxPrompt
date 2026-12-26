@@ -26,7 +26,7 @@ const isCertificate = (code: string) => /CERT|SIGNATURE|SELF_SIGNED|ALTNAME/.tes
 
 /** A secret goes into the `Authorization` header and into no address. */
 export function noSecretIn(text: string): void {
-  if (holdsAccess(text)) throw new Problem("usage", line`This holds the secret of a token or a share link, so it was not sent. Give the address of a share link as it was given to you, in quotes, and as the first argument of lynxp pull.`);
+  if (holdsAccess(text)) throw new Problem("usage", line`This holds the secret of a token or a read link, so it was not sent. Give the address of a read link as it was given to you, in quotes, and as the first argument of lynxp pull.`);
 }
 
 export class Connection {

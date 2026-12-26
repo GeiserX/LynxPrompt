@@ -9,7 +9,7 @@ import { Changes } from "./plan";
 import { isProblem, Problem, ruled } from "./problem";
 import { commandText, count, line, listed, type Line } from "./text";
 import { compare, decide, hasExecuteBit, placeOf, seen, serverState, type Entry } from "./tracking";
-import { describe, entriesOf, fileList, oldText, Question, takeAll, titleOf, Work, type Copy, type Where } from "./work";
+import { describe, entriesOf, fileList, olderText, oldText, Question, takeAll, titleOf, Work, type Copy, type Where } from "./work";
 
 export type PushOptions = Where & {
   /** Places that are linked, or new files and folders. None is everything that is linked and changed. */
@@ -144,7 +144,7 @@ class Push {
       case "refuse gone": throw new Problem("not_found", line`${where}: ${work.session.origin} does not show this item to you. It may be deleted, or it belongs to another account.`);
       case "refuse missing": throw new Problem("missing", line`${where}: every file is gone. That is not taken as a deletion. Get them back with ${work.ws.command("pull", { what: [entry.id], to: entry.targets })}, or remove the entry ${entry.id} from ${work.ws.tracking}.`);
       case "refuse copies": throw new Problem("copies_differ", line`${now!.name}: the copies ${listed(entry.targets)} differ. Name the one that is right: ${this.command(changedCopy(copies), entry.id)}.`);
-      case "refuse older": throw new Problem("conflict", line`${now!.name}: the server has version ${now!.version}, and this folder has version ${entry.version}. The server went back, or somebody changed ${work.ws.tracking}. Compare with ${compareThem}. Then ${keep} links your files to version ${now!.version}, and the next push saves them on top of it.`);
+      case "refuse older": throw new Problem("conflict", olderText(work.ws, now!, entry));
       case "refuse": {
         // An earlier push may have ended after the server had saved: then the server has these files, and the rest here is still to do
         if (sameFiles(this.wanted(entry, copy), (await work.api.item(entry.id)).files)) break;
@@ -223,7 +223,7 @@ class Push {
     const added = send.filter((f) => !old.has(f.path) && !renamed.some((path) => pathKey(path) === pathKey(f.path)));
     const [replaces, bits, deletes] = [plans.flatMap((p) => p.replaces), plans.flatMap((p) => p.bits), plans.flatMap((p) => p.deletes)];
     if (replaces.length) question.need(line`  After that, this replaces your own files in the other copies: ${listed(replaces)}.`);
-    if (bits.length) question.need(line`  After that, this changes in the other copies who can execute: ${listed(bits)}.`);
+    if (bits.length) question.need(line`  After that, this changes the execute permission in the other copies: ${listed(bits)}.`);
     if (deletes.length) question.need(line`  After that, this deletes in the other copies: ${listed(deletes)}.`);
     this.leftOut(copy);
     // Only a pull agrees that this machine writes to a place. It also replaces there what this push would replace
@@ -371,7 +371,7 @@ class Push {
     const found = findings.filter((f) => f.fact === "secret_like_text");
     if (found.length) question.need(line`  ${count(found.length, "line looks", "lines look")} like a secret: ${listed(found.map((f) => `${f.path}:${f.line}`))}.`);
     const names = findings.filter((f) => f.fact === "secret_file_name");
-    if (names.length) question.need(line`  ${count(names.length, "file has a name", "files have names")} that mostly ${names.length === 1 ? "stands" : "stand"} for passwords or keys: ${listed(names.map((f) => f.path))}. Take ${names.length === 1 ? "it" : "them"} out of the folder when not everyone who reads the item may have ${names.length === 1 ? "it" : "them"}.`);
+    if (names.length) question.need(line`  ${count(names.length, "file has a name", "files have names")} that usually ${names.length === 1 ? "means" : "mean"} a password or key: ${listed(names.map((f) => f.path))}. Take ${names.length === 1 ? "it" : "them"} out of the folder when not everyone who reads the item may have ${names.length === 1 ? "it" : "them"}.`);
     if (this.options.note !== undefined && holdsSecret(this.options.note)) question.need(line`  The note looks like a secret.`);
   }
   private leftOut(copy: Copy): void {

@@ -127,7 +127,7 @@ describe("one server per command", () => {
     for (const what of [[here, there], [there, here], [there, "AGENTS.md", here], ["AGENTS.md", there, here]]) {
       expect(await m.run(folder, ["pull", ...what, "--json"]), what.join(" ")).toMatchObject({ status: 2, json: { error: { code: "other_server" } } });
     }
-    // A share link and the environment name a server too
+    // A read link and the environment name a server too
     const link = `${second.url}/share#lpr_${"c".repeat(64)}`;
     for (const [what, env] of [[[link, there], { LYNXPROMPT_API_URL: first.url }], [[link], { LYNXPROMPT_API_URL: first.url }], [[link, here], {}], [[there], { LYNXPROMPT_API_URL: first.url }]] as const) {
       const got = await m.run(folder, ["pull", ...what, "--json"], env);
@@ -284,7 +284,7 @@ describe("an answer of a server", () => {
   });
 });
 
-describe("the secret of a share link", () => {
+describe("the secret of a read link", () => {
   const secret = "c".repeat(64);
   it("is never printed and never sent to another server", async () => {
     const [here, there] = [await server(library([text("AGENTS.md", "x")])), await server(library([text("AGENTS.md", "x")]))];
@@ -369,7 +369,7 @@ describe("a login", () => {
       const signedIn = (options: LoginOptions, ask: Ui["ask"] = async () => null) => login({ settings: new Settings(m.env), userAgent: "test", ui: { ask, tell: (text) => { told.push(text); } } }, options)
         .then((done) => done.role, (error) => { if (error instanceof Problem) return error.line.replace("Stopped. Nothing was changed on this machine.", "stopped"); throw error; });
       const logins = () => [new Settings(m.env).logins().logins, tree(m.home)[oldSettings]];
-      const unsure = `stopped But ${s.url} may have made a login that still counts. Look at ${s.url}/settings, and revoke it there.`;
+      const unsure = `stopped But ${s.url} may have made a login that still works. Look at ${s.url}/settings, and revoke it there.`;
       return { s, m, told, signedIn, logins, before: logins(), unsure };
     };
     const isPoll = (request: { url?: string; method?: string }) => request.url!.endsWith("/token") && request.method === "POST";
@@ -733,7 +733,7 @@ describe("the command line", () => {
     expect((await m.run(folder, ["check", "--json"])).json).toMatchObject({ clean: true, places: [{ target: place, problems: [], changes: null }] });
 
     put(folder, { [`${place}/bin`]: "y", [`${place}/new.md`]: "z" });
-    const note = `Differs from the linked version: bin (changed), new.md (new). Push it, or take the files of the server with \`lynxp pull ${ID} --to ${place} --replace\`.`;
+    const note = `Differs from the linked version: bin (changed), new.md (new). Push it, or take the server's files with \`lynxp pull ${ID} --to ${place} --replace\`.`;
     expect(await m.run(folder, ["check"])).toMatchObject({ status: 1, out: `! ${place} (skill)\n    ${note}\n1 place checked, 1 with problems or changes.\n` });
     const edited = await m.run(folder, ["check", "--json"]);
     expect(edited).toMatchObject({ status: 1, json: { clean: false } });

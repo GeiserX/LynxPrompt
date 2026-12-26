@@ -158,7 +158,7 @@ describe.skipIf(!base)("changes to files", () => {
       expect([get(folder, `${B}/notes`), (await current(id)).version]).toEqual(["from A", 2]);
     });
 
-    it.skipIf(windows)("change who can execute only after a yes", async () => {
+    it.skipIf(windows)("change the execute permission only after a yes", async () => {
       await both(file("bin", "echo\n", true));
       fs.chmodSync(join(folder, A, "bin"), 0o644);
       const refused = await refusal(push(context(), { ...here(), what: [A] }));
@@ -789,7 +789,7 @@ describe.skipIf(!base)("changes to files", () => {
       expect([get(folder, `${A}/SKILL.md`), get(folder, `${next}/SKILL.md`)]).toEqual([head("tidy"), head("tidy2")]);
     });
 
-    it.skipIf(windows)("names who can execute what before it writes, also when it asks nothing", async () => {
+    it.skipIf(windows)("names each change of an execute permission before it writes, also when it asks nothing", async () => {
       const id = await make(skill(file("bin", "x\n", true)));
       await pull(context(), { ...here(), what: [id], to: [A] });
       await save(id, 1, [file("bin", "x\n")]);

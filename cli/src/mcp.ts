@@ -120,7 +120,7 @@ function tools(api: Api, signedIn: boolean, write: boolean): Tool[] {
       if (binary) throw wrong(`${binary.path} holds a NUL character, so it is not text.`);
       const { findings } = reviewOf("instructions", sent, { itemId: null, version: null });
       const name = findings.find((f) => f.fact === "secret_file_name");
-      if (name) throw new Problem("secret_like_text", line`${name.path} is a name that mostly stands for passwords or keys, so nothing was saved. When it holds none, the person can send the file with ${commandText("push", { what: ["<file or folder>"] })}.`);
+      if (name) throw new Problem("secret_like_text", line`${name.path} is a name that usually means a password or key, so nothing was saved. When it holds none, the person can send the file with ${commandText("push", { what: ["<file or folder>"] })}.`);
       if ([note ?? "", ...given.map((f) => f.path)].some(holdsSecret)) throw new Problem("secret_like_text", line`The note or a path looks like a secret, so nothing was saved. Take it out.`);
       const secret = findings.find((f) => f.fact === "secret_like_text");
       if (secret) throw new Problem("secret_like_text", line`${secret.path} line ${secret.line ?? 0} looks like a secret, so nothing was saved. Take it out. When it is no secret, the person can send the file with ${commandText("push", { what: ["<file or folder>"] })}.`);

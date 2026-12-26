@@ -40,7 +40,7 @@ export class Workspace {
       }
       if (dirname(at) === at) break;
     }
-    if (isSameFolder(folder, home)) throw new Problem("no_folder", line`This is your home folder, not a project. Use -g for the files of your own agents, or change to a project.`);
+    if (isSameFolder(folder, home)) throw new Problem("no_folder", line`This is your home folder, not a project. Use -g for the agent files in your home folder, or change to the folder of a project.`);
     return new Workspace("project", Root.project(folder), folder, home, cwd);
   }
 
@@ -107,7 +107,7 @@ export class Workspace {
       if (mayInstall(this.place, item.kind, full, skill)) continue;
       throw new Problem("no_place", item.kind === "skill" && target.split("/").at(-1) !== skill
         ? line`The skill in ${item.name} is called ${skill ?? "nothing"}, and the folder ${target} is not. The folder has to have the name that stands in SKILL.md.`
-        : line`${full} is not a place that this client may write for ${item.kind} files. Take one that the agent reads, for example with --for <agent>, or download the item from the web page.`);
+        : line`${full} is not a place that this client may write for ${item.kind} files. Take one that the agent reads, for example with --for <agent>, or download the item from its web page.`);
     }
   }
 
