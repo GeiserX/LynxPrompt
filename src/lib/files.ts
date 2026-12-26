@@ -1,5 +1,5 @@
 import { mayInstall } from "../../packages/core/src/install";
-import { asText, frontmatter, kindRule, type Kind } from "../../packages/core/src/kinds";
+import { headOf, kindRule, type Kind } from "../../packages/core/src/kinds";
 import { LIMITS } from "../../packages/core/src/limits";
 import { byBytes, isJunk, pathRule, setProblems, type FileContent } from "../../packages/core/src/paths";
 import { count } from "./format";
@@ -25,13 +25,7 @@ export const sorted = (files: FileContent[]) => [...files].sort((a, b) => byByte
 /** The first characters, counted like the limits. */
 const cut = (text: string, limit: number) => [...text.toWellFormed().replaceAll("\0", "")].slice(0, limit).join("");
 
-/** What the frontmatter of a Markdown file says about itself. */
-export function headOf(file: FileContent | undefined): { name?: string; description?: string } {
-  const head = file && frontmatter(asText(file.data) ?? "");
-  if (typeof head !== "object" || head === null) return {};
-  const { name, description } = head as Record<string, unknown>;
-  return { ...(typeof name === "string" ? { name } : {}), ...(typeof description === "string" ? { description } : {}) };
-}
+export { headOf };
 
 /** The name and description that an item gets from its files. A skill has them in SKILL.md. */
 export function textsOf(kind: Kind, files: FileContent[]): { name: string; description: string } {

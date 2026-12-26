@@ -1,5 +1,5 @@
 import { posix } from "node:path";
-import { asText, checkKind, editFiles, frontmatter, holdsSecret, kindRule, mayInstall, pathKey, type FileContent, type FileEntry, type Kind } from "../../core/src";
+import { checkKind, editFiles, headOf, holdsSecret, kindRule, mayInstall, pathKey, type FileContent, type FileEntry, type Kind } from "../../core/src";
 import { isId, type Collection, type Item, type Summary } from "./api";
 import { sha256 } from "./files";
 import type { Context } from "./login";
@@ -430,11 +430,7 @@ class Push {
   }
 }
 
-type Head = { name?: string; description?: string };
-const headOf = (file: FileContent): Head => {
-  const head = frontmatter(asText(file.data) ?? "") as { name?: unknown; description?: unknown } | null;
-  return { ...(typeof head?.name === "string" && { name: head.name }), ...(typeof head?.description === "string" && { description: head.description }) };
-};
+type Head = ReturnType<typeof headOf>;
 const sameFiles = (a: FileEntry[], b: FileEntry[]) => a.length === b.length && a.every((f, i) => f.path === b[i].path && f.sha256 === b[i].sha256 && f.executable === b[i].executable);
 const plain = (files: Entry["files"]): FileEntry[] => files.map(({ path, size, sha256: digest, executable }) => ({ path, size, sha256: digest, executable }));
 const changedCopy = (copies: Copy[]) => (copies.find((c) => c.states.some((s) => s.state === "changed" || s.state === "new")) ?? copies[0]).target;
