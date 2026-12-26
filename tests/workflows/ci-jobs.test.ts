@@ -140,12 +140,13 @@ describe("the required check of the CLI tests", () => {
 describe("CI jobs", () => {
   const ci = read("ci.yml");
 
-  it("type checks and builds in one job, before the build", () => {
+  it("type checks and lints in the job of the build, before it", () => {
     expect(ci).not.toMatch(/\n  lint:\n/);
     const build = job(ci, "build");
     expect(build).toContain("name: Type Check & Build");
     expect(build.indexOf("run: npm run typecheck")).toBeGreaterThan(build.indexOf("npm run db:generate"));
     expect(build.indexOf("run: npm run typecheck")).toBeLessThan(build.indexOf("run: npm run build"));
+    expect(build).toMatch(/^ {8}run: npm run lint\n[\s\S]*run: npm run build$/m);
   });
 
   it("CI Summary fails unless the tests, the type check and build, and the image pass", () => {

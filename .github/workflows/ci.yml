@@ -76,7 +76,7 @@ jobs:
           flags: unittests
           fail_ci_if_error: false
 
-  # Type check and build share one install and one Prisma generate.
+  # Type check, lint and build share one install and one Prisma generate.
   build:
     name: Type Check & Build
     runs-on: ubuntu-latest
@@ -99,10 +99,8 @@ jobs:
       - name: Type check
         run: npm run typecheck
 
-      # TODO: Re-enable once eslint-config-next@16 FlatCompat circular structure bug is fixed
-      # See: https://github.com/vercel/next.js/issues — FlatCompat + ESLint 9 crash
-      # - name: Lint
-      #   run: npm run lint
+      - name: Lint
+        run: npm run lint
 
       - name: Build application
         run: npm run build

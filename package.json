@@ -16,7 +16,7 @@
     "dev": "next dev",
     "build": "next build",
     "lint": "eslint src",
-    "lint:fix": "next lint --fix",
+    "lint:fix": "eslint src --fix",
     "typecheck": "tsc --noEmit",
     "db:generate": "prisma generate --config=prisma/prisma.config.ts",
     "instance": "tsx src/server/command.ts",
