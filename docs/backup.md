@@ -37,6 +37,7 @@ docker compose up -d --wait
 ```sh
 docker compose up -d --wait postgres &&
 docker compose exec -T postgres psql -U lynxprompt -tAc 'SELECT "readyAt" FROM "Instance"' &&
+docker compose stop lynxprompt &&
 docker compose run --rm instance migrate &&
 docker compose up -d --wait
 ```

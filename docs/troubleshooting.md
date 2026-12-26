@@ -25,7 +25,7 @@ On Kubernetes: `kubectl --namespace lynxprompt logs deployment/lynxprompt`.
 | `does not take the login in DATABASE_URL with this password` | The login has another password, and the command may not change it. Give the right password, change it with `ALTER ROLE`, or name another login. [The database and the disk](configuration.md#the-database-and-the-disk) says when this happens |
 | `With DB_SSL=true` | Take `sslmode` and every other parameter that begins with `ssl` out of the address that the message names |
 | `may do more than read and write rows` | `DATABASE_URL` names the owner or a superuser: give the server [a login of its own](configuration.md#the-database-and-the-disk). Or the login has a right that it does not need, also through `PUBLIC`: [the upgrade guide](https://github.com/GeiserX/LynxPrompt/blob/main/UPGRADING.md#check-your-settings) lists the usual ones |
-| `Another start, import, migration or rewrap is running` | Wait until the other one ends, and run the command again |
+| `Another start, import, migration or rewrap is running` | Wait until the other one ends, and run the command again. If the server restarts all the time, stop it first: `docker compose stop lynxprompt` |
 | `These are the settings of 4.x` | Follow [the upgrade guide](https://github.com/GeiserX/LynxPrompt/blob/main/UPGRADING.md). Nothing was changed |
 | `Nobody can sign in` | The server runs, but no way to [sign in](configuration.md#sign-in) is set up |
 
@@ -51,7 +51,13 @@ If nobody needs it, delete it and start again. **This deletes every account and 
 docker compose --profile instance down --volumes
 ```
 
-After you change `DB_PASSWORD`, run `docker compose run --rm instance migrate` and start the server again.
+After you change `DB_PASSWORD`, give the server its new password:
+
+```sh
+docker compose stop lynxprompt &&
+docker compose run --rm instance migrate &&
+docker compose up -d --wait
+```
 
 ## A value in `.env` arrives wrong
 

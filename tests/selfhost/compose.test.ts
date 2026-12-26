@@ -137,11 +137,11 @@ describe.runIf(process.env.IMAGE)("a fresh installation with Docker Compose", ()
     operator.set("DB_PASSWORD", `it's a/${made()}@b:5`); // an address could not hold this as it is
     expect(operator.try(up).status).not.toBe(0);
     expect(operator.do("docker compose logs --tail 20 lynxprompt")).toContain("a new password run `migrate`");
-    operator.do(migrate, up);
+    const [change, discard, login] = trouble.take("`The database does not take the login in DATABASE_OWNER_URL`", 3);
+    operator.do(login);
     await isThere();
     operator.set("DB_OWNER_PASSWORD", `it's/${made()}@c:6`);
     expect(operator.try(migrate)).toMatchObject({ status: 1, err: expect.stringContaining("does not take the login in DATABASE_OWNER_URL") });
-    const [change, discard] = trouble.take("`The database does not take the login in DATABASE_OWNER_URL`", 2);
     operator.do(change, migrate, up);
     await isThere();
     throwAway = discard;
@@ -188,6 +188,9 @@ describe.runIf(process.env.IMAGE)("a fresh installation with Docker Compose", ()
     expect(operator.try(`docker() { case "$*" in *"instance migrate") return 1 ;; esac; command docker "$@"; }\n${restore}`).status).toBe(1);
     expect(operator.try("docker compose up -d --wait").status).not.toBe(0);
     expect(operator.try(restore)).toMatchObject({ status: 1, err: expect.stringContaining("already exists") });
+    // By now Docker waits a while between two starts of the server. Compose calls a container unhealthy that it finds in between
+    const server = operator.do("docker compose ps --all --quiet lynxprompt").trim();
+    await until("the server has failed for a while", async () => Number(run("docker", "inspect", "-f", "{{.RestartCount}}", server)) >= 8);
     operator.do(goOn, goOn);
     await isThere();
   });
