@@ -131,9 +131,11 @@ describe.runIf(base)("the import", () => {
 
     it("starts a new installation, and says nothing of a row or an address when the database fails", async () => {
       const url = await target();
+      // Before it makes a table: the next one finds the database empty
+      expect(command("fresh", { ...logins(url), DATA_ENCRYPTION_KEY, ALLOW_SIGNUP: "0" })).toMatchObject({ status: 1, stderr: "ALLOW_SIGNUP has to be true or false\n" });
       expect(command("fresh", { ...logins(url), DATA_ENCRYPTION_KEY, ALLOW_SIGNUP: "false" })).toMatchObject({ status: 0, stdout: '{\n  "ready": true\n}\n' });
       expect((await newRows(url, { current: Buffer.from(DATA_ENCRYPTION_KEY, "hex") })).Instance).toMatchObject([{ signupOpen: false, startedAs: "fresh" }]);
-      expect(command("fresh", { ...logins(closed()), DATA_ENCRYPTION_KEY }).stderr).toMatch(/^failed \w*Error ECONNREFUSED\n$/);
+      expect(command("fresh", { ...logins(closed()), DATA_ENCRYPTION_KEY }).stderr).toMatch(/^LynxPrompt cannot connect to the database: nothing answers at the host and port in DATABASE_OWNER_URL\. [^:@/]+\n$/);
       expect(command("toString", {})).toMatchObject({ status: 1, stderr: "Name one command: fresh, import, migrate, rewrap, admin\n" });
       expect(command("fresh", { ...logins(url) }).stderr).toBe("DATA_ENCRYPTION_KEY is not set (openssl rand -hex 32)\n");
     }, 60_000);

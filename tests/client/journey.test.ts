@@ -64,6 +64,7 @@ describe.skipIf(!base)("lynxp against the server of version 5", () => {
     const signed = await signIn(laptop);
     expect(signed, signed.err).toMatchObject({ status: 0 });
     expect(signed.out).toContain("may read and write all collections");
+    expect(signed.err).toContain("type the code within 5 minutes:");
     const settings = join(process.platform === "win32" ? laptop.env.APPDATA : join(laptop.home, ".config"), "lynxprompt");
     if (bits) expect([fs.statSync(settings).mode & 0o777, fs.statSync(join(settings, "logins.json")).mode & 0o777]).toEqual([0o700, 0o600]);
     await signIn(desktop, ["--days", "7"]);
@@ -129,7 +130,7 @@ describe.skipIf(!base)("lynxp against the server of version 5", () => {
     // Sign out, which ends the token on the server
     const { logins } = JSON.parse(get(settings, "logins.json"));
     const secret = logins[server.url].token;
-    expect(await laptop.run(work, ["logout"])).toMatchObject({ status: 0 });
+    expect(await laptop.run(work, ["logout"])).toMatchObject({ status: 0, out: expect.stringContaining("A browser that is signed in stays signed in.") });
     expect((await call({ bearer: secret }, "GET", "/me")).status).toBe(401);
     expect(get(settings, "logins.json")).not.toContain(secret);
     expect(await laptop.run(work, ["logout"])).toMatchObject({ status: 2 });
@@ -159,7 +160,7 @@ describe.skipIf(!base)("lynxp against the server of version 5", () => {
     // Whoever got a link has no login, and none would help
     await rt.db.apiToken.updateMany({ where: { collectionId: shared, role: "read_link" }, data: { revokedAt: new Date() } });
     const ended = await friend.run(folder, ["pull", link]);
-    expect([ended.status, ended.err.includes("Ask the person who sent it for a new one."), ended.err.includes("lynxp login")]).toEqual([2, true, false]);
+    expect([ended.status, ended.err.includes("If it is the one that you got, ask the person who sent it for a new one."), ended.err.includes("lynxp login")]).toEqual([2, true, false]);
   }, 60_000);
 
   it.skipIf(process.platform === "win32")("prints a difference that `patch` can apply", async () => {
@@ -317,7 +318,7 @@ describe.skipIf(!base)("lynxp against the server of version 5", () => {
     const m = machine({ LYNXPROMPT_TOKEN: `lpr_${"c".repeat(64)}` });
     const got = await m.run(m.project("p"), ["pull", "some-name", "--json"]);
     expect(got).toMatchObject({ status: 2, json: { error: { code: "invalid_credential" } } });
-    expect([got.json.error.message.includes("Ask the person who sent it"), got.json.error.message.includes("LYNXPROMPT_TOKEN")]).toEqual([true, true]);
+    expect([got.json.error.message.includes("If it is the one that you got, ask the person who sent it"), got.json.error.message.includes("LYNXPROMPT_TOKEN"), got.json.error.message.includes("mistyped")]).toEqual([true, true, true]);
   }, 60_000);
 
   it("says what to do with a token that was revoked, and keeps the files", async () => {
@@ -334,10 +335,32 @@ describe.skipIf(!base)("lynxp against the server of version 5", () => {
       expect(got, args[0]).toMatchObject({ status: 2, json: { ok: false, error: { code: "invalid_credential" } } });
       // The variable wins over a login, so a login would change nothing
       const { message } = got.json.error;
-      expect([message.includes("LYNXPROMPT_TOKEN"), message.includes(`${server.url}/settings`), message.includes("lynxp login")]).toEqual([true, true, false]);
+      expect([message.includes("LYNXPROMPT_TOKEN"), message.includes(`${server.url}/settings`), message.includes("lynxp login"), message.includes("mistyped")]).toEqual([true, true, false, true]);
     }
     expect(tree(folder)).toEqual({ ...before, "AGENTS.md": "Two\n" });
     expect((await m.run(folder, ["logout"])).err).toContain("LYNXPROMPT_TOKEN");
+  }, 60_000);
+
+  it("names the account in status, and does not call a login good that has ended", async () => {
+    const who = await person(rt);
+    const access = await token(rt, who.id, "write");
+    const m = machine({ LYNXPROMPT_TOKEN: access.bearer! });
+    const folder = m.project("p");
+    const account = async (name: string | null) => {
+      await rt.db.user.update({ where: { id: who.id }, data: { name } });
+      return [(await m.run(folder, ["status"])).out.split("\n")[0], (await m.run(folder, ["status", "--json"])).json.account];
+    };
+    expect(await account("Ann")).toEqual([`${server.url}, signed in as Ann`, "Ann"]);
+    expect(await account(null)).toEqual([`${server.url}, signed in`, null]);
+    await call(who.session, "DELETE", `/tokens/${access.id}`);
+    expect(await m.run(folder, ["status", "--json"])).toMatchObject({ status: 2, json: { ok: false, error: { code: "invalid_credential" } } });
+    const nobody = machine();
+    expect(await nobody.run(nobody.project("p"), ["status", "--json"])).toMatchObject({ status: 0, json: { signedIn: false, readLink: false, account: null } });
+    // A read link is no login of the person who uses it
+    const { secret } = (await call(who.session, "POST", "/tokens", { json: { name: "Colleague", role: "read_link", scope: "collection", collectionId: await collection(rt, who.id, { name: "Team" }), expiresInDays: 1 } })).body;
+    const guest = machine({ LYNXPROMPT_TOKEN: secret });
+    expect((await guest.run(guest.project("p"), ["status"])).out.split("\n")[0]).toBe(`${server.url}, with a read link`);
+    expect(await guest.run(guest.project("p"), ["status", "--json"])).toMatchObject({ status: 0, json: { signedIn: false, readLink: true, account: null } });
   }, 60_000);
 
   it("gives a machine only what the person chose for it", async () => {
@@ -349,7 +372,7 @@ describe.skipIf(!base)("lynxp against the server of version 5", () => {
     const folder = reader.project("p");
     expect(await reader.run(folder, ["pull", mine.id])).toMatchObject({ status: 0 });
     put(folder, { "GEMINI.md": "x\n" });
-    expect(await reader.run(folder, ["push", "GEMINI.md", "--json"])).toMatchObject({ status: 2, json: { error: { code: "read_only" } } });
+    expect(await reader.run(folder, ["push", "GEMINI.md", "--json"])).toMatchObject({ status: 2, json: { error: { code: "read_only", message: `The login of this machine may only read. Run \`lynxp login --server ${server.url}\` for one that may write.` } } });
 
     expect((await signIn(one, ["--collection", shared])).out).toContain(`may read and write the collection ${shared}`);
     const place = one.project("p");

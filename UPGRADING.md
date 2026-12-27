@@ -29,6 +29,8 @@ Version 5 checks these when it starts, and stops with a message if one is not ri
 | `TERMS_VERSION` or `PRIVACY_VERSION` | Set `TERMS_FILE` or `PRIVACY_FILE` too, with [your text](docs/configuration.md#the-website). The texts of 4.x are not in the image any more |
 | `DB_SSL=true` | Take `sslmode` and every other parameter that begins with `ssl` out of `DATABASE_URL` and `DATABASE_OWNER_URL` |
 
+**With a mail server without TLS**, no sign-in email goes out until you set `SMTP_REQUIRE_TLS=false`. 4.x sent without TLS and did not say so. [Sign-in](docs/configuration.md#sign-in) says when that is right.
+
 **With Umami**, the settings stay as they are. The website no longer loads the script. The visitor's browser sends each visit to `api/send` in the folder of `UMAMI_SCRIPT_URL`. So a proxy or firewall in front of Umami must let `api/send` through, with `POST` and `OPTIONS`. Visits go there even if your Umami names another address in `COLLECT_API_HOST` or `COLLECT_API_ENDPOINT`.
 
 **A container with a read-only file system** needs a writable `/data/tmp`, or `TMPDIR` with another folder. The compose file and the chart have it. Without it the server starts, but a large export fails.
@@ -112,7 +114,7 @@ EOF
 | `IMPORT_OLD_SIGN_UP` | `open` or `closed`: could new people create an account in 4.x? |
 | `IMPORT_BLOG_URL`, `IMPORT_SUPPORT_URL` | Leave `absent`, or remove the line when 4.x ever had `ENABLE_BLOG` or `ENABLE_SUPPORT_FORUM` on |
 
-A switch of 4.x was on with `true` or `1`, and off with any other value, such as `0`. Without a value, `ENABLE_EMAIL_AUTH` (`mail`) and `ENABLE_USER_REGISTRATION` (sign-up) were on, and all others off.
+A switch of 4.x was on with `true` or `1`, and off with any other value, such as `0`. Without a value, `ENABLE_EMAIL_AUTH` (`mail`) and `ENABLE_USER_REGISTRATION` (sign-up) were on, and all others off. Version 5 takes only `true` or `false`, and does not start with another value. When you copy a switch, write `true` in place of `1`, and `false` in place of any other value.
 
 Each way to sign in that you name in `IMPORT_NEW_SIGN_IN` needs its own lines in the new `.env`. Copy them from the old one, or see [Sign-in](docs/configuration.md#sign-in):
 
@@ -177,6 +179,7 @@ If it fails, it says why, and the new server does not start on that database:
 - **An interrupted run, `comparison_failed`, `export_folder`, or `This database has rows`**: run this block, and then the import again. The block deletes the new installation, but only if its import did not finish:
 
     ```sh
+    docker compose -f compose.yml -f compose.upgrade.yml rm --stop --force --volumes old-copy &&
     docker compose -f compose.yml -f compose.upgrade.yml --profile instance down --remove-orphans &&
     docker compose up -d --wait postgres &&
     FINISHED=$(docker compose exec -T postgres psql -U lynxprompt -tAc 'SELECT count("readyAt") FROM "Instance"') &&
@@ -194,7 +197,7 @@ If it fails, it says why, and the new server does not start on that database:
 This shows the ways to sign in that are set in `.env`, and starts the server if there is at least one:
 
 ```sh
-grep -E '^(SMTP_HOST=.|ENABLE_(GITHUB|GOOGLE)_OAUTH="?(true|1))' .env &&
+grep -E '^(SMTP_HOST=.|ENABLE_(GITHUB|GOOGLE)_OAUTH="?true)' .env &&
 docker compose up -d --wait
 ```
 
@@ -210,7 +213,7 @@ The import wrote what version 5 has no place for into export files: `owners/<acc
 docker compose -f compose.yml -f compose.upgrade.yml run --rm -T --no-deps --entrypoint tar instance -cC /data/export . > exports.part &&
 tar -tf exports.part ./4.x/ids.json &&
 mv exports.part exports.tar &&
-docker compose -f compose.yml -f compose.upgrade.yml rm --stop --force old-postgres old-copy &&
+docker compose -f compose.yml -f compose.upgrade.yml rm --stop --force --volumes old-postgres old-copy &&
 docker volume rm lynxprompt5-old lynxprompt5-export
 ```
 

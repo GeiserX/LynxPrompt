@@ -22,7 +22,7 @@ function readByTheCode(): string[] {
   const vars = new Set(["DATA_ENCRYPTION_KEY", "DATA_ENCRYPTION_KEY_PREVIOUS"]); // the names of the keys stand in spec/sealing.json
   for (const file of sources("src").filter((f) => !f.startsWith("src/generated/"))) {
     const text = read(file);
-    for (const m of text.matchAll(/(?:\benv\.|\b(?:need|signIn|oneOf|runtimeEnv)\(")([A-Z][A-Z0-9_]+)/g)) vars.add(m[1]);
+    for (const m of text.matchAll(/(?:\benv\.|\bisOn\(env, "|\b(?:need|signIn|oneOf|runtimeEnv)\(")([A-Z][A-Z0-9_]+)/g)) vars.add(m[1]);
     for (const m of text.matchAll(/\bclient\("([A-Z]+)"\)/g)) for (const name of [`ENABLE_${m[1]}_OAUTH`, `${m[1]}_CLIENT_ID`, `${m[1]}_CLIENT_SECRET`]) vars.add(name);
     for (const m of text.matchAll(/\blegalText\(env, "([A-Z]+)"\)/g)) for (const part of ["FILE", "VERSION"]) vars.add(`${m[1]}_${part}`);
     if (/\btmpdir\(\)/.test(text)) vars.add("TMPDIR"); // Node reads it
@@ -85,7 +85,7 @@ describe("the settings", () => {
     expect(inGuide.filter((name) => !names.has(name))).toEqual([]);
     for (const file of ["docs/getting-started.md", "docs/backup.md", "docs/kubernetes.md", "docs/troubleshooting.md"]) {
       const written = [...read(file).matchAll(/(?:^|[ `])([A-Z][A-Z0-9]*_[A-Z0-9_]+)(?==|`)/gm)].map((m) => m[1]);
-      expect(written.filter((name) => !names.has(name) && !["NEW_KEY"].includes(name)), file).toEqual([]);
+      expect(written.filter((name) => !names.has(name) && !["NEW_KEY", "ON_ERROR_STOP"].includes(name)), file).toEqual([]);
     }
   });
 });
@@ -103,6 +103,51 @@ describe("the pages for operators", () => {
     expect(messages.length).toBeGreaterThan(10);
     const code = [...sources("src"), "docker-compose.selfhost.yml"].map(read).join("\n");
     expect(messages.filter((m) => !code.includes(m))).toEqual([]);
+  });
+
+  const section = (file: string, heading: string) => read(file).split(/^(?=#+ )/m).find((part) => part.replace(/^#+ /, "").startsWith(`${heading}\n`)) ?? "";
+
+  it("name every file next to compose.yml to save, and to put back in a restore", () => {
+    const page = section("docs/configuration.md", "The website");
+    const added = [...page.matchAll(/^ +- \.\/([\w.]+):|write this into `([^`]+)`/gm)].map((m) => m[1] ?? m[2]).sort();
+    expect(added).toEqual(["compose.override.yml", "legal"]);
+    for (const heading of ["Backup and restore", "Restore"]) for (const name of ["compose.yml", ".env", ...added]) expect(section("docs/backup.md", heading), heading).toContain(`\`${name}\``);
+  });
+
+  it("say who holds the key of the hosted instance", () => {
+    // As the page /security of the server says it
+    expect(read("src/app/security/page.tsx")).toContain("holds the key, so its operator could read your files");
+    expect(section("README.md", "Features")).toMatch(/\*\*Sealed\.\*\*.*own server, you hold the key.*hosted instance its operator holds it, and could read your files/);
+  });
+
+  it("name every other secret of .env where they say how to change the key", () => {
+    const secrets = [...read("env.example").matchAll(/^#?(?!NEXT_PUBLIC_|DATA_)([A-Z_]*(?:PASSWORD|SECRET|_KEY))=/gm)].map((m) => m[1]);
+    expect(secrets.length).toBeGreaterThan(5);
+    const page = section("docs/backup.md", "The other secrets in `.env`");
+    expect(secrets.filter((name) => !page.includes(`\`${name}\``))).toEqual([]);
+  });
+
+  // What a person asks at this place
+  it.each([
+    ["README.md", "Quick start", "where the key is", /`DATA_ENCRYPTION_KEY` from the file `\.env`/],
+    ["docs/getting-started.md", "Become the admin", "the command with the test mailbox", /`docker compose -f compose\.yml -f compose\.trial\.yml up -d --wait`/],
+    ["docs/backup.md", "Backup and restore", "what to do with the test mailbox", /test mailbox.*start command/],
+    ["docs/getting-started.md", "Update", "what an empty list means", /`"migrated": \[\]` ?.*right already/],
+    ["docs/getting-started.md", "Update", "which version runs", /`docker compose images`/],
+    ["docs/getting-started.md", "Update", "how to go back", /old version into `compose\.yml`.*#uninstall.*backup\.md#restore/],
+    // One list of the files, on the page about backups. A second one here was incomplete
+    ["docs/getting-started.md", "Uninstall", "what else to keep with a backup", /move the dump and \[all other files that a restore needs\]\(backup\.md\)/],
+    ["docs/backup.md", "Restore", "what an empty list means", /`"migrated": \[\]`/],
+    ["docs/backup.md", "Change the key", "what rewrap prints", /`"ready": true`/],
+    ["docs/troubleshooting.md", "Messages at the start", "what to do about a wrong address", /^\| `NEXTAUTH_URL has to be/m],
+    ["docs/troubleshooting.md", "Messages at the start", "what to do about a wrong number of proxies", /^\| `TRUSTED_PROXY has to be/m],
+    ["docs/troubleshooting.md", "Messages at the start", "what to do about a switch", /^\| `has to be true or false/m],
+    ["docs/troubleshooting.md", "The sign-in email does not arrive", "what EDNS means", /`EDNS`.*`SMTP_HOST`.*inside the container.*`compose\.override\.yml`[^]*extra_hosts: \[/],
+    ["docs/troubleshooting.md", "The sign-in email does not arrive", "that ESOCKET can be TLS too", /`ESOCKET`: there is no connection, or TLS did not work on it/],
+    ["docs/troubleshooting.md", "The sign-in email does not arrive", "what to do without TLS", /`the mail server offers no TLS`.*`SMTP_REQUIRE_TLS=false`/],
+    ["docs/getting-started.md", "Open it to others", "whether plain http works", /home network, plain `http:\/\/` works/],
+  ])("%s, %s: say %s", (file, heading, _, answer) => {
+    expect(section(file, heading)).toMatch(answer);
   });
 
   it("state the CLI's real default URL", () => {
@@ -166,6 +211,14 @@ describe("the blocks of the pages for operators", () => {
     }
   }, 60_000);
 
+  it.each(shells)("remove the volume without a name before its container goes, and look for a finished import before any other: %s", (name) => {
+    const all = calls(name, blocks("UPGRADING.md").find((block) => block.includes("FINISHED="))!);
+    const at = (part: string) => all.findIndex((call) => call.includes(part));
+    const order = [at(" rm --stop --force --volumes old-copy"), at(" down --remove-orphans"), at('count("readyAt")'), at("volume rm")];
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(order[0]).toBe(0);
+  });
+
   it.each(shells.flatMap((name) => [["whole", name], ["cut off after its list of ids", name]]))("take the only copy of the exports away when the archive is whole, and only then: %s in %s", (state, name) => {
     const home = mkdtempSync(join(tmpdir(), "exports-"));
     try {
@@ -181,7 +234,7 @@ describe("the blocks of the pages for operators", () => {
       chmodSync(join(home, "bin/docker"), 0o755);
       const { status } = spawnSync(shell(name), ["-c", code], { cwd: home, env: { HOME: home, PATH: `${join(home, "bin")}:/usr/bin:/bin` } as unknown as NodeJS.ProcessEnv });
       const log = readFileSync(join(home, "log"), "utf8");
-      expect([status === 0, log.includes("volume rm"), log.includes(" rm --stop"), existsSync(join(home, "exports.tar"))]).toEqual(Array(4).fill(state === "whole"));
+      expect([status === 0, log.includes("volume rm"), log.includes(" rm --stop --force --volumes old-postgres old-copy\n"), existsSync(join(home, "exports.tar"))]).toEqual(Array(4).fill(state === "whole"));
     } finally {
       rmSync(home, { recursive: true });
     }

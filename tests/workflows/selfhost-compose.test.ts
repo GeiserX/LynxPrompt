@@ -115,6 +115,8 @@ describe("the self-host compose files", () => {
     expect(mailpit.services.mailpit).toMatchObject({ read_only: true, cap_drop: ["ALL"], security_opt: ["no-new-privileges:true"] });
     // It holds working sign-in links
     expect(mailpit.services.mailpit.ports).toEqual(["127.0.0.1:${MAILPIT_PORT:-8025}:8025"]);
+    // It has no TLS, and the server sends nothing to such a one without this
+    expect(mailpit.services.lynxprompt.environment.SMTP_REQUIRE_TLS).toBe("false");
   });
 
   it("pin every image to a version", () => {

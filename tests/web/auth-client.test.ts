@@ -84,6 +84,37 @@ describe("the end of a session", () => {
     expect([await rows(), ann.went()]).toEqual([{ account: "" }, how === "out" ? ["/"] : []]);
   });
 
+  it.each([
+    ["out", "/api/auth/csrf", "offline", "ann"], ["out", OUT, "offline", "ann"], ["out", SESSION, "offline", null],
+    ["everywhere", SESSION, "offline", null], ["remove", SESSION, "offline", null],
+  ] as const)("%s does not wait without end for %s", async (how, address, code, signedIn) => {
+    const ann = await page("ann");
+    server.silent.add(address);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      let end: unknown = "waits";
+      void ann[how]().catch((problem) => { end = problem.code; });
+      await vi.waitFor(() => expect(server.asked.some((asked) => asked.endsWith(address))).toBe(true));
+      await vi.advanceTimersByTimeAsync(80_000);
+      expect(end).toBe("waits");
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect([end, server.signedIn, await kept(), ann.went()]).toEqual([code, signedIn, ["ann"], []]);
+    } finally { vi.useRealTimers(); }
+  });
+  it("says that another account is signed in also when the server does not say which one", async () => {
+    const ann = await page("ann");
+    server.signedIn = "bob";
+    server.silent.add("/api/v2/me");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      let end: unknown = "waits";
+      void ann.out().catch((problem) => { end = problem.code; });
+      await vi.waitFor(() => expect(server.asked).toContain("GET /api/v2/me"));
+      await vi.advanceTimersByTimeAsync(100_000);
+      expect(end).toBe("other_account");
+    } finally { vi.useRealTimers(); }
+  });
+
   it("does so too when only the question about the session got lost", async () => {
     const ann = await page("ann");
     server.down.add(SESSION);
@@ -195,6 +226,31 @@ describe("the end of a session", () => {
     vi.spyOn(JSON, "stringify").mockImplementationOnce(() => { throw new TypeError("broken"); });
     await expect(ann.remove()).rejects.toThrow("broken");
     expect(await kept()).toEqual(["ann"]);
+  });
+});
+
+describe("what the next page is told", () => {
+  it.each([["out", "out"], ["everywhere", "everywhere"], ["remove", "delete"]] as const)("%s", async (how, said) => {
+    const ann = await page("ann");
+    await ann[how]();
+    expect(ann.on(() => [ann.auth.take("ended"), ann.auth.take("ended")])).toEqual([said, null]);
+  });
+  it.each([["out", "offline"], ["everywhere", "unclear"], ["remove", "unclear"]] as const)("nothing when it is not clear: %s", async (how, code) => {
+    const ann = await page("ann");
+    for (const address of [OUT, "/api/v2/me/sessions", "/api/v2/me/delete"]) server.down.add(address);
+    if (how !== "out") server.signedIn = null;
+    await expect(ann[how]()).rejects.toMatchObject({ code });
+    expect(ann.on(() => ann.auth.take("ended"))).toBeNull();
+  });
+  it("the address that the mail went to, and none when no mail went out", async () => {
+    const tab = await openTab("/signin");
+    const answers = ["error?error=EmailSignin", "verify-request?provider=email&type=email"];
+    vi.stubGlobal("fetch", async (address: string) => Response.json(address.endsWith("csrf") ? { csrfToken: "t" } : { url: `https://example.com/api/auth/${answers.shift()}` }));
+    // The form that comes back gets what was typed
+    for (const [said, typed] of [[null, "ann@example.com"], ["ann@example.com", null]]) {
+      await tab.on(() => tab.auth.startSignIn("email", "/library", false, { email: "ann@example.com" }));
+      expect(tab.on(() => [tab.auth.take("mailed"), tab.auth.take("typed")])).toEqual([said, typed]);
+    }
   });
 });
 

@@ -3,11 +3,12 @@ import { describe, expect, it } from "vitest";
 import { openZip as openOnServer, readZip, writeZip } from "../../packages/core/src";
 import { buildZip } from "../../spec/archive-build.mjs";
 import archive from "../../spec/archive.json";
+import kinds from "../../spec/kinds.json";
 import { diff } from "@/lib/diff";
 import { readPicked, readUpload } from "@/lib/drop";
-import { asSkill, editOf, join, problemsOf, sortFiles } from "@/lib/files";
+import { asSkill, editOf, isTextToMend, join, problemsOf, sortFiles } from "@/lib/files";
 import { pieces, visible } from "@/lib/hidden";
-import { KINDS, starter } from "@/lib/kinds";
+import { KINDS, starter, type Kind } from "@/lib/kinds";
 import { makeZip, MOST_BYTES, MOST_DEPTH, openZip, room } from "@/lib/zip";
 import { file } from "../server/world";
 
@@ -174,6 +175,25 @@ describe("what a drop holds", () => {
     expect(sortFiles([file(`folder/${path}`, text)]).items[0].kind).toBe(kind);
   });
 
+  it("takes a file that was chosen itself in the same way alone and next to others", async () => {
+    const [agent, mcp, notes] = [["reviewer.md", "---\nname: a\ndescription: b\n---\n"], [".mcp.json", '{"mcpServers":{}}'], ["ide\u0301.md", "text"]].map(([name, text]) => new File([text], name));
+    const kindsOf = async (...list: File[]) => { const { files, chosen } = await readPicked(list); const { items, rest } = sortFiles(files, chosen); expect(rest).toEqual([]); return items.map((i) => `${i.name} ${i.kind}`).sort(); };
+    const alone = [...await kindsOf(agent), ...await kindsOf(mcp), ...await kindsOf(notes)].sort();
+    expect(alone).toEqual([".mcp.json mcp", "id\u00e9.md instructions", "reviewer.md agent"]);
+    expect(await kindsOf(agent, mcp, notes)).toEqual(alone);
+    // What a zip or a folder brought along was not chosen
+    const { files, chosen } = await readPicked([new File([makeZip([file("AGENTS.md", "a"), file("LICENSE", "b")])], "repo.zip")]);
+    expect(sortFiles(files, chosen)).toMatchObject({ items: [{ name: "AGENTS.md" }], rest: ["LICENSE"] });
+  });
+
+  it("does not let a picture that was chosen stop the files next to it", async () => {
+    const list = [["AGENTS.md", "a"], ["LICENSE", "b"], ["logo.png", "\x89PNG\0"]].map(([name, text]) => new File([text], name));
+    const { files, chosen } = await readPicked(list);
+    const { items, rest } = sortFiles(files, chosen);
+    expect([items.map((i) => i.name), rest]).toEqual([["AGENTS.md", "LICENSE"], ["logo.png"]]);
+    expect(items.flatMap((i) => problemsOf(i.kind, i.files))).toEqual([]);
+  });
+
   it("sorts as many skills as a drop can hold without delay", () => {
     const files = Array.from({ length: 5_000 }, (_, i) => file(`s${i}/SKILL.md`, ""));
     const start = performance.now();
@@ -200,10 +220,64 @@ describe("problems before an upload", () => {
     expect(problemsOf("skill", skill(100))).toEqual([]);
     expect(problemsOf("skill", skill(101)).map((p) => p.text)).toEqual(["There are 101 files. An item can have at most 100."]);
   });
+  it.each([
+    ["name: smörgåsbord-översättare\ndescription: d", ["The name in SKILL.md cannot have ö, å, ä. It can have small letters from a to z, digits and single hyphens."]],
+    ["name: Tidy Notes\ndescription: d", ["The name in SKILL.md cannot have T, a space, N. It can have small letters from a to z, digits and single hyphens."]],
+    ["name: a\u0308\ndescription: d", ["The name in SKILL.md cannot have ä. It can have small letters from a to z, digits and single hyphens."]],
+    ["name: \"a\\u200bb\"\ndescription: d", ["The name in SKILL.md cannot have [U+200B]. It can have small letters from a to z, digits and single hyphens."]],
+    ["name: tidy--notes\ndescription: d", ["The name in SKILL.md can have a single hyphen between letters or digits, and none at its start or end."]],
+    [`name: ${"a".repeat(65)}\ndescription: d`, ["The name in SKILL.md has 65 characters. It can have at most 64."]],
+    ["name: 2026\ndescription: d", ["The name in SKILL.md is not text. Put it between quotes."]],
+    ["title: a", ["The block at the start of SKILL.md has no name.", "The block at the start of SKILL.md has no description."]],
+    [`name: a\ndescription: ${"d".repeat(1025)}`, ["The description in SKILL.md has 1,025 characters. It can have at most 1,024."]],
+  ])("names what is wrong in the block of a skill: %.40s", (head, texts) => {
+    expect(problemsOf("skill", [file("SKILL.md", `---\n${head}\n---\n`)]).map((p) => p.text)).toEqual(texts);
+  });
+  const UNREADABLE = "The block between the two lines of --- in SKILL.md cannot be read. A text with a colon and a space in it needs quotes around it, a quote that opens has to close, and no name can stand there twice.";
+  const EMPTY = ["The block at the start of SKILL.md has no name.", "The block at the start of SKILL.md has no description."];
+  it.each([
+    ["no block", "# Tidy\n", ["SKILL.md has to start with a block between two lines of ---, with a name and a description."]],
+    ["no end", "---\nname: a\ndescription: d\n\nText\n", ["The block at the start of SKILL.md has no end. Put a line with only --- after the description."]],
+    ["a colon in a text", "---\r\nname: a\r\ndescription: Use when: the build fails.\r\n---\r\n", [UNREADABLE]],
+    ["a name twice", "---\nname: a\nname: b\ndescription: d\n---\n", [UNREADABLE]],
+    ["an open quote", "---\nname: a\ndescription: \"d\n---\n", [UNREADABLE]],
+    ["nothing in it", "---\n---\n", EMPTY],
+    ["no fields in it", "---\nTidies notes\n---\n", EMPTY],
+  ])("tells apart how the block of a skill is broken: %s", (_, text, texts) => {
+    expect(problemsOf("skill", [file("SKILL.md", text)]).map((p) => p.text)).toEqual(texts);
+  });
+  it("has a reason for every skill that the server refuses, and none for the others", () => {
+    for (const { kind, files, rule } of kinds.examples as { kind: Kind; files: Record<string, string>; rule: string | null }[]) {
+      const problems = problemsOf(kind, Object.entries(files).map(([path, text]) => file(path, text)));
+      expect(problems.length > 0, JSON.stringify(files)).toBe(rule !== null);
+    }
+  });
   it("names the file and what to do", () => {
     const problems = problemsOf("skill", [file("skill.md", SKILL), file("a?.md", ""), file("A.md", ""), file("a.md", "")]);
     expect(problems.map((p) => p.path)).toEqual(["a?.md", "A.md", "a.md", undefined]);
     expect(problems.at(-1)!.text).toContain("SKILL.md");
+  });
+});
+
+describe("a text that an editor saved in another form", () => {
+  const [MCP, BOM] = ['{"mcpServers":{}}', (name: string) => `${name} starts with a byte order mark (BOM), which nobody sees. Save it as UTF-8 without BOM, then add it again.`];
+  const wide = (text: string) => new Uint8Array(Buffer.from(`\ufeff${text}`, "utf16le"));
+  const said = (kind: Kind, path: string, data: string | Uint8Array) => problemsOf(kind, [file(path, data)]).map((p) => p.text);
+  it("is named when the byte order mark is what stops it, with what else is wrong", () => {
+    expect(said("skill", "SKILL.md", `\ufeff${SKILL}`)).toEqual([BOM("SKILL.md")]);
+    expect(said("skill", "SKILL.md", "\ufeff---\nname: a\n---\n")).toEqual([BOM("SKILL.md"), "The block at the start of SKILL.md has no description."]);
+    expect(said("mcp", "mcp.json", `\ufeff${MCP}`)).toEqual([BOM("mcp.json")]);
+    // Once, however many there are
+    expect(said("skill", "SKILL.md", `${"\ufeff".repeat(20_000)}${SKILL}`)).toEqual([BOM("SKILL.md")]);
+    expect(said("instructions", "AGENTS.md", "\ufeff# Rules\n")).toEqual([]);
+    // Nobody can see the mark in a field either
+    expect([`\ufeff${SKILL}`, "# No block\n"].map((text) => isTextToMend("skill", [file("SKILL.md", text)]))).toEqual([false, true]);
+  });
+  it("is named when it is UTF-16, or no UTF-8 at all", () => {
+    for (const [kind, path, text] of [["skill", "SKILL.md", SKILL], ["instructions", "AGENTS.md", "# Rules\n"], ["mcp", "mcp.json", MCP]] as const) {
+      expect(said(kind, path, wide(text))).toEqual([`${path} is saved as UTF-16. Save it as UTF-8, then add it again.`]);
+    }
+    expect(said("skill", "SKILL.md", new Uint8Array(Buffer.from(SKILL.replace("Text", "caf\u00e9"), "latin1")))).toEqual(["SKILL.md is not UTF-8 text. Save it as UTF-8, then add it again."]);
   });
 });
 

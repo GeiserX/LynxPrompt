@@ -1,5 +1,5 @@
 import { writeZip } from "../../packages/core/src";
-import { accessible, asPage, database, draftKeys, expect, file, hold, KEPT, loseAnswer, openMail, ORIGIN, skill, test, write } from "./journey";
+import { accessible, asPage, database, draftKeys, expect, file, hold, KEPT, loseAnswer, mailLink, openMail, ORIGIN, skill, test, write } from "./journey";
 
 // The site never loses, changes or publishes something that the person did not see.
 
@@ -33,6 +33,55 @@ test("a change after the look asks again, and an example shows its findings", as
   await expect(consent).not.toBeChecked();
   await expect(save).toBeDisabled();
   await expect(page.getByText("Text that looks like a password or key")).toBeVisible();
+});
+
+test("whoever makes something public can read the terms first, and loses nothing", async ({ person }) => {
+  const { page, item, collection, publicCollection } = await person();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const [open, own] = [await publicCollection("Open"), await collection("Own")];
+  const made = await item(open.id, skill("open-one"), "skill", { publicReviewed: true });
+  const mine = await item(own.id, skill("own-one"));
+  const asks = async () => {
+    await expect(page.getByLabel("I looked at the files, and everyone may read them")).toBeVisible();
+    const beside = page.waitForEvent("popup");
+    await page.getByRole("link", { name: "the terms of this server" }).click();
+    const terms = await beside;
+    await expect(terms).toHaveURL("/terms");
+    await expect(terms.getByText("What others may do with your files.")).toBeVisible();
+    await terms.close();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  };
+
+  await page.goto(`/new?collection=${open.id}`);
+  await page.getByRole("button", { name: "Start with an instructions file" }).click();
+  await page.getByLabel("Text of AGENTS.md").fill("Mine\n");
+  await asks();
+  await expect(page.getByLabel("Text of AGENTS.md")).toHaveValue("Mine\n");
+
+  await page.goto(`/c/${open.id}/${made.id}/edit`);
+  await write(page, "Typed.");
+  await page.getByRole("button", { name: "Save as version 2" }).click();
+  await asks();
+  await expect(page.locator(".diff .add")).toContainText("Typed.");
+  await page.getByLabel("I looked at the files, and everyone may read them").check();
+  await page.getByRole("button", { name: "Save version 2 for everyone" }).click();
+  await expect(page.getByText("Saved as version 2")).toBeVisible();
+
+  await page.goto(`/c/${open.id}/${made.id}?view=history`);
+  await page.getByRole("button", { name: "Restore version 1" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Restore version 1" }).click();
+  await asks();
+
+  await page.goto(`/c/${own.id}/${mine.id}`);
+  await page.getByRole("button", { name: "Move", exact: true }).click();
+  await page.getByLabel("To", { exact: true }).selectOption(open.id);
+  await page.getByRole("button", { name: "Move to Open" }).click();
+  await asks();
+
+  await page.goto(`/c/${own.id}`);
+  await page.getByRole("button", { name: "Publish…" }).click();
+  await asks();
+  await accessible(page);
 });
 
 test("what looks like a password is asked about before it is sent, by its text and by its file name", async ({ person }) => {
@@ -466,6 +515,31 @@ test("the note is a part of the draft", async ({ person }) => {
   await expect(page.getByLabel("What did you change?")).toHaveValue("Why I did it");
 });
 
+test("a sign-in with another account says first that it deletes the drafts in this browser", async ({ person }) => {
+  const { page: editor, context, email, item, collection } = await person("alice");
+  const made = await item((await collection("Private")).id, skill("alices"));
+  await editor.goto(`/c/${made.collectionId}/${made.id}/edit`);
+  await write(editor, "ALICE_PRIVATE");
+  await expect(editor.getByText(KEPT)).toBeVisible();
+  // Her session has ended, and Bob asks for a link in the same browser
+  await context.clearCookies();
+  const bob = email.replace("alice", "bob");
+  const page = await context.newPage();
+  await page.goto("/signin");
+  await page.getByLabel("Email").fill(bob);
+  await page.getByRole("button", { name: "Send me a sign-in link" }).click();
+  await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
+  await page.goto(await mailLink(bob));
+  await expect(page.getByText("1 unsaved draft is kept in this browser")).toBeVisible();
+  await expect(page.locator("main")).not.toContainText(/alice/i);
+  await accessible(page);
+  expect(await draftKeys(page)).toHaveLength(1);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL("/library");
+  await expect.poll(() => draftKeys(page)).toEqual([]);
+  await expect(editor.getByText("Your account is no longer signed in here, so no draft is kept.")).toBeVisible();
+});
+
 test("nobody finds the files of another account in a shared browser", async ({ person, visitor }) => {
   const alice = await person("alice");
   const made = await alice.item((await alice.collection("Private")).id, skill("alices"));
@@ -483,7 +557,7 @@ test("nobody finds the files of another account in a shared browser", async ({ p
   const page = await visitor();
   await page.goto("/new");
   await page.getByTestId("files").setInputFiles({ name: "AGENTS.md", mimeType: "text/markdown", buffer: Buffer.from("DROPPED\r\n") });
-  await page.getByRole("button", { name: "Sign in and save" }).click();
+  await page.getByRole("button", { name: "Sign in to save" }).click();
   await page.getByLabel("Email").fill("dropper@example.com");
   await page.getByRole("button", { name: "Send me a sign-in link" }).click();
   await expect(page).toHaveURL("/signin?sent=1");

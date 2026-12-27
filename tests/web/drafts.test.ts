@@ -31,7 +31,7 @@ describe("after a sign-out", () => {
     await one.forget();
     await settled();
     expect(await rows()).toEqual({ account: "" });
-    expect(heard.mock.calls).toEqual([["removed"]]);
+    expect(heard.mock.calls).toEqual([["elsewhere"]]);
     expect([one.storage, two.storage].map((s) => Object.keys(s))).toEqual([[], []]);
     expect([await one.keep("late"), await two.keep("late")]).toEqual(["elsewhere", "elsewhere"]);
     expect(await rows()).toEqual({ account: "" });
@@ -87,7 +87,7 @@ describe("a page of an account", () => {
     const ann = await signedIn("ann");
     expect(await rows()).toEqual({ account: "ann" });
     await settled();
-    expect(heard.mock.calls).toEqual([["removed"]]);
+    expect(heard.mock.calls).toEqual([["elsewhere"]]);
     expect([await bob.keep("again"), await ann.keep("ann's")]).toEqual(["elsewhere", "kept"]);
   });
 
@@ -356,7 +356,7 @@ describe("files that wait for a sign-in", () => {
     expect(await fresh.on(() => fresh.drafts.takeBack())).toBeNull();
     vi.stubGlobal("performance", { getEntriesByType: () => [{ type: "back_forward" }], now: () => 0 });
     const back = await openTab("/new", storage);
-    expect(await back.on(() => back.drafts.takeBack())).toEqual(items);
+    expect(await back.on(() => back.drafts.takeBack())).toEqual({ items, left: { junk: [], rest: [] } });
     expect(await back.on(() => back.drafts.takeBack())).toBeNull();
     expect(await rows()).toEqual({});
   });

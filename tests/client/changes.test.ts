@@ -278,6 +278,216 @@ describe.skipIf(!base)("changes to files", () => {
     });
   });
 
+  describe("a change in one of two copies", () => {
+    const two = head("tidy", "Two\n");
+    const change = (at: string, text: string) => put(folder, { [`${at}/SKILL.md`]: head("tidy", text) });
+
+    it.each([A, B])("is what a push without a name sends, from %s", async (at) => {
+      const id = await both();
+      change(at, "Two\n");
+      expect(await push(context(), here())).toMatchObject({ pushed: [{ id, version: 2, sent: ["SKILL.md"] }], refused: [] });
+      expect([A, B].map((t) => get(folder, `${t}/SKILL.md`))).toEqual([two, two]);
+      expect((await status(context(), here())).clean).toBe(true);
+      // A file that only one copy has is a change too
+      put(folder, { [`${at}/notes`]: "new" });
+      expect(await push(context(), here())).toMatchObject({ pushed: [{ version: 3, sent: ["notes"] }], refused: [] });
+      expect([A, B].map((t) => get(folder, `${t}/notes`))).toEqual(["new", "new"]);
+    });
+
+    it("does not keep a pull from the other items, and the pull says how to undo it", async () => {
+      await both();
+      const other = await make([file("AGENTS.md", "One\n")], "instructions");
+      await pull(context(), { ...here(), what: [other], to: ["AGENTS.md"] });
+      await save(other, 1, [file("AGENTS.md", "Two\n")]);
+      change(B, "Two\n");
+      told = [];
+      expect((await pull(context(), here())).map((i) => i.result).sort()).toEqual(["changed here", "updated"]);
+      expect([get(folder, "AGENTS.md"), get(folder, `${B}/SKILL.md`)]).toEqual(["Two\n", two]);
+      const [said] = told.filter((t) => t.includes("is changed here"));
+      expect(said).toContain(`${B} is changed here, and the server has nothing newer: SKILL.md. To undo that, run \`lynxp pull ${B} --replace\`.`);
+      await type(said);
+      expect((await status(context(), here())).clean).toBe(true);
+    });
+
+    it("is undone by the commands that status shows, one for each changed copy", async () => {
+      const undo = async () => (await status(context(), here())).items[0].notes.filter((n) => n.includes("To undo"));
+      const id = await both(file("notes", "1"));
+      expect(await undo()).toEqual([]);
+      // A pull leaves a file alone that the link does not know, so there is no command for it
+      put(folder, { [`${A}/own`]: "own" });
+      expect([(await status(context(), here())).items[0].local, await undo()]).toEqual(["copies differ", []]);
+      fs.rmSync(join(folder, A, "own"));
+      change(A, "Two\n");
+      change(B, "Three\n");
+      fs.rmSync(join(folder, B, "notes"));
+      expect((await refusal(pull(context(), { ...here(), what: [id], replace: true }))).code).toBe("conflict");
+      const said = await undo();
+      expect(said).toEqual([A, B].map((at) => `To undo your changes, run \`lynxp pull ${at} --replace\`.`));
+      expect((await m.run(folder, ["status"], { LYNXPROMPT_TOKEN: mine.bearer! })).out).toContain(said[1]);
+      for (const text of said) await type(text);
+      expect([(await status(context(), here())).clean, get(folder, `${B}/notes`)]).toEqual([true, "1"]);
+      // The same change in both copies is undone in each
+      change(A, "Two\n");
+      change(B, "Two\n");
+      for (const text of await undo()) await type(text);
+      expect((await status(context(), here())).clean).toBe(true);
+    });
+
+    it("goes on without its name when the disk stopped it at a third copy", async () => {
+      const C = "tools/.agents/skills/tidy";
+      const three = async () => {
+        const id = await make(skill());
+        await pull(context(), { ...here(), what: [id], to: [A, B, C] });
+        change(A, "Two\n");
+        failOnce(`${C}/SKILL.md`);
+        expect((await push(context(), here()).then((r) => r.refused[0], (e) => e)).line).toContain("Then run the same push again.");
+        expect([A, B, C].map((t) => get(folder, `${t}/SKILL.md`) === two)).toEqual([true, true, false]);
+        return id;
+      };
+      const id = await three();
+      expect(await push(context(), here())).toMatchObject({ pushed: [{ id, version: 2, sent: [] }], refused: [] });
+      expect(get(folder, `${C}/SKILL.md`)).toBe(two);
+      expect([(await status(context(), here())).clean, (await current(id)).version]).toEqual([true, 2]);
+      // What the last copy has of its own is still a question
+      fs.rmSync(folder, { recursive: true, force: true });
+      fs.mkdirSync(join(folder, ".git"), { recursive: true });
+      const next = await three();
+      change(C, "Mine\n");
+      expect((await push(context(), here())).refused).toMatchObject([{ code: "copies_differ" }]);
+      expect([get(folder, `${C}/SKILL.md`), (await current(next)).version]).toEqual([head("tidy", "Mine\n"), 2]);
+    });
+
+    it("is a conflict when the server has a newer version, and nothing is replaced", async () => {
+      const id = await both();
+      await save(id, 1, [file("SKILL.md", head("tidy", "Server\n"))]);
+      change(B, "Two\n");
+      for (const refused of [await refusal(pull(context(), here())), (await push(context(), here())).refused[0]]) {
+        expect([refused.code, refused.line.includes(`\`lynxp diff ${B}\``)]).toEqual(["conflict", true]);
+        // What --keep does, and what the push after it does
+        expect(refused.line).toContain(`\`lynxp pull ${B} --keep\` keeps only the files that you changed, and the next push replaces the server's with them.`);
+      }
+      expect([get(folder, `${B}/SKILL.md`), (await current(id)).version]).toEqual([two, 2]);
+    });
+
+    it.each([[A, null], [B, null], [B, "An edit of the old text\n"]])("is not sent when git brought a newer version of the other copy: %s, edited %j", async (old, text) => {
+      const other = old === A ? B : A;
+      const id = await both();
+      // Someone else pushes version 2, and git brings the link and the one copy that it tracks
+      await save(id, 1, [file("SKILL.md", two)]);
+      const { next, there } = clone();
+      await pull(context(next), { cwd: there, what: [id], to: [A, B] });
+      put(folder, { ".lynxprompt/items.json": get(there, ".lynxprompt/items.json"), [`${other}/SKILL.md`]: two });
+      if (text !== null) change(old, text);
+      const before = get(folder, `${old}/SKILL.md`);
+      const [refused] = (await push(context(), here())).refused;
+      expect([refused?.code, (await current(id)).version, get(folder, `${other}/SKILL.md`)]).toEqual(["copies_differ", 2, two]);
+      const said = `${old} differs from version 2: SKILL.md. This copy may be out of date, or have changes of yours. Compare with \`lynxp diff ${old}\`. To bring it up to date, run \`lynxp pull ${old} --replace\`. That undoes your changes there.`;
+      expect(refused.line).toContain(`${said} To send it as it is, run \`lynxp push ${old} --item ${id}\`.`);
+      told = [];
+      expect(await pull(context(), here())).toMatchObject([{ result: "changed here" }]);
+      expect(told.join()).toContain(said);
+      expect(get(folder, `${old}/SKILL.md`)).toBe(before);
+      await type(refused.line);
+      expect([(await status(context(), here())).clean, get(folder, `${old}/SKILL.md`)]).toEqual([true, two]);
+      // From here on an edit of either copy goes without its name again
+      for (const [i, at] of [other, old].entries()) {
+        change(at, `Edit ${i}\n`);
+        expect(await push(context(), here())).toMatchObject({ pushed: [{ version: 3 + i }], refused: [] });
+      }
+    });
+
+    it("is named when it may only have a file that a newer version deleted", async () => {
+      const id = await both(file("notes", "1"));
+      await save(id, 1, [], ["notes"]);
+      const { next, there } = clone();
+      await pull(context(next), { cwd: there, what: [id], to: [A, B], yes: true });
+      put(folder, { ".lynxprompt/items.json": get(there, ".lynxprompt/items.json") });
+      fs.rmSync(join(folder, A, "notes"));
+      const [refused] = (await push(context(), here())).refused;
+      expect([refused.code, (await current(id)).version]).toEqual(["copies_differ", 2]);
+      expect(refused.line).toContain("Version 2 does not have notes. A pull leaves it there, so delete it if you do not need it.");
+      expect(refused.line).not.toContain("lynxp pull");
+      fs.rmSync(join(folder, B, "notes"));
+      expect(await push(context(), here())).toEqual({ pushed: [], refused: [] });
+      // An own file is a change again, also after the next version came
+      put(folder, { [`${B}/own`]: "own" });
+      await save(id, 2, [file("log", "1")]);
+      await pull(context(), here());
+      expect(await push(context(), here())).toMatchObject({ pushed: [{ version: 4, sent: ["own"] }], refused: [] });
+    });
+
+    it("is sent without its name after a pull with --keep", async () => {
+      const id = await both(file("notes", "1"));
+      await save(id, 1, [file("notes", "2")]);
+      change(B, "Two\n");
+      await pull(context(), { ...here(), what: [B], keep: true });
+      expect(await push(context(), here())).toMatchObject({ pushed: [{ version: 3, sent: ["SKILL.md"] }], refused: [] });
+      expect([A, B].map((t) => [get(folder, `${t}/SKILL.md`), get(folder, `${t}/notes`)])).toEqual([[two, "2"], [two, "2"]]);
+    });
+
+    it.each([2, 3])("may still be an old one after a pull with --keep, with version %i on the server", async (version) => {
+      const id = await both();
+      await save(id, 1, [file("SKILL.md", two)]);
+      const { next, there } = clone();
+      await pull(context(next), { cwd: there, what: [id], to: [A, B] });
+      put(folder, { ".lynxprompt/items.json": get(there, ".lynxprompt/items.json"), [`${A}/SKILL.md`]: two });
+      if (version === 3) {
+        await save(id, 2, [file("extra", "1")]);
+        const { line } = await refusal(pull(context(), here()));
+        expect(line).toContain(`${B} differs from version 2, and the server has version 3. This copy may be out of date, or have changes of yours. Here: ${B}/SKILL.md. Compare with \`lynxp diff ${B}\`.`);
+        expect(line).toContain(`and a push that names ${B} replaces the server's with them.`);
+        expect((await refusal(push(context(), { ...here(), what: [B] }))).line).toContain("This copy may be out of date");
+      }
+      told = [];
+      expect(await pull(context(), { ...here(), what: [B], keep: true })).toMatchObject([{ result: "kept", version }]);
+      expect(told.join()).toContain(`What was kept in ${B} may be out of date. Before you push it, look at it with \`lynxp diff ${B}\`.`);
+      const [refused] = (await push(context(), here())).refused;
+      expect([refused?.code, (await current(id)).version, get(folder, `${A}/SKILL.md`)]).toEqual(["copies_differ", version, two]);
+      // Its name is the answer
+      expect(await push(context(), { ...here(), what: [B] })).toMatchObject({ pushed: [{ version: version + 1, sent: ["SKILL.md"] }], refused: [] });
+      expect(get(folder, `${A}/SKILL.md`)).toBe(head("tidy"));
+    });
+
+    it("is not called old when it was made before the second copy, and the pull says what would undo it", async () => {
+      const id = await make(skill());
+      await pull(context(), { ...here(), what: [id], to: [A] });
+      change(A, "Mine\n");
+      await pull(context(), { ...here(), what: [id], to: [B] });
+      told = [];
+      expect(await pull(context(), here())).toMatchObject([{ result: "changed here" }]);
+      expect(told.join()).toContain(`${A} differs from version 1: SKILL.md. This copy may be out of date, or have changes of yours. Compare with \`lynxp diff ${A}\`. To bring it up to date, run \`lynxp pull ${A} --replace\`. That undoes your changes there.`);
+      expect(told.join()).not.toContain("this machine did not");
+      expect(get(folder, `${A}/SKILL.md`)).toBe(head("tidy", "Mine\n"));
+      const [refused] = (await push(context(), here())).refused;
+      expect(refused.line).toContain(`To send it as it is, run \`lynxp push ${A} --item ${id}\`.`);
+      await type(refused.line.slice(refused.line.indexOf("To send it")));
+      expect([(await current(id)).version, get(folder, `${B}/SKILL.md`)]).toEqual([2, head("tidy", "Mine\n")]);
+    });
+
+    it("is undone in every copy by the commands that a pull shows when all have the same change", async () => {
+      await both();
+      change(A, "Two\n");
+      change(B, "Two\n");
+      told = [];
+      expect(await pull(context(), here())).toMatchObject([{ result: "changed here" }]);
+      const [said] = told.filter((t) => t.includes("changed here"));
+      expect(said).toContain(`${A}, ${B} are changed here, and the server has nothing newer: SKILL.md.`);
+      const commands = said.match(/`lynxp [^`]*`/g)!;
+      expect(commands).toEqual([A, B].map((at) => `\`lynxp pull ${at} --replace\``));
+      for (const command of commands) await type(command);
+      expect((await status(context(), here())).clean).toBe(true);
+    });
+
+    it("is not a copy that is gone: a pull brings it back, and a push names the one that is here", async () => {
+      const id = await both();
+      fs.rmSync(join(folder, A), { recursive: true });
+      const [refused] = (await push(context(), here())).refused;
+      expect([refused.code, refused.line.includes(`lynxp push ${B} --item ${id}`)]).toEqual(["copies_differ", true]);
+      expect(await pull(context(), here())).toMatchObject([{ result: "updated", written: [`${A}/SKILL.md`] }]);
+      expect((await status(context(), here())).clean).toBe(true);
+    });
+  });
+
   describe("a command that a message recommends works as it stands", () => {
     const plain_ = head("tidy", "[[NAME]]\n");
     const filledAt = async (to: string[]) => {
@@ -353,14 +563,14 @@ describe.skipIf(!base)("changes to files", () => {
 
     it("for two copies that differ", async () => {
       const id = await both();
-      put(folder, { [`${B}/SKILL.md`]: head("tidy", "Two\n") });
+      put(folder, { [`${A}/SKILL.md`]: head("tidy", "Two\n"), [`${B}/SKILL.md`]: head("tidy", "Other\n") });
       const { next, there } = clone();
       const [refused] = (await push(context(next), { cwd: there })).refused;
       const more = await refusal(type(refused.line, next, there));
       // This machine never wrote at the other copy, and only a pull agrees to that
       await type(more.line, next, there);
       await type(more.line.split(", and then")[1], next, there);
-      expect([get(there, `${A}/SKILL.md`), (await current(id)).version]).toEqual([head("tidy", "Two\n"), 2]);
+      expect([get(there, `${A}/SKILL.md`), get(there, `${B}/SKILL.md`), (await current(id)).version]).toEqual([head("tidy", "Two\n"), head("tidy", "Two\n"), 2]);
     });
 
     it("after a push that saved something new and could not link it", async () => {

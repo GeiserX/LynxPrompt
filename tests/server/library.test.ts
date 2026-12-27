@@ -6,10 +6,12 @@ import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import contract from "../../spec/database.json";
 import findings from "../../spec/findings.json";
-import { LIMITS, manifestOf, manifestText, openZip, writeZip, reviewOf } from "../../packages/core/src";
+import { LIMITS, manifestOf, manifestText, openZip, pathRule, writeZip, reviewOf } from "../../packages/core/src";
 import { archiveOf, listItems, readItem, searchPublic } from "@/server/items";
 import { whoAsks } from "@/server/access";
 import { newId } from "@/server/change";
+import { allCollections, placesOf } from "@/server/lists";
+import { folderOf } from "@/server/export";
 import { seal } from "@/server/sealing";
 import { Spool } from "@/server/spool";
 import { handle } from "@/server/api/handler";
@@ -48,6 +50,18 @@ describe.runIf(base)("the library", () => {
     call(as, "POST", `/items/${id}/versions`, { meta: { baseVersion, baseCollectionId: owner.personal, ...more }, archive });
 
   describe("an item", () => {
+    it("takes the description of a skill from its SKILL.md, unless the request gives one", async () => {
+      const make = async (meta: object, archive = skill()) =>
+        (await call(as, "POST", "/items", { meta: { collectionId: owner.personal, kind: "skill", ...meta }, archive })).body.description;
+      expect(await make({})).toBe("Tidies notes.");
+      expect(await make({ name: "Another name" })).toBe("Tidies notes.");
+      expect(await make({ description: "My own" })).toBe("My own");
+      expect(await make({ description: null })).toBeNull();
+      // The database does not keep this character
+      expect(await make({}, writeZip([file("SKILL.md", '---\nname: odd\ndescription: "a\\0b"\n---\n')]))).toBeNull();
+      expect(await make({ kind: "agent" }, writeZip([file("a.md", "---\ndescription: Reviews.\n---\n")]))).toBeNull();
+    });
+
     it("is created, edited, restored and trimmed", async () => {
       const files = [file("run.sh", "echo ok\n", true), file("a.md", "a")];
       const made = await item(as, owner.personal, skill("tidy-notes", ...files));
@@ -58,7 +72,7 @@ describe.runIf(base)("the library", () => {
       const now = await call(as, "GET", `/items/${made.id}/archive`);
       expect(Object.keys(contents(now.bytes)).sort()).toEqual(["SKILL.md", "b.md", "run.sh"]);
       expect(now.headers.get("x-item-version")).toBe("2");
-      expect(now.headers.get("content-disposition")).toBe(`attachment; filename="${made.id}-2.zip"`);
+      expect(now.headers.get("content-disposition")).toBe('attachment; filename="tidy-notes-2.zip"');
       expect(now.headers.get("content-security-policy")).toBe("default-src 'none'; sandbox");
       expect(openZip(now.bytes).find((e) => e.shown === "run.sh")!.executable).toBe(true);
       const { manifest } = (await call(as, "GET", `/items/${made.id}`)).body;
@@ -184,7 +198,7 @@ describe.runIf(base)("the library", () => {
     it("shows a review of what everyone would see", async () => {
       const made = await item(as, owner.personal, skill("tidy-notes", file("run.sh", "#!/bin/sh\necho ok\n", true)));
       const { body } = await call(as, "GET", `/items/${made.id}/review`);
-      expect(body).toMatchObject({ itemId: made.id, version: 1, updatedAt: made.updatedAt, name: "tidy-notes", description: null, files: [{ path: "SKILL.md" }, { path: "run.sh", executable: true }] });
+      expect(body).toMatchObject({ itemId: made.id, version: 1, updatedAt: made.updatedAt, name: "tidy-notes", description: "Tidies notes.", files: [{ path: "SKILL.md" }, { path: "run.sh", executable: true }] });
       expect(body.findings.map((f: any) => f.fact)).toEqual(expect.arrayContaining(["executable", "script"]));
       const open = await collection(rt, owner.id, { visibility: "public" });
       const move = (reviewed?: object[]) => call(as, "POST", "/items/move", { json: { items: [{ itemId: made.id, baseVersion: 1, baseCollectionId: owner.personal }], toCollectionId: open, reviewed } });
@@ -226,6 +240,28 @@ describe.runIf(base)("the library", () => {
       expect((await walk(as, `/items/${first.id}/versions`)).map((v) => v.number)).toEqual([5, 4, 3, 2, 1]);
     });
 
+    it("tell a page which collections a read link opens now", async () => {
+      const who = await whoAsks(rt.db, request(as, "GET", "/me"));
+      const [linked, revoked, program] = [await collection(rt, owner.id, { name: "A" }), await collection(rt, owner.id, { name: "B" }), await collection(rt, owner.id, { name: "C" })];
+      const make = async (role: string, collectionId: string) => (await call(as, "POST", "/tokens", { json: { name: "Team", role, scope: "collection", collectionId, expiresInDays: 7 } })).body.token.id;
+      await make("read_link", linked);
+      await make("read", program);
+      expect((await call(as, "DELETE", `/tokens/${await make("read_link", revoked)}`)).status).toBe(204);
+      const places = placesOf(await allCollections(rt, who));
+      expect(places.map((p) => [p.id, p.shared])).toEqual([[owner.personal, false], [linked, true], [revoked, false], [program, false]]);
+    });
+
+    it("tell a page that others cannot see a collection while its owner cannot publish", async () => {
+      const who = await whoAsks(rt.db, request(as, "GET", "/me"));
+      const open = await collection(rt, owner.id, { visibility: "public" });
+      const places = async () => placesOf(await allCollections(rt, who)).map((p) => [p.id, p.public, p.hidden]);
+      expect(await places()).toEqual([[owner.personal, false, false], [open, true, false]]);
+      await rt.db.user.update({ where: { id: owner.id }, data: { canPublish: false } });
+      expect(await places()).toEqual([[owner.personal, false, false], [open, true, true]]);
+      await rt.db.user.update({ where: { id: owner.id }, data: { canPublish: true } });
+      expect(await places()).toEqual([[owner.personal, false, false], [open, true, false]]);
+    });
+
     it("go on in the API where a page of the website began, whatever the order of its filters", async () => {
       const who = await whoAsks(rt.db, request(as, "GET", "/me"));
       const open = await collection(rt, owner.id, { visibility: "public" });
@@ -255,6 +291,21 @@ describe.runIf(base)("the library", () => {
       for (const q of ["%", "_", "\\", "50%", "'", "\"quoted"]) expect(await find(q), q).toEqual(["50%_done\\"]);
       expect(await find(" ")).toHaveLength(2);
       expect(await find("", { kind: "agent" })).toEqual([]);
+    });
+
+    it("find a word with an accent in both of its Unicode forms", async () => {
+      const add = async (name: string) => (await call(as, "POST", "/items", { meta: { collectionId: owner.personal, kind: "skill", name, description: "x" }, archive: skill() })).body.id as string;
+      const [cafe, meeting] = [await add("Cafe\u0301 x"), await add("\u00c5rsm\u00f6te")];
+      const find = async (q: string) => (await call(as, "GET", "/items", { query: { q } })).body.data.map((i: any) => i.id);
+      for (const form of ["NFC", "NFD"]) {
+        expect(await find("CAF\u00c9".normalize(form)), form).toEqual([cafe]);
+        expect(await find("\u00e5rsm\u00f6te".normalize(form)), form).toEqual([meeting]);
+      }
+      // The name stays as it was given
+      expect((await call(as, "GET", `/items/${cafe}`)).body.name).toBe("Cafe\u0301 x");
+      await rt.db.user.update({ where: { id: owner.id }, data: { name: `Rene\u0301 ${owner.id}` } });
+      const admin = await person(rt, { role: "admin" });
+      expect((await call(admin.session, "GET", "/admin/users", { query: { q: `ren\u00e9 ${owner.id}` } })).body.data.map((u: any) => u.id)).toEqual([owner.id]);
     });
 
     it("read only readable columns", async () => {
@@ -378,12 +429,13 @@ describe.runIf(base)("the library", () => {
       const all = await call(as, "GET", "/me/export");
       expect(all.headers.get("content-disposition")).toBe('attachment; filename="lynxprompt-export.zip"');
       const files = contents(all.bytes);
+      const folder = `items/tidy-notes-${made.id}`;
       expect(Object.keys(files).sort()).toEqual(
-        ["account.json", "collections.json", `items/${made.id}/item.json`, `items/${made.id}/versions/1/SKILL.md`, `items/${made.id}/versions/1/run.sh`,
-          `items/${made.id}/versions/2/SKILL.md`, `items/${made.id}/versions/2/a.md`, `items/${made.id}/versions/2/run.sh`].sort()
+        ["account.json", "collections.json", `${folder}/item.json`, `${folder}/versions/1/SKILL.md`, `${folder}/versions/1/run.sh`,
+          `${folder}/versions/2/SKILL.md`, `${folder}/versions/2/a.md`, `${folder}/versions/2/run.sh`].sort()
       );
       checkSchema("ExportAccount", JSON.parse(files["account.json"]));
-      const one = JSON.parse(files[`items/${made.id}/item.json`]);
+      const one = JSON.parse(files[`${folder}/item.json`]);
       checkSchema("ExportItem", one);
       expect(one.versions.map((v: any) => [v.number, v.note])).toEqual([[1, null], [2, "n"]]);
       for (const c of JSON.parse(files["collections.json"])) checkSchema("CollectionDetail", c);
@@ -392,6 +444,24 @@ describe.runIf(base)("the library", () => {
       const current = Object.keys(contents((await call(as, "GET", "/me/export", { query: { versions: "current" } })).bytes));
       expect(current.filter((p) => p.includes("versions/1/"))).toEqual([]);
       expect(current.filter((p) => p.includes("versions/2/"))).toHaveLength(3);
+    });
+
+    it.each([
+      ["tidy-notes", "tidy-notes-0a"], ["../..\\C:\u202e/con.", "C-con-0a"], ["Café e\u0301 日本語", "Café-é-日本語-0a"], ["\u3164 \ufe0f?", "0a"],
+      [`${"é".repeat(39)} ${"x".repeat(160)}`, `${"é".repeat(39)}-0a`], ["NUL", "NUL-0a"],
+    ])("names the folder of %j in an export so that every system takes it", (name, folder) => {
+      expect(folderOf(name, "0a")).toBe(folder);
+      expect(pathRule(folder)).toBeNull();
+    });
+
+    it.each([
+      ["tidy-notes", () => 'filename="tidy-notes-1.zip"'], ['a/b"; \\c\u202e.zip', () => 'filename="a-b-c-zip-1.zip"'], ["\u3164?", (id: string) => `filename="${id}-1.zip"`],
+      ["Café 日本", (id: string) => `filename="${id}-1.zip"; filename*=UTF-8''Caf%C3%A9-%E6%97%A5%E6%9C%AC-1.zip`],
+    ])("names the download of %j so that a person knows it and every system takes it", async (name, file) => {
+      const { body: made } = await call(as, "POST", "/items", { meta: { collectionId: owner.personal, kind: "skill", name }, archive: skill() });
+      for (const path of ["archive", "versions/1/archive"]) {
+        expect((await call(as, "GET", `/items/${made.id}/${path}`)).headers.get("content-disposition"), path).toBe(`attachment; ${file(made.id)}`);
+      }
     });
 
     it("breaks an export off when a version does not open", async () => {
@@ -449,7 +519,7 @@ describe.runIf(base)("the library", () => {
       const { bytes } = await call(as, "GET", "/me/export");
       const longest = Math.max(...written.mock.results.map((r) => r.value?.length ?? 0));
       written.mockRestore();
-      const text = contents(bytes)[`items/${made.id}/item.json`];
+      const text = contents(bytes)[`items/a-md-${made.id}/item.json`];
       expect(longest).toBeLessThan(text.length / 5);
       const one = JSON.parse(text);
       checkSchema("ExportItem", one);
@@ -537,7 +607,7 @@ describe.runIf(base)("the library", () => {
       const last = made.map((m) => m.id).sort().at(-1)!;
       expect((await call(as, "DELETE", `/items/${last}`, { query: { baseVersion: "1", baseCollectionId: place } })).status).toBe(204);
       for (let part; !(part = await reader.read()).done; ) chunks.push(part.value!);
-      expect(Object.keys(contents(Buffer.concat(chunks)))).toContain(`items/${last}/versions/1/SKILL.md`);
+      expect(Object.keys(contents(Buffer.concat(chunks)))).toContain(`items/tidy-notes-${last}/versions/1/SKILL.md`);
     });
   });
 

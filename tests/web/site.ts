@@ -1,7 +1,9 @@
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { database, dropDatabases, logins } from "../server/databases";
 import { mailbox } from "../server/mailbox";
 
@@ -52,9 +54,14 @@ async function serve(open: (() => unknown)[]): Promise<void> {
   open.push(dropDatabases);
   // The site gets its own login only. The commands of the operator sign in as the owner
   const { DATABASE_URL, DATABASE_OWNER_URL } = logins(await database("web"));
+  const legal = mkdtempSync(join(tmpdir(), "terms-"));
+  open.push(() => rmSync(legal, { recursive: true }));
+  const TERMS_FILE = join(legal, "terms.md");
+  writeFileSync(TERMS_FILE, "What others may do with your files.\n", { mode: 0o644 });
   const env: Record<string, string> = {
+    TERMS_FILE,
     DATABASE_URL, DATA_ENCRYPTION_KEY: randomBytes(32).toString("hex"), NEXTAUTH_SECRET: randomBytes(24).toString("hex"), NEXTAUTH_URL: origin,
-    SMTP_HOST: "127.0.0.1", SMTP_PORT: `${box.port}`, SMTP_FROM: "noreply@example.com", TRUSTED_PROXY: "1", PORT: `${port}`, CONTACT_EMAIL: "operator@example.com",
+    SMTP_HOST: "127.0.0.1", SMTP_PORT: `${box.port}`, SMTP_REQUIRE_TLS: "false", SMTP_FROM: "noreply@example.com", TRUSTED_PROXY: "1", PORT: `${port}`, CONTACT_EMAIL: "operator@example.com",
     UMAMI_SCRIPT_URL: `http://localhost:${mailPort}/numbers/script.js`, NEXT_PUBLIC_UMAMI_WEBSITE_ID: "journeys",
   };
   // For what a journey does as the operator
@@ -65,7 +72,7 @@ async function serve(open: (() => unknown)[]): Promise<void> {
   const name = "lynxprompt-web";
   const image = process.env.IMAGE;
   const server = image
-    ? run("docker", ["run", "--rm", "--network", "host", "--name", name, ...Object.keys(env).flatMap((key) => ["-e", key]), image], env)
+    ? run("docker", ["run", "--rm", "--network", "host", "--name", name, "-v", `${TERMS_FILE}:${TERMS_FILE}:ro`, ...Object.keys(env).flatMap((key) => ["-e", key]), image], env)
     : run(resolve("node_modules/.bin/next"), ["dev", "-p", `${port}`], env);
   open.push(async () => {
     if (image) spawnSync("docker", ["rm", "-f", name]);

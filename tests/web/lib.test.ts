@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
-import { everywhere, hasPlace, login, pull, pullShared } from "@/lib/commands";
+import { byHand, everywhere, hasPlace, login, pull, pullShared, suchAs } from "@/lib/commands";
 import { changesBetween, newFacts } from "@/lib/compare";
 import { readEntries, readPicked } from "@/lib/drop";
 import { analytics } from "@/lib/env";
@@ -83,6 +83,13 @@ describe("a command as a skill", () => {
   });
 });
 
+it("a skill made of an item has the name from the library, when the person gave one", () => {
+  const nameOf = (path: string, name: string) => headOf(asSkill(path, "Text\n", name)[0]).name;
+  expect([nameOf("readme.md", "pr-helper"), nameOf("readme.md", "PR helper 1.2"), nameOf("readme.md", "readme.md"), nameOf("readme.md", "日本")]).toEqual(["pr-helper", "pr-helper-1-2", "readme", "readme"]);
+  // YAML would take these for something else than a text
+  for (const name of ["2026", "true", "null", "1e3"]) expect(nameOf("readme.md", name)).toBe(name);
+});
+
 describe("commands", () => {
   const origin = "https://example.com";
   it("name the server by the address, and need no variables of a shell", () => {
@@ -105,6 +112,22 @@ describe("commands", () => {
   ] as const)("knows the place of %j", (item, has, all) => {
     expect([hasPlace(item), everywhere(item)]).toEqual([has, all]);
   });
+});
+
+it("the names that a page offers work where the item goes", () => {
+  expect(suchAs({ kind: "instructions", file: "notes.md" })).toBe(", such as AGENTS.md, CLAUDE.md or GEMINI.md");
+  expect(suchAs({ kind: "agent", file: "notes.txt" })).toBe(", such as reviewer.md");
+  // No agent in a folder that none reads
+  expect(suchAs({ kind: "agent", file: "a.md", repositoryPath: "docs" })).toBe("");
+});
+
+it("the places for the files of a zip are the ones where the command puts them", () => {
+  expect(byHand({ kind: "skill", file: "SKILL.md" }, "tidy-notes")).toEqual([".agents/skills/tidy-notes", ".claude/skills/tidy-notes"]);
+  expect(byHand({ kind: "skill", file: "SKILL.md" }, "../up")).toEqual([]);
+  expect(byHand({ kind: "agent", file: "a.md" }, "a.md")).toEqual([".claude/agents/a.md"]);
+  expect(byHand({ kind: "mcp", file: "servers.json" }, "servers.json")).toEqual([".mcp.json"]);
+  expect(byHand({ kind: "instructions", file: "AGENTS.md", repositoryPath: "packages/web" }, "")).toEqual(["packages/web/AGENTS.md"]);
+  expect(byHand({ kind: "instructions", file: "notes.md" }, "")).toEqual([]);
 });
 
 describe("the counter", () => {

@@ -21,6 +21,11 @@ afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 describe("the preview of Markdown", () => {
   const html = (text: string) => render(<Markdown>{text}</Markdown>).container;
+  it("reads the first line without the byte order mark in front of it, and shows a second one", () => {
+    expect(html("\ufeff# Rules\n\ntext\n").querySelector("h2")?.textContent).toBe("Rules");
+    expect(html("\ufeff---\nname: a\n---\ntext\n").querySelector("th")?.textContent).toBe("name");
+    expect(html("\ufeff\ufeffx\n").textContent).toContain("U+FEFF");
+  });
 
   it.each([
     "<script>alert(1)</script>", "<img src=x onerror=alert(1)>", "text <b onclick=alert(1)>b</b>", "<svg><script>alert(1)</script></svg>", "<iframe src=https://example.com></iframe>",

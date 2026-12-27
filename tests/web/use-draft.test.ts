@@ -93,6 +93,24 @@ describe("what a person types", () => {
     expect([page.state(), await texts()]).toEqual(["kept", ["a"]]);
   });
 
+  it("is said to wait for its account when somebody else signed in, and is kept again when the account is back", async () => {
+    const page = await editor();
+    page.type("a");
+    await page.wait(700);
+    server.signedIn = "bob";
+    const other = await openTab();
+    await other.on(() => other.drafts.tidyDrafts("bob"));
+    await page.wait(0);
+    expect([page.state(), leaves(), await texts()]).toEqual(["elsewhere", false, []]);
+    expect(page.hook.DRAFT_TEXT[page.state()]).toContain("Your account is no longer signed in here");
+    server.signedIn = "ann";
+    const back = await openTab();
+    await back.on(() => back.drafts.tidyDrafts("ann"));
+    await page.does(async () => hidden(false));
+    await page.wait(700);
+    expect([page.state(), await texts()]).toEqual(["kept", ["a"]]);
+  });
+
   it("is said to be gone when another tab threw it away, and kept again beside a doubled one", async () => {
     const page = await editor();
     page.type("a");

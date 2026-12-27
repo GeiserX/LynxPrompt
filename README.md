@@ -24,7 +24,7 @@ LynxPrompt is a self-hosted home for the files that steer your coding agents: sk
 - **Whole folders.** A skill with its scripts and pictures is one item. Every save makes a version, and you can compare and restore them.
 - **Installed where the agent reads.** `lynxp pull` knows where Claude Code, Codex, Cursor, Copilot and [many more](spec/install-paths.json) look for their files. It never replaces a file that you changed, unless you say so.
 - **Shared on purpose.** A collection is private until you create a read link or publish it. Before you publish, a review shows its scripts, hooks, commands and hidden characters.
-- **Sealed.** Contents, paths and notes are encrypted before they go into the database. The key stays with you.
+- **Sealed.** Contents, paths and notes are encrypted before they go into the database. On your own server, you hold the key. On the hosted instance its operator holds it, and could read your files.
 - **Clients:** the `lynxp` CLI with an MCP server, a VS Code extension, a GitHub Action and a documented API.
 - **Easy to run:** one small container next to PostgreSQL, for amd64 and arm64. Sign-in by email link, GitHub or Google.
 
@@ -48,11 +48,11 @@ docker compose run --rm instance fresh &&
 docker compose -f compose.yml -f compose.trial.yml up -d --wait
 ```
 
-Open http://localhost:3000 and sign in with any email address. The sign-in link arrives in a test mailbox at http://localhost:8025. Copy `DATA_ENCRYPTION_KEY` to a safe place: without it, nobody can read the data again. For real use, follow [Getting started](https://geiserx.github.io/LynxPrompt/getting-started/).
+Open http://localhost:3000 and sign in with any email address. The sign-in link arrives in a test mailbox at http://localhost:8025. Copy the line `DATA_ENCRYPTION_KEY` from the file `.env` to a safe place: without it, nobody can read the data again. For real use, follow [Getting started](https://geiserx.github.io/LynxPrompt/getting-started/).
 
 ## Documentation
 
-- [Getting started](https://geiserx.github.io/LynxPrompt/getting-started/): Docker Compose, the first admin, updates, every install channel
+- [Getting started](https://geiserx.github.io/LynxPrompt/getting-started/): Docker Compose, the first admin, updates, how to uninstall, every install channel
 - [Kubernetes](https://geiserx.github.io/LynxPrompt/kubernetes/): the Helm chart
 - [Configuration](https://geiserx.github.io/LynxPrompt/configuration/): every setting and command
 - [Backup and restore](https://geiserx.github.io/LynxPrompt/backup/): the database, the data key, and how to change the key

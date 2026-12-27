@@ -10,6 +10,7 @@ extra_css = ["stylesheets/theme.css"]
 exclude_docs = """
 [A-Z]*.md
 requirements-docs.txt
+user-journeys.md
 """
 nav = [
   { Home = "index.md" },

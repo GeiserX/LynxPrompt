@@ -21,12 +21,17 @@ On Kubernetes: `kubectl --namespace lynxprompt logs deployment/lynxprompt`.
 | `or it is not whole, as after a restore that stopped` | If the database has the tables of 4.x or of another program, name a new, empty database. After a restore that stopped: make a new, empty database and [restore](backup.md#restore) again |
 | `does not own this database and its tables` | Put the login of the owner into `DATABASE_OWNER_URL` |
 | `A newer version of LynxPrompt made these tables` | Put the newer version back into `compose.yml` |
+| `LynxPrompt cannot connect to the database` | The message says why, and which setting to look at. With the compose file the address of the database is right already: look at `docker compose ps` and `docker compose logs postgres`, and at `DB_SSL`, which the bundled database does not need. A PostgreSQL that takes connections with TLS only needs `DB_SSL=true`. [The database and the disk](configuration.md#the-database-and-the-disk) has the settings for your own PostgreSQL |
 | `The database does not let the login in DATABASE_URL in` | New installation: run `fresh` once. After an update, a restore or a new `DB_PASSWORD`: run `migrate` |
 | `does not take the login in DATABASE_URL with this password` | The login has another password, and the command may not change it. Give the right password, change it with `ALTER ROLE`, or name another login. [The database and the disk](configuration.md#the-database-and-the-disk) says when this happens |
 | `With DB_SSL=true` | Take `sslmode` and every other parameter that begins with `ssl` out of the address that the message names |
 | `may do more than read and write rows` | `DATABASE_URL` names the owner or a superuser: give the server [a login of its own](configuration.md#the-database-and-the-disk). Or the login has a right that it does not need, also through `PUBLIC`: [the upgrade guide](https://github.com/GeiserX/LynxPrompt/blob/main/UPGRADING.md#check-your-settings) lists the usual ones |
 | `Another start, import, migration or rewrap is running` | Wait until the other one ends, and run the command again. If the server restarts all the time, stop it first: `docker compose stop lynxprompt` |
 | `These are the settings of 4.x` | Follow [the upgrade guide](https://github.com/GeiserX/LynxPrompt/blob/main/UPGRADING.md). Nothing was changed |
+| `NEXTAUTH_URL has to be the address` | Write the whole address that people open, with `http://` or `https://`, such as `https://prompts.example.com` |
+| `TRUSTED_PROXY has to be the number` | Count the proxies in front of the server: [Behind a proxy](configuration.md#behind-a-proxy) |
+| `has to be true or false` | Write `true` or `false` after the setting that the message names, or leave it empty |
+| `has to be a file that this server can read` | The file is not in the container, for example after a restore without `legal` or `compose.override.yml`, or the server may not read it. [The website](configuration.md#the-website) says how to set both up |
 | `Nobody can sign in` | The server runs, but no way to [sign in](configuration.md#sign-in) is set up |
 
 ## `The database does not take the login in DATABASE_OWNER_URL`
@@ -45,11 +50,7 @@ EOF
 
 **When you made a new `.env`,** the database of an earlier installation is still there. Docker keeps it in the volume `lynxprompt5-pgdata`, even after you delete the folder. To keep that installation, use its old `.env`: only the old `DATA_ENCRYPTION_KEY` opens its contents.
 
-If nobody needs it, delete it and start again. **This deletes every account and item of LynxPrompt 5 on this machine:**
-
-```sh
-docker compose --profile instance down --volumes
-```
+If nobody needs it, delete it with the command in [Uninstall](getting-started.md#uninstall), and start again.
 
 After you change `DB_PASSWORD`, give the server its new password:
 
@@ -66,7 +67,19 @@ Compose replaces `$NAME` in `.env`. Put a value with a `$` between single quotes
 ## The sign-in email does not arrive
 
 - The page offers no sign-in by email: `SMTP_HOST` is not set, or `ENABLE_EMAIL_AUTH` is `false`.
-- The log shows an error of the mail server: check `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER` and `SMTP_PASSWORD`. Port 465 uses TLS from the first byte. All other ports start without it.
+- The log shows an error of the mail server: check `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER` and `SMTP_PASSWORD`. Port 465 uses TLS from the first byte. All other ports switch to it with STARTTLS.
+    - `the mail server offers no TLS`: the server sends nothing without TLS. Look for a port with STARTTLS, usually `587`, or use `465`. If the mail server has no TLS at all, such as a relay on your own machine, set `SMTP_REQUIRE_TLS=false`. Then the mail and the login go out unencrypted.
+    - `does not trust the certificate of the mail server`: write the name that is in the certificate into `SMTP_HOST`. The certificate must not have expired. One that you signed yourself does not work.
+    - `did not switch to TLS`: the mail server refused to switch, or TLS failed. Look at the log of the mail server, and at its certificate and key. Some mail servers without TLS answer like this too. Only if yours has no TLS at all, such as a relay on your own machine, set `SMTP_REQUIRE_TLS=false`. Then the mail and the login go out unencrypted. If it offers TLS, that setting does not change the error.
+    - `EDNS`: the server cannot find the name in `SMTP_HOST`. The name has to be known inside the container, where `/etc/hosts` of your machine does not count. Use a name that your DNS knows. An IP address works only if the certificate of the mail server names that address, or without TLS. You can also give the container the name and its address in `compose.override.yml`. If you have that file already, add only the last line, under `lynxprompt:`:
+
+        ```yaml
+        services:
+          lynxprompt:
+            extra_hosts: ["mail.example.com:192.168.1.20"]
+        ```
+
+    - `ESOCKET`: there is no connection, or TLS did not work on it. If the line before it says why, go by that. If not, check the port: `465` is right only for a port with TLS from the first byte. `localhost` is the container itself, not your machine.
 - The log shows nothing: check the spam folder. Many mail servers accept only an `SMTP_FROM` that belongs to your login.
 
 ## The link in the email opens the wrong address

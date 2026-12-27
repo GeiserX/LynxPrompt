@@ -354,24 +354,41 @@ describe.runIf(base)("the form of a request", () => {
     it.each([["jsonRequestBytes", json, "PATCH", "/me"], ["requestBytes", upload, "POST", "/items"]] as const)("is read up to %s, and a little more is dropped", async (limit, ask, method, path) => {
       const { seen, body } = endless(Infinity);
       const answer = await checked(method, path, await ask(body));
-      expect([answer.status, answer.body.details]).toEqual([413, { limit, max: LIMITS[limit] }]);
-      await until(() => seen.cancelled);
-      expect(seen.sent).toBeLessThan(LIMITS[limit] * 2 + 500_000);
+      expect([answer.status, answer.body.details, answer.headers.get("connection")]).toEqual([413, { limit, max: LIMITS[limit] }, "close"]);
+      expect(seen.sent).toBeLessThan(LIMITS[limit] + 10_500_000);
+    });
+
+    it("keeps the connection when the rest is little, and closes it when the rest does not come", async () => {
+      const little = new ReadableStream({ start(c) { c.enqueue(new Uint8Array(3_000_000)); c.close(); } });
+      const kept = await json(little);
+      expect([kept.status, kept.headers.get("connection")]).toEqual([413, null]);
+      for (const [status, ask, bytes] of [[413, json, 600_000], [415, (body: ReadableStream) => send("/me", "PATCH", "text/plain", body), 100_000], [404, (body: ReadableStream) => send("/nothing", "POST", "application/json", body), 100_000]] as const) {
+        const { seen, body } = endless(bytes);
+        let answer: Response | undefined;
+        void ask(body).then((a) => (answer = a));
+        await until(() => seen.sent === bytes);
+        await soon();
+        vi.advanceTimersByTime(4_999);
+        await soon();
+        expect(answer).toBe(undefined);
+        vi.advanceTimersByTime(1);
+        await until(() => answer !== undefined);
+        expect([answer!.status, answer!.headers.get("connection")]).toEqual([status, "close"]);
+      }
     });
 
     it.each([["JSON", json, 30_000], ["an upload", upload, 120_000]] as const)("is given up after a time: %s", async (_what, ask, ms) => {
       const { seen, body } = endless(200_000);
       let status = 0;
-      const answer = ask(body).then((a) => (status = a.status));
+      let connection: string | null = null;
+      const answer = ask(body).then((a) => ([status, connection] = [a.status, a.headers.get("connection")]));
       await until(() => seen.sent === 200_000);
       vi.advanceTimersByTime(ms - 1);
       await soon();
       expect([status, seen.cancelled]).toEqual([0, false]);
       vi.advanceTimersByTime(1);
       await answer;
-      expect(status).toBe(422);
-      vi.advanceTimersByTime(5000);
-      expect(seen.cancelled).toBe(true);
+      expect([status, connection]).toEqual([422, "close"]);
     });
 
     describe("uploads at once", () => {
@@ -525,6 +542,14 @@ describe.runIf(base)("the form of a request", () => {
       expect(await send({ "transfer-encoding": "chunked" }, max)).toMatchObject({ status: 422, body: { error: "invalid_request" } });
       expect(bytesRead).toBeGreaterThan(max);
     });
+  });
+
+  it("does not wait for the rest of a body that is announced as far too large", async () => {
+    const body = new ReadableStream({ start: (c) => c.enqueue(new Uint8Array(10)) });
+    const headers = { ...asPage(who.session), origin: ORIGIN, "content-type": "application/json", "content-length": "900000000" } as HeadersInit;
+    const start = Date.now();
+    const answer = await handle(new Request("http://localhost/api/v2/me", { method: "PATCH", headers, body, duplex: "half" } as RequestInit));
+    expect([answer.status, answer.headers.get("connection"), Date.now() - start < 2_000]).toEqual([413, "close", true]);
   });
 
   it("limits the requests of an account and of an address", async () => {

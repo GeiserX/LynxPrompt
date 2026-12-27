@@ -77,9 +77,78 @@ describe("how a page learns of a refusal", () => {
       await expect(api("DELETE", "/items/a")).rejects.toThrow("not clear whether this was done");
     }
   });
-  it("tells a guest that the link has ended, and nobody else", async () => {
+  it("does not wait without end, and longer for files than for a text", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal("fetch", (_url: string, { signal }: RequestInit) => new Promise((_, fail) => signal?.addEventListener("abort", () => fail(signal.reason))));
+      const after = async (ask: Promise<unknown>) => {
+        let end: unknown = "waits";
+        void ask.catch((problem) => { end = problem.code; });
+        const seen: unknown[] = [];
+        for (const seconds of [85, 10, 80, 10]) { await vi.advanceTimersByTimeAsync(seconds * 1000); seen.push(end); }
+        return seen;
+      };
+      expect(await after(api("GET", "/items"))).toEqual(Array(4).fill("offline").with(0, "waits"));
+      expect(await after(api("POST", "/collections", { json: {} }))).toEqual(Array(4).fill("unclear").with(0, "waits"));
+      expect(await after(api("POST", "/items", { meta: {}, files: FILES }))).toEqual(["waits", "waits", "waits", "unclear"]);
+    } finally { vi.useRealTimers(); }
+  });
+  it("takes a 204 with an empty body, as a browser gives it", async () => {
+    vi.stubGlobal("fetch", async () => ({ status: 204, ok: true, headers: new Headers(), body: new ReadableStream({ start: (c) => c.close() }) }));
+    await expect(api("DELETE", "/items/i1")).resolves.toBeUndefined();
+  });
+  it("ends an answer that stops in the middle, and no download that goes on", async () => {
+    vi.useFakeTimers();
+    try {
+      let parts!: ReadableStreamDefaultController<Uint8Array>;
+      const starts = (status: number, headers = {}) => vi.stubGlobal("fetch", async (_url: string, { signal }: RequestInit) => {
+        const body = new ReadableStream<Uint8Array>({ start: (c) => { parts = c; signal!.addEventListener("abort", () => c.error(signal!.reason)); } });
+        return new Response(body, { status, headers });
+      });
+      const end = async (ask: Promise<unknown>) => {
+        let code: unknown = "waits";
+        void ask.then(() => { code = "done"; }, (problem) => { code = problem.code; });
+        await vi.advanceTimersByTimeAsync(55_000);
+        const early = code;
+        await vi.advanceTimersByTimeAsync(10_000);
+        return [early, code];
+      };
+      for (const [status, read, written] of [[200, "offline", "unclear"], [502, "offline", "unclear"], [403, "", ""]] as const) {
+        starts(status);
+        expect(await end(api("GET", "/items")), String(status)).toEqual(["waits", read]);
+        starts(status);
+        expect(await end(api("POST", "/items", { meta: {} })), String(status)).toEqual(["waits", written]);
+      }
+      starts(200);
+      expect(await end(filesOfVersion("i1", 1))).toEqual(["waits", "offline"]);
+
+      starts(200, { "X-Item-Version": "3" });
+      const zip = writeZip(FILES);
+      const slow = filesOf("i1");
+      for (const byte of zip) {
+        await vi.advanceTimersByTimeAsync(50_000);
+        parts.enqueue(Uint8Array.of(byte));
+      }
+      parts.close();
+      expect(await slow).toEqual({ files: FILES, version: 3 });
+    } finally { vi.useRealTimers(); }
+  });
+  it("lets a long download come to its end", async () => {
+    vi.useFakeTimers();
+    try {
+      let given: AbortSignal | undefined;
+      vi.stubGlobal("fetch", async (_url: string, { signal }: RequestInit) => { given = signal!; return new Response(writeZip(FILES) as BodyInit); });
+      await filesOf("i1");
+      await vi.advanceTimersByTimeAsync(600_000);
+      expect(given?.aborted).toBe(false);
+    } finally { vi.useRealTimers(); }
+  });
+  it("tells a guest that the link does not work, and nobody else", async () => {
     answers(() => Response.json({ error: "invalid_credential" }, { status: 401 }));
-    await expect(api("GET", "/items", { bearer: "lpr_1" })).rejects.toMatchObject({ code: "link_gone" });
+    await expect(api("GET", "/items", { bearer: "lpr_1" })).rejects.toMatchObject({
+      code: "link_gone",
+      message: "This read link does not work. It is mistyped or cut off, has expired, or was revoked. If it is the one that you got, ask the person who sent it for a new one.",
+    });
     await expect(api("GET", "/items")).rejects.toMatchObject({ code: "invalid_credential" });
   });
   it("knows how long to wait, also from a proxy that says it only in the header", async () => {
