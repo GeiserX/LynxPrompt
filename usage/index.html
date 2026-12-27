@@ -8,7 +8,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Self-hosted web app that turns one set of AI coding rules into AGENTS.md, CLAUDE.md, .cursor&#x2f;rules and 30 rule-file formats, with a wizard, shared blueprints, a CLI and a VS Code extension.">
+        <meta name="description" content="Self-hosted home for the skills, instructions, agents and MCP files of AI coding tools: versions, sharing, a CLI and a VS Code extension.">
       
       
       
@@ -22,7 +22,7 @@
         
       
       
-        <link rel="prev" href="../getting-started/">
+        <link rel="prev" href="../kubernetes/">
       
       
         <link rel="next" href="../configuration/">
@@ -255,7 +255,7 @@
         <a href="../configuration/" class="md-tabs__link">
           
   
-  Reference
+  Operate
 
         </a>
       </li>
@@ -436,6 +436,33 @@
                   
   
   
+  
+  
+    <li class="md-nav__item">
+      <a href="../kubernetes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Kubernetes
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
     
   
   
@@ -498,10 +525,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#the-web-app" class="md-nav__link">
+  <a href="#the-website" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        The web app
+        The website
       </span>
     </span>
   </a>
@@ -520,10 +547,21 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#vs-code-extension" class="md-nav__link">
+  <a href="#the-vs-code-extension" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        VS Code extension
+        The VS Code extension
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-github-action" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The GitHub Action
       </span>
     </span>
   </a>
@@ -590,7 +628,7 @@
   <span class="md-ellipsis">
     
   
-  Reference
+  Operate
 
     
   </span>
@@ -606,7 +644,7 @@
               <span class="md-nav__icon md-icon"></span>
               
   
-  Reference
+  Operate
 
             </label>
             <ul class="md-nav__list" data-md-scrollfix>
@@ -645,41 +683,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../features/" class="md-nav__link">
+      <a href="../backup/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-  Features
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-                
-              
-                
-                  
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../how-it-works/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-  How it works
+  Backup and restore
 
     
   </span>
@@ -821,10 +832,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#the-web-app" class="md-nav__link">
+  <a href="#the-website" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        The web app
+        The website
       </span>
     </span>
   </a>
@@ -843,10 +854,21 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#vs-code-extension" class="md-nav__link">
+  <a href="#the-vs-code-extension" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        VS Code extension
+        The VS Code extension
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#the-github-action" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The GitHub Action
       </span>
     </span>
   </a>
@@ -898,77 +920,76 @@
 
 
 <h1 id="usage">Usage<a class="headerlink" href="#usage" title="Permanent link">&para;</a></h1>
-<h2 id="the-web-app">The web app<a class="headerlink" href="#the-web-app" title="Permanent link">&para;</a></h2>
+<p>An item is one skill, one file with instructions such as <code>AGENTS.md</code>, one agent or one MCP configuration. Every save makes a new version. Items are kept in collections, and a collection is private until you share it.</p>
+<p>On this page, <code>https://prompts.example.com</code> stands for the address of your server.</p>
+<h2 id="the-website">The website<a class="headerlink" href="#the-website" title="Permanent link">&para;</a></h2>
 <ul>
-<li><strong>Wizard</strong> (<code>/wizard</code>): twelve steps (Project Basics, Tech Stack, Repository Setup, Security, Commands, Code
-  Style, AI Behavior, Boundaries, Testing Strategy, Static Files, Anything Else?, Generate). Every step is
-  available to every account. It works signed out; sign in to keep the result as a blueprint or a draft.</li>
+<li><strong>New</strong> (<code>/new</code>, and the home page): drop a folder with one or more skills, a zip, or a single file. The page shows what it will save and names the files that it leaves out. You can do this before you sign in.</li>
+<li><strong>Library</strong> (<code>/library</code>): all your items, with a search. Select several to move them into another collection.</li>
 </ul>
-<p><img alt="The wizard on its last step, with the generated rules and the formats to export" src="../images/screenshots/wizard.png" /></p>
+<p><img alt="The library with skills, instructions, an agent and an MCP configuration in two collections" src="../images/screenshots/library.png" /></p>
 <ul>
-<li><strong>Blueprints</strong> (<code>/blueprints</code>): the public list, searchable and sortable; each blueprint page shows the
-  content, its <code>[[VARIABLE|default]]</code> placeholders, tags, the author and a download button. Your own
-  blueprints are private, shared with a team or public.</li>
+<li><strong>Item</strong>: its files, the command that installs it, and a list of the scripts, hooks, commands and hidden characters in it. On an item of someone else, the page also says where the files of the zip belong. <strong>History</strong> restores an old version, and <strong>Compare</strong> shows what changed between two.</li>
 </ul>
-<p><img alt="The public blueprint list with six seeded blueprints from two authors" src="../images/screenshots/blueprints.png" /></p>
-<p><img alt="One blueprint: a Next.js AGENTS.md with a package-manager variable, tags and the download button" src="../images/screenshots/blueprint.png" /></p>
+<p><img alt="A skill with its install command, its file tree and a preview of SKILL.md" src="../images/screenshots/item.png" /></p>
 <ul>
-<li><strong>Dashboard</strong> (<code>/dashboard</code>): Quick Actions, My Blueprints, Team Blueprints, Saved Drafts and the
-  hierarchical <code>AGENTS.md</code> sets for monorepos.</li>
-<li><strong>Teams</strong> (<code>/teams</code>): create a team with a name and a slug, invite members (the invite is mailed when
-  <code>SMTP_*</code> is set, and the team page always has a link to copy), and share blueprints with the team only. Team blueprints show on the
-  dashboard.</li>
-</ul>
-<p><img alt="A team page with two members and the invite form" src="../images/screenshots/teams.png" /></p>
-<ul>
-<li><strong>Settings</strong> (<code>/settings</code>): profile, security (passkeys), API tokens.</li>
+<li><strong>Editor</strong>: your draft stays in the browser until you save or sign out, or until someone signs in there with another account. If someone saves a newer version while you edit, the page combines the two. For a file that both of you changed, you choose which one to keep.</li>
+<li><strong>Collection</strong>: a <strong>read link</strong> lets someone without an account read and install it, until the link expires or you revoke it. <strong>Publish</strong> opens it to everyone, after you have looked at its files. An admin has to allow publishing for your account first.</li>
+<li><strong>Public</strong> (<code>/public</code>): what people have published on this server.</li>
+<li><strong>Settings</strong> (<code>/settings</code>): create tokens for programs, export everything you have, and delete your account.</li>
+<li><strong>Admin</strong> (<code>/admin</code>): who can publish, and whether new people can create an account.</li>
 </ul>
 <h2 id="the-cli">The CLI<a class="headerlink" href="#the-cli" title="Permanent link">&para;</a></h2>
-<p>The CLI tool mirrors the web platform and works against any LynxPrompt instance. By default it connects to <code>lynxprompt.com</code>, but you can point it to any self-hosted deployment.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="c1"># Install</span>
-<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>npm<span class="w"> </span>install<span class="w"> </span>-g<span class="w"> </span>lynxprompt
-<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>
-<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="c1"># (Optional) Point to a self-hosted instance — two ways:</span>
-<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>lynxp<span class="w"> </span>config<span class="w"> </span>set-url<span class="w"> </span>https://lynxprompt.your-company.com
-<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="c1"># or: export LYNXPROMPT_API_URL=https://lynxprompt.your-company.com</span>
-<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>
-<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="c1"># Authenticate (opens browser on the configured instance)</span>
-<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>lynxp<span class="w"> </span>login
-<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>
-<a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a><span class="c1"># Generate AI config files interactively</span>
-<a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>lynxp<span class="w"> </span>wizard
-<a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>
-<a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a><span class="c1"># Pull a blueprint</span>
-<a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a>lynxp<span class="w"> </span>pull<span class="w"> </span>bp_abc123
-<a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a>
-<a id="__codelineno-0-17" name="__codelineno-0-17" href="#__codelineno-0-17"></a><span class="c1"># Push local configs</span>
-<a id="__codelineno-0-18" name="__codelineno-0-18" href="#__codelineno-0-18"></a>lynxp<span class="w"> </span>push
-<a id="__codelineno-0-19" name="__codelineno-0-19" href="#__codelineno-0-19"></a>
-<a id="__codelineno-0-20" name="__codelineno-0-20" href="#__codelineno-0-20"></a><span class="c1"># View current CLI configuration</span>
-<a id="__codelineno-0-21" name="__codelineno-0-21" href="#__codelineno-0-21"></a>lynxp<span class="w"> </span>config
+<p><code>lynxp</code> needs Node 22 from 22.21 on, or Node 24.5 or newer. <code>npx lynxprompt</code> runs the same program without installing it. A public item or a read link needs no account. For your private items, sign in once on each machine. Then save something from one project and install it in another:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>npm<span class="w"> </span>install<span class="w"> </span>-g<span class="w"> </span>lynxprompt
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>lynxp<span class="w"> </span>login<span class="w"> </span>--server<span class="w"> </span>https://prompts.example.com
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>lynxp<span class="w"> </span>push<span class="w"> </span>.claude/skills/tidy-notes
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="nb">cd</span><span class="w"> </span>../other-project
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>lynxp<span class="w"> </span>pull<span class="w"> </span>tidy-notes
 </code></pre></div>
-<p>The API URL is stored in the CLI config file (see <code>lynxp config path</code>). The <code>LYNXPROMPT_API_URL</code> environment variable takes precedence if set.</p>
-<p>Also available via Homebrew (<code>brew install GeiserX/lynxprompt/lynxprompt</code>) and Chocolatey (<code>choco install lynxprompt</code>).</p>
-<p>A recording of <code>lynxp wizard</code>, <code>check</code>, <code>push</code>, <code>diff</code> and <code>analyze</code> against the hosted instance:
-<a href="../images/demo.gif">demo.gif</a> (6.5 MB). The full command reference is in the
-<a href="https://lynxprompt.com/docs/cli">product manual</a>.</p>
-<h2 id="vs-code-extension">VS Code extension<a class="headerlink" href="#vs-code-extension" title="Permanent link">&para;</a></h2>
-<p>Prefer managing configs without leaving the editor? LynxPrompt also has an official VS Code extension. The extension is
-<a href="https://marketplace.visualstudio.com/items?itemName=LynxPrompt.lynxprompt"><code>LynxPrompt.lynxprompt</code> on the Marketplace</a>;
-source in <a href="https://github.com/GeiserX/lynxprompt-vscode">lynxprompt-vscode</a>.</p>
-<p>From inside VS Code you can:</p>
-<ul>
-<li>Browse your cloud blueprints and local AI config files in a dedicated sidebar</li>
-<li>Pull <code>AGENTS.md</code>, <code>CLAUDE.md</code>, <code>.cursor/rules/</code>, and more into the correct workspace paths</li>
-<li>Diff local files against their cloud versions with the built-in editor</li>
-<li>Push updates back to LynxPrompt without leaving VS Code</li>
-</ul>
-<p>Install it from the Marketplace or run <code>ext install LynxPrompt.lynxprompt</code>.</p>
+<p><code>lynxp</code> keeps the server for later commands. Without <code>--server</code>, the first login goes to the hosted instance.</p>
+<p><code>push</code> and <code>pull</code> link the files to their item in <code>.lynxprompt/items.json</code>. Commit that file. After that, the commands need no name:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>lynxp<span class="w"> </span>status<span class="w">   </span><span class="c1"># what differs between here and the server</span>
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>lynxp<span class="w"> </span>diff<span class="w">     </span><span class="c1"># the same, line by line</span>
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>lynxp<span class="w"> </span>pull<span class="w">     </span><span class="c1"># gets newer versions</span>
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>lynxp<span class="w"> </span>push<span class="w">     </span><span class="c1"># saves your changes as a new version</span>
+<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>lynxp<span class="w"> </span>check<span class="w">    </span><span class="c1"># finds broken files, without a login or the network</span>
+</code></pre></div>
+<p>To install an item copies its files into your project. For files of someone else, <code>lynxp</code> first lists them, names scripts and hidden characters, and asks. It runs none of them. It asks again for every new version. Instructions such as <code>AGENTS.md</code> are the exception: when <code>lynxp</code> knows their place, it writes them, and every new version of them, without this question.</p>
+<p><code>lynxp pull</code> also takes the address of an item or collection, or a read link. <code>lynxp mcp</code> lets an agent search your library over MCP. The <a href="https://github.com/GeiserX/LynxPrompt/blob/main/cli/README.md#mcp">CLI page</a> shows how to add it, how to see that it works, and what an agent may do.</p>
+<p>The <a href="https://github.com/GeiserX/LynxPrompt/blob/main/cli/README.md">CLI page</a> describes every command, the questions that it asks, and how to use it in a script. Other ways to install it are in <a href="../getting-started/#install-the-other-parts">Getting started</a>.</p>
+<h2 id="the-vs-code-extension">The VS Code extension<a class="headerlink" href="#the-vs-code-extension" title="Permanent link">&para;</a></h2>
+<ol>
+<li>Install <a href="https://marketplace.visualstudio.com/items?itemName=LynxPrompt.lynxprompt"><code>LynxPrompt.lynxprompt</code></a> from the Marketplace.</li>
+<li>Run <strong>LynxPrompt: Sign In</strong> in the command palette, and enter the address of your server.</li>
+<li>Run <strong>LynxPrompt: Pull</strong>, <strong>LynxPrompt: Push</strong> or <strong>LynxPrompt: Compare with the Server</strong>.</li>
+</ol>
+<p>The extension shares its login and its links with <code>lynxp</code>, so you can use both. <a href="https://github.com/GeiserX/lynxprompt-vscode">Its page</a> describes the rest.</p>
+<h2 id="the-github-action">The GitHub Action<a class="headerlink" href="#the-github-action" title="Permanent link">&para;</a></h2>
+<p>The action checks the agent files in a repository, and a broken file fails the job. If you name a server, it also lists the files that differ from the server. Those do not fail the job. The action changes nothing.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">uses</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">GeiserX/lynxprompt-action@&lt;commit&gt;</span><span class="w"> </span><span class="c1"># v2.0.0</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">  </span><span class="nt">with</span><span class="p">:</span>
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">    </span><span class="nt">server</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">https://prompts.example.com</span><span class="w">       </span><span class="c1"># without it, only the files are checked</span>
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="w">    </span><span class="nt">token</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">${{ secrets.LYNXPROMPT_TOKEN }}</span><span class="w">    </span><span class="c1"># only for private items</span>
+</code></pre></div>
+<p>A token that can only read is enough, limited to the collection that the repository uses. <a href="https://github.com/GeiserX/lynxprompt-action">The page of the action</a> has a whole workflow and the commit to use.</p>
 <h2 id="the-api">The API<a class="headerlink" href="#the-api" title="Permanent link">&para;</a></h2>
-<p>Create a token in Settings &gt; API Tokens (<code>/settings?tab=api-tokens</code>); tokens have a role (full or read-only
-blueprint access, profile access) and an expiry. Send it as <code>Authorization: Bearer &lt;token&gt;</code> to <code>/api/v1/</code>:
-<code>GET</code> and <code>POST /api/v1/blueprints</code>, <code>/api/v1/hierarchies</code>, <code>/api/v1/user</code>. The API reference in the
-<a href="https://lynxprompt.com/docs/api">product manual</a> lists every field.</p>
+<p>The API is at <code>/api/v2</code> of your server. Create a token under <strong>Settings</strong> and send it with each request. For the files of a read link, send the part of the link after <code>#</code> instead:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>curl<span class="w"> </span>-fsS<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer </span><span class="nv">$LYNXPROMPT_TOKEN</span><span class="s2">"</span><span class="w"> </span><span class="s2">"https://prompts.example.com/api/v2/items?q=notes"</span>
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>curl<span class="w"> </span>-fsS<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer </span><span class="nv">$LYNXPROMPT_TOKEN</span><span class="s2">"</span><span class="w"> </span>-o<span class="w"> </span>item.zip<span class="w"> </span><span class="s2">"https://prompts.example.com/api/v2/items/</span><span class="nv">$ID</span><span class="s2">/archive"</span>
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>curl<span class="w"> </span>-fsS<span class="w"> </span><span class="s2">"https://prompts.example.com/api/v2/public/items"</span>
+</code></pre></div>
+<p>The first command searches your items by name and description. Each word also matches inside a longer one, so <code>invoice</code> finds <code>invoices</code>, but <code>invoices</code> does not find <code>invoice</code>. The second downloads the files of one item by its <code>id</code>. The third lists the public items and needs no token.</p>
+<p>To store something new, send its files as a zip. This example saves the skill in the folder <code>tidy-notes</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>zip<span class="w"> </span>-r<span class="w"> </span>tidy-notes.zip<span class="w"> </span>tidy-notes
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>curl<span class="w"> </span>-fsS<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer </span><span class="nv">$LYNXPROMPT_TOKEN</span><span class="s2">"</span><span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="w">  </span>-F<span class="w"> </span><span class="s2">"meta={\"collectionId\":\"</span><span class="nv">$COLLECTION</span><span class="s2">\",\"kind\":\"skill\",\"description\":\"Sorts the notes of a week\"};type=application/json"</span><span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="w">  </span>-F<span class="w"> </span><span class="s2">"archive=@tidy-notes.zip;type=application/zip"</span><span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="w">  </span><span class="s2">"https://prompts.example.com/api/v2/items"</span>
+</code></pre></div>
+<p><code>$COLLECTION</code> is the id of a collection, the last part of the address of its page, after <code>/c/</code>. The name of the skill comes from its <code>SKILL.md</code>. The description comes from there too, unless you send <code>description</code>, as here. The answer has the <code>id</code> of the new item. Every run makes another item. For a new version of one that is there, use <code>saveVersion</code> in the list of operations below.</p>
+<p>A token can read, or read and save. It works for all your collections or for one. It cannot publish, move items or change settings.</p>
+<p><a href="https://github.com/GeiserX/LynxPrompt/blob/main/spec/openapi.yaml">openapi.yaml</a> lists every operation, and <a href="https://github.com/GeiserX/LynxPrompt/blob/main/spec/api-v2.md">API v2</a> has the rules that all of them follow. The old <code>/api/v1</code> is gone and answers 410.</p>
 
 
 

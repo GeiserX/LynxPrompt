@@ -8,7 +8,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Self-hosted web app that turns one set of AI coding rules into AGENTS.md, CLAUDE.md, .cursor&#x2f;rules and 30 rule-file formats, with a wizard, shared blueprints, a CLI and a VS Code extension.">
+        <meta name="description" content="Self-hosted home for the skills, instructions, agents and MCP files of AI coding tools: versions, sharing, a CLI and a VS Code extension.">
       
       
       
@@ -255,7 +255,7 @@
         <a href="../configuration/" class="md-tabs__link">
           
   
-  Reference
+  Operate
 
         </a>
       </li>
@@ -436,6 +436,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../kubernetes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Kubernetes
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../usage/" class="md-nav__link">
         
   
@@ -499,7 +526,7 @@
   <span class="md-ellipsis">
     
   
-  Reference
+  Operate
 
     
   </span>
@@ -515,7 +542,7 @@
               <span class="md-nav__icon md-icon"></span>
               
   
-  Reference
+  Operate
 
             </label>
             <ul class="md-nav__list" data-md-scrollfix>
@@ -554,41 +581,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../features/" class="md-nav__link">
+      <a href="../backup/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-  Features
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-                
-              
-                
-                  
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../how-it-works/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-  How it works
+  Backup and restore
 
     
   </span>
@@ -694,10 +694,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#architecture" class="md-nav__link">
+  <a href="#start" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Architecture
+        Start
       </span>
     </span>
   </a>
@@ -705,10 +705,21 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#development_1" class="md-nav__link">
+  <a href="#test" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Development
+        Test
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#change-a-table" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Change a table
       </span>
     </span>
   </a>
@@ -810,10 +821,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#architecture" class="md-nav__link">
+  <a href="#start" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Architecture
+        Start
       </span>
     </span>
   </a>
@@ -821,10 +832,21 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#development_1" class="md-nav__link">
+  <a href="#test" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Development
+        Test
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#change-a-table" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Change a table
       </span>
     </span>
   </a>
@@ -876,48 +898,57 @@
 
 
 <h1 id="development">Development<a class="headerlink" href="#development" title="Permanent link">&para;</a></h1>
-<h2 id="architecture">Architecture<a class="headerlink" href="#architecture" title="Permanent link">&para;</a></h2>
-<ul>
-<li><strong>Frontend + API</strong>: Next.js 16 with App Router</li>
-<li><strong>Database</strong>: PostgreSQL with Prisma ORM</li>
-<li><strong>Deployment</strong>: Docker Compose with auto-migration on startup</li>
-<li><strong>Auth</strong>: NextAuth.js with configurable providers</li>
-<li><strong>Search</strong>: Full-text search via PostgreSQL</li>
-</ul>
-<p>Four Prisma schemas (app, users, blog, support), each in its own database. One PostgreSQL server can hold all
-four; two schemas must never share a database, because <code>prisma db push</code> drops the tables it does not know.</p>
-<h2 id="development_1">Development<a class="headerlink" href="#development_1" title="Permanent link">&para;</a></h2>
+<p>LynxPrompt is one Next.js app with one PostgreSQL database. The contract of the API, the files and the import is in <a href="https://github.com/GeiserX/LynxPrompt/tree/main/spec"><code>spec/</code></a>. If the code and the contract differ, the code is wrong. <a href="https://github.com/GeiserX/LynxPrompt/blob/main/src/server/README.md"><code>src/server/README.md</code></a> describes the server.</p>
+<h2 id="start">Start<a class="headerlink" href="#start" title="Permanent link">&para;</a></h2>
+<p>You need Node.js 26 and Docker.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/GeiserX/LynxPrompt.git
 <a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="nb">cd</span><span class="w"> </span>LynxPrompt
-<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>docker<span class="w"> </span>run<span class="w"> </span>-d<span class="w"> </span>--name<span class="w"> </span>lynxprompt-db<span class="w"> </span>-p<span class="w"> </span><span class="m">5432</span>:5432<span class="w"> </span>-e<span class="w"> </span><span class="nv">POSTGRES_USER</span><span class="o">=</span>lynxprompt<span class="w"> </span>-e<span class="w"> </span><span class="nv">POSTGRES_PASSWORD</span><span class="o">=</span>changeme<span class="w"> </span>postgres:18-alpine
-<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="k">for</span><span class="w"> </span>db<span class="w"> </span><span class="k">in</span><span class="w"> </span>app<span class="w"> </span>users<span class="w"> </span>blog<span class="w"> </span>support<span class="p">;</span><span class="w"> </span><span class="k">do</span><span class="w"> </span>docker<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>lynxprompt-db<span class="w"> </span>createdb<span class="w"> </span>-U<span class="w"> </span>lynxprompt<span class="w"> </span>lynxprompt_<span class="nv">$db</span><span class="p">;</span><span class="w"> </span><span class="k">done</span>
-<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>cp<span class="w"> </span>env.example<span class="w"> </span>.env<span class="w">   </span><span class="c1"># uncomment the four DATABASE_URL_* lines (Option A)</span>
-<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>npm<span class="w"> </span>install
-<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="nb">set</span><span class="w"> </span>-a<span class="p">;</span><span class="w"> </span>.<span class="w"> </span>./.env<span class="p">;</span><span class="w"> </span><span class="nb">set</span><span class="w"> </span>+a<span class="w">   </span><span class="c1"># Prisma 7 does not read .env by itself</span>
-<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>npm<span class="w"> </span>run<span class="w"> </span>db:generate
-<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>npm<span class="w"> </span>run<span class="w"> </span>db:push
-<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>npm<span class="w"> </span>run<span class="w"> </span>dev
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>npm<span class="w"> </span>install
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>npm<span class="w"> </span>run<span class="w"> </span>db:generate
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="nb">export</span><span class="w"> </span><span class="nv">PGPASSWORD</span><span class="o">=</span><span class="k">$(</span>openssl<span class="w"> </span>rand<span class="w"> </span>-hex<span class="w"> </span><span class="m">24</span><span class="k">)</span><span class="w">   </span><span class="c1"># here the owner and the server share one password</span>
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="nb">export</span><span class="w"> </span><span class="nv">DB_PASSWORD</span><span class="o">=</span><span class="nv">$PGPASSWORD</span>
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>docker<span class="w"> </span>run<span class="w"> </span>-d<span class="w"> </span>--name<span class="w"> </span>lynxprompt-dev<span class="w"> </span>-p<span class="w"> </span><span class="m">127</span>.0.0.1:5432:5432<span class="w"> </span>-e<span class="w"> </span><span class="nv">POSTGRES_PASSWORD</span><span class="o">=</span><span class="s2">"</span><span class="nv">$PGPASSWORD</span><span class="s2">"</span><span class="w"> </span>postgres:18.6-alpine3.23
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>docker<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>lynxprompt-dev<span class="w"> </span>sh<span class="w"> </span>-c<span class="w"> </span><span class="s1">'until pg_isready -q -h 127.0.0.1; do sleep 1; done'</span>
+<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>docker<span class="w"> </span>run<span class="w"> </span>-d<span class="w"> </span>--name<span class="w"> </span>lynxprompt-mail<span class="w"> </span>-p<span class="w"> </span><span class="m">127</span>.0.0.1:1025:1025<span class="w"> </span>-p<span class="w"> </span><span class="m">127</span>.0.0.1:8025:8025<span class="w"> </span>axllent/mailpit:v1.31.3
+<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>
+<a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a><span class="nb">export</span><span class="w"> </span><span class="nv">DATABASE_OWNER_URL</span><span class="o">=</span>postgresql://postgres@127.0.0.1:5432/postgres
+<a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a><span class="nb">export</span><span class="w"> </span><span class="nv">DATABASE_URL</span><span class="o">=</span>postgresql://lynxprompt_server@127.0.0.1:5432/postgres<span class="w">   </span><span class="c1"># `fresh` makes this login</span>
+<a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a><span class="nb">export</span><span class="w"> </span><span class="nv">DATA_ENCRYPTION_KEY</span><span class="o">=</span><span class="k">$(</span>openssl<span class="w"> </span>rand<span class="w"> </span>-hex<span class="w"> </span><span class="m">32</span><span class="k">)</span>
+<a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a><span class="nb">export</span><span class="w"> </span><span class="nv">NEXTAUTH_SECRET</span><span class="o">=</span><span class="k">$(</span>openssl<span class="w"> </span>rand<span class="w"> </span>-hex<span class="w"> </span><span class="m">32</span><span class="k">)</span>
+<a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a><span class="nb">export</span><span class="w"> </span><span class="nv">NEXTAUTH_URL</span><span class="o">=</span>http://localhost:3000<span class="w"> </span><span class="nv">TRUSTED_PROXY</span><span class="o">=</span><span class="m">0</span>
+<a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a><span class="nb">export</span><span class="w"> </span><span class="nv">SMTP_HOST</span><span class="o">=</span><span class="m">127</span>.0.0.1<span class="w"> </span><span class="nv">SMTP_PORT</span><span class="o">=</span><span class="m">1025</span><span class="w"> </span><span class="nv">SMTP_REQUIRE_TLS</span><span class="o">=</span><span class="nb">false</span><span class="w">   </span><span class="c1"># the test mailbox has no TLS</span>
+<a id="__codelineno-0-17" name="__codelineno-0-17" href="#__codelineno-0-17"></a>npm<span class="w"> </span>run<span class="w"> </span>instance<span class="w"> </span>--<span class="w"> </span>fresh
+<a id="__codelineno-0-18" name="__codelineno-0-18" href="#__codelineno-0-18"></a>npm<span class="w"> </span>run<span class="w"> </span>dev
 </code></pre></div>
-<p>A schema change needs a migration, because the image applies migrations, not the schema. Write it from the
-difference to the schema on <code>main</code>, which needs no database (here for the users schema):</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>git<span class="w"> </span>show<span class="w"> </span>origin/main:prisma/schema-users.prisma<span class="w"> </span>&gt;<span class="w"> </span>/tmp/old.prisma
-<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="nv">dir</span><span class="o">=</span>prisma/migrations-users/<span class="k">$(</span>date<span class="w"> </span>-u<span class="w"> </span>+%Y%m%d%H%M%S<span class="k">)</span>_add_something
-<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>mkdir<span class="w"> </span>-p<span class="w"> </span><span class="s2">"</span><span class="nv">$dir</span><span class="s2">"</span>
-<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>npx<span class="w"> </span>prisma<span class="w"> </span>migrate<span class="w"> </span>diff<span class="w"> </span>--config<span class="o">=</span>prisma/prisma.config-users.ts<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="w">  </span>--from-schema<span class="w"> </span>/tmp/old.prisma<span class="w"> </span>--to-schema<span class="w"> </span>prisma/schema-users.prisma<span class="w"> </span>--script<span class="w"> </span>-o<span class="w"> </span><span class="s2">"</span><span class="nv">$dir</span><span class="s2">/migration.sql"</span>
+<p>The sign-in links arrive at <a href="http://localhost:8025">http://localhost:8025</a>.</p>
+<p>The server does not start without <code>DATABASE_URL</code> or <code>DATA_ENCRYPTION_KEY</code>. Run <code>fresh</code> only once for each new database. A new terminal needs the <code>export</code> lines again, with the same password and the same key.</p>
+<p>To work with data of 4.x, import a copy of it into a new database: <a href="https://github.com/GeiserX/LynxPrompt/blob/main/src/server/README.md#import-from-4x">Import from 4.x</a>.</p>
+<h2 id="test">Test<a class="headerlink" href="#test" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="c1"># The address of the owner with the password in it. Without this, the tests that need a database are skipped</span>
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="nb">export</span><span class="w"> </span><span class="nv">MIGRATE_TEST_DATABASE_URL</span><span class="o">=</span><span class="si">${</span><span class="nv">DATABASE_OWNER_URL</span><span class="p">/@/:</span><span class="nv">$PGPASSWORD</span><span class="p">@</span><span class="si">}</span>
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="o">(</span><span class="nb">cd</span><span class="w"> </span>cli<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>npm<span class="w"> </span>ci<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>npm<span class="w"> </span>run<span class="w"> </span>build<span class="o">)</span><span class="w">   </span><span class="c1"># tests/client runs the built CLI</span>
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>npx<span class="w"> </span>vitest<span class="w"> </span>run
+<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>npm<span class="w"> </span>run<span class="w"> </span>typecheck
 </code></pre></div>
-<p><code>docker compose up -d</code> with the root <code>docker-compose.yml</code> starts the full stack, app included, on port 3000;
-its databases publish no port, so <code>npm run dev</code> cannot reach them. Use it to run the image, not to develop.</p>
-<p>See <a href="https://github.com/GeiserX/LynxPrompt/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a> for contribution guidelines.</p>
+<p>Every test that needs a database creates its own on that server and removes it afterwards. CI also builds the image and runs <code>tests/image</code> and <code>tests/selfhost</code> with it. <code>tests/selfhost</code> runs the commands of the <a href="../getting-started/">install</a>, <a href="../backup/">backup</a>, <a href="../kubernetes/">Kubernetes</a> and upgrade pages as they are written. So change a page and its test together.</p>
+<h2 id="change-a-table">Change a table<a class="headerlink" href="#change-a-table" title="Permanent link">&para;</a></h2>
+<p>Change <code>prisma/schema.prisma</code> and <code>spec/database.json</code>, and write the migration from the difference:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>git<span class="w"> </span>show<span class="w"> </span>origin/main:prisma/schema.prisma<span class="w"> </span>&gt;<span class="w"> </span>/tmp/old.prisma
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="nv">dir</span><span class="o">=</span>prisma/migrations/<span class="k">$(</span>date<span class="w"> </span>-u<span class="w"> </span>+%Y%m%d%H%M%S<span class="k">)</span>_add_something
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>mkdir<span class="w"> </span>-p<span class="w"> </span><span class="s2">"</span><span class="nv">$dir</span><span class="s2">"</span>
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>npx<span class="w"> </span>prisma<span class="w"> </span>migrate<span class="w"> </span>diff<span class="w"> </span>--from-schema<span class="w"> </span>/tmp/old.prisma<span class="w"> </span>--to-schema<span class="w"> </span>prisma/schema.prisma<span class="w"> </span>--script<span class="w"> </span>-o<span class="w"> </span><span class="s2">"</span><span class="nv">$dir</span><span class="s2">/migration.sql"</span>
+</code></pre></div>
+<p>Add the name of the folder to <code>MIGRATIONS</code> in <code>src/server/schema.ts</code>. With a new foreign key, raise <code>FOREIGN_KEYS</code> there too. Then run <code>npm run instance -- migrate</code>.</p>
+<p>Never change a migration that was released. The commands in the image apply the same files, in the order of their names.</p>
+<p>The schemas and migrations of 4.x (<code>prisma/schema-*.prisma</code>, <code>prisma/migrations-*</code>) stay for the tests of the import. Nothing in the image uses them.</p>
 <h2 id="docs">Docs<a class="headerlink" href="#docs" title="Permanent link">&para;</a></h2>
-<p>The site is built with Zensical, strictly, then checked, the same two commands CI runs:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>pip<span class="w"> </span>install<span class="w"> </span>-r<span class="w"> </span>docs/requirements-docs.txt
-<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>python<span class="w"> </span>-m<span class="w"> </span>zensical<span class="w"> </span>build<span class="w"> </span>--clean<span class="w"> </span>--strict<span class="w">      </span><span class="c1"># a broken link or anchor fails it</span>
-<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>python<span class="w"> </span>-I<span class="w"> </span>.github/scripts/site-check.py<span class="w"> </span>site<span class="w">   </span><span class="c1"># a page outside the nav, a missing image or a /rooted link fails it</span>
-<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>python<span class="w"> </span>-m<span class="w"> </span>zensical<span class="w"> </span>serve
+<p>Zensical builds the site in strict mode, and a script then checks it. CI runs the same commands:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>pip<span class="w"> </span>install<span class="w"> </span>-r<span class="w"> </span>docs/requirements-docs.txt
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>python<span class="w"> </span>-m<span class="w"> </span>zensical<span class="w"> </span>build<span class="w"> </span>--clean<span class="w"> </span>--strict<span class="w">      </span><span class="c1"># a broken link or anchor fails it</span>
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>python<span class="w"> </span>-I<span class="w"> </span>.github/scripts/site-check.py<span class="w"> </span>site<span class="w">   </span><span class="c1"># a page outside the nav, a missing image or a /rooted link fails it</span>
+<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>python<span class="w"> </span>-m<span class="w"> </span>zensical<span class="w"> </span>serve
 </code></pre></div>
-<p><code>docs.yml</code> builds every pull request and deploys <code>main</code> into the <code>gh-pages</code> branch next to the Helm
-repository's <code>index.yaml</code>, which it never touches.</p>
+<p>See <a href="https://github.com/GeiserX/LynxPrompt/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a> for how to send a change.</p>
 
 
 

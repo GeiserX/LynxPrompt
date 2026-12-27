@@ -8,7 +8,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Self-hosted web app that turns one set of AI coding rules into AGENTS.md, CLAUDE.md, .cursor&#x2f;rules and 30 rule-file formats, with a wizard, shared blueprints, a CLI and a VS Code extension.">
+        <meta name="description" content="Self-hosted home for the skills, instructions, agents and MCP files of AI coding tools: versions, sharing, a CLI and a VS Code extension.">
       
       
       
@@ -22,7 +22,7 @@
         
       
       
-        <link rel="prev" href="../how-it-works/">
+        <link rel="prev" href="../backup/">
       
       
         <link rel="next" href="../development/">
@@ -255,7 +255,7 @@
         <a href="../configuration/" class="md-tabs__link">
           
   
-  Reference
+  Operate
 
         </a>
       </li>
@@ -436,6 +436,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../kubernetes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Kubernetes
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../usage/" class="md-nav__link">
         
   
@@ -499,7 +526,7 @@
   <span class="md-ellipsis">
     
   
-  Reference
+  Operate
 
     
   </span>
@@ -515,7 +542,7 @@
               <span class="md-nav__icon md-icon"></span>
               
   
-  Reference
+  Operate
 
             </label>
             <ul class="md-nav__list" data-md-scrollfix>
@@ -554,41 +581,14 @@
   
   
     <li class="md-nav__item">
-      <a href="../features/" class="md-nav__link">
+      <a href="../backup/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-  Features
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-                
-              
-                
-                  
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="../how-it-works/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-  How it works
+  Backup and restore
 
     
   </span>
@@ -667,10 +667,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#the-sign-in-mail-never-arrives" class="md-nav__link">
+  <a href="#messages-at-the-start" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        The sign-in mail never arrives
+        Messages at the start
       </span>
     </span>
   </a>
@@ -678,10 +678,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#the-link-in-the-mail-points-at-localhost-or-at-the-wrong-port" class="md-nav__link">
+  <a href="#the-database-does-not-take-the-login-in-database_owner_url" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        The link in the mail points at localhost, or at the wrong port
+        <code>The database does not take the login in DATABASE_OWNER_URL</code>
       </span>
     </span>
   </a>
@@ -689,10 +689,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#registration-is-disabled-on-sign-in" class="md-nav__link">
+  <a href="#a-value-in-env-arrives-wrong" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        "Registration is disabled" on sign-in
+        A value in <code>.env</code> arrives wrong
       </span>
     </span>
   </a>
@@ -700,10 +700,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#my-account-is-not-the-superadmin" class="md-nav__link">
+  <a href="#the-sign-in-email-does-not-arrive" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        My account is not the superadmin
+        The sign-in email does not arrive
       </span>
     </span>
   </a>
@@ -711,10 +711,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#the-container-fails-to-start-with-a-database-error" class="md-nav__link">
+  <a href="#the-link-in-the-email-opens-the-wrong-address" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        The container fails to start with a database error
+        The link in the email opens the wrong address
       </span>
     </span>
   </a>
@@ -722,10 +722,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#start-fails-with-db-predates-0_init-and-holds-data-of-features-since-removed" class="md-nav__link">
+  <a href="#people-get-too-many-requests-although-they-did-nothing" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Start fails with "DB predates 0_init and holds data of features since removed"
+        People get "too many requests" although they did nothing
       </span>
     </span>
   </a>
@@ -733,10 +733,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#sign-in-fails-with-the-table-publicuser-does-not-exist" class="md-nav__link">
+  <a href="#port-3000-is-in-use" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Sign-in fails with "The table <code>public.User</code> does not exist"
+        Port 3000 is in use
       </span>
     </span>
   </a>
@@ -744,10 +744,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#pull-or-start-fails-on-an-arm-host" class="md-nav__link">
+  <a href="#an-export-stops" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Pull or start fails on an ARM host
+        An export stops
       </span>
     </span>
   </a>
@@ -755,21 +755,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#port-3000-is-already-in-use" class="md-nav__link">
+  <a href="#lynxp-talks-to-lynxpromptcom-instead-of-my-server" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Port 3000 is already in use
-      </span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#lynxp-talks-to-lynxpromptcom-instead-of-my-instance" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        <code>lynxp</code> talks to lynxprompt.com instead of my instance
+        <code>lynxp</code> talks to lynxprompt.com instead of my server
       </span>
     </span>
   </a>
@@ -898,10 +887,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#the-sign-in-mail-never-arrives" class="md-nav__link">
+  <a href="#messages-at-the-start" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        The sign-in mail never arrives
+        Messages at the start
       </span>
     </span>
   </a>
@@ -909,10 +898,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#the-link-in-the-mail-points-at-localhost-or-at-the-wrong-port" class="md-nav__link">
+  <a href="#the-database-does-not-take-the-login-in-database_owner_url" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        The link in the mail points at localhost, or at the wrong port
+        <code>The database does not take the login in DATABASE_OWNER_URL</code>
       </span>
     </span>
   </a>
@@ -920,10 +909,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#registration-is-disabled-on-sign-in" class="md-nav__link">
+  <a href="#a-value-in-env-arrives-wrong" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        "Registration is disabled" on sign-in
+        A value in <code>.env</code> arrives wrong
       </span>
     </span>
   </a>
@@ -931,10 +920,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#my-account-is-not-the-superadmin" class="md-nav__link">
+  <a href="#the-sign-in-email-does-not-arrive" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        My account is not the superadmin
+        The sign-in email does not arrive
       </span>
     </span>
   </a>
@@ -942,10 +931,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#the-container-fails-to-start-with-a-database-error" class="md-nav__link">
+  <a href="#the-link-in-the-email-opens-the-wrong-address" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        The container fails to start with a database error
+        The link in the email opens the wrong address
       </span>
     </span>
   </a>
@@ -953,10 +942,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#start-fails-with-db-predates-0_init-and-holds-data-of-features-since-removed" class="md-nav__link">
+  <a href="#people-get-too-many-requests-although-they-did-nothing" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Start fails with "DB predates 0_init and holds data of features since removed"
+        People get "too many requests" although they did nothing
       </span>
     </span>
   </a>
@@ -964,10 +953,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#sign-in-fails-with-the-table-publicuser-does-not-exist" class="md-nav__link">
+  <a href="#port-3000-is-in-use" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Sign-in fails with "The table <code>public.User</code> does not exist"
+        Port 3000 is in use
       </span>
     </span>
   </a>
@@ -975,10 +964,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#pull-or-start-fails-on-an-arm-host" class="md-nav__link">
+  <a href="#an-export-stops" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Pull or start fails on an ARM host
+        An export stops
       </span>
     </span>
   </a>
@@ -986,21 +975,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#port-3000-is-already-in-use" class="md-nav__link">
+  <a href="#lynxp-talks-to-lynxpromptcom-instead-of-my-server" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Port 3000 is already in use
-      </span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#lynxp-talks-to-lynxpromptcom-instead-of-my-instance" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        <code>lynxp</code> talks to lynxprompt.com instead of my instance
+        <code>lynxp</code> talks to lynxprompt.com instead of my server
       </span>
     </span>
   </a>
@@ -1052,58 +1030,165 @@
 
 
 <h1 id="troubleshooting">Troubleshooting<a class="headerlink" href="#troubleshooting" title="Permanent link">&para;</a></h1>
-<h2 id="the-sign-in-mail-never-arrives">The sign-in mail never arrives<a class="headerlink" href="#the-sign-in-mail-never-arrives" title="Permanent link">&para;</a></h2>
-<p>The default login sends a link by mail through <code>SMTP_HOST</code>, and the self-host compose file sets no mail
-server. <code>docker compose -f docker-compose.selfhost.yml logs lynxprompt</code> shows a nodemailer connection error
-after each attempt. Fix: set <code>SMTP_HOST</code>, <code>SMTP_PORT</code>, <code>SMTP_USER</code>, <code>SMTP_PASSWORD</code> and <code>SMTP_FROM</code> in <code>.env</code>
-and restart, or add <code>-f docker-compose.mailpit.yml</code> to try it out and read the link at http://localhost:8025.
-See <a href="../getting-started/#first-sign-in">First sign-in</a>.</p>
-<h2 id="the-link-in-the-mail-points-at-localhost-or-at-the-wrong-port">The link in the mail points at localhost, or at the wrong port<a class="headerlink" href="#the-link-in-the-mail-points-at-localhost-or-at-the-wrong-port" title="Permanent link">&para;</a></h2>
-<p>The link is built from <code>APP_URL</code>. Set it to the URL the browser uses (<code>https://lynxprompt.example.com</code>, or
-<code>http://localhost:8080</code> when <code>PORT=8080</code>) and restart.</p>
-<h2 id="registration-is-disabled-on-sign-in">"Registration is disabled" on sign-in<a class="headerlink" href="#registration-is-disabled-on-sign-in" title="Permanent link">&para;</a></h2>
-<p><code>ENABLE_USER_REGISTRATION=false</code> and the address has no account yet. Invite the address to a team first: a
-pending, unexpired team invitation lets that address create its account and accept. Or create the account
-with registration on.</p>
-<h2 id="my-account-is-not-the-superadmin">My account is not the superadmin<a class="headerlink" href="#my-account-is-not-the-superadmin" title="Permanent link">&para;</a></h2>
-<p>The promotion happens at sign-in when the address equals <code>SUPERADMIN_EMAIL</code>, ignoring case (the compose file copies
-<code>ADMIN_EMAIL</code> into it). Check the value with <code>docker compose ... exec lynxprompt printenv SUPERADMIN_EMAIL</code>,
-fix <code>.env</code>, restart and sign in again.</p>
-<h2 id="the-container-fails-to-start-with-a-database-error">The container fails to start with a database error<a class="headerlink" href="#the-container-fails-to-start-with-a-database-error" title="Permanent link">&para;</a></h2>
-<p>The entrypoint runs <code>prisma migrate deploy</code> on four schemas and exits if one fails. The log names the schema. Usual
-causes: PostgreSQL not ready yet (the compose file waits for its healthcheck, a hand-written one may not),
-a wrong <code>DB_*_PASSWORD</code>, or a PostgreSQL 18 volume mounted at <code>/var/lib/postgresql/data</code> instead of
-<code>/var/lib/postgresql</code> (the compose file has the right path and a comment).</p>
-<h2 id="start-fails-with-db-predates-0_init-and-holds-data-of-features-since-removed">Start fails with "DB predates 0_init and holds data of features since removed"<a class="headerlink" href="#start-fails-with-db-predates-0_init-and-holds-data-of-features-since-removed" title="Permanent link">&para;</a></h2>
-<p>The database comes from a release older than 2.0.43 that still holds rows of a feature LynxPrompt has since
-removed, such as the seller payouts and blueprint prices. The entrypoint brings an old database to the first
-migration with one <code>prisma db push</code>, which refuses to drop data, and lists above that line what it would drop.
-The database it names is left as it was, though another one may already have been upgraded in the same start,
-so go back to the earlier image only with the backup. To upgrade, back up the databases, then start once with
-<code>BASELINE_ACCEPT_DATA_LOSS=true</code> in <code>.env</code> (on Kubernetes, in the chart's <code>extraEnv</code>); the listed data is
-deleted and every later migration runs. Remove the variable afterwards. Old blueprint tiers are kept without it: SIMPLE becomes SHORT and
-ADVANCED becomes LONG.</p>
-<h2 id="sign-in-fails-with-the-table-publicuser-does-not-exist">Sign-in fails with "The table <code>public.User</code> does not exist"<a class="headerlink" href="#sign-in-fails-with-the-table-publicuser-does-not-exist" title="Permanent link">&para;</a></h2>
-<p>Two schemas point at the same database. <code>prisma db push</code> drops the tables it does not know, so each push at
-start deletes the tables of the one before, and only the last schema's tables survive. Self-host compose files
-fetched before this page was written had that layout. Take the current <code>docker-compose.selfhost.yml</code>, which
-gives each schema its own database, and start again; if you set <code>DB_*_NAME</code> or <code>DATABASE_URL_*</code> yourself, give
-each of the four its own database.</p>
-<h2 id="pull-or-start-fails-on-an-arm-host">Pull or start fails on an ARM host<a class="headerlink" href="#pull-or-start-fails-on-an-arm-host" title="Permanent link">&para;</a></h2>
-<p>The image is built for linux/amd64 and linux/arm64, and Docker pulls the one that matches the host. If it
-fails with <code>exec format error</code>, an override forces the other architecture: remove any <code>platform:</code> line you
-added to the compose file, or <code>DOCKER_DEFAULT_PLATFORM</code> from the environment, and pull again.</p>
-<h2 id="port-3000-is-already-in-use">Port 3000 is already in use<a class="headerlink" href="#port-3000-is-already-in-use" title="Permanent link">&para;</a></h2>
-<p>Set <code>PORT=&lt;free port&gt;</code> and <code>APP_URL=http://localhost:&lt;free port&gt;</code> in <code>.env</code>.</p>
-<h2 id="lynxp-talks-to-lynxpromptcom-instead-of-my-instance"><code>lynxp</code> talks to lynxprompt.com instead of my instance<a class="headerlink" href="#lynxp-talks-to-lynxpromptcom-instead-of-my-instance" title="Permanent link">&para;</a></h2>
-<p>The CLI defaults to the hosted instance, <code>https://lynxprompt.com</code> (<code>lynxp config show</code> prints the
-current value). Run <code>lynxp config set-url https://lynxprompt.example.com</code>, or set <code>LYNXPROMPT_API_URL</code>, which
-wins over the config file, then <code>lynxp login</code> again.</p>
+<p>If the server does not start, its log says why. The log names settings, never their values:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>logs<span class="w"> </span>lynxprompt
+</code></pre></div>
+<p>On Kubernetes: <code>kubectl --namespace lynxprompt logs deployment/lynxprompt</code>.</p>
+<h2 id="messages-at-the-start">Messages at the start<a class="headerlink" href="#messages-at-the-start" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Message</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>... is missing a value: set it in .env</code></td>
+<td>Compose does not start without this setting. Add it to <code>.env</code></td>
+</tr>
+<tr>
+<td><code>This database lacks tables of this version</code></td>
+<td>New installation: run <code>fresh</code> once. After an update: run <code>migrate</code>. <a href="../configuration/#commands">Commands</a></td>
+</tr>
+<tr>
+<td><code>This database was never started</code></td>
+<td>Run <code>fresh</code> or <code>import</code> once</td>
+</tr>
+<tr>
+<td><code>The import did not finish</code></td>
+<td>Step 3 of <a href="https://github.com/GeiserX/LynxPrompt/blob/main/UPGRADING.md">the upgrade guide</a> says how to delete it and import again</td>
+</tr>
+<tr>
+<td><code>DATA_ENCRYPTION_KEY is not the key that this database was written with</code></td>
+<td>Put the right key back into <code>.env</code>. It is where you keep <a href="../backup/">the key for your backups</a></td>
+</tr>
+<tr>
+<td><code>This database has rows</code></td>
+<td><code>fresh</code> needs an empty database. This one is in use, so start the server</td>
+</tr>
+<tr>
+<td><code>or it is not whole, as after a restore that stopped</code></td>
+<td>If the database has the tables of 4.x or of another program, name a new, empty database. After a restore that stopped: make a new, empty database and <a href="../backup/#restore">restore</a> again</td>
+</tr>
+<tr>
+<td><code>does not own this database and its tables</code></td>
+<td>Put the login of the owner into <code>DATABASE_OWNER_URL</code></td>
+</tr>
+<tr>
+<td><code>A newer version of LynxPrompt made these tables</code></td>
+<td>Put the newer version back into <code>compose.yml</code></td>
+</tr>
+<tr>
+<td><code>LynxPrompt cannot connect to the database</code></td>
+<td>The message says why, and which setting to look at. With the compose file the address of the database is right already: look at <code>docker compose ps</code> and <code>docker compose logs postgres</code>, and at <code>DB_SSL</code>, which the bundled database does not need. A PostgreSQL that takes connections with TLS only needs <code>DB_SSL=true</code>. <a href="../configuration/#the-database-and-the-disk">The database and the disk</a> has the settings for your own PostgreSQL</td>
+</tr>
+<tr>
+<td><code>The database does not let the login in DATABASE_URL in</code></td>
+<td>New installation: run <code>fresh</code> once. After an update, a restore or a new <code>DB_PASSWORD</code>: run <code>migrate</code></td>
+</tr>
+<tr>
+<td><code>does not take the login in DATABASE_URL with this password</code></td>
+<td>The login has another password, and the command may not change it. Give the right password, change it with <code>ALTER ROLE</code>, or name another login. <a href="../configuration/#the-database-and-the-disk">The database and the disk</a> says when this happens</td>
+</tr>
+<tr>
+<td><code>With DB_SSL=true</code></td>
+<td>Take <code>sslmode</code> and every other parameter that begins with <code>ssl</code> out of the address that the message names</td>
+</tr>
+<tr>
+<td><code>may do more than read and write rows</code></td>
+<td><code>DATABASE_URL</code> names the owner or a superuser: give the server <a href="../configuration/#the-database-and-the-disk">a login of its own</a>. Or the login has a right that it does not need, also through <code>PUBLIC</code>: <a href="https://github.com/GeiserX/LynxPrompt/blob/main/UPGRADING.md#check-your-settings">the upgrade guide</a> lists the usual ones</td>
+</tr>
+<tr>
+<td><code>Another start, import, migration or rewrap is running</code></td>
+<td>Wait until the other one ends, and run the command again. If the server restarts all the time, stop it first: <code>docker compose stop lynxprompt</code></td>
+</tr>
+<tr>
+<td><code>These are the settings of 4.x</code></td>
+<td>Follow <a href="https://github.com/GeiserX/LynxPrompt/blob/main/UPGRADING.md">the upgrade guide</a>. Nothing was changed</td>
+</tr>
+<tr>
+<td><code>NEXTAUTH_URL has to be the address</code></td>
+<td>Write the whole address that people open, with <code>http://</code> or <code>https://</code>, such as <code>https://prompts.example.com</code></td>
+</tr>
+<tr>
+<td><code>TRUSTED_PROXY has to be the number</code></td>
+<td>Count the proxies in front of the server: <a href="../configuration/#behind-a-proxy">Behind a proxy</a></td>
+</tr>
+<tr>
+<td><code>has to be true or false</code></td>
+<td>Write <code>true</code> or <code>false</code> after the setting that the message names, or leave it empty</td>
+</tr>
+<tr>
+<td><code>has to be a file that this server can read</code></td>
+<td>The file is not in the container, for example after a restore without <code>legal</code> or <code>compose.override.yml</code>, or the server may not read it. <a href="../configuration/#the-website">The website</a> says how to set both up</td>
+</tr>
+<tr>
+<td><code>Nobody can sign in</code></td>
+<td>The server runs, but no way to <a href="../configuration/#sign-in">sign in</a> is set up</td>
+</tr>
+</tbody>
+</table>
+<h2 id="the-database-does-not-take-the-login-in-database_owner_url"><code>The database does not take the login in DATABASE_OWNER_URL</code><a class="headerlink" href="#the-database-does-not-take-the-login-in-database_owner_url" title="Permanent link">&para;</a></h2>
+<p>The database takes <code>DB_OWNER_PASSWORD</code> only at its first start.</p>
+<p><strong>When you changed it in <code>.env</code>,</strong> change it in the database too:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d<span class="w"> </span>--wait<span class="w"> </span>postgres<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>-T<span class="w"> </span>postgres<span class="w"> </span>psql<span class="w"> </span>-U<span class="w"> </span>lynxprompt<span class="w"> </span><span class="s">&lt;&lt;'EOF'</span>
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="s">\getenv password POSTGRES_PASSWORD</span>
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="s">ALTER USER lynxprompt PASSWORD :'password';</span>
+<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="s">EOF</span>
+</code></pre></div>
+<p><strong>When you made a new <code>.env</code>,</strong> the database of an earlier installation is still there. Docker keeps it in the volume <code>lynxprompt5-pgdata</code>, even after you delete the folder. To keep that installation, use its old <code>.env</code>: only the old <code>DATA_ENCRYPTION_KEY</code> opens its contents.</p>
+<p>If nobody needs it, delete it with the command in <a href="../getting-started/#uninstall">Uninstall</a>, and start again.</p>
+<p>After you change <code>DB_PASSWORD</code>, give the server its new password:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>stop<span class="w"> </span>lynxprompt<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>instance<span class="w"> </span>migrate<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d<span class="w"> </span>--wait
+</code></pre></div>
+<h2 id="a-value-in-env-arrives-wrong">A value in <code>.env</code> arrives wrong<a class="headerlink" href="#a-value-in-env-arrives-wrong" title="Permanent link">&para;</a></h2>
+<p>Compose replaces <code>$NAME</code> in <code>.env</code>. Put a value with a <code>$</code> between single quotes: <code>APP_NAME='Prompts for $5'</code>.</p>
+<h2 id="the-sign-in-email-does-not-arrive">The sign-in email does not arrive<a class="headerlink" href="#the-sign-in-email-does-not-arrive" title="Permanent link">&para;</a></h2>
+<ul>
+<li>The page offers no sign-in by email: <code>SMTP_HOST</code> is not set, or <code>ENABLE_EMAIL_AUTH</code> is <code>false</code>.</li>
+<li>
+<p>The log shows an error of the mail server: check <code>SMTP_HOST</code>, <code>SMTP_PORT</code>, <code>SMTP_USER</code> and <code>SMTP_PASSWORD</code>. Port 465 uses TLS from the first byte. All other ports switch to it with STARTTLS.</p>
+<ul>
+<li><code>the mail server offers no TLS</code>: the server sends nothing without TLS. Look for a port with STARTTLS, usually <code>587</code>, or use <code>465</code>. If the mail server has no TLS at all, such as a relay on your own machine, set <code>SMTP_REQUIRE_TLS=false</code>. Then the mail and the login go out unencrypted.</li>
+<li><code>does not trust the certificate of the mail server</code>: write the name that is in the certificate into <code>SMTP_HOST</code>. The certificate must not have expired. One that you signed yourself does not work.</li>
+<li><code>did not switch to TLS</code>: the mail server refused to switch, or TLS failed. Look at the log of the mail server, and at its certificate and key. Some mail servers without TLS answer like this too. Only if yours has no TLS at all, such as a relay on your own machine, set <code>SMTP_REQUIRE_TLS=false</code>. Then the mail and the login go out unencrypted. If it offers TLS, that setting does not change the error.</li>
+<li>
+<p><code>EDNS</code>: the server cannot find the name in <code>SMTP_HOST</code>. The name has to be known inside the container, where <code>/etc/hosts</code> of your machine does not count. Use a name that your DNS knows. An IP address works only if the certificate of the mail server names that address, or without TLS. You can also give the container the name and its address in <code>compose.override.yml</code>. If you have that file already, add only the last line, under <code>lynxprompt:</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="nt">services</span><span class="p">:</span>
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="w">  </span><span class="nt">lynxprompt</span><span class="p">:</span>
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="w">    </span><span class="nt">extra_hosts</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">"mail.example.com:192.168.1.20"</span><span class="p p-Indicator">]</span>
+</code></pre></div>
+</li>
+<li>
+<p><code>ESOCKET</code>: there is no connection, or TLS did not work on it. If the line before it says why, go by that. If not, check the port: <code>465</code> is right only for a port with TLS from the first byte. <code>localhost</code> is the container itself, not your machine.</p>
+</li>
+<li>The log shows nothing: check the spam folder. Many mail servers accept only an <code>SMTP_FROM</code> that belongs to your login.</li>
+</ul>
+</li>
+</ul>
+<h2 id="the-link-in-the-email-opens-the-wrong-address">The link in the email opens the wrong address<a class="headerlink" href="#the-link-in-the-email-opens-the-wrong-address" title="Permanent link">&para;</a></h2>
+<p>Links start with <code>NEXTAUTH_URL</code>. Set it to the address that people open, with <code>https://</code> if your proxy uses it, and start the server again. A wrong <code>NEXTAUTH_URL</code> also stops every save, because only pages of that address may write.</p>
+<h2 id="people-get-too-many-requests-although-they-did-nothing">People get "too many requests" although they did nothing<a class="headerlink" href="#people-get-too-many-requests-although-they-did-nothing" title="Permanent link">&para;</a></h2>
+<p><code>TRUSTED_PROXY</code> is too low, so everyone shares one limit. See <a href="../configuration/#behind-a-proxy">Behind a proxy</a>.</p>
+<h2 id="port-3000-is-in-use">Port 3000 is in use<a class="headerlink" href="#port-3000-is-in-use" title="Permanent link">&para;</a></h2>
+<p>Set <code>LISTEN=127.0.0.1:8080</code> in <code>.env</code>, and <code>NEXTAUTH_URL</code> to match when you open that port directly.</p>
+<h2 id="an-export-stops">An export stops<a class="headerlink" href="#an-export-stops" title="Permanent link">&para;</a></h2>
+<p>An export of a large account needs up to 3 GB in the volume <code>tmp</code>. Look at the free space of the disk where Docker keeps its volumes. The server also ends an export when the browser reads nothing for 30 seconds, and after 15 minutes at most. The log says why.</p>
+<h2 id="lynxp-talks-to-lynxpromptcom-instead-of-my-server"><code>lynxp</code> talks to lynxprompt.com instead of my server<a class="headerlink" href="#lynxp-talks-to-lynxpromptcom-instead-of-my-server" title="Permanent link">&para;</a></h2>
+<p>The CLI uses the hosted instance, <code>https://lynxprompt.com</code>, until you name another one. <a href="../usage/#the-cli">Usage</a> has the command.</p>
 <h2 id="reporting-a-bug">Reporting a bug<a class="headerlink" href="#reporting-a-bug" title="Permanent link">&para;</a></h2>
-<p>Open an issue at https://github.com/GeiserX/LynxPrompt/issues with: the image tag (<code>docker compose ... images</code>),
-the host (OS, architecture, Docker version), the names of the <code>ENABLE_*</code> variables you set (never their
-values or any secret), and the last 50 lines of <code>docker compose ... logs lynxprompt</code>. For a security problem
-follow <a href="https://github.com/GeiserX/LynxPrompt/blob/main/SECURITY.md">SECURITY.md</a> instead.</p>
+<p>Open an issue at <a href="https://github.com/GeiserX/LynxPrompt/issues">https://github.com/GeiserX/LynxPrompt/issues</a> with:</p>
+<ul>
+<li>the version (<code>docker compose images</code>),</li>
+<li>your system, its architecture and the version of Docker,</li>
+<li>the names of the settings that you set, without their values,</li>
+<li>the last 50 lines of <code>docker compose logs lynxprompt</code>.</li>
+</ul>
+<p>For a security problem, follow <a href="https://github.com/GeiserX/LynxPrompt/blob/main/SECURITY.md">SECURITY.md</a> instead.</p>
 
 
 

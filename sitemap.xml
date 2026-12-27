@@ -4,19 +4,19 @@
         <loc>https://geiserx.github.io/LynxPrompt/</loc>
       </url>
       <url>
+        <loc>https://geiserx.github.io/LynxPrompt/backup/</loc>
+      </url>
+      <url>
         <loc>https://geiserx.github.io/LynxPrompt/configuration/</loc>
       </url>
       <url>
         <loc>https://geiserx.github.io/LynxPrompt/development/</loc>
       </url>
       <url>
-        <loc>https://geiserx.github.io/LynxPrompt/features/</loc>
-      </url>
-      <url>
         <loc>https://geiserx.github.io/LynxPrompt/getting-started/</loc>
       </url>
       <url>
-        <loc>https://geiserx.github.io/LynxPrompt/how-it-works/</loc>
+        <loc>https://geiserx.github.io/LynxPrompt/kubernetes/</loc>
       </url>
       <url>
         <loc>https://geiserx.github.io/LynxPrompt/tools/</loc>

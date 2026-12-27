@@ -8,11 +8,11 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Self-hosted web app that turns one set of AI coding rules into AGENTS.md, CLAUDE.md, .cursor&#x2f;rules and 30 rule-file formats, with a wizard, shared blueprints, a CLI and a VS Code extension.">
+        <meta name="description" content="Self-hosted home for the skills, instructions, agents and MCP files of AI coding tools: versions, sharing, a CLI and a VS Code extension.">
       
       
       
-        <link rel="canonical" href="https://geiserx.github.io/LynxPrompt/how-it-works/">
+        <link rel="canonical" href="https://geiserx.github.io/LynxPrompt/backup/">
       
       
       
@@ -22,7 +22,7 @@
         
       
       
-        <link rel="prev" href="../features/">
+        <link rel="prev" href="../configuration/">
       
       
         <link rel="next" href="../troubleshooting/">
@@ -36,7 +36,7 @@
     
     
       
-        <title>How it works - LynxPrompt</title>
+        <title>Backup and restore - LynxPrompt</title>
       
     
     
@@ -122,7 +122,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              How it works
+              Backup and restore
             
           </span>
         </div>
@@ -255,7 +255,7 @@
         <a href="../configuration/" class="md-tabs__link">
           
   
-  Reference
+  Operate
 
         </a>
       </li>
@@ -436,6 +436,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../kubernetes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Kubernetes
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../usage/" class="md-nav__link">
         
   
@@ -499,7 +526,7 @@
   <span class="md-ellipsis">
     
   
-  Reference
+  Operate
 
     
   </span>
@@ -515,7 +542,7 @@
               <span class="md-nav__icon md-icon"></span>
               
   
-  Reference
+  Operate
 
             </label>
             <ul class="md-nav__list" data-md-scrollfix>
@@ -551,33 +578,6 @@
                   
   
   
-  
-  
-    <li class="md-nav__item">
-      <a href="../features/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-  Features
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-                
-              
-                
-                  
-  
-  
     
   
   
@@ -597,7 +597,7 @@
   <span class="md-ellipsis">
     
   
-  How it works
+  Backup and restore
 
     
   </span>
@@ -614,7 +614,7 @@
   <span class="md-ellipsis">
     
   
-  How it works
+  Backup and restore
 
     
   </span>
@@ -640,10 +640,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#components" class="md-nav__link">
+  <a href="#back-up" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Components
+        Back up
       </span>
     </span>
   </a>
@@ -651,68 +651,58 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#sign-in" class="md-nav__link">
+  <a href="#restore" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Sign-in
+        Restore
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Restore">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#end-all-sign-ins" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        End all sign-ins
       </span>
     </span>
   </a>
   
 </li>
+        
+      </ul>
+    </nav>
+  
+</li>
       
         <li class="md-nav__item">
-  <a href="#what-the-cli-and-the-extension-talk-to" class="md-nav__link">
+  <a href="#change-the-key" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        What the CLI and the extension talk to
+        Change the key
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Change the key">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-other-secrets-in-env" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The other secrets in <code>.env</code>
       </span>
     </span>
   </a>
   
 </li>
-      
-        <li class="md-nav__item">
-  <a href="#blueprints-variables-and-hierarchies" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Blueprints, variables and hierarchies
-      </span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#federation" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Federation
-      </span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#security-model" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Security model
-      </span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#where-the-data-is" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Where the data is
-      </span>
-    </span>
-  </a>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -854,10 +844,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#components" class="md-nav__link">
+  <a href="#back-up" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Components
+        Back up
       </span>
     </span>
   </a>
@@ -865,68 +855,58 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#sign-in" class="md-nav__link">
+  <a href="#restore" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        Sign-in
+        Restore
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Restore">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#end-all-sign-ins" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        End all sign-ins
       </span>
     </span>
   </a>
   
 </li>
+        
+      </ul>
+    </nav>
+  
+</li>
       
         <li class="md-nav__item">
-  <a href="#what-the-cli-and-the-extension-talk-to" class="md-nav__link">
+  <a href="#change-the-key" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        What the CLI and the extension talk to
+        Change the key
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Change the key">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-other-secrets-in-env" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The other secrets in <code>.env</code>
       </span>
     </span>
   </a>
   
 </li>
-      
-        <li class="md-nav__item">
-  <a href="#blueprints-variables-and-hierarchies" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Blueprints, variables and hierarchies
-      </span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#federation" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Federation
-      </span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#security-model" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Security model
-      </span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#where-the-data-is" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        Where the data is
-      </span>
-    </span>
-  </a>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -952,7 +932,7 @@
 
 
   
-    <a href="https://github.com/GeiserX/LynxPrompt/edit/main/docs/how-it-works.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+    <a href="https://github.com/GeiserX/LynxPrompt/edit/main/docs/backup.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
       
       <span aria-hidden="true">
         <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-file-pen" viewBox="0 0 24 24"><path d="M12.659 22H18a2 2 0 0 0 2-2V8a2.4 2.4 0 0 0-.706-1.706l-3.588-3.588A2.4 2.4 0 0 0 14 2H6a2 2 0 0 0-2 2v9.34"/><path d="M14 2v5a1 1 0 0 0 1 1h5M10.378 12.622a1 1 0 0 1 3 3.003L8.36 20.637a2 2 0 0 1-.854.506l-2.867.837a.5.5 0 0 1-.62-.62l.836-2.869a2 2 0 0 1 .506-.853z"/></svg>
@@ -963,76 +943,93 @@
   
 
 
-<h1 id="how-it-works">How it works<a class="headerlink" href="#how-it-works" title="Permanent link">&para;</a></h1>
-<h2 id="components">Components<a class="headerlink" href="#components" title="Permanent link">&para;</a></h2>
+<h1 id="backup-and-restore">Backup and restore<a class="headerlink" href="#backup-and-restore" title="Permanent link">&para;</a></h1>
+<p>You need two things to get every account and item back. Keep them in two different places:</p>
+<ol>
+<li><strong>A dump of the database.</strong> It holds all accounts, items and versions. The contents in it are sealed.</li>
+<li><strong><code>DATA_ENCRYPTION_KEY</code></strong> from <code>.env</code>. It opens the contents. Without it, nobody can read the contents of a dump. Anyone who has both can read everything.</li>
+</ol>
+<p>The dump does not hold your settings. So copy these files too, each time you change them. Keep them with the key, not with the dumps:</p>
 <ul>
-<li><strong>The app</strong>: one Next.js 16 process (App Router) that serves the pages and the API on port 3000, running as
-  user id 1001 in the <code>drumsergio/lynxprompt</code> image (linux/amd64).</li>
-<li><strong>PostgreSQL</strong> with four Prisma schemas: app (platforms, languages, frameworks, wizard steps, system templates,
-  federated instances), users (accounts, sessions, passkeys, teams, blueprints, drafts, hierarchies, API tokens),
-  blog and support (the two optional modules). Each schema has its own database, because <code>prisma db push</code>
-  drops the tables it does not know; the self-host compose file keeps the four databases on one PostgreSQL
-  server.</li>
-<li><strong>Migrations</strong> run at every start: the entrypoint builds the four connection strings from the <code>DB_*</code>
-  variables, runs <code>prisma migrate deploy</code> for each schema, and refuses to start if one fails. A database
-  that an earlier release built with <code>prisma db push</code> gets one last <code>db push</code> of the schema as the first
-  migration (<code>0_init</code>) created it, which refuses any change that would lose data. Only <code>0_init</code> is then
-  recorded as applied, so every later migration runs as written.</li>
-<li><strong>Mail</strong>: the sign-in link is sent through your SMTP server with nodemailer. Nothing else is mailed unless
-  the contact form is on.</li>
+<li><code>compose.yml</code> and <code>.env</code>, which holds the key and your other secrets,</li>
+<li><code>compose.override.yml</code> and the folder <code>legal</code>, if you <a href="../configuration/#the-website">made them</a>, and every other file that you added.</li>
 </ul>
-<pre class="mermaid"><code>flowchart LR
-    BR[Browser] &lt;--&gt; WEB[Next.js pages and API]
-    CLI[lynxp CLI, VS Code extension,&lt;br/&gt;GitHub Action, MCP server] &lt;--&gt;|Bearer API token| WEB
-    WEB --&gt; DB[(PostgreSQL: app, users,&lt;br/&gt;blog, support)]
-    WEB --&gt; SMTP[SMTP server]
-    WEB -.-&gt; EXT[GitHub or Google OAuth,&lt;br/&gt;SSO: optional]
-    WEB &lt;-.-&gt;|public blueprints| FED[Other LynxPrompt instances]</code></pre>
-<h2 id="sign-in">Sign-in<a class="headerlink" href="#sign-in" title="Permanent link">&para;</a></h2>
-<p>NextAuth with database sessions (30 days, refreshed daily). The providers are built from the feature flags:
-the mail link (<code>ENABLE_EMAIL_AUTH</code>, on by default, needs <code>SMTP_*</code>), passkeys (<code>ENABLE_PASSKEYS</code>, for existing
-accounts), GitHub and Google OAuth, and OIDC SSO per team, limited to the email domains the team verified in DNS.
-When an account whose address equals <code>SUPERADMIN_EMAIL</code> signs in by any method but SSO, it is promoted to superadmin. Roles are USER, ADMIN and SUPERADMIN. With
-<code>ENABLE_USER_REGISTRATION=false</code>, an address without an account is refused with <code>RegistrationDisabled</code>,
-unless it has a pending, unexpired team invitation.</p>
-<h2 id="what-the-cli-and-the-extension-talk-to">What the CLI and the extension talk to<a class="headerlink" href="#what-the-cli-and-the-extension-talk-to" title="Permanent link">&para;</a></h2>
-<p><code>lynxp login</code> opens the configured instance in the browser (<code>lynxp config set-url</code>, or <code>LYNXPROMPT_API_URL</code>)
-and stores an API token in a file only its owner can read. The CLI keeps one token per instance, so switching
-with <code>lynxp config set-url</code> keeps the other logins and asks the new instance whether its saved token still works. A token is sent only to the instance that issued it, and
-<code>lynxp logout</code> revokes the current instance's token there. Every call after that is <code>Authorization: Bearer &lt;token&gt;</code> against <code>/api/v1/</code>. Tokens
-are created in Settings, carry a role (<code>BLUEPRINTS_FULL</code>, <code>BLUEPRINTS_READONLY</code>, <code>PROFILE_FULL</code> and others)
-and an expiry, and the API answers <code>401</code> with the settings URL when one expires. The VS Code extension, the
-GitHub Action and the MCP server use the same API with the same tokens.</p>
-<h2 id="blueprints-variables-and-hierarchies">Blueprints, variables and hierarchies<a class="headerlink" href="#blueprints-variables-and-hierarchies" title="Permanent link">&para;</a></h2>
-<p>A blueprint is text plus a name, a description, a type, a category, tags and a visibility (private, team,
-public). <code>[[VARIABLE|default]]</code> placeholders are filled at download time. A hierarchy links several
-<code>AGENTS.md</code> blueprints to paths of one repository, for monorepos; the API exposes it at <code>/api/v1/hierarchies</code>
-and the CLI as <code>lynxp hierarchies</code>.</p>
-<h2 id="federation">Federation<a class="headerlink" href="#federation" title="Permanent link">&para;</a></h2>
-<p>Federation is off by default, and an instance makes no call to the registry until <code>ENABLE_FEDERATION=true</code>.
-Then, at start and every six hours after, it posts its domain (the host of <code>APP_URL</code>) to the registry
-(<code>FEDERATION_REGISTRY_URL</code>, lynxprompt.com by default) and serves <code>/.well-known/lynxprompt.json</code> with its name,
-version, API URL and number of public blueprints. An <code>APP_URL</code> that is not https on a public domain name (such
-as <code>http://localhost:3000</code>) is skipped with a warning, since the registry could not reach it. The registry lists
-the instances on <code>/federation</code>, and each instance lists the name, description, tags and author of its public
-blueprints at <code>/api/v1/federation/blueprints</code>; no instance pulls another's blueprints into its own marketplace.
-Private and team blueprints never leave the instance. These public reads carry a five-minute public
-<code>Cache-Control</code>, so a CDN in front of the instance can serve them.</p>
-<h2 id="security-model">Security model<a class="headerlink" href="#security-model" title="Permanent link">&para;</a></h2>
+<p>There is nothing else to save: LynxPrompt keeps no uploads, and the volume <code>tmp</code> holds only temporary files.</p>
+<p>The commands here use the service names of our compose file: <code>postgres</code>, <code>lynxprompt</code> and <code>instance</code>. If yours has other names, use those. If you try LynxPrompt out with the test mailbox, run <a href="../getting-started/#install">its start command</a> after every block that starts the server.</p>
+<h2 id="back-up">Back up<a class="headerlink" href="#back-up" title="Permanent link">&para;</a></h2>
+<p>The server can keep running.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="o">(</span><span class="nb">umask</span><span class="w"> </span><span class="m">077</span><span class="p">;</span><span class="w"> </span>docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>-T<span class="w"> </span>postgres<span class="w"> </span>pg_dump<span class="w"> </span>-U<span class="w"> </span>lynxprompt<span class="w"> </span>-Fc<span class="w"> </span>lynxprompt<span class="w"> </span>&gt;<span class="w"> </span>lynxprompt.dump<span class="o">)</span>
+</code></pre></div>
+<p>Run it every day, and copy the file to another machine. If the command fails, the file is not a backup. So check the exit code in your script.</p>
+<h2 id="restore">Restore<a class="headerlink" href="#restore" title="Permanent link">&para;</a></h2>
+<p>This puts a dump into a new, empty installation. Put <code>lynxprompt.dump</code> into one folder with the files of the old one: <code>compose.yml</code>, <code>.env</code> with <strong>the same <code>DATA_ENCRYPTION_KEY</code></strong>, and <code>compose.override.yml</code> and <code>legal</code> if you had them. The version in <code>compose.yml</code> is the one that made the dump, or a newer one.</p>
+<p>If you have only the key and the dump, make a new folder with the first block of <a href="../getting-started/#install">Install</a>, and put the old key into its <code>.env</code>. The passwords and <code>NEXTAUTH_SECRET</code> can be new. Set up the sign-in again.</p>
+<p>The last line of this block opens the site, also for people whose access was ended after the backup. If that matters, read <a href="#end-all-sign-ins">End all sign-ins</a> first.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d<span class="w"> </span>--wait<span class="w"> </span>postgres<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>-T<span class="w"> </span>postgres<span class="w"> </span>pg_restore<span class="w"> </span>-U<span class="w"> </span>lynxprompt<span class="w"> </span>-d<span class="w"> </span>lynxprompt<span class="w"> </span>--single-transaction<span class="w"> </span>--exit-on-error<span class="w"> </span>--no-acl<span class="w"> </span>&lt;<span class="w"> </span>lynxprompt.dump<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>instance<span class="w"> </span>migrate<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d<span class="w"> </span>--wait
+</code></pre></div>
+<p><code>pg_restore</code> restores everything or nothing. If the database is already in use, it stops and leaves it as it was. <code>migrate</code> then gives the server its login, which is not in the dump. It prints <code>"migrated": []</code> when the tables are right already.</p>
+<p><strong>If the block stopped after <code>pg_restore</code></strong>, do not restore again. Continue with this block. You can repeat it:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d<span class="w"> </span>--wait<span class="w"> </span>postgres<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>-T<span class="w"> </span>postgres<span class="w"> </span>psql<span class="w"> </span>-U<span class="w"> </span>lynxprompt<span class="w"> </span>-tAc<span class="w"> </span><span class="s1">'SELECT "readyAt" FROM "Instance"'</span><span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>docker<span class="w"> </span>compose<span class="w"> </span>stop<span class="w"> </span>lynxprompt<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a>docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>instance<span class="w"> </span>migrate<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d<span class="w"> </span>--wait
+</code></pre></div>
+<p>If it says that <code>"Instance"</code> does not exist, the dump is not in the database yet. Then run the first block again.</p>
+<p>Try this once on another machine before you need it. The server starts only if the key belongs to the dump, so a successful start proves that the backup works.</p>
+<h3 id="end-all-sign-ins">End all sign-ins<a class="headerlink" href="#end-all-sign-ins" title="Permanent link">&para;</a></h3>
+<p>A restore also brings back the sign-ins, sign-in links, tokens and read links of the day of the backup. One that somebody ended or used later works again until its time runs out. If that matters, for example after a lost laptop, end all of them before the site opens:</p>
+<ol>
+<li>Restore without the last line, <code>docker compose up -d --wait</code>, and without the <code>&amp;&amp;</code> before it. Both blocks above end with this line.</li>
+<li>Run this block. It stops the server if it runs, and starts it only when all of them have ended:</li>
+</ol>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>stop<span class="w"> </span>lynxprompt<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>-T<span class="w"> </span>postgres<span class="w"> </span>psql<span class="w"> </span>-U<span class="w"> </span>lynxprompt<span class="w"> </span>--single-transaction<span class="w"> </span>-v<span class="w"> </span><span class="nv">ON_ERROR_STOP</span><span class="o">=</span><span class="m">1</span><span class="w"> </span><span class="s">&lt;&lt;'EOF' &amp;&amp;</span>
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="s">DELETE FROM "Session";</span>
+<a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="s">DELETE FROM "CliSession";</span>
+<a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a><span class="s">DELETE FROM "VerificationToken";</span>
+<a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="s">UPDATE "ApiToken" SET "revokedAt" = now() WHERE "revokedAt" IS NULL;</span>
+<a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a><span class="s">EOF</span>
+<a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d<span class="w"> </span>--wait
+</code></pre></div>
+<p>Then everyone has to sign in again, and to make new tokens and read links. Accounts and items stay. Each person can also do this for their own account under <strong>Settings</strong>: "Sign out everywhere" for the browsers, and "Revoke" for each token and read link.</p>
+<h2 id="change-the-key">Change the key<a class="headerlink" href="#change-the-key" title="Permanent link">&para;</a></h2>
+<p>Change it if someone may have seen it, and then also <a href="#the-other-secrets-in-env">the other secrets</a>. This seals everything again, and the server is stopped while it runs.</p>
+<ol>
+<li>Make <a href="#back-up">a backup</a>. Then make no other backup until step 3 is done, because it would need both keys.</li>
+<li>
+<p>Stop the server, and put a new key into <code>.env</code> next to the old one:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>stop<span class="w"> </span>lynxprompt<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>!<span class="w"> </span>grep<span class="w"> </span><span class="s1">'^DATA_ENCRYPTION_KEY_PREVIOUS=.'</span><span class="w"> </span>.env<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="nv">NEW_KEY</span><span class="o">=</span><span class="k">$(</span>openssl<span class="w"> </span>rand<span class="w"> </span>-hex<span class="w"> </span><span class="m">32</span><span class="k">)</span><span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a><span class="o">(</span><span class="nb">umask</span><span class="w"> </span><span class="m">077</span><span class="p">;</span><span class="w"> </span>sed<span class="w"> </span>-e<span class="w"> </span><span class="s1">'/^DATA_ENCRYPTION_KEY_PREVIOUS=/d'</span><span class="w"> </span>-e<span class="w"> </span><span class="s1">'s/^DATA_ENCRYPTION_KEY=/DATA_ENCRYPTION_KEY_PREVIOUS=/'</span><span class="w"> </span>.env<span class="w"> </span>&gt;<span class="w"> </span>.env.new<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a><span class="w">  </span><span class="nb">echo</span><span class="w"> </span><span class="s2">"DATA_ENCRYPTION_KEY=</span><span class="nv">$NEW_KEY</span><span class="s2">"</span><span class="w"> </span>&gt;&gt;<span class="w"> </span>.env.new<span class="o">)</span><span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>mv<span class="w"> </span>.env.new<span class="w"> </span>.env
+</code></pre></div>
+<p>Copy the new key to its safe place too. If the block prints a line with the old key, an earlier change is not finished. Continue with step 3.</p>
+</li>
+<li>
+<p>Seal everything again, take the old key out, and start:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>instance<span class="w"> </span>rewrap<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="o">(</span><span class="nb">umask</span><span class="w"> </span><span class="m">077</span><span class="p">;</span><span class="w"> </span>grep<span class="w"> </span>-v<span class="w"> </span><span class="s1">'^DATA_ENCRYPTION_KEY_PREVIOUS='</span><span class="w"> </span>.env<span class="w"> </span>&gt;<span class="w"> </span>.env.new<span class="o">)</span><span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>mv<span class="w"> </span>.env.new<span class="w"> </span>.env<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d<span class="w"> </span>--wait
+</code></pre></div>
+</li>
+</ol>
+<p><code>rewrap</code> prints <code>"ready": true</code> and how many values of each kind it sealed again. If it stops, nothing is lost. Both keys are still in <code>.env</code>, so run step 3 again.</p>
+<p><strong>Keep the old key as long as you keep backups from before the change.</strong> Only the old key opens them. To restore a backup that was made during a change, put both keys into <code>.env</code>, and run <code>rewrap</code> after <code>migrate</code>.</p>
+<h3 id="the-other-secrets-in-env">The other secrets in <code>.env</code><a class="headerlink" href="#the-other-secrets-in-env" title="Permanent link">&para;</a></h3>
+<p>Whoever saw your <code>.env</code> also saw the other secrets in it. Change them too:</p>
 <ul>
-<li>Secrets come from environment variables; nothing is read from files in the image.</li>
-<li>Sessions use secure, HttpOnly cookies with the <code>__Secure-</code> prefix in production.</li>
-<li>The app rate-limits by client address in memory, per instance: 5000 requests per minute in general and
-  300 per minute on the sign-in endpoints, answering <code>429</code> with <code>Retry-After</code>.</li>
-<li>Every response carries <code>X-Frame-Options: DENY</code>, <code>X-Content-Type-Options: nosniff</code>, a <code>Referrer-Policy</code>, a
-  <code>Permissions-Policy</code>, a <code>Content-Security-Policy</code> and, in production, HSTS.</li>
-<li>The container runs as a non-root user; the compose file publishes only the app port, never PostgreSQL.</li>
-<li>Reporting: <a href="https://github.com/GeiserX/LynxPrompt/blob/main/SECURITY.md">SECURITY.md</a>.</li>
+<li><code>NEXTAUTH_SECRET</code>: write a new value from <code>openssl rand -hex 32</code>. People stay signed in. Only the sign-in links that have not been used to sign in stop working.</li>
+<li><code>DB_PASSWORD</code> and <code>DB_OWNER_PASSWORD</code>: <a href="../troubleshooting/#the-database-does-not-take-the-login-in-database_owner_url">Troubleshooting</a> has the commands.</li>
+<li><code>SMTP_PASSWORD</code>, <code>GITHUB_CLIENT_SECRET</code>, <code>GOOGLE_CLIENT_SECRET</code> and <code>TURNSTILE_SECRET_KEY</code>, if you use them: make a new one where you got the old one.</li>
 </ul>
-<h2 id="where-the-data-is">Where the data is<a class="headerlink" href="#where-the-data-is" title="Permanent link">&para;</a></h2>
-<p>Everything is in PostgreSQL, in the <code>pgdata</code> volume of the compose file. A backup is <code>pg_dumpall</code> of that
-server; a restore is <code>psql</code> into an empty one before the first start. Uploaded files (blog and profile
-images) live in the app container's uploads path; the Helm chart gives them a volume.</p>
+<p>Then run <code>docker compose up -d --wait</code>.</p>
 
 
 

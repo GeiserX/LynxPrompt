@@ -8,7 +8,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Self-hosted web app that turns one set of AI coding rules into AGENTS.md, CLAUDE.md, .cursor&#x2f;rules and 30 rule-file formats, with a wizard, shared blueprints, a CLI and a VS Code extension.">
+        <meta name="description" content="Self-hosted home for the skills, instructions, agents and MCP files of AI coding tools: versions, sharing, a CLI and a VS Code extension.">
       
       
       
@@ -253,7 +253,7 @@
         <a href="./configuration/" class="md-tabs__link">
           
   
-  Reference
+  Operate
 
         </a>
       </li>
@@ -389,17 +389,6 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#the-web-app" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        The web app
-      </span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
   <a href="#what-it-does" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -411,10 +400,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#how-it-runs" class="md-nav__link">
+  <a href="#what-it-does-not-do" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        How it runs
+        What it does not do
       </span>
     </span>
   </a>
@@ -422,10 +411,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#what-it-does-not-do" class="md-nav__link">
+  <a href="#how-it-runs" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        What it does not do
+        How it runs
       </span>
     </span>
   </a>
@@ -571,6 +560,33 @@
   
   
     <li class="md-nav__item">
+      <a href="./kubernetes/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Kubernetes
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="./usage/" class="md-nav__link">
         
   
@@ -631,7 +647,7 @@
   <span class="md-ellipsis">
     
   
-  Reference
+  Operate
 
     
   </span>
@@ -647,7 +663,7 @@
               <span class="md-nav__icon md-icon"></span>
               
   
-  Reference
+  Operate
 
             </label>
             <ul class="md-nav__list" data-md-scrollfix>
@@ -686,41 +702,14 @@
   
   
     <li class="md-nav__item">
-      <a href="./features/" class="md-nav__link">
+      <a href="./backup/" class="md-nav__link">
         
   
   
   <span class="md-ellipsis">
     
   
-  Features
-
-    
-  </span>
-  
-  
-
-      </a>
-    </li>
-  
-
-                
-              
-                
-                  
-  
-  
-  
-  
-    <li class="md-nav__item">
-      <a href="./how-it-works/" class="md-nav__link">
-        
-  
-  
-  <span class="md-ellipsis">
-    
-  
-  How it works
+  Backup and restore
 
     
   </span>
@@ -864,17 +853,6 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#the-web-app" class="md-nav__link">
-    <span class="md-ellipsis">
-      <span class="md-typeset">
-        The web app
-      </span>
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
   <a href="#what-it-does" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
@@ -886,10 +864,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#how-it-runs" class="md-nav__link">
+  <a href="#what-it-does-not-do" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        How it runs
+        What it does not do
       </span>
     </span>
   </a>
@@ -897,10 +875,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#what-it-does-not-do" class="md-nav__link">
+  <a href="#how-it-runs" class="md-nav__link">
     <span class="md-ellipsis">
       <span class="md-typeset">
-        What it does not do
+        How it runs
       </span>
     </span>
   </a>
@@ -997,104 +975,81 @@
 </p>
 
 <hr />
-<p><strong>LynxPrompt</strong> is a self-hosted web app that turns one set of AI coding rules into the file each tool reads: <code>AGENTS.md</code>, <code>CLAUDE.md</code>, <code>.cursor/rules/</code>, Copilot instructions, 30 rule-file formats in all, plus slash commands for six of them. A wizard writes the rules from your stack, blueprints let a team share them with variables, and the <a href="usage/">CLI and the VS Code extension</a> put the files into every repository.</p>
-<p>This site is about running your own instance: <a href="getting-started/">start with Docker Compose</a>, then the settings, the CLI and how it is built. The product manual (the wizard step by step, blueprints, the CLI and API reference) is a separate site at <a href="https://lynxprompt.com/docs">lynxprompt.com/docs</a>, and <a href="https://lynxprompt.com">lynxprompt.com</a> is a hosted instance you can try without installing anything.</p>
+<p><strong>LynxPrompt</strong> is a self-hosted home for the files that steer your coding agents: skills, instructions such as <code>AGENTS.md</code>, agents and MCP configurations. You save them once. The <a href="usage/">CLI and the other clients</a> install them in every project, for the agents that you use.</p>
+<p>This site is about running your own server. There is also a hosted instance at <code>https://lynxprompt.com</code>, which you can try without installing anything.</p>
 <div class="grid cards">
 <ul>
 <li>
-<p><span aria-hidden="true" class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21.81 10.25c-.06-.04-.56-.43-1.64-.43-.28 0-.56.03-.84.08-.21-1.4-1.38-2.11-1.43-2.14l-.29-.17-.18.27c-.24.36-.43.77-.51 1.19-.2.8-.08 1.56.33 2.21-.49.28-1.29.35-1.46.35H2.62c-.34 0-.62.28-.62.63 0 1.15.18 2.3.58 3.38.45 1.19 1.13 2.07 2 2.61.98.6 2.59.94 4.42.94.79 0 1.61-.07 2.42-.22 1.12-.2 2.2-.59 3.19-1.16A8.3 8.3 0 0 0 16.78 16c1.05-1.17 1.67-2.5 2.12-3.65h.19c1.14 0 1.85-.46 2.24-.85.26-.24.45-.53.59-.87l.08-.24zm-17.96.99h1.76c.08 0 .16-.07.16-.16V9.5c0-.08-.07-.16-.16-.16H3.85c-.09 0-.16.07-.16.16v1.58c.01.09.07.16.16.16m2.43 0h1.76c.08 0 .16-.07.16-.16V9.5c0-.08-.07-.16-.16-.16H6.28c-.09 0-.16.07-.16.16v1.58c.01.09.07.16.16.16m2.47 0h1.75c.1 0 .17-.07.17-.16V9.5c0-.08-.06-.16-.17-.16H8.75c-.08 0-.15.07-.15.16v1.58c0 .09.06.16.15.16m2.44 0h1.77c.08 0 .15-.07.15-.16V9.5c0-.08-.06-.16-.15-.16h-1.77c-.08 0-.15.07-.15.16v1.58c0 .09.07.16.15.16M6.28 9h1.76c.08 0 .16-.09.16-.18V7.25c0-.09-.07-.16-.16-.16H6.28c-.09 0-.16.06-.16.16v1.57c.01.09.07.18.16.18m2.47 0h1.75c.1 0 .17-.09.17-.18V7.25c0-.09-.06-.16-.17-.16H8.75c-.08 0-.15.06-.15.16v1.57c0 .09.06.18.15.18m2.44 0h1.77c.08 0 .15-.09.15-.18V7.25c0-.09-.07-.16-.15-.16h-1.77c-.08 0-.15.06-.15.16v1.57c0 .09.07.18.15.18m0-2.28h1.77c.08 0 .15-.07.15-.16V5c0-.1-.07-.17-.15-.17h-1.77c-.08 0-.15.06-.15.17v1.56c0 .08.07.16.15.16m2.46 4.52h1.76c.09 0 .16-.07.16-.16V9.5c0-.08-.07-.16-.16-.16h-1.76c-.08 0-.15.07-.15.16v1.58c0 .09.07.16.15.16"/></svg></span> <strong><a href="getting-started/">Run with Docker</a></strong></p>
+<p><span aria-hidden="true" class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M21.81 10.25c-.06-.04-.56-.43-1.64-.43-.28 0-.56.03-.84.08-.21-1.4-1.38-2.11-1.43-2.14l-.29-.17-.18.27c-.24.36-.43.77-.51 1.19-.2.8-.08 1.56.33 2.21-.49.28-1.29.35-1.46.35H2.62c-.34 0-.62.28-.62.63 0 1.15.18 2.3.58 3.38.45 1.19 1.13 2.07 2 2.61.98.6 2.59.94 4.42.94.79 0 1.61-.07 2.42-.22 1.12-.2 2.2-.59 3.19-1.16A8.3 8.3 0 0 0 16.78 16c1.05-1.17 1.67-2.5 2.12-3.65h.19c1.14 0 1.85-.46 2.24-.85.26-.24.45-.53.59-.87l.08-.24zm-17.96.99h1.76c.08 0 .16-.07.16-.16V9.5c0-.08-.07-.16-.16-.16H3.85c-.09 0-.16.07-.16.16v1.58c.01.09.07.16.16.16m2.43 0h1.76c.08 0 .16-.07.16-.16V9.5c0-.08-.07-.16-.16-.16H6.28c-.09 0-.16.07-.16.16v1.58c.01.09.07.16.16.16m2.47 0h1.75c.1 0 .17-.07.17-.16V9.5c0-.08-.06-.16-.17-.16H8.75c-.08 0-.15.07-.15.16v1.58c0 .09.06.16.15.16m2.44 0h1.77c.08 0 .15-.07.15-.16V9.5c0-.08-.06-.16-.15-.16h-1.77c-.08 0-.15.07-.15.16v1.58c0 .09.07.16.15.16M6.28 9h1.76c.08 0 .16-.09.16-.18V7.25c0-.09-.07-.16-.16-.16H6.28c-.09 0-.16.06-.16.16v1.57c.01.09.07.18.16.18m2.47 0h1.75c.1 0 .17-.09.17-.18V7.25c0-.09-.06-.16-.17-.16H8.75c-.08 0-.15.06-.15.16v1.57c0 .09.06.18.15.18m2.44 0h1.77c.08 0 .15-.09.15-.18V7.25c0-.09-.07-.16-.15-.16h-1.77c-.08 0-.15.06-.15.16v1.57c0 .09.07.18.15.18m0-2.28h1.77c.08 0 .15-.07.15-.16V5c0-.1-.07-.17-.15-.17h-1.77c-.08 0-.15.06-.15.17v1.56c0 .08.07.16.15.16m2.46 4.52h1.76c.09 0 .16-.07.16-.16V9.5c0-.08-.07-.16-.16-.16h-1.76c-.08 0-.15.07-.15.16v1.58c0 .09.07.16.15.16"/></svg></span> <strong><a href="getting-started/">Run it with Docker</a></strong></p>
 <hr />
-<p>Three commands start the app and PostgreSQL, and the Mailpit link signs you in. A Helm chart covers Kubernetes.</p>
+<p>One compose file, one <code>.env</code>, two commands. PostgreSQL is included.</p>
 </li>
 <li>
-<p><span aria-hidden="true" class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 3H5c-1.11 0-2 .89-2 2v4h2V5h14v14H5v-4H3v4a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2m-8.92 12.58L11.5 17l5-5-5-5-1.42 1.41L12.67 11H3v2h9.67z"/></svg></span> <strong><a href="getting-started/#first-sign-in">Your first sign-in</a></strong></p>
+<p><span aria-hidden="true" class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13.95 13.5h-.23c-.18.11-.26.32-.18.5l.86 2.11c.83-.53 1.46-1.32 1.79-2.25l-2.23-.36zm-3.45.29a.415.415 0 0 0-.38-.29h-.08l-2.22.37c.33.92.96 1.7 1.79 2.23l.85-2.07V14c.04-.05.04-.14.04-.21m1.83.81a.38.38 0 0 0-.51-.15c-.07.05-.12.08-.15.15h-.01l-1.09 1.97c.78.26 1.62.31 2.43.12.14-.03.29-.07.43-.12l-1.09-1.97zm3.45-4.57L14.1 11.5l.01.03a.37.37 0 0 0-.04.53q.075.09.18.12l.01.01 2.17.62c.07-.97-.14-1.95-.65-2.78m-3.11.16c.01.21.18.37.39.36.08 0 .15-.02.21-.05h.01l1.83-1.31a4.45 4.45 0 0 0-2.57-1.24zm-1.94.31c.17.11.4.08.52-.09.05-.06.07-.13.08-.21h.01l.12-2.25c-.15.02-.3.05-.46.08-.8.18-1.54.58-2.12 1.16l1.84 1.31zm-.99 1.69c.2-.05.32-.26.26-.46 0-.08-.05-.14-.11-.19v-.01L8.21 10c-.52.86-.74 1.84-.63 2.82l2.16-.62zm1.64.66.62.3.62-.3.15-.67-.43-.53h-.69l-.43.53zm10.89 1.32L20.5 6.5c-.09-.42-.37-.76-.74-.94l-7.17-3.43c-.37-.17-.81-.17-1.19 0L4.24 5.56c-.37.18-.65.52-.74.94l-1.77 7.67c-.05.2-.05.4 0 .59.01.06.03.12.05.18.03.09.08.19.13.27.03.04.05.08.09.11l4.95 6.18c.02 0 .05.04.05.06.1.09.19.16.28.22.12.08.26.14.4.17.11.05.23.05.32.05h8.12c.07 0 .14-.03.2-.05.05-.01.1-.03.14-.04.04-.02.07-.03.11-.05.05-.02.1-.05.15-.08.12-.08.23-.18.33-.28l.15-.2 4.8-5.98c.1-.12.17-.25.22-.38.02-.06.04-.12.05-.18.05-.19.05-.4 0-.59m-7.43 2.99c.02.06.04.12.07.17-.04.08-.06.17-.03.26.12.24.23.46.38.68.08.11.16.23.24.34 0 .03.03.08.04.12.12.2.06.46-.15.59s-.47.05-.59-.15c-.01-.03-.02-.05-.03-.08-.02-.03-.04-.09-.06-.09-.05-.15-.09-.28-.12-.41-.09-.25-.17-.49-.3-.72a.38.38 0 0 0-.21-.14l-.08-.16c-1.29.48-2.7.48-3.97-.01l-.1.18c-.07.01-.14.04-.19.09-.14.24-.24.49-.33.77-.03.13-.07.26-.12.4-.02 0-.04.07-.06.1a.43.43 0 0 1-.81-.29c.01-.03.03-.05.04-.08.04-.03.04-.08.04-.11.09-.12.16-.23.24-.35.16-.21.29-.45.39-.69a.54.54 0 0 0-.03-.25l.07-.18a5.6 5.6 0 0 1-2.47-3.09l-.2.03a.4.4 0 0 0-.23-.09c-.27.05-.51.13-.77.22-.11.06-.24.11-.37.15-.03.01-.07.02-.13.03a.44.44 0 0 1-.54-.27c-.07-.23.04-.47.28-.55.02 0 .05-.01.08-.01v-.01h.01l.11-.02c.14-.04.28-.04.41-.04.26 0 .52-.06.77-.12.08-.05.14-.11.19-.19l.19-.05c-.21-1.36.1-2.73.86-3.87l-.14-.12c0-.09-.03-.18-.08-.25-.2-.17-.41-.32-.64-.45q-.18-.09-.36-.21c-.02-.02-.06-.05-.08-.07l-.01-.01c-.2-.16-.25-.42-.11-.63.09-.1.21-.15.35-.15q.165.015.3.12l.09.07c.1.09.19.2.28.3.18.19.37.37.58.52.08.04.17.05.26.03l.15.11c.75-.8 1.73-1.36 2.8-1.6.25-.06.52-.1.78-.12l.01-.18a.45.45 0 0 0 .14-.23c.01-.26-.01-.52-.05-.77-.03-.13-.05-.27-.06-.41V5.1c-.02-.24.15-.45.39-.48s.44.15.47.38v.22c-.01.14-.03.28-.06.41-.04.25-.06.51-.05.77.02.1.07.17.14.22l.01.19c1.36.12 2.62.73 3.56 1.72l.16-.12c.09.02.18.01.26-.03.21-.15.41-.33.58-.52.09-.1.18-.2.28-.3.03-.02.07-.06.1-.06.17-.18.44-.18.59 0 .19.16.18.43 0 .6 0 .02-.03.04-.06.06a2.495 2.495 0 0 1-.44.28c-.23.13-.45.28-.64.45-.06.07-.09.15-.08.24l-.16.14a5.44 5.44 0 0 1 .88 3.86l.19.05c.04.08.11.14.19.18.25.07.51.11.77.14h.41c.03.03.08.04.12.05.24.03.4.25.37.49-.05.23-.24.4-.48.37-.03-.01-.07-.01-.07-.02v-.01c-.06 0-.1-.01-.14-.02q-.195-.06-.36-.15c-.26-.1-.5-.17-.77-.21-.09 0-.17 0-.23.08-.07-.01-.13-.02-.19-.03-.41 1.31-1.31 2.41-2.47 3.11"/></svg></span> <strong><a href="kubernetes/">Run it on Kubernetes</a></strong></p>
 <hr />
-<p>How the magic link works, how to read it without a mail server, and what the dashboard looks like when it worked.</p>
+<p>A Helm chart, with all secrets in one Secret of your own.</p>
 </li>
 <li>
-<p><span aria-hidden="true" class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 19V7H4v12zm0-16a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm-7 14v-2h5v2zm-3.42-4L5.57 9H8.4l3.3 3.3c.39.39.39 1.03 0 1.42L8.42 17H5.59z"/></svg></span> <strong><a href="usage/">The CLI and the VS Code extension</a></strong></p>
+<p><span aria-hidden="true" class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M22 18v4h-4v-3h-3v-3h-3l-2.26-2.26c-.55.17-1.13.26-1.74.26a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6c0 .61-.09 1.19-.26 1.74zM7 5a2 2 0 0 0-2 2 2 2 0 0 0 2 2 2 2 0 0 0 2-2 2 2 0 0 0-2-2"/></svg></span> <strong><a href="backup/">Back it up</a></strong></p>
 <hr />
-<p><code>lynxp wizard</code>, <code>pull</code>, <code>push</code> and <code>diff</code> against your instance, and the same from inside VS Code.</p>
+<p>A dump of the database, and the data key in another place.</p>
 </li>
 <li>
-<p><span aria-hidden="true" class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M7 5h14v2H7zm0 8v-2h14v2zM4 4.5A1.5 1.5 0 0 1 5.5 6 1.5 1.5 0 0 1 4 7.5 1.5 1.5 0 0 1 2.5 6 1.5 1.5 0 0 1 4 4.5m0 6A1.5 1.5 0 0 1 5.5 12 1.5 1.5 0 0 1 4 13.5 1.5 1.5 0 0 1 2.5 12 1.5 1.5 0 0 1 4 10.5M7 19v-2h14v2zm-3-2.5A1.5 1.5 0 0 1 5.5 18 1.5 1.5 0 0 1 4 19.5 1.5 1.5 0 0 1 2.5 18 1.5 1.5 0 0 1 4 16.5"/></svg></span> <strong><a href="configuration/">Environment variables</a></strong></p>
+<p><span aria-hidden="true" class="twemoji"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 22A10 10 0 0 1 2 12 10 10 0 0 1 12 2a10 10 0 0 1 10 10 10 10 0 0 1-10 10m0-15-5 5h3v4h4v-4h3z"/></svg></span> <strong><a href="https://github.com/GeiserX/LynxPrompt/blob/main/UPGRADING.md">Come from 4.x</a></strong></p>
 <hr />
-<p>Every setting with its default, and the <a href="configuration/#sign-in">five you need for sign-in</a>.</p>
+<p>Version 5 starts next to 4.x and brings the data over. You can go back.</p>
 </li>
 </ul>
 </div>
-<h2 id="the-web-app">The web app<a class="headerlink" href="#the-web-app" title="Permanent link">&para;</a></h2>
-<p>The wizard asks about the project, the stack, the commands, the code style and the boundaries, then writes the files for the tools you pick. <a href="usage/#the-web-app">Usage</a> walks through the wizard, the blueprint pages, the dashboard and teams.</p>
-<p><img alt="The wizard on its last step, with the generated rules and the formats to export" src="images/screenshots/wizard.png" /></p>
-<div class="lp-phone-gallery">
-<figure>
-<p><img alt="The wizard's tech stack step on a phone" src="images/screenshots/wizard-mobile.png" /></p>
-<figcaption>The wizard</figcaption>
-</figure>
-<figure>
-<p><img alt="The public blueprint list on a phone" src="images/screenshots/blueprints-mobile.png" /></p>
-<figcaption>Blueprints</figcaption>
-</figure>
-<figure>
-<p><img alt="One blueprint on a phone, with its description, tags and download button" src="images/screenshots/blueprint-mobile.png" /></p>
-<figcaption>One blueprint</figcaption>
-</figure>
-</div>
+<p><img alt="The library with skills, instructions, an agent and an MCP configuration in two collections" src="images/screenshots/library.png" /></p>
 <h2 id="what-it-does">What it does<a class="headerlink" href="#what-it-does" title="Permanent link">&para;</a></h2>
 <ul>
-<li>Keeps one set of rules for 26 coding agents in one <code>AGENTS.md</code>, with an import, a config or a full copy for the tools that do not read it directly (the list is in <a href="features/">Features</a>), plus slash commands for 18 of them.</li>
-<li>Builds those rules in a 12-step wizard on the web, or with <code>lynxp wizard</code> in a terminal; <code>lynxp analyze</code> reads an existing repository first.</li>
-<li>Keeps blueprints with <code>[[VARIABLE|default]]</code> placeholders, so one blueprint fits many projects. Each blueprint is private, shared with a team, or public.</li>
-<li>Gives a team its own page and its own blueprints. An opt-in federation lists the instances that join in a shared directory.</li>
-<li>Manages hierarchical <code>AGENTS.md</code> files for monorepos, from the dashboard, the CLI (<code>lynxp hierarchies</code>) and the API.</li>
-<li>Serves the same data to the <a href="usage/#the-cli">CLI</a>, the <a href="usage/#vs-code-extension">VS Code extension</a> and a REST API with per-token roles.</li>
-<li>Signs users in with a magic link, passkeys, GitHub or Google OAuth, or OIDC SSO; each is one environment variable.</li>
+<li>Keeps whole folders: a skill with its scripts and pictures is one item. Every save makes a version, and you can compare and restore them.</li>
+<li>Installs an item where the agent reads it. The list of agents and places is in <a href="https://github.com/GeiserX/LynxPrompt/blob/main/spec/install-paths.json">install-paths.json</a>.</li>
+<li>Never replaces a file that you changed, unless you say so.</li>
+<li>Shares a collection with a read link, or publishes it for everyone. A new collection is private.</li>
+<li>Shows the scripts, hooks, commands and hidden characters in an item before you install or publish it.</li>
+<li>Gives programs tokens that can read or write, for everything or for one collection.</li>
+</ul>
+<h2 id="what-it-does-not-do">What it does not do<a class="headerlink" href="#what-it-does-not-do" title="Permanent link">&para;</a></h2>
+<ul>
+<li>It does not run your agents, and it does not call an AI model.</li>
+<li>It has no mail server of its own. For sign-in it needs your mail server, GitHub or Google.</li>
 </ul>
 <h2 id="how-it-runs">How it runs<a class="headerlink" href="#how-it-runs" title="Permanent link">&para;</a></h2>
 <pre class="mermaid"><code>flowchart LR
     BR[Browser]
-    CLI[lynxp CLI&lt;br/&gt;VS Code extension&lt;br/&gt;GitHub Action]
-    subgraph app [lynxprompt container, port 3000]
-        WEB[Next.js app and API]
-        MIG[prisma migrate deploy on start]
-    end
-    DB[(PostgreSQL&lt;br/&gt;app, users, blog, support schemas)]
-    SMTP[Your SMTP server&lt;br/&gt;sign-in mail]
-    OPT[Optional: GitHub or Google OAuth,&lt;br/&gt;SSO provider]
-    FED[Other instances&lt;br/&gt;public blueprints]
+    CLI[lynxp, VS Code extension,&lt;br/&gt;GitHub Action]
+    PX[Your reverse proxy]
+    APP[lynxprompt&lt;br/&gt;pages and API, port 3000]
+    CMD[instance commands&lt;br/&gt;fresh, import, migrate, rewrap]
+    DB[(PostgreSQL&lt;br/&gt;contents sealed)]
+    SMTP[Your mail server,&lt;br/&gt;GitHub or Google]
 
-    BR &lt;--&gt; WEB
-    CLI &lt;--&gt;|API token| WEB
-    WEB --&gt; DB
-    MIG --&gt; DB
-    WEB --&gt; SMTP
-    WEB -.-&gt; OPT
-    WEB &lt;-.-&gt; FED</code></pre>
+    BR &lt;--&gt; PX
+    CLI &lt;--&gt; PX
+    PX &lt;--&gt; APP
+    APP &lt;--&gt; DB
+    CMD --&gt; DB
+    APP --&gt; SMTP</code></pre>
 <ul>
-<li>The image is <code>drumsergio/lynxprompt</code>, built for linux/amd64 and linux/arm64, running as user id 1001.</li>
-<li>Migrations run every time the container starts (<code>prisma migrate deploy</code> on the four schemas), so an upgrade is a tag change and <code>docker compose up -d</code>.</li>
-<li>The self-host compose file runs one PostgreSQL server with one database per schema (<code>lynxprompt</code>, <code>lynxprompt_users</code>, <code>lynxprompt_blog</code>, <code>lynxprompt_support</code>). See <a href="how-it-works/#components">Components</a>.</li>
-<li>The CLI and the extension talk to <code>/api/v1/</code> with an API token you create in Settings. See <a href="how-it-works/">How it works</a>.</li>
-</ul>
-<h2 id="what-it-does-not-do">What it does not do<a class="headerlink" href="#what-it-does-not-do" title="Permanent link">&para;</a></h2>
-<ul>
-<li>It does not send mail by itself. The default login is a magic link, so a real deployment needs the five <code>SMTP_*</code> variables; the <a href="getting-started/#first-sign-in">Mailpit file</a> is only for trying it out.</li>
-<li>It does not run your AI tools. It writes the files they read.</li>
-<li>It does not call an AI model. You write the rules yourself, in the wizard or the editor.</li>
+<li>The image is <code>drumsergio/lynxprompt</code> for amd64 and arm64. It runs as user 1001, with a read-only root file system and without capabilities.</li>
+<li>Contents, paths and notes are sealed with <code>DATA_ENCRYPTION_KEY</code> before they go into the database. Names and descriptions of items, email addresses and dates are not. The contract has the <a href="https://github.com/GeiserX/LynxPrompt/blob/main/spec/sealing.md">full list</a>.</li>
+<li>Tables change only when you run a <a href="configuration/#commands">command</a>. The server starts only if the database is ready and the key is right.</li>
 </ul>
 <h2 id="privacy">Privacy<a class="headerlink" href="#privacy" title="Permanent link">&para;</a></h2>
 <ul>
-<li>Accounts, blueprints, drafts and teams live in your PostgreSQL; avatars, team logos and blog images live in the <code>uploads</code> volume. Back up both volumes and you have everything.</li>
-<li>Every other outside service is off until you switch it on with an environment variable: SMTP for sign-in mail, GitHub and Google for OAuth, an SSO provider, Cloudflare Turnstile, Umami analytics. The exception is Gravatar: an account without a profile picture shows a Gravatar image, so browsers request <code>gravatar.com</code> with a hash of that account's email address. See <a href="configuration/">Configuration</a>.</li>
-<li>Federation is off by default. With <code>ENABLE_FEDERATION=true</code>, at start and every six hours the instance sends its domain (the host of <code>APP_URL</code>) to the registry at lynxprompt.com, and <code>/.well-known/lynxprompt.json</code> answers with its name, version and number of public blueprints. <code>/api/v1/federation/blueprints</code> lists the name, description, tags and author of public blueprints; nothing private is listed, and no blueprint content is sent anywhere. Unless it is turned on, the instance makes no call to the registry.</li>
-<li>The security policy is in <a href="https://github.com/GeiserX/LynxPrompt/blob/main/SECURITY.md">SECURITY.md</a>.</li>
+<li>All data is in your PostgreSQL. LynxPrompt keeps no other files.</li>
+<li>The server contacts only what you set up: your mail server, GitHub, Google and Cloudflare Turnstile. If you set up your own Umami, the visitor's browser sends each visit there.</li>
+<li>An admin inside the site cannot see the names or contents of private items. Whoever runs the server and has its database also holds the key, so its operator could read your files.</li>
+<li>You can export everything in your account, and delete the account.</li>
 </ul>
 <h2 id="getting-help">Getting help<a class="headerlink" href="#getting-help" title="Permanent link">&para;</a></h2>
 <ul>
-<li>If something is broken, read <a href="troubleshooting/">Troubleshooting</a>, then open an issue with the details in <a href="troubleshooting/#reporting-a-bug">Reporting a bug</a>.</li>
+<li>If something is broken, read <a href="troubleshooting/">Troubleshooting</a>. Then open an issue as in <a href="troubleshooting/#reporting-a-bug">Reporting a bug</a>.</li>
 <li>To report a security problem, follow the <a href="https://github.com/GeiserX/LynxPrompt/blob/main/SECURITY.md">security policy</a> and do not open a public issue.</li>
 <li>The <a href="https://github.com/GeiserX/LynxPrompt/releases">releases page</a> lists what changed in each version.</li>
-<li>To send a fix or a feature, read <a href="development/">Development</a> and <a href="https://github.com/GeiserX/LynxPrompt/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a>.</li>
+<li>To send a change, read <a href="development/">Development</a> and <a href="https://github.com/GeiserX/LynxPrompt/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a>.</li>
 </ul>
 <h2 id="useful-tools-discounts">Useful tools &amp; discounts<a class="headerlink" href="#useful-tools-discounts" title="Permanent link">&para;</a></h2>
 <p>Looking for a VPS to self-host LynxPrompt (up to 20% off a first 12+ month plan for new customers with code <code>ZETQINFOOMAB</code>), a managed host, uptime monitoring for your instance, or companion GeiserX tools? See <a href="tools/">Tools &amp; Discounts</a>.</p>

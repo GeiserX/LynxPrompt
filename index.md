@@ -6,107 +6,84 @@
 
 ---
 
-**LynxPrompt** is a self-hosted web app that turns one set of AI coding rules into the file each tool reads: `AGENTS.md`, `CLAUDE.md`, `.cursor/rules/`, Copilot instructions, 30 rule-file formats in all, plus slash commands for six of them. A wizard writes the rules from your stack, blueprints let a team share them with variables, and the [CLI and the VS Code extension](<https://geiserx.github.io/LynxPrompt/usage/index.md>) put the files into every repository.
+**LynxPrompt** is a self-hosted home for the files that steer your coding agents: skills, instructions such as `AGENTS.md`, agents and MCP configurations. You save them once. The [CLI and the other clients](<https://geiserx.github.io/LynxPrompt/usage/index.md>) install them in every project, for the agents that you use.
 
-This site is about running your own instance: [start with Docker Compose](<https://geiserx.github.io/LynxPrompt/getting-started/index.md>), then the settings, the CLI and how it is built. The product manual (the wizard step by step, blueprints, the CLI and API reference) is a separate site at [lynxprompt.com/docs](<https://lynxprompt.com/docs>), and [lynxprompt.com](<https://lynxprompt.com>) is a hosted instance you can try without installing anything.
+This site is about running your own server. There is also a hosted instance at `https://lynxprompt.com`, which you can try without installing anything.
 
-- **[Run with Docker](<https://geiserx.github.io/LynxPrompt/getting-started/index.md>)**
-
-  ---
-
-  Three commands start the app and PostgreSQL, and the Mailpit link signs you in. A Helm chart covers Kubernetes.
-- **[Your first sign-in](<https://geiserx.github.io/LynxPrompt/getting-started/index.md#first-sign-in>)**
+- **[Run it with Docker](<https://geiserx.github.io/LynxPrompt/getting-started/index.md>)**
 
   ---
 
-  How the magic link works, how to read it without a mail server, and what the dashboard looks like when it worked.
-- **[The CLI and the VS Code extension](<https://geiserx.github.io/LynxPrompt/usage/index.md>)**
+  One compose file, one `.env`, two commands. PostgreSQL is included.
+- **[Run it on Kubernetes](<https://geiserx.github.io/LynxPrompt/kubernetes/index.md>)**
 
   ---
 
-  `lynxp wizard`, `pull`, `push` and `diff` against your instance, and the same from inside VS Code.
-- **[Environment variables](<https://geiserx.github.io/LynxPrompt/configuration/index.md>)**
+  A Helm chart, with all secrets in one Secret of your own.
+- **[Back it up](<https://geiserx.github.io/LynxPrompt/backup/index.md>)**
 
   ---
 
-  Every setting with its default, and the [five you need for sign-in](<https://geiserx.github.io/LynxPrompt/configuration/index.md#sign-in>).
+  A dump of the database, and the data key in another place.
+- **[Come from 4.x](<https://github.com/GeiserX/LynxPrompt/blob/main/UPGRADING.md>)**
 
-## The web app
+  ---
 
-The wizard asks about the project, the stack, the commands, the code style and the boundaries, then writes the files for the tools you pick. [Usage](<https://geiserx.github.io/LynxPrompt/usage/index.md#the-web-app>) walks through the wizard, the blueprint pages, the dashboard and teams.
+  Version 5 starts next to 4.x and brings the data over. You can go back.
 
-![The wizard on its last step, with the generated rules and the formats to export](<https://geiserx.github.io/LynxPrompt/images/screenshots/wizard.png>)
-
-![The wizard's tech stack step on a phone](<https://geiserx.github.io/LynxPrompt/images/screenshots/wizard-mobile.png>)
-
-The wizard
-
-![The public blueprint list on a phone](<https://geiserx.github.io/LynxPrompt/images/screenshots/blueprints-mobile.png>)
-
-Blueprints
-
-![One blueprint on a phone, with its description, tags and download button](<https://geiserx.github.io/LynxPrompt/images/screenshots/blueprint-mobile.png>)
-
-One blueprint
+![The library with skills, instructions, an agent and an MCP configuration in two collections](<https://geiserx.github.io/LynxPrompt/images/screenshots/library.png>)
 
 ## What it does
 
-- Keeps one set of rules for 26 coding agents in one `AGENTS.md`, with an import, a config or a full copy for the tools that do not read it directly (the list is in [Features](<https://geiserx.github.io/LynxPrompt/features/index.md>)), plus slash commands for 18 of them.
-- Builds those rules in a 12-step wizard on the web, or with `lynxp wizard` in a terminal; `lynxp analyze` reads an existing repository first.
-- Keeps blueprints with `[[VARIABLE|default]]` placeholders, so one blueprint fits many projects. Each blueprint is private, shared with a team, or public.
-- Gives a team its own page and its own blueprints. An opt-in federation lists the instances that join in a shared directory.
-- Manages hierarchical `AGENTS.md` files for monorepos, from the dashboard, the CLI (`lynxp hierarchies`) and the API.
-- Serves the same data to the [CLI](<https://geiserx.github.io/LynxPrompt/usage/index.md#the-cli>), the [VS Code extension](<https://geiserx.github.io/LynxPrompt/usage/index.md#vs-code-extension>) and a REST API with per-token roles.
-- Signs users in with a magic link, passkeys, GitHub or Google OAuth, or OIDC SSO; each is one environment variable.
+- Keeps whole folders: a skill with its scripts and pictures is one item. Every save makes a version, and you can compare and restore them.
+- Installs an item where the agent reads it. The list of agents and places is in [install-paths.json](<https://github.com/GeiserX/LynxPrompt/blob/main/spec/install-paths.json>).
+- Never replaces a file that you changed, unless you say so.
+- Shares a collection with a read link, or publishes it for everyone. A new collection is private.
+- Shows the scripts, hooks, commands and hidden characters in an item before you install or publish it.
+- Gives programs tokens that can read or write, for everything or for one collection.
+
+## What it does not do
+
+- It does not run your agents, and it does not call an AI model.
+- It has no mail server of its own. For sign-in it needs your mail server, GitHub or Google.
 
 ## How it runs
 
 ```
 flowchart LR
     BR[Browser]
-    CLI[lynxp CLI<br/>VS Code extension<br/>GitHub Action]
-    subgraph app [lynxprompt container, port 3000]
-        WEB[Next.js app and API]
-        MIG[prisma migrate deploy on start]
-    end
-    DB[(PostgreSQL<br/>app, users, blog, support schemas)]
-    SMTP[Your SMTP server<br/>sign-in mail]
-    OPT[Optional: GitHub or Google OAuth,<br/>SSO provider]
-    FED[Other instances<br/>public blueprints]
+    CLI[lynxp, VS Code extension,<br/>GitHub Action]
+    PX[Your reverse proxy]
+    APP[lynxprompt<br/>pages and API, port 3000]
+    CMD[instance commands<br/>fresh, import, migrate, rewrap]
+    DB[(PostgreSQL<br/>contents sealed)]
+    SMTP[Your mail server,<br/>GitHub or Google]
 
-    BR <--> WEB
-    CLI <-->|API token| WEB
-    WEB --> DB
-    MIG --> DB
-    WEB --> SMTP
-    WEB -.-> OPT
-    WEB <-.-> FED
+    BR <--> PX
+    CLI <--> PX
+    PX <--> APP
+    APP <--> DB
+    CMD --> DB
+    APP --> SMTP
 ```
 
-- The image is `drumsergio/lynxprompt`, built for linux/amd64 and linux/arm64, running as user id 1001.
-- Migrations run every time the container starts (`prisma migrate deploy` on the four schemas), so an upgrade is a tag change and `docker compose up -d`.
-- The self-host compose file runs one PostgreSQL server with one database per schema (`lynxprompt`, `lynxprompt_users`, `lynxprompt_blog`, `lynxprompt_support`). See [Components](<https://geiserx.github.io/LynxPrompt/how-it-works/index.md#components>).
-- The CLI and the extension talk to `/api/v1/` with an API token you create in Settings. See [How it works](<https://geiserx.github.io/LynxPrompt/how-it-works/index.md>).
-
-## What it does not do
-
-- It does not send mail by itself. The default login is a magic link, so a real deployment needs the five `SMTP_*` variables; the [Mailpit file](<https://geiserx.github.io/LynxPrompt/getting-started/index.md#first-sign-in>) is only for trying it out.
-- It does not run your AI tools. It writes the files they read.
-- It does not call an AI model. You write the rules yourself, in the wizard or the editor.
+- The image is `drumsergio/lynxprompt` for amd64 and arm64. It runs as user 1001, with a read-only root file system and without capabilities.
+- Contents, paths and notes are sealed with `DATA_ENCRYPTION_KEY` before they go into the database. Names and descriptions of items, email addresses and dates are not. The contract has the [full list](<https://github.com/GeiserX/LynxPrompt/blob/main/spec/sealing.md>).
+- Tables change only when you run a [command](<https://geiserx.github.io/LynxPrompt/configuration/index.md#commands>). The server starts only if the database is ready and the key is right.
 
 ## Privacy
 
-- Accounts, blueprints, drafts and teams live in your PostgreSQL; avatars, team logos and blog images live in the `uploads` volume. Back up both volumes and you have everything.
-- Every other outside service is off until you switch it on with an environment variable: SMTP for sign-in mail, GitHub and Google for OAuth, an SSO provider, Cloudflare Turnstile, Umami analytics. The exception is Gravatar: an account without a profile picture shows a Gravatar image, so browsers request `gravatar.com` with a hash of that account's email address. See [Configuration](<https://geiserx.github.io/LynxPrompt/configuration/index.md>).
-- Federation is off by default. With `ENABLE_FEDERATION=true`, at start and every six hours the instance sends its domain (the host of `APP_URL`) to the registry at lynxprompt.com, and `/.well-known/lynxprompt.json` answers with its name, version and number of public blueprints. `/api/v1/federation/blueprints` lists the name, description, tags and author of public blueprints; nothing private is listed, and no blueprint content is sent anywhere. Unless it is turned on, the instance makes no call to the registry.
-- The security policy is in [SECURITY.md](<https://github.com/GeiserX/LynxPrompt/blob/main/SECURITY.md>).
+- All data is in your PostgreSQL. LynxPrompt keeps no other files.
+- The server contacts only what you set up: your mail server, GitHub, Google and Cloudflare Turnstile. If you set up your own Umami, the visitor's browser sends each visit there.
+- An admin inside the site cannot see the names or contents of private items. Whoever runs the server and has its database also holds the key, so its operator could read your files.
+- You can export everything in your account, and delete the account.
 
 ## Getting help
 
-- If something is broken, read [Troubleshooting](<https://geiserx.github.io/LynxPrompt/troubleshooting/index.md>), then open an issue with the details in [Reporting a bug](<https://geiserx.github.io/LynxPrompt/troubleshooting/index.md#reporting-a-bug>).
+- If something is broken, read [Troubleshooting](<https://geiserx.github.io/LynxPrompt/troubleshooting/index.md>). Then open an issue as in [Reporting a bug](<https://geiserx.github.io/LynxPrompt/troubleshooting/index.md#reporting-a-bug>).
 - To report a security problem, follow the [security policy](<https://github.com/GeiserX/LynxPrompt/blob/main/SECURITY.md>) and do not open a public issue.
 - The [releases page](<https://github.com/GeiserX/LynxPrompt/releases>) lists what changed in each version.
-- To send a fix or a feature, read [Development](<https://geiserx.github.io/LynxPrompt/development/index.md>) and [CONTRIBUTING.md](<https://github.com/GeiserX/LynxPrompt/blob/main/CONTRIBUTING.md>).
+- To send a change, read [Development](<https://geiserx.github.io/LynxPrompt/development/index.md>) and [CONTRIBUTING.md](<https://github.com/GeiserX/LynxPrompt/blob/main/CONTRIBUTING.md>).
 
 ## Useful tools & discounts
 

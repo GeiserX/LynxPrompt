@@ -1,0 +1,1443 @@
+
+
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Self-hosted home for the skills, instructions, agents and MCP files of AI coding tools: versions, sharing, a CLI and a VS Code extension.">
+      
+      
+      
+        <link rel="canonical" href="https://geiserx.github.io/LynxPrompt/kubernetes/">
+      
+      
+      
+        <link rel="describedby" href="../llms.txt">
+        
+          <link rel="alternate" type="text/markdown" href="./index.md">
+        
+      
+      
+        <link rel="prev" href="../getting-started/">
+      
+      
+        <link rel="next" href="../usage/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../images/icon.svg">
+      <meta name="generator" content="zensical-0.1.7">
+    
+    
+      
+        <title>Kubernetes - LynxPrompt</title>
+      
+    
+    
+      
+        
+      
+      <link rel="stylesheet" href="../assets/stylesheets/modern/main.eb881c21.min.css">
+      
+        
+          
+        
+        <link rel="stylesheet" href="../assets/stylesheets/modern/palette.b60ce83d.min.css">
+      
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+    
+    
+      <link rel="stylesheet" href="../stylesheets/theme.css">
+    
+    <script>__md_scope=new URL("..",location),__md_scope.pathname.endsWith("/")||(__md_scope=new URL(__md_scope.pathname+"/",location)),__md_hash=e=>[...e].reduce((e,t)=>(e<<5)-e+t.charCodeAt(0),0),__md_get=(e,t=localStorage,_=__md_scope)=>JSON.parse(t.getItem(_.pathname+"."+e)),__md_set=(e,t,_=localStorage,a=__md_scope)=>{try{_.setItem(a.pathname+"."+e,JSON.stringify(t))}catch(e){}},document.documentElement.setAttribute("data-platform",navigator.platform)</script>
+    
+      
+
+    
+    
+  <script defer src="https://umami.geiser.cloud/script.js" data-website-id="a8721a86-d29b-42ca-b38e-fb0d7c158dc6" data-domains="geiserx.github.io" data-exclude-search="true" data-exclude-hash="true"></script>
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer" aria-hidden="true"></label>
+    <div data-md-component="skip">
+      <a href="#__skip" class="md-skip">
+        Skip to content
+      </a>
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="./.." title="LynxPrompt" class="md-header__button md-logo" aria-label="LynxPrompt" data-md-component="logo">
+      
+  <img src="../images/logo.svg" alt="LynxPrompt">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-menu" viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16"/></svg>
+      <span class="md-visually-hidden">Navigation</span>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            LynxPrompt
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Kubernetes
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="None" data-md-color-scheme="slate" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="None" data-md-color-scheme="default" data-md-color-primary="custom" data-md-color-accent="custom"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-moon" viewBox="0 0 24 24"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>
+          <span class="md-visually-hidden">Search</span>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog" aria-label="Search">
+  <button type="button" class="md-search__button">
+    Search
+  </button>
+</div>
+      
+    
+    <div class="md-header__source">
+      
+        <a href="https://github.com/GeiserX/LynxPrompt" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M216.5 362.5c-66-8-112.5-55.5-112.5-117 0-25 9-52 24-70-6.5-16.5-5.5-51.5 2-66 20-2.5 47 8 63 22.5 19-6 39-9 63.5-9s44.5 3 62.5 8.5c15.5-14 43-24.5 63-22 7 13.5 8 48.5 1.5 65.5 16 19 24.5 44.5 24.5 70.5 0 61.5-46.5 108-113.5 116.5 17 11 28.5 35 28.5 62.5v52c0 15 12.5 23.5 27.5 17.5C441 459.5 512 369 512 257 512 115.5 397 0 255.5 0S0 115.5 0 257c0 111 70.5 203 165.5 237.5 13.5 5 26.5-4 26.5-17.5v-40c-7 3-16 5-24 5-33 0-52.5-18-66.5-51.5-5.5-13.5-11.5-21.5-23-23-6-.5-8-3-8-6 0-6 10-10.5 20-10.5 14.5 0 27 9 40 27.5 10 14.5 20.5 21 33 21s20.5-4.5 32-16c8.5-8.5 15-16 21-21"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GeiserX/LynxPrompt
+  </div>
+</a>
+      
+    </div>
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="./.." class="md-tabs__link">
+        
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    
+      
+    
+    
+    
+      <li class="md-tabs__item md-tabs__item--active">
+        <a href="../getting-started/" class="md-tabs__link">
+          
+  
+  Get started
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    
+      
+    
+    
+    
+      <li class="md-tabs__item">
+        <a href="../configuration/" class="md-tabs__link">
+          
+  
+  Operate
+
+        </a>
+      </li>
+    
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../tools/" class="md-tabs__link">
+        
+  
+  Tools & Discounts
+
+      </a>
+    </li>
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="./.." title="LynxPrompt" class="md-nav__button md-logo" aria-label="LynxPrompt" data-md-component="logo">
+      
+  <img src="../images/logo.svg" alt="LynxPrompt">
+
+    </a>
+    LynxPrompt
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/GeiserX/LynxPrompt" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M216.5 362.5c-66-8-112.5-55.5-112.5-117 0-25 9-52 24-70-6.5-16.5-5.5-51.5 2-66 20-2.5 47 8 63 22.5 19-6 39-9 63.5-9s44.5 3 62.5 8.5c15.5-14 43-24.5 63-22 7 13.5 8 48.5 1.5 65.5 16 19 24.5 44.5 24.5 70.5 0 61.5-46.5 108-113.5 116.5 17 11 28.5 35 28.5 62.5v52c0 15 12.5 23.5 27.5 17.5C441 459.5 512 369 512 257 512 115.5 397 0 255.5 0S0 115.5 0 257c0 111 70.5 203 165.5 237.5 13.5 5 26.5-4 26.5-17.5v-40c-7 3-16 5-24 5-33 0-52.5-18-66.5-51.5-5.5-13.5-11.5-21.5-23-23-6-.5-8-3-8-6 0-6 10-10.5 20-10.5 14.5 0 27 9 40 27.5 10 14.5 20.5 21 33 21s20.5-4.5 32-16c8.5-8.5 15-16 21-21"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GeiserX/LynxPrompt
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Home
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+      
+        
+        
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Get started
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="true">
+            <label class="md-nav__title" for="__nav_2">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Get started
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../getting-started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Getting started
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Kubernetes
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="././" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Kubernetes
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#install" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Install
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#update" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Update
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#back-up" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Back up
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#restore" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Restore
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#change-the-key" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Change the key
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#from-chart-0x" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        From chart 0.x
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="From chart 0.x">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#freeze-4x-and-copy-it" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Freeze 4.x and copy it
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#import-on-your-computer" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Import on your computer
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#install-version-5-next-to-4x" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Install version 5 next to 4.x
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#go-back-to-4x" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Go back to 4.x
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#clean-up" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Clean up
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../usage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Usage
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+      
+      
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+          
+        
+        <input class="md-nav__toggle md-toggle md-toggle--indeterminate" type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Operate
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_3">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Operate
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Configuration
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../backup/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Backup and restore
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../troubleshooting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Troubleshooting
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../development/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Development
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../tools/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Tools & Discounts
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  
+                    
+                    
+                    
+                      
+                    
+                    
+                      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+                      <div class="md-sidebar-button__wrapper">
+                        <label class="md-sidebar-button" for="__toc"></label>
+                      </div>
+                    
+                  
+                  <div class="md-sidebar__inner">
+                    
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#install" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Install
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#update" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Update
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#back-up" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Back up
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#restore" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Restore
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#change-the-key" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Change the key
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#from-chart-0x" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        From chart 0.x
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="From chart 0.x">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#freeze-4x-and-copy-it" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Freeze 4.x and copy it
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#import-on-your-computer" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Import on your computer
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#install-version-5-next-to-4x" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Install version 5 next to 4.x
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#go-back-to-4x" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Go back to 4.x
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#clean-up" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Clean up
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                <a id="__skip" tabindex="-1"></a>
+                
+                  
+  <button type="button" title="Copy as Markdown" aria-label="Copy as Markdown" class="md-content__button md-icon" data-md-copy-url="./index.md">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 21H8V7h11m0-2H8a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2m-3-4H4a2 2 0 0 0-2 2v14h2V3h12z"/></svg>
+  </button>
+
+
+  
+    <a href="https://github.com/GeiserX/LynxPrompt/edit/main/docs/kubernetes.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <span aria-hidden="true">
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-file-pen" viewBox="0 0 24 24"><path d="M12.659 22H18a2 2 0 0 0 2-2V8a2.4 2.4 0 0 0-.706-1.706l-3.588-3.588A2.4 2.4 0 0 0 14 2H6a2 2 0 0 0-2 2v9.34"/><path d="M14 2v5a1 1 0 0 0 1 1h5M10.378 12.622a1 1 0 0 1 3 3.003L8.36 20.637a2 2 0 0 1-.854.506l-2.867.837a.5.5 0 0 1-.62-.62l.836-2.869a2 2 0 0 1 .506-.853z"/></svg>
+      </span>
+      <span class="md-visually-hidden">Edit this page</span>
+    </a>
+  
+  
+
+
+<h1 id="kubernetes">Kubernetes<a class="headerlink" href="#kubernetes" title="Permanent link">&para;</a></h1>
+<p>The Helm chart installs the server and, unless you bring your own, one PostgreSQL. You need Helm 3.14 or newer and a cluster with a default storage class.</p>
+<p>Coming from chart 0.x, which runs LynxPrompt 4.x? Start at <a href="#from-chart-0x">From chart 0.x</a>.</p>
+<h2 id="install">Install<a class="headerlink" href="#install" title="Permanent link">&para;</a></h2>
+<p>Create the Secret first. Its keys are names of <a href="../configuration/">settings</a>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>kubectl<span class="w"> </span>create<span class="w"> </span>namespace<span class="w"> </span>lynxprompt<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>kubectl<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span>create<span class="w"> </span>secret<span class="w"> </span>generic<span class="w"> </span>lynxprompt<span class="w"> </span>--from-env-file<span class="o">=</span>/dev/stdin<span class="w"> </span><span class="s">&lt;&lt;EOF</span>
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="s">DB_PASSWORD=$(openssl rand -hex 24)</span>
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="s">DB_OWNER_PASSWORD=$(openssl rand -hex 24)</span>
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="s">DATA_ENCRYPTION_KEY=$(openssl rand -hex 32)</span>
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="s">NEXTAUTH_SECRET=$(openssl rand -hex 32)</span>
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="s">EOF</span>
+</code></pre></div>
+<p>Show the key, and <strong>copy it to a safe place now</strong>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>kubectl<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span>get<span class="w"> </span>secret<span class="w"> </span>lynxprompt<span class="w"> </span>-o<span class="w"> </span>go-template<span class="o">=</span><span class="s1">'{{base64decode .data.DATA_ENCRYPTION_KEY}}{{"\n"}}'</span>
+</code></pre></div>
+<p>The contents in the database are sealed with it. If you lose it, nobody can read them again, and no backup helps.</p>
+<p>Write <code>values.yaml</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="nt">url</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">https://prompts.example.com</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="nt">trustedProxy</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1</span>
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="nt">existingSecret</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">lynxprompt</span>
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="nt">settings</span><span class="p">:</span>
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="w">  </span><span class="nt">SMTP_HOST</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">smtp.example.com</span>
+<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="w">  </span><span class="nt">SMTP_USER</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">lynxprompt</span>
+<a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="w">  </span><span class="nt">SMTP_FROM</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">lynxprompt@example.com</span>
+<a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="nt">ingress</span><span class="p">:</span>
+<a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="w">  </span><span class="nt">enabled</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
+<a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a><span class="w">  </span><span class="nt">className</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">nginx</span>
+<a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a><span class="w">  </span><span class="nt">hosts</span><span class="p">:</span>
+<a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">host</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">prompts.example.com</span>
+<a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a><span class="w">      </span><span class="nt">paths</span><span class="p">:</span>
+<a id="__codelineno-2-14" name="__codelineno-2-14" href="#__codelineno-2-14"></a><span class="w">        </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">path</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/</span>
+<a id="__codelineno-2-15" name="__codelineno-2-15" href="#__codelineno-2-15"></a><span class="w">          </span><span class="nt">pathType</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Prefix</span>
+<a id="__codelineno-2-16" name="__codelineno-2-16" href="#__codelineno-2-16"></a><span class="w">  </span><span class="nt">tls</span><span class="p">:</span>
+<a id="__codelineno-2-17" name="__codelineno-2-17" href="#__codelineno-2-17"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">secretName</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">prompts-example-com</span>
+<a id="__codelineno-2-18" name="__codelineno-2-18" href="#__codelineno-2-18"></a><span class="w">      </span><span class="nt">hosts</span><span class="p">:</span>
+<a id="__codelineno-2-19" name="__codelineno-2-19" href="#__codelineno-2-19"></a><span class="w">        </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">prompts.example.com</span>
+</code></pre></div>
+<ul>
+<li><code>trustedProxy</code> counts the ingress too. <a href="../configuration/#behind-a-proxy">Behind a proxy</a> says why the number matters.</li>
+<li><code>prompts-example-com</code> is the Secret with your certificate. You or cert-manager create it.</li>
+<li>Secrets such as <code>SMTP_PASSWORD</code> belong in the Secret, so add yours before you install. The chart refuses them in <code>settings</code>. If you change the Secret later, run <code>kubectl --namespace lynxprompt rollout restart deployment/lynxprompt</code>.</li>
+<li>For your own PostgreSQL, set <code>database.bundled: false</code>. The Secret then has <code>DATABASE_URL</code> and <code>DATABASE_OWNER_URL</code> in place of the two passwords: see <a href="../configuration/#the-database-and-the-disk">two logins</a>.</li>
+<li><code>database.size</code> is used at the first install only. The default has room for everything that accounts can store.</li>
+<li>All values are in <a href="https://github.com/GeiserX/LynxPrompt/blob/main/charts/lynxprompt/values.yaml">values.yaml</a>.</li>
+</ul>
+<p>Prepare the database, once. Then start the server:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>helm<span class="w"> </span>repo<span class="w"> </span>add<span class="w"> </span>lynxprompt<span class="w"> </span>https://geiserx.github.io/LynxPrompt<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>helm<span class="w"> </span>install<span class="w"> </span>lynxprompt<span class="w"> </span>lynxprompt/lynxprompt<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span>--values<span class="w"> </span>values.yaml<span class="w"> </span>--set<span class="w"> </span><span class="nv">task</span><span class="o">=</span>fresh<span class="w"> </span>--wait<span class="w"> </span>--wait-for-jobs<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>helm<span class="w"> </span>upgrade<span class="w"> </span>lynxprompt<span class="w"> </span>lynxprompt/lynxprompt<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span>--values<span class="w"> </span>values.yaml<span class="w"> </span>--wait
+</code></pre></div>
+<p>To become the admin, sign in once. Then add <code>SUPERADMIN_EMAIL: you@example.com</code> to <code>settings</code> in <code>values.yaml</code>, and run the <code>helm upgrade</code> command again.</p>
+<p>With <code>task</code>, the chart runs one <a href="../configuration/#commands">command</a> as a Job. While <code>fresh</code>, <code>migrate</code> or <code>rewrap</code> runs, there is no server.</p>
+<p>If the very first install fails before it creates the Deployment, <code>helm upgrade</code> cannot tell the release from one of 4.x. Then run <code>helm uninstall lynxprompt --namespace lynxprompt</code>, and install again. Your Secret and the volume of the database stay. Never uninstall a release of 4.x this way: its uploads would go with it.</p>
+<p>If a task fails, its log says why:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>kubectl<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span>logs<span class="w"> </span>--selector<span class="w"> </span>app.kubernetes.io/component<span class="o">=</span>task
+</code></pre></div>
+<p>The log of the server:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>kubectl<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span>logs<span class="w"> </span>deployment/lynxprompt
+</code></pre></div>
+<p><code>helm uninstall</code> keeps the volume claim of the database, and your Secret. A new release with the same name opens that data again.</p>
+<h2 id="update">Update<a class="headerlink" href="#update" title="Permanent link">&para;</a></h2>
+<p>Make <a href="#back-up">a backup</a> first. This stops the server, runs <code>migrate</code> with the new chart, and starts again:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>kubectl<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span>scale<span class="w"> </span>deployment/lynxprompt<span class="w"> </span>--replicas<span class="o">=</span><span class="m">0</span><span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>kubectl<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span><span class="nb">wait</span><span class="w"> </span>--for<span class="o">=</span>delete<span class="w"> </span>pod<span class="w"> </span>--selector<span class="w"> </span>app.kubernetes.io/instance<span class="o">=</span>lynxprompt,app.kubernetes.io/component<span class="o">=</span>web<span class="w"> </span>--timeout<span class="o">=</span>120s<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>helm<span class="w"> </span>repo<span class="w"> </span>update<span class="w"> </span>lynxprompt<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a>helm<span class="w"> </span>upgrade<span class="w"> </span>lynxprompt<span class="w"> </span>lynxprompt/lynxprompt<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span>--values<span class="w"> </span>values.yaml<span class="w"> </span>--set<span class="w"> </span><span class="nv">task</span><span class="o">=</span>migrate<span class="w"> </span>--wait<span class="w"> </span>--wait-for-jobs<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a>helm<span class="w"> </span>upgrade<span class="w"> </span>lynxprompt<span class="w"> </span>lynxprompt/lynxprompt<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span>--values<span class="w"> </span>values.yaml<span class="w"> </span>--wait
+</code></pre></div>
+<p>If <code>migrate</code> fails, it changes nothing, and the server stays stopped. Do not go back to an older chart after an update.</p>
+<p>The account that runs Helm needs the right to <code>list</code> Deployments in the namespace. The chart uses it to check that the release is version 5. A tool that only renders the chart cannot do this check, such as <code>helm template</code>, <code>helm diff</code> or Argo CD. So preview an upgrade with <code>helm upgrade --dry-run=server</code>, and never point a 4.x release in Argo CD to this chart.</p>
+<p>Always give Helm your <code>values.yaml</code>. With <code>--reuse-values</code>, a new chart does not get its new defaults.</p>
+<h2 id="back-up">Back up<a class="headerlink" href="#back-up" title="Permanent link">&para;</a></h2>
+<p><a href="../backup/">Backup and restore</a> says what to keep, and why the key belongs in a separate place. This dumps the bundled database:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="o">(</span><span class="nb">umask</span><span class="w"> </span><span class="m">077</span><span class="p">;</span><span class="w"> </span>kubectl<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>statefulset/lynxprompt-postgresql<span class="w"> </span>--<span class="w"> </span>pg_dump<span class="w"> </span>-U<span class="w"> </span>lynxprompt<span class="w"> </span>-Fc<span class="w"> </span>lynxprompt<span class="w"> </span>&gt;<span class="w"> </span>lynxprompt.dump<span class="o">)</span>
+</code></pre></div>
+<h2 id="restore">Restore<a class="headerlink" href="#restore" title="Permanent link">&para;</a></h2>
+<p>This puts <code>lynxprompt.dump</code> into a new release, in a cluster without the namespace <code>lynxprompt</code>. You need your <code>values.yaml</code> too. Write the <code>DATA_ENCRYPTION_KEY</code> that belongs to the dump into a file named <code>key</code>, alone on one line. This block creates the Secret with that key and new passwords:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="nv">KEY</span><span class="o">=</span><span class="k">$(</span>grep<span class="w"> </span>-xE<span class="w"> </span><span class="s1">'[0-9a-fA-F]{64}'</span><span class="w"> </span>key<span class="k">)</span><span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>kubectl<span class="w"> </span>create<span class="w"> </span>namespace<span class="w"> </span>lynxprompt<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>kubectl<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span>create<span class="w"> </span>secret<span class="w"> </span>generic<span class="w"> </span>lynxprompt<span class="w"> </span>--from-env-file<span class="o">=</span>/dev/stdin<span class="w"> </span><span class="s">&lt;&lt;EOF &amp;&amp;</span>
+<a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a><span class="s">DB_PASSWORD=$(openssl rand -hex 24)</span>
+<a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a><span class="s">DB_OWNER_PASSWORD=$(openssl rand -hex 24)</span>
+<a id="__codelineno-8-6" name="__codelineno-8-6" href="#__codelineno-8-6"></a><span class="s">DATA_ENCRYPTION_KEY=$KEY</span>
+<a id="__codelineno-8-7" name="__codelineno-8-7" href="#__codelineno-8-7"></a><span class="s">NEXTAUTH_SECRET=$(openssl rand -hex 32)</span>
+<a id="__codelineno-8-8" name="__codelineno-8-8" href="#__codelineno-8-8"></a><span class="s">EOF</span>
+<a id="__codelineno-8-9" name="__codelineno-8-9" href="#__codelineno-8-9"></a>rm<span class="w"> </span>key
+</code></pre></div>
+<p>Put your other secrets into it too, such as <code>SMTP_PASSWORD</code>. Then start the database without a server, and restore the dump:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>helm<span class="w"> </span>repo<span class="w"> </span>add<span class="w"> </span>lynxprompt<span class="w"> </span>https://geiserx.github.io/LynxPrompt<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>helm<span class="w"> </span>install<span class="w"> </span>lynxprompt<span class="w"> </span>lynxprompt/lynxprompt<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span>--values<span class="w"> </span>values.yaml<span class="w"> </span>--set<span class="w"> </span><span class="nv">replicaCount</span><span class="o">=</span><span class="m">0</span><span class="w"> </span>--set<span class="w"> </span>ingress.enabled<span class="o">=</span><span class="nb">false</span><span class="w"> </span>--wait<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>kubectl<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>-i<span class="w"> </span>statefulset/lynxprompt-postgresql<span class="w"> </span>--<span class="w"> </span>pg_restore<span class="w"> </span>-U<span class="w"> </span>lynxprompt<span class="w"> </span>-d<span class="w"> </span>lynxprompt<span class="w"> </span>--single-transaction<span class="w"> </span>--exit-on-error<span class="w"> </span>--no-acl<span class="w"> </span>&lt;<span class="w"> </span>lynxprompt.dump
+</code></pre></div>
+<p><code>pg_restore</code> restores everything or nothing. Only if it succeeded, create the login of the server and start it. You can repeat this block:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>kubectl<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>statefulset/lynxprompt-postgresql<span class="w"> </span>--<span class="w"> </span>psql<span class="w"> </span>-U<span class="w"> </span>lynxprompt<span class="w"> </span>-tAc<span class="w"> </span><span class="s1">'SELECT "readyAt" FROM "Instance"'</span><span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>helm<span class="w"> </span>upgrade<span class="w"> </span>lynxprompt<span class="w"> </span>lynxprompt/lynxprompt<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span>--values<span class="w"> </span>values.yaml<span class="w"> </span>--set<span class="w"> </span><span class="nv">task</span><span class="o">=</span>migrate<span class="w"> </span>--wait<span class="w"> </span>--wait-for-jobs<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a>helm<span class="w"> </span>upgrade<span class="w"> </span>lynxprompt<span class="w"> </span>lynxprompt/lynxprompt<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span>--values<span class="w"> </span>values.yaml<span class="w"> </span>--wait
+</code></pre></div>
+<p>If it says that <code>"Instance"</code> does not exist, the dump is not in the database yet.</p>
+<h2 id="change-the-key">Change the key<a class="headerlink" href="#change-the-key" title="Permanent link">&para;</a></h2>
+<p><a href="../backup/#change-the-key">Change the key</a> says when, and what happens to your backups. Make one now, and no other until you are done.</p>
+<ol>
+<li>
+<p>Stop the server, and put a new key into the Secret next to the old one:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>kubectl<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span>scale<span class="w"> </span>deployment/lynxprompt<span class="w"> </span>--replicas<span class="o">=</span><span class="m">0</span><span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>kubectl<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span><span class="nb">wait</span><span class="w"> </span>--for<span class="o">=</span>delete<span class="w"> </span>pod<span class="w"> </span>--selector<span class="w"> </span>app.kubernetes.io/instance<span class="o">=</span>lynxprompt,app.kubernetes.io/component<span class="o">=</span>web<span class="w"> </span>--timeout<span class="o">=</span>120s<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a><span class="nv">KEYS</span><span class="o">=</span><span class="k">$(</span>kubectl<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span>get<span class="w"> </span>secret<span class="w"> </span>lynxprompt<span class="w"> </span>-o<span class="w"> </span><span class="nv">jsonpath</span><span class="o">=</span><span class="s1">'{.data.DATA_ENCRYPTION_KEY_PREVIOUS}:{.data.DATA_ENCRYPTION_KEY}'</span><span class="k">)</span><span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a><span class="nb">echo</span><span class="w"> </span><span class="s2">"</span><span class="nv">$KEYS</span><span class="s2">"</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>-q<span class="w"> </span><span class="s1">'^:.'</span><span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-11-5" name="__codelineno-11-5" href="#__codelineno-11-5"></a><span class="nv">NEW_KEY</span><span class="o">=</span><span class="k">$(</span>openssl<span class="w"> </span>rand<span class="w"> </span>-hex<span class="w"> </span><span class="m">32</span><span class="k">)</span><span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-11-6" name="__codelineno-11-6" href="#__codelineno-11-6"></a><span class="nv">BASE64</span><span class="o">=</span><span class="k">$(</span><span class="nb">printf</span><span class="w"> </span>%s<span class="w"> </span><span class="s2">"</span><span class="nv">$NEW_KEY</span><span class="s2">"</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>openssl<span class="w"> </span>base64<span class="w"> </span>-A<span class="k">)</span><span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-11-7" name="__codelineno-11-7" href="#__codelineno-11-7"></a>kubectl<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span>patch<span class="w"> </span>secret<span class="w"> </span>lynxprompt<span class="w"> </span>--type<span class="o">=</span>json<span class="w"> </span>--patch-file<span class="o">=</span>/dev/stdin<span class="w"> </span><span class="s">&lt;&lt;EOF</span>
+<a id="__codelineno-11-8" name="__codelineno-11-8" href="#__codelineno-11-8"></a><span class="s">[{"op": "test", "path": "/data/DATA_ENCRYPTION_KEY", "value": "${KEYS#:}"},</span>
+<a id="__codelineno-11-9" name="__codelineno-11-9" href="#__codelineno-11-9"></a><span class="s"> {"op": "add", "path": "/data/DATA_ENCRYPTION_KEY_PREVIOUS", "value": "${KEYS#:}"},</span>
+<a id="__codelineno-11-10" name="__codelineno-11-10" href="#__codelineno-11-10"></a><span class="s"> {"op": "replace", "path": "/data/DATA_ENCRYPTION_KEY", "value": "$BASE64"}]</span>
+<a id="__codelineno-11-11" name="__codelineno-11-11" href="#__codelineno-11-11"></a><span class="s">EOF</span>
+</code></pre></div>
+<p>If the block stops without a message, an earlier change is not finished. If it says <code>The request is invalid</code>, someone else changed the key at the same time, and the Secret has their key. In both cases continue with step 2. <strong>Copy the new key from the Secret to its safe place first</strong>, with the command in <a href="#install">Install</a>.</p>
+</li>
+<li>
+<p>Seal everything again, take the old key out, and start:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="nv">USED</span><span class="o">=</span><span class="k">$(</span>kubectl<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span>get<span class="w"> </span>secret<span class="w"> </span>lynxprompt<span class="w"> </span>-o<span class="w"> </span><span class="nv">jsonpath</span><span class="o">=</span><span class="s1">'{.data.DATA_ENCRYPTION_KEY}'</span><span class="k">)</span><span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>helm<span class="w"> </span>upgrade<span class="w"> </span>lynxprompt<span class="w"> </span>lynxprompt/lynxprompt<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span>--values<span class="w"> </span>values.yaml<span class="w"> </span>--set<span class="w"> </span><span class="nv">task</span><span class="o">=</span>rewrap<span class="w"> </span>--wait<span class="w"> </span>--wait-for-jobs<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a>kubectl<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span>patch<span class="w"> </span>secret<span class="w"> </span>lynxprompt<span class="w"> </span>--type<span class="o">=</span>json<span class="w"> </span>--patch-file<span class="o">=</span>/dev/stdin<span class="w"> </span><span class="s">&lt;&lt;EOF &amp;&amp;</span>
+<a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a><span class="s">[{"op": "test", "path": "/data/DATA_ENCRYPTION_KEY", "value": "$USED"},</span>
+<a id="__codelineno-12-5" name="__codelineno-12-5" href="#__codelineno-12-5"></a><span class="s"> {"op": "remove", "path": "/data/DATA_ENCRYPTION_KEY_PREVIOUS"}]</span>
+<a id="__codelineno-12-6" name="__codelineno-12-6" href="#__codelineno-12-6"></a><span class="s">EOF</span>
+<a id="__codelineno-12-7" name="__codelineno-12-7" href="#__codelineno-12-7"></a>helm<span class="w"> </span>upgrade<span class="w"> </span>lynxprompt<span class="w"> </span>lynxprompt/lynxprompt<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span>--values<span class="w"> </span>values.yaml<span class="w"> </span>--wait
+</code></pre></div>
+<p>If it says <code>The request is invalid</code>, the key in the Secret changed while the Job ran. Put the key that you copied in step 1 back as <code>DATA_ENCRYPTION_KEY</code>, and run this step again.</p>
+</li>
+</ol>
+<h2 id="from-chart-0x">From chart 0.x<a class="headerlink" href="#from-chart-0x" title="Permanent link">&para;</a></h2>
+<p>Chart 1.0 does not replace a release of chart 0.x. <code>helm upgrade</code> stops before it changes anything. You install version 5 as a second release, and import the data with Docker on your own computer.</p>
+<p>Read <a href="https://github.com/GeiserX/LynxPrompt/blob/main/UPGRADING.md">the upgrade guide</a> first. It says what changes. Its step 1 prepares a folder with <code>.env</code>. Do that, and stay in the folder. The commands here assume that the old release is named <code>lynxprompt</code>, in the namespace <code>lynxprompt</code>.</p>
+<h3 id="freeze-4x-and-copy-it">Freeze 4.x and copy it<a class="headerlink" href="#freeze-4x-and-copy-it" title="Permanent link">&para;</a></h3>
+<p>This replaces step 2 of the guide. Note how many replicas your old deployment has, in case you go back.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>kubectl<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span>scale<span class="w"> </span>deployment/lynxprompt<span class="w"> </span>--replicas<span class="o">=</span><span class="m">0</span><span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a>kubectl<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span><span class="nb">wait</span><span class="w"> </span>--for<span class="o">=</span>delete<span class="w"> </span>pod<span class="w"> </span>--selector<span class="w"> </span>app.kubernetes.io/instance<span class="o">=</span>lynxprompt,app.kubernetes.io/component<span class="o">=</span>web<span class="w"> </span>--timeout<span class="o">=</span>120s<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a><span class="nb">echo</span><span class="w"> </span><span class="s2">"IMPORT_CUTOVER_AT=</span><span class="k">$(</span>date<span class="w"> </span>-u<span class="w"> </span>+%Y-%m-%dT%H:%M:%SZ<span class="k">)</span><span class="s2">"</span><span class="w"> </span>&gt;&gt;<span class="w"> </span>.env<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a>rm<span class="w"> </span>-rf<span class="w"> </span>copy<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>mkdir<span class="w"> </span>copy<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-13-5" name="__codelineno-13-5" href="#__codelineno-13-5"></a>kubectl<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>statefulset/lynxprompt-postgresql<span class="w"> </span>--<span class="w"> </span>pg_dump<span class="w"> </span>-U<span class="w"> </span>lynxprompt<span class="w"> </span>-Fc<span class="w"> </span>lynxprompt<span class="w"> </span>&gt;<span class="w"> </span>copy/app.dump<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-13-6" name="__codelineno-13-6" href="#__codelineno-13-6"></a>kubectl<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>statefulset/lynxprompt-postgresql<span class="w"> </span>--<span class="w"> </span>pg_dump<span class="w"> </span>-U<span class="w"> </span>lynxprompt<span class="w"> </span>-Fc<span class="w"> </span>lynxprompt_users<span class="w"> </span>&gt;<span class="w"> </span>copy/users.dump
+</code></pre></div>
+<p>Only if you removed a line for the blog or the support forum in step 1, copy that database too:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>kubectl<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>statefulset/lynxprompt-postgresql<span class="w"> </span>--<span class="w"> </span>pg_dump<span class="w"> </span>-U<span class="w"> </span>lynxprompt<span class="w"> </span>-Fc<span class="w"> </span>lynxprompt_blog<span class="w"> </span>&gt;<span class="w"> </span>copy/blog.dump
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>kubectl<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>statefulset/lynxprompt-postgresql<span class="w"> </span>--<span class="w"> </span>pg_dump<span class="w"> </span>-U<span class="w"> </span>lynxprompt<span class="w"> </span>-Fc<span class="w"> </span>lynxprompt_support<span class="w"> </span>&gt;<span class="w"> </span>copy/support.dump
+</code></pre></div>
+<p>The uploads are in the volume claim <code>lynxprompt-uploads</code>. A small pod reads them:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a>kubectl<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span>apply<span class="w"> </span>-f<span class="w"> </span>-<span class="w"> </span><span class="s">&lt;&lt;EOF</span>
+<a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a><span class="s">apiVersion: v1</span>
+<a id="__codelineno-16-3" name="__codelineno-16-3" href="#__codelineno-16-3"></a><span class="s">kind: Pod</span>
+<a id="__codelineno-16-4" name="__codelineno-16-4" href="#__codelineno-16-4"></a><span class="s">metadata:</span>
+<a id="__codelineno-16-5" name="__codelineno-16-5" href="#__codelineno-16-5"></a><span class="s">  name: old-uploads</span>
+<a id="__codelineno-16-6" name="__codelineno-16-6" href="#__codelineno-16-6"></a><span class="s">spec:</span>
+<a id="__codelineno-16-7" name="__codelineno-16-7" href="#__codelineno-16-7"></a><span class="s">  automountServiceAccountToken: false</span>
+<a id="__codelineno-16-8" name="__codelineno-16-8" href="#__codelineno-16-8"></a><span class="s">  securityContext:</span>
+<a id="__codelineno-16-9" name="__codelineno-16-9" href="#__codelineno-16-9"></a><span class="s">    runAsNonRoot: true</span>
+<a id="__codelineno-16-10" name="__codelineno-16-10" href="#__codelineno-16-10"></a><span class="s">    runAsUser: 1001</span>
+<a id="__codelineno-16-11" name="__codelineno-16-11" href="#__codelineno-16-11"></a><span class="s">    runAsGroup: 1001</span>
+<a id="__codelineno-16-12" name="__codelineno-16-12" href="#__codelineno-16-12"></a><span class="s">    seccompProfile:</span>
+<a id="__codelineno-16-13" name="__codelineno-16-13" href="#__codelineno-16-13"></a><span class="s">      type: RuntimeDefault</span>
+<a id="__codelineno-16-14" name="__codelineno-16-14" href="#__codelineno-16-14"></a><span class="s">  containers:</span>
+<a id="__codelineno-16-15" name="__codelineno-16-15" href="#__codelineno-16-15"></a><span class="s">    - name: sh</span>
+<a id="__codelineno-16-16" name="__codelineno-16-16" href="#__codelineno-16-16"></a><span class="s">      image: postgres:18.6-alpine3.23</span>
+<a id="__codelineno-16-17" name="__codelineno-16-17" href="#__codelineno-16-17"></a><span class="s">      command: ["sleep", "3600"]</span>
+<a id="__codelineno-16-18" name="__codelineno-16-18" href="#__codelineno-16-18"></a><span class="s">      securityContext:</span>
+<a id="__codelineno-16-19" name="__codelineno-16-19" href="#__codelineno-16-19"></a><span class="s">        allowPrivilegeEscalation: false</span>
+<a id="__codelineno-16-20" name="__codelineno-16-20" href="#__codelineno-16-20"></a><span class="s">        readOnlyRootFilesystem: true</span>
+<a id="__codelineno-16-21" name="__codelineno-16-21" href="#__codelineno-16-21"></a><span class="s">        capabilities:</span>
+<a id="__codelineno-16-22" name="__codelineno-16-22" href="#__codelineno-16-22"></a><span class="s">          drop: [ALL]</span>
+<a id="__codelineno-16-23" name="__codelineno-16-23" href="#__codelineno-16-23"></a><span class="s">      volumeMounts:</span>
+<a id="__codelineno-16-24" name="__codelineno-16-24" href="#__codelineno-16-24"></a><span class="s">        - name: uploads</span>
+<a id="__codelineno-16-25" name="__codelineno-16-25" href="#__codelineno-16-25"></a><span class="s">          mountPath: /uploads</span>
+<a id="__codelineno-16-26" name="__codelineno-16-26" href="#__codelineno-16-26"></a><span class="s">          readOnly: true</span>
+<a id="__codelineno-16-27" name="__codelineno-16-27" href="#__codelineno-16-27"></a><span class="s">  volumes:</span>
+<a id="__codelineno-16-28" name="__codelineno-16-28" href="#__codelineno-16-28"></a><span class="s">    - name: uploads</span>
+<a id="__codelineno-16-29" name="__codelineno-16-29" href="#__codelineno-16-29"></a><span class="s">      persistentVolumeClaim:</span>
+<a id="__codelineno-16-30" name="__codelineno-16-30" href="#__codelineno-16-30"></a><span class="s">        claimName: lynxprompt-uploads</span>
+<a id="__codelineno-16-31" name="__codelineno-16-31" href="#__codelineno-16-31"></a><span class="s">EOF</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a>kubectl<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span><span class="nb">wait</span><span class="w"> </span>--for<span class="o">=</span><span class="nv">condition</span><span class="o">=</span>Ready<span class="w"> </span>pod/old-uploads<span class="w"> </span>--timeout<span class="o">=</span>120s<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a>kubectl<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>old-uploads<span class="w"> </span>--<span class="w"> </span>tar<span class="w"> </span>-C<span class="w"> </span>/uploads<span class="w"> </span>-cf<span class="w"> </span>-<span class="w"> </span>.<span class="w"> </span>&gt;<span class="w"> </span>copy/uploads.tar<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-17-3" name="__codelineno-17-3" href="#__codelineno-17-3"></a>mkdir<span class="w"> </span>-m<span class="w"> </span><span class="m">755</span><span class="w"> </span>copy/uploads<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-17-4" name="__codelineno-17-4" href="#__codelineno-17-4"></a>tar<span class="w"> </span>-C<span class="w"> </span>copy/uploads<span class="w"> </span>-xpf<span class="w"> </span>copy/uploads.tar<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-17-5" name="__codelineno-17-5" href="#__codelineno-17-5"></a>rm<span class="w"> </span>copy/uploads.tar<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-17-6" name="__codelineno-17-6" href="#__codelineno-17-6"></a>kubectl<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span>delete<span class="w"> </span>pod<span class="w"> </span>old-uploads
+</code></pre></div>
+<h3 id="import-on-your-computer">Import on your computer<a class="headerlink" href="#import-on-your-computer" title="Permanent link">&para;</a></h3>
+<p>Do step 3 of the guide, and save the exports as in step 5. Then dump the new database:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a>docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>-T<span class="w"> </span>postgres<span class="w"> </span>pg_dump<span class="w"> </span>-U<span class="w"> </span>lynxprompt<span class="w"> </span>-Fc<span class="w"> </span>lynxprompt<span class="w"> </span>&gt;<span class="w"> </span>lynxprompt.dump
+</code></pre></div>
+<h3 id="install-version-5-next-to-4x">Install version 5 next to 4.x<a class="headerlink" href="#install-version-5-next-to-4x" title="Permanent link">&para;</a></h3>
+<p>Write <code>values.yaml</code> as above, with <code>existingSecret: lynxprompt5</code>. The Secret gets the key that the import used. The database starts first, without a server. The block restores the dump into it, and <code>migrate</code> creates the login of the server:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a><span class="nv">SECRETS</span><span class="o">=</span><span class="k">$(</span>grep<span class="w"> </span>-E<span class="w"> </span><span class="s1">'^(DB_PASSWORD|DB_OWNER_PASSWORD|DATA_ENCRYPTION_KEY|NEXTAUTH_SECRET)='</span><span class="w"> </span>.env<span class="k">)</span><span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-19-2" name="__codelineno-19-2" href="#__codelineno-19-2"></a>kubectl<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span>create<span class="w"> </span>secret<span class="w"> </span>generic<span class="w"> </span>lynxprompt5<span class="w"> </span>--from-env-file<span class="o">=</span>/dev/stdin<span class="w"> </span><span class="s">&lt;&lt;EOF &amp;&amp;</span>
+<a id="__codelineno-19-3" name="__codelineno-19-3" href="#__codelineno-19-3"></a><span class="s">$SECRETS</span>
+<a id="__codelineno-19-4" name="__codelineno-19-4" href="#__codelineno-19-4"></a><span class="s">EOF</span>
+<a id="__codelineno-19-5" name="__codelineno-19-5" href="#__codelineno-19-5"></a>helm<span class="w"> </span>repo<span class="w"> </span>update<span class="w"> </span>lynxprompt<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-19-6" name="__codelineno-19-6" href="#__codelineno-19-6"></a>helm<span class="w"> </span>install<span class="w"> </span>lynxprompt5<span class="w"> </span>lynxprompt/lynxprompt<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span>--values<span class="w"> </span>values.yaml<span class="w"> </span>--set<span class="w"> </span><span class="nv">replicaCount</span><span class="o">=</span><span class="m">0</span><span class="w"> </span>--set<span class="w"> </span>ingress.enabled<span class="o">=</span><span class="nb">false</span><span class="w"> </span>--wait<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-19-7" name="__codelineno-19-7" href="#__codelineno-19-7"></a>kubectl<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>-i<span class="w"> </span>statefulset/lynxprompt5-postgresql<span class="w"> </span>--<span class="w"> </span>pg_restore<span class="w"> </span>-U<span class="w"> </span>lynxprompt<span class="w"> </span>-d<span class="w"> </span>lynxprompt<span class="w"> </span>--single-transaction<span class="w"> </span>--exit-on-error<span class="w"> </span>--no-acl<span class="w"> </span>&lt;<span class="w"> </span>lynxprompt.dump<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-19-8" name="__codelineno-19-8" href="#__codelineno-19-8"></a>helm<span class="w"> </span>upgrade<span class="w"> </span>lynxprompt5<span class="w"> </span>lynxprompt/lynxprompt<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span>--values<span class="w"> </span>values.yaml<span class="w"> </span>--set<span class="w"> </span>ingress.enabled<span class="o">=</span><span class="nb">false</span><span class="w"> </span>--set<span class="w"> </span><span class="nv">task</span><span class="o">=</span>migrate<span class="w"> </span>--wait<span class="w"> </span>--wait-for-jobs
+</code></pre></div>
+<p>If only the last command fails, run that one again. The data is already in the database.</p>
+<p>If 4.x has an ingress, it uses the same host name. Save it in case you go back, and remove it:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-20-1" name="__codelineno-20-1" href="#__codelineno-20-1"></a>kubectl<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span>get<span class="w"> </span>ingress<span class="w"> </span>lynxprompt<span class="w"> </span>-o<span class="w"> </span>yaml<span class="w"> </span>&gt;<span class="w"> </span>old-ingress.part<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-20-2" name="__codelineno-20-2" href="#__codelineno-20-2"></a>mv<span class="w"> </span>old-ingress.part<span class="w"> </span>old-ingress.yaml<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-20-3" name="__codelineno-20-3" href="#__codelineno-20-3"></a>kubectl<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span>delete<span class="w"> </span>ingress<span class="w"> </span>lynxprompt
+</code></pre></div>
+<p>Then open version 5. First make sure that its other secrets, such as <code>SMTP_PASSWORD</code>, are in the Secret:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-21-1" name="__codelineno-21-1" href="#__codelineno-21-1"></a>helm<span class="w"> </span>upgrade<span class="w"> </span>lynxprompt5<span class="w"> </span>lynxprompt/lynxprompt<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span>--values<span class="w"> </span>values.yaml<span class="w"> </span>--wait
+</code></pre></div>
+<h3 id="go-back-to-4x">Go back to 4.x<a class="headerlink" href="#go-back-to-4x" title="Permanent link">&para;</a></h3>
+<p>Use as many replicas as you had. Leave out the second command when 4.x had no ingress:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-22-1" name="__codelineno-22-1" href="#__codelineno-22-1"></a>helm<span class="w"> </span>uninstall<span class="w"> </span>lynxprompt5<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span>--wait<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-22-2" name="__codelineno-22-2" href="#__codelineno-22-2"></a>kubectl<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span>apply<span class="w"> </span>-f<span class="w"> </span>old-ingress.yaml<span class="w"> </span><span class="o">&amp;&amp;</span>
+<a id="__codelineno-22-3" name="__codelineno-22-3" href="#__codelineno-22-3"></a>kubectl<span class="w"> </span>--namespace<span class="w"> </span>lynxprompt<span class="w"> </span>scale<span class="w"> </span>deployment/lynxprompt<span class="w"> </span>--replicas<span class="o">=</span><span class="m">1</span>
+</code></pre></div>
+<p>What people saved in version 5 is not in 4.x. It stays in the volume claim of version 5. So once others use version 5, fix problems there instead of going back.</p>
+<h3 id="clean-up">Clean up<a class="headerlink" href="#clean-up" title="Permanent link">&para;</a></h3>
+<p>After 14 days, if nobody misses anything, remove the old release and its volume claims. On your computer, <code>copy</code>, <code>exports.tar</code> and <code>old-ingress.yaml</code> go too. This removes the installation that made the import, with its data:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-23-1" name="__codelineno-23-1" href="#__codelineno-23-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>-f<span class="w"> </span>compose.yml<span class="w"> </span>-f<span class="w"> </span>compose.upgrade.yml<span class="w"> </span>--profile<span class="w"> </span>instance<span class="w"> </span>down<span class="w"> </span>--volumes
+</code></pre></div>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-circle-arrow-up" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m16 12-4-4-4 4M12 16V8"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://zensical.org/" target="_blank" rel="noopener">
+      Zensical
+    </a>
+  
+</div>
+      
+        
+<div class="md-social">
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://github.com/GeiserX/LynxPrompt" target="_blank" rel="noopener" title="github.com" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M216.5 362.5c-66-8-112.5-55.5-112.5-117 0-25 9-52 24-70-6.5-16.5-5.5-51.5 2-66 20-2.5 47 8 63 22.5 19-6 39-9 63.5-9s44.5 3 62.5 8.5c15.5-14 43-24.5 63-22 7 13.5 8 48.5 1.5 65.5 16 19 24.5 44.5 24.5 70.5 0 61.5-46.5 108-113.5 116.5 17 11 28.5 35 28.5 62.5v52c0 15 12.5 23.5 27.5 17.5C441 459.5 512 369 512 257 512 115.5 397 0 255.5 0S0 115.5 0 257c0 111 70.5 203 165.5 237.5 13.5 5 26.5-4 26.5-17.5v-40c-7 3-16 5-24 5-33 0-52.5-18-66.5-51.5-5.5-13.5-11.5-21.5-23-23-6-.5-8-3-8-6 0-6 10-10.5 20-10.5 14.5 0 27 9 40 27.5 10 14.5 20.5 21 33 21s20.5-4.5 32-16c8.5-8.5 15-16 21-21"/></svg>
+    </a>
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://hub.docker.com/r/drumsergio/lynxprompt" target="_blank" rel="noopener" title="hub.docker.com" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M349.9 236.3h-66.1v-59.4h66.1zm0-204.3h-66.1v60.7h66.1zm78.2 144.8H362v59.4h66.1zm-156.3-72.1h-66.1v60.1h66.1zm78.1 0h-66.1v60.1h66.1zm276.8 100c-14.4-9.7-47.6-13.2-73.1-8.4-3.3-24-16.7-44.9-41.1-63.7l-14-9.3-9.3 14c-18.4 27.8-23.4 73.6-3.7 103.8-8.7 4.7-25.8 11.1-48.4 10.7H2.4c-8.7 50.8 5.8 116.8 44 162.1 37.1 43.9 92.7 66.2 165.4 66.2 157.4 0 273.9-72.5 328.4-204.2 21.4.4 67.6.1 91.3-45.2 1.5-2.5 6.6-13.2 8.5-17.1zm-511.1-27.9h-66v59.4h66.1v-59.4zm78.1 0h-66.1v59.4h66.1zm78.1 0h-66.1v59.4h66.1zm-78.1-72.1h-66.1v60.1h66.1z"/></svg>
+    </a>
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://www.npmjs.com/package/lynxprompt" target="_blank" rel="noopener" title="www.npmjs.com" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M288 288h-32v-64h32zm288-128v192H288v32H160v-32H0V160zm-416 32H32v128h64v-96h32v96h32zm160 0H192v160h64v-32h64zm224 0H352v128h64v-96h32v96h32v-96h32v96h32z"/></svg>
+    </a>
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://artifacthub.io/packages/helm/lynxprompt/lynxprompt" target="_blank" rel="noopener" title="artifacthub.io" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><title>Artifact Hub</title><path d="M12 24a3.43 3.43 0 0 1-1.78-.5l-7.51-4.292A3.4 3.4 0 0 1 1.07 16.3V7.73c0-1.253.636-2.37 1.76-3.01L10.25.479a3.43 3.43 0 0 1 3.496.001l7.42 4.238a3.4 3.4 0 0 1 1.762 3.01v8.582c0 .967-.443 2.164-1.637 2.898l-7.51 4.292c-.564.344-1.199.5-1.782.5zm-.5-21.347-7.545 4.31c-.2.156-.379.368-.379.767l.001 8.67a.96.96 0 0 0 .373.635l7.56 4.316c.266.172.664.21.985 0l7.518-4.296a.92.92 0 0 0 .41-.654V7.73a.92.92 0 0 0-.377-.766L12.5 2.652a.91.91 0 0 0-1 .001"/></svg>
+    </a>
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://marketplace.visualstudio.com/items?itemName=LynxPrompt.lynxprompt" target="_blank" rel="noopener" title="marketplace.visualstudio.com" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M17 16.47V7.39l-6 4.54M2.22 9.19a.86.86 0 0 1-.02-1.15l1.2-1.11c.2-.18.69-.26 1.05 0l3.42 2.61 7.93-7.25c.32-.32.87-.45 1.5-.12l4 1.91c.36.21.7.54.7 1.15v13.5c0 .4-.29.83-.6 1l-4.4 2.1c-.32.13-.92.01-1.13-.2l-8.02-7.3-3.4 2.6c-.38.26-.85.19-1.05 0l-1.2-1.1c-.32-.33-.28-.87.05-1.2l3-2.7"/></svg>
+    </a>
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://community.chocolatey.org/packages/lynxprompt" target="_blank" rel="noopener" title="community.chocolatey.org" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><title>Chocolatey</title><path d="m0 1.249 1.439 3.18L0 6.926l1.439 2.5L0 11.923l1.439 2.424L0 16.845l1.439 2.5L0 22.75l2.8-.91c6.3.01 12.696.006 18.096 0l3.104.91-2.044-3.635 1.136-1.892-2.196-2.272-.004-.017V2.005c-6.551-.001-12.243 0-18.091 0zm19.688 1.968v7.03l-.23-.898-1.438-4.39-3.56.605-1.89-2.343zm-11.695.004h4.563L9.539 4.428zm2.86 3.68a3.9 3.9 0 0 1 1.64.254c1.968.757 1.286 2.8.15 4.012-.378.378-1.21.227-.605-.908.228-.454.454-1.363-.227-1.59-1.515-.53-3.255.682-3.634 2.271-.378 1.363.606 2.801 2.347 2.423 1.439-.303 2.802-1.288 3.332-1.742.53-.455.907.38.301 1.288-.68.908-1.74 1.968-2.65 2.574-3.558 2.423-6.662-.758-5.375-4.392.677-1.845 2.454-4.041 4.72-4.19zm6.527 2.031a.66.66 0 0 1 .454.182c.324.326.204.972-.268 1.445-.473.474-1.121.593-1.446.268-.325-.326-.205-.972.267-1.445.292-.292.666-.461.993-.45m-.42 3.233a.66.66 0 0 1 .454.182c.325.325.206.973-.268 1.446-.473.473-1.12.592-1.445.268-.324-.326-.205-.972.268-1.445.291-.292.664-.462.99-.451Z"/></svg>
+    </a>
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://lynxprompt.com" target="_blank" rel="noopener" title="lynxprompt.com" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M16.36 14c.08-.66.14-1.32.14-2s-.06-1.34-.14-2h3.38c.16.64.26 1.31.26 2s-.1 1.36-.26 2m-5.15 5.56c.6-1.11 1.06-2.31 1.38-3.56h2.95a8.03 8.03 0 0 1-4.33 3.56M14.34 14H9.66c-.1-.66-.16-1.32-.16-2s.06-1.35.16-2h4.68c.09.65.16 1.32.16 2s-.07 1.34-.16 2M12 19.96c-.83-1.2-1.5-2.53-1.91-3.96h3.82c-.41 1.43-1.08 2.76-1.91 3.96M8 8H5.08A7.92 7.92 0 0 1 9.4 4.44C8.8 5.55 8.35 6.75 8 8m-2.92 8H8c.35 1.25.8 2.45 1.4 3.56A8 8 0 0 1 5.08 16m-.82-2C4.1 13.36 4 12.69 4 12s.1-1.36.26-2h3.38c-.08.66-.14 1.32-.14 2s.06 1.34.14 2M12 4.03c.83 1.2 1.5 2.54 1.91 3.97h-3.82c.41-1.43 1.08-2.77 1.91-3.97M18.92 8h-2.95a15.7 15.7 0 0 0-1.38-3.56c1.84.63 3.37 1.9 4.33 3.56M12 2C6.47 2 2 6.5 2 12a10 10 0 0 0 10 10 10 10 0 0 0 10-10A10 10 0 0 0 12 2"/></svg>
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog" role="status" aria-atomic="true">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+      
+<div class="md-progress" data-md-component="progress" role="progressbar" aria-label="Loading"></div>
+    
+    
+    
+      
+      
+      
+      
+        
+        
+      <script id="__config" type="application/json">{"annotate":null,"base":"..","features":["navigation.tabs","navigation.sections","navigation.expand","navigation.top","content.code.copy","content.action.edit","search.highlight","toc.follow","navigation.instant","navigation.instant.progress","content.action.copy"],"redirect":null,"search":"../assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.40ef154a.min.js"></script>
+      
+      
+    
+  </body>
+</html>
