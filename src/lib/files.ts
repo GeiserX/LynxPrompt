@@ -1,15 +1,20 @@
+import kinds from "../../spec/kinds.json";
 import { mayInstall } from "../../packages/core/src/install";
-import { headOf, kindRule, type Kind } from "../../packages/core/src/kinds";
+import { asText, formOf, headOf, kindRule, readFrontmatter, type Kind } from "../../packages/core/src/kinds";
 import { LIMITS } from "../../packages/core/src/limits";
 import { byBytes, isJunk, pathRule, setProblems, type FileContent } from "../../packages/core/src/paths";
-import { count } from "./format";
+import { count, number } from "./format";
+import { visible } from "./hidden";
 import { pathText, ruleText } from "./problems";
 
 // Files between a drop, the editor and an upload. Everything here runs in the
 // browser and is checked by the server again.
 
 /** One item that a drop would save. */
-export type Found = { kind: Kind; name: string; description: string; files: FileContent[]; repositoryPath?: string };
+export type Found = { kind: Kind; name: string; description: string; files: FileContent[]; repositoryPath?: string; /** The dropped folder of a skill. */ from?: string };
+/** The names of what a drop held and no item has: what a system or a tool made, and the rest. `zipped` are those of the rest that came in a zip. */
+export type Left = { junk: string[]; rest: string[]; zipped?: string[] };
+export const NOTHING_LEFT: Left = { junk: [], rest: [] };
 
 const folderOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
 /** The folders of a path, the outermost first. */
@@ -55,10 +60,12 @@ const found = (kind: Kind, files: FileContent[], repositoryPath?: string): Found
 
 /**
  * Sorts dropped files into items: each folder with a SKILL.md is a skill, and
- * a file in a place that agents read is an item of its own. Junk and the rest
- * are named, so nothing goes away unseen.
+ * a file in a place that agents read is an item of its own. So is each one of
+ * `chosen`, wherever it belongs: the person took it by itself, and a text gets the
+ * same answer alone and next to others. One that is no text stops no other item. Junk and the rest are named, so nothing
+ * goes away unseen.
  */
-export function sortFiles(dropped: FileContent[]): { items: Found[]; junk: string[]; rest: string[] } {
+export function sortFiles(dropped: FileContent[], chosen: string[] = []): { items: Found[]; junk: string[]; rest: string[] } {
   // macOS gives names in another Unicode form
   const all = dropped.map((f) => ({ ...f, path: f.path.normalize("NFC") }));
   const junk = all.filter((f) => isJunk(f.path)).map((f) => f.path).sort(byBytes);
@@ -78,15 +85,17 @@ export function sortFiles(dropped: FileContent[]): { items: Found[]; junk: strin
     if (others) others.push(inside);
     else skills.set(root, [inside]);
   }
-  const items = [...skills.values()].map((inside) => found("skill", inside));
+  const items = [...skills].map(([root, inside]): Found => ({ ...found("skill", inside), ...(root && { from: root }) }));
   const top = /^[^/]+\//.exec(files[0]?.path ?? "")?.[0];
   // The dropped folder is the repository, or a folder of it such as `.claude`
   const common = top && !top.startsWith(".") && files.every((f) => f.path.startsWith(top)) ? top.length : 0;
   const rest: string[] = [];
+  const own = new Set(chosen.map((path) => path.normalize("NFC")));
   for (const file of files.filter((f) => !taken.has(f))) {
     const place = file.path.slice(common);
     const kind = kindAt(place);
-    if (kind) items.push(found(kind, [{ ...file, path: nameOf(place) }], folderOf(place)));
+    if (own.has(file.path) && asText(file.data) !== null) items.push(found(kindAlone(file), [file]));
+    else if (kind) items.push(found(kind, [{ ...file, path: nameOf(place) }], folderOf(place)));
     else rest.push(file.path);
   }
   // One folder around one file that no agent has a place for
@@ -110,19 +119,79 @@ export function once<T>(work: (kind: Kind, files: FileContent[]) => T): (kind: K
   };
 }
 
+/** How far the block at the start of a SKILL.md can be read. */
+export function blockOf(text: string): "none" | "no end" | "unreadable" | "read" {
+  if (readFrontmatter(text)) return "read";
+  const [first, ...rest] = text.split(/\r?\n/);
+  if (first !== "---") return "none";
+  return rest.includes("---") ? "unreadable" : "no end";
+}
+
+const NAME = new RegExp(kinds.skillName);
+/** What is wrong in the block at the start of this SKILL.md, or that there is none. */
+function headProblems(files: FileContent[]): string[] {
+  const text = asText(files.find((f) => f.path === "SKILL.md")!.data);
+  if (text === null) return ["SKILL.md is not UTF-8 text. Save it as UTF-8, then add it again."];
+  const block = blockOf(text);
+  // What a name or a description cannot be is said when one breaks it
+  if (block === "none") return ["SKILL.md has to start with a block between two lines of ---, with a name and a description."];
+  if (block === "no end") return ["The block at the start of SKILL.md has no end. Put a line with only --- after the description."];
+  if (block === "unreadable") return ["The block between the two lines of --- in SKILL.md cannot be read. A text with a colon and a space in it needs quotes around it, a quote that opens has to close, and no name can stand there twice."];
+  // Without any field it is empty, or no list of fields at all
+  const { name, description } = (readFrontmatter(text)!.value ?? {}) as { name?: unknown; description?: unknown };
+  const out: string[] = [];
+  for (const [what, value] of [["name", name], ["description", description]] as const) {
+    if (value === undefined || value === null || value === "") out.push(`The block at the start of SKILL.md has no ${what}.`);
+    else if (typeof value !== "string") out.push(`The ${what} in SKILL.md is not text. Put it between quotes.`);
+  }
+  if (typeof name === "string" && name) {
+    const wrong = [...new Set(name.normalize("NFC").replace(/[a-z0-9-]/g, ""))].map((c) => (c === " " ? "a space" : visible(c)));
+    if (wrong.length) out.push(`The name in SKILL.md cannot have ${wrong.slice(0, 10).join(", ")}${wrong.length > 10 ? " and others" : ""}. It can have small letters from a to z, digits and single hyphens.`);
+    else if (!NAME.test(name)) out.push("The name in SKILL.md can have a single hyphen between letters or digits, and none at its start or end.");
+    if (name.length > kinds.skillNameCharacters) out.push(`The name in SKILL.md has ${number(name.length)} characters. It can have at most ${kinds.skillNameCharacters}.`);
+  }
+  const length = typeof description === "string" ? [...description].length : 0;
+  if (length > LIMITS.descriptionCharacters) out.push(`The description in SKILL.md has ${number(length)} characters. It can have at most ${number(LIMITS.descriptionCharacters)}.`);
+  return out;
+}
+/** A skill that only a change of the text in its SKILL.md can mend. Nobody can see a byte order mark there, so that one is for the editor of the person. */
+export function isTextToMend(kind: Kind, files: FileContent[]): boolean {
+  if (kindRule(kind, files) !== "skill_frontmatter_invalid") return false;
+  const { data } = files.find((f) => f.path === "SKILL.md")!;
+  return asText(data) !== null && formOf(data) !== "mark";
+}
+
+/** What the files break in the rule of their kind. */
+function kindProblems(kind: Kind, files: FileContent[]): string[] {
+  const rule = kindRule(kind, files);
+  if (!rule) return [];
+  if (["skill_frontmatter_invalid", "not_text", "not_mcp_json"].includes(rule)) {
+    const main = mainFile(kind, files)!;
+    const [name, form] = [visible(main.path), formOf(main.data)];
+    if (form === "utf16") return [`${name} is saved as UTF-16. Save it as UTF-8, then add it again.`];
+    if (form === "mark") {
+      // All of them at once: a file can start with thousands
+      let start = 0;
+      while (formOf(main.data.subarray(start)) === "mark") start += 3;
+      const rest = files.map((f) => (f === main ? { ...f, data: f.data.subarray(start) } : f));
+      return [`${name} starts with a byte order mark (BOM), which nobody sees. Save it as UTF-8 without BOM, then add it again.`, ...kindProblems(kind, rest)];
+    }
+  }
+  return rule === "skill_frontmatter_invalid" ? headProblems(files) : [ruleText(rule)];
+}
+
 /** Why the server would not take these files as a version, in the order in which a person can mend them. */
 export const problemsOf = once((kind, files): Problem[] => {
   const out: Problem[] = [];
   for (const { path } of files) {
     const rule = isJunk(path) ? "junk" : pathRule(path);
-    if (rule) out.push({ path, text: pathText(rule) });
+    if (rule) out.push({ path, text: pathText(rule, path) });
   }
   for (const { path, rule } of setProblems(files.map((f) => f.path))) out.push({ path, text: pathText(rule) });
   const size = files.reduce((sum, f) => sum + f.data.length, 0);
   if (files.length > LIMITS.filesPerVersion) out.push({ text: `There are ${files.length} files. An item can have at most ${LIMITS.filesPerVersion}.` });
   if (size > LIMITS.unpackedBytesPerVersion) out.push({ text: `The files are ${count(size, "byte")} in total. An item can have at most ${count(LIMITS.unpackedBytesPerVersion, "byte")}. Remove at least ${count(size - LIMITS.unpackedBytesPerVersion, "byte")}.` });
-  const rule = kindRule(kind, files);
-  if (rule) out.push({ text: ruleText(rule) });
+  out.push(...kindProblems(kind, files).map((text) => ({ text })));
   return out;
 });
 
@@ -181,15 +250,18 @@ function bodyOf(text: string): string {
   return end ? text.slice(end[0].length) : text;
 }
 
-/** A command or an instruction file as a skill of its own: the same text below a name and a description. */
-export function asSkill(path: string, original: string): FileContent[] {
+const slugOf = (text: string) => text.normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64).replace(/-+$/, "");
+
+/** A command or an instruction file as a skill of its own: the same text below a name and a description. `name` is the one in the library. */
+export function asSkill(path: string, original: string, name = nameOf(path)): FileContent[] {
   // One kind of line end: the head that is written here has it too
   const text = original.replace(/\r\n?/g, "\n");
   const head = headOf({ path, data: new TextEncoder().encode(text), executable: false });
-  const slug = nameOf(path).replace(/(\.\w+)+$/, "").normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64).replace(/-+$/, "");
+  // A name that the person gave says more than the one of the file
+  const slug = (name === nameOf(path) ? "" : slugOf(name)) || slugOf(nameOf(path).replace(/(\.\w+)+$/, ""));
   const body = bodyOf(text).trimStart();
   const first = body.split("\n").find((line) => line.trim())?.replace(/^[#>*\-\s]+/, "").trim();
   const description = cut(head.description || first || "Say here when an agent should use this skill.", LIMITS.descriptionCharacters);
-  const skill = `---\nname: ${slug || "my-skill"}\ndescription: ${JSON.stringify(description)}\n---\n\n${body}`;
+  const skill = `---\nname: ${JSON.stringify(slug || "my-skill")}\ndescription: ${JSON.stringify(description)}\n---\n\n${body}`;
   return [{ path: "SKILL.md", data: new TextEncoder().encode(skill), executable: false }];
 }

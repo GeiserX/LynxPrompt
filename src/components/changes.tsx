@@ -42,7 +42,7 @@ function OneChange({ of: { change, diff: compared, shown, left } }: { of: Compar
   return (
     <section className="sheet">
       <header>
-        <h3 className="mono"><Name>{change.path}</Name></h3>
+        <h2 className="mono"><Name>{change.path}</Name></h2>
         <span className="muted">{WHAT[what]}{compared && `, ${count(compared.added, "line")} added, ${compared.removed} removed`}{marks && `, ${marks}`}</span>
       </header>
       {what !== "switched" && !compared && <p className="body muted">This is not a text file. {before && <><Size>{before.data.length}</Size> before</>}{before && after && ", "}{after && <><Size>{after.data.length}</Size> after</>}.</p>}
@@ -81,8 +81,8 @@ export function Changes({ kind, before, after, publicly = false }: { kind: Kind;
     <div className="stack">
       {publicly && missing.length > 0 && <NotAllShown paths={missing.map((c) => c.path)} />}
       <section className="panel" aria-label="What is new">
-        <h3>{counts.length === 1 ? `${count(changes.length, "file")} ${words[counts[0][0]]}` : `${count(changes.length, "file")}: ${counts.map(([what, n]) => `${n} ${words[what]}`).join(", ")}`}</h3>
-        {facts.length ? <><p>New in the later version:</p><Findings findings={facts} /></> : <p className="muted">No new script, hook, command, hidden character or secret-like text was found. This list knows only what it looks for, so read the changes.</p>}
+        <h2 className="minor">{counts.length === 1 ? `${count(changes.length, "file")} ${words[counts[0][0]]}` : `${count(changes.length, "file")}: ${counts.map(([what, n]) => `${n} ${words[what]}`).join(", ")}`}</h2>
+        {facts.length ? <><p>New in the later version:</p><Findings editable findings={facts} /></> : <p className="muted">No new script, hook, command, hidden character or secret-like text was found. This list knows only what it looks for, so read the changes.</p>}
       </section>
       {views.map((view) => <OneChange key={view.change.path} of={view} />)}
       {changes.length > MOST_FILES && <details><summary>{count(changes.length - MOST_FILES, "more file")}</summary><ul className="mono small">{changes.slice(MOST_FILES).map((c) => <li key={c.path}><Name>{c.path}</Name>, {WHAT[c.what].toLowerCase()}</li>)}</ul></details>}

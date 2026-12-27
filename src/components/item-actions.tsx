@@ -7,6 +7,7 @@ import { dropDraftsOf } from "@/lib/drafts";
 import { count } from "@/lib/format";
 import type { ItemDetail } from "@/lib/types";
 import { Confirm, Dialog, Form, useWork } from "./controls";
+import { Limit } from "./limit";
 import { Move, type MoveTarget } from "./move";
 import { Reviewed } from "./reviewed";
 import { BACKUPS, Notice } from "./text";
@@ -31,7 +32,7 @@ function Fields({ item, visibility, close }: { item: ItemDetail; visibility: str
   const was = item.repositoryPath ?? null;
   const [where, setWhere] = useState<"unknown" | "top" | "folder">(was === null ? "unknown" : was === "" ? "top" : "folder");
   const [folder, setFolder] = useState(was ?? "");
-  const place = where === "unknown" ? null : where === "top" ? "" : folder.trim();
+  const place = where === "unknown" ? null : where === "top" ? "" : folder.trim().normalize("NFC");
   const { busy, error, run } = useWork();
   return (
     <Form busy={busy} texts={{ "The name": name, "The description": about, "The folder": place }} onSubmit={() => {
@@ -41,8 +42,8 @@ function Fields({ item, visibility, close }: { item: ItemDetail; visibility: str
       });
     }}>
       <div className="stack">
-        <div><label htmlFor={`${id}n`}>Name in the library</label><input id={`${id}n`} value={name} onChange={(e) => setName(e.target.value)} required maxLength={LIMITS.nameCharacters} /></div>
-        <div><label htmlFor={`${id}a`}>Description <span className="hint">optional</span></label><textarea id={`${id}a`} rows={4} value={about} onChange={(e) => setAbout(e.target.value)} maxLength={LIMITS.descriptionCharacters} /></div>
+        <div><label htmlFor={`${id}n`}>Name in the library</label><input id={`${id}n`} value={name} onChange={(e) => setName(e.target.value)} required /><Limit of={name} max={LIMITS.nameCharacters} /></div>
+        <div><label htmlFor={`${id}a`}>Description <span className="hint">optional</span></label><textarea id={`${id}a`} rows={4} value={about} onChange={(e) => setAbout(e.target.value)} /><Limit of={about} max={LIMITS.descriptionCharacters} /></div>
         {item.kind !== "skill" && (
           <div>
             <label htmlFor={`${id}w`}>Where it goes in a repository</label>
@@ -51,7 +52,7 @@ function Fields({ item, visibility, close }: { item: ItemDetail; visibility: str
               <option value="top">The top folder</option>
               <option value="folder">This folder</option>
             </select>
-            {where === "folder" && <input className="mono" aria-label="Folder in the repository" value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="packages/web" spellCheck={false} required />}
+            {where === "folder" && <input className="mono" aria-label="Folder in the repository" value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="packages/web" spellCheck={false} required pattern=".*\S.*" title="A folder, such as packages/web. For the top folder, choose it in the list above" />}
             <p className="hint">Others never see it.</p>
           </div>
         )}
@@ -68,13 +69,13 @@ export const MoveItem = ({ item, places }: { item: ItemDetail; places: MoveTarge
 );
 
 /** `versions` is the number of versions that are kept, not the number of the newest one. */
-export const DeleteItem = ({ item, versions, accountId }: { item: ItemDetail; versions: string; accountId: string }) => (
+export const DeleteItem = ({ item, versions, accountId, readers }: { item: ItemDetail; versions: string; accountId: string; /** Who can read it now, besides the owner. */ readers?: "everyone" | "everyone with a read link" }) => (
   <Confirm title={`Delete ${item.name}?`} open="Delete" openClass="danger" action="Delete the item" act={async () => {
     await api("DELETE", `/items/${item.id}`, { query: { baseVersion: String(item.version), baseCollectionId: item.collectionId } });
     await dropDraftsOf(accountId, item.id);
-    location.assign(`/c/${item.collectionId}`);
+    location.assign(`/c/${item.collectionId}?deleted=1`);
   }}>
-    <p>This deletes {count(item.fileCount, "file")} and {versions}. This cannot be undone. Copies that were installed on a computer stay there.</p>
+    <p>This deletes {count(item.fileCount, "file")} and {versions}{readers && `, also for ${readers}`}. This cannot be undone. If you may need it again, download the zip first{item.version > 1 && ", or export all versions in the settings"}. Copies that were installed on a computer stay there.</p>
     <p>{BACKUPS}</p>
   </Confirm>
 );

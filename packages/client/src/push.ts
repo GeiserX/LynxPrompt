@@ -1,15 +1,15 @@
 import { posix } from "node:path";
-import { checkKind, editFiles, headOf, holdsSecret, kindRule, LIMITS, mayInstall, pathKey, type FileContent, type FileEntry, type Kind } from "../../core/src";
+import { headOf, holdsSecret, LIMITS, mayInstall, pathKey, type FileContent, type FileEntry, type Kind } from "../../core/src";
 import { isId, type Api, type Collection, type Item, type Summary } from "./api";
 import { sha256 } from "./files";
 import type { Context } from "./login";
 import { skillName } from "./old";
 import { samePlace } from "./places";
 import { Changes, lossesAt } from "./plan";
-import { isProblem, Problem, ruled } from "./problem";
+import { checkFiles, isProblem, Problem } from "./problem";
 import { commandText, count, line, listed, type Line } from "./text";
-import { compare, decide, hasExecuteBit, placeOf, seen, serverState, type Entry } from "./tracking";
-import { conflictText, describe, entriesOf, fileList, olderText, oldText, Question, titleOf, Work, type Copy, type Where } from "./work";
+import { compare, decide, hasExecuteBit, localState, placeOf, seen, serverState, type Entry } from "./tracking";
+import { conflictText, describe, entriesOf, fileList, mayBeOldText, olderText, oldText, Question, titleOf, Work, type Copy, type Where } from "./work";
 
 export type PushOptions = Where & {
   /** Places that are linked, or new files and folders. None is everything that is linked and changed. */
@@ -68,6 +68,7 @@ class Push {
       for (const { outcome, entry } of await work.takeOver()) if (outcome === "choose" || outcome === "settle") this.refused.push(new Problem("old_link", oldText(work.ws, entry.file, outcome)));
       if (!work.entries.length && !this.refused.length) work.tell(line`Nothing is linked here. Name the folder of a skill, or a file, to push it for the first time.`);
       const now = await work.now(work.entries);
+      work.note(work.entries);
       for (const entry of [...work.entries]) {
         this.at = entry.targets[0];
         await this.unless(() => this.linked(entry, now.get(entry.id) ?? null, null));
@@ -130,11 +131,14 @@ class Push {
 
   private async linked(entry: Entry, now: Summary | null, named: string | null): Promise<void> {
     const { work, options } = this;
-    const { copies, local } = work.state(entry, true);
-    const copy = copies.find((c) => named !== null && samePlace(c.target, named)) ?? copies[0];
+    const { copies, local, only } = work.state(entry, true);
+    // The one copy with changes is the one to send. A copy that is gone is no change, and one that may hold an older version has to be named
+    const odd = named === null && only && localState([only.states], true) !== "missing" ? only : null;
+    const sent = odd && work.noted(entry).includes(odd.target) ? odd : null;
+    let copy = copies.find((c) => named !== null && samePlace(c.target, named)) ?? sent ?? copies[0];
     const where = entry.targets[0];
     const stays = (next: Item) => lossesAt(work.ws.root, entry, next.files).stays;
-    const todo = decide("push", local, serverState(entry, now), named !== null);
+    const todo = decide("push", sent ? "changed" : local, serverState(entry, now), named !== null);
     if (todo !== "nothing" && todo !== "refuse gone") await work.notFilled(entry.targets, entry);
     switch (todo) {
       case "nothing":
@@ -142,16 +146,33 @@ class Push {
         return;
       case "refuse gone": throw new Problem("not_found", line`${where}: ${work.session.origin} does not show this item to you. It may be deleted, or it belongs to another account.`);
       case "refuse missing": throw new Problem("missing", line`${where}: every file is gone. That is not taken as a deletion. Get them back with ${work.ws.command("pull", { what: [entry.id], to: entry.targets })}, or remove the entry ${entry.id} from ${work.ws.tracking}.`);
-      case "refuse copies": throw new Problem("copies_differ", line`${now!.name}: the copies ${listed(entry.targets)} differ. Name the one that is right: ${this.command(changedCopy(copies), entry.id)}.`);
+      case "refuse copies": {
+        const done = serverState(entry, now) === "newer" && (await this.alreadySaved(entry, copies));
+        if (done) {
+          copy = done;
+          break;
+        }
+        if (odd) throw new Problem("copies_differ", line`${now!.name}: ${mayBeOldText(work.ws, entry, odd)} To send it as it is, run ${this.command(odd.target, entry.id)}.`);
+        throw new Problem("copies_differ", line`${now!.name}: the copies ${listed(entry.targets)} differ. Name the one that is right: ${this.command(changedCopy(copies), entry.id)}.`);
+      }
       case "refuse older": throw new Problem("conflict", olderText(work.ws, now!, entry, stays(await work.api.item(entry.id))));
       case "refuse": {
         // An earlier push may have ended after the server had saved: then the server has these files, and the rest here is still to do
         const current = await work.api.version(entry.id);
         if (sameFiles(this.wanted(entry, copy), current.item.files)) break;
-        throw new Problem("conflict", conflictText(work.ws, entry, current, copy.states.filter((s) => s.state !== "unchanged").map((s) => s.path), stays(current.item)));
+        throw new Problem("conflict", conflictText(work.ws, entry, current, copy.states.filter((s) => s.state !== "unchanged").map((s) => s.path), stays(current.item), copy.target, only?.target === copy.target && !work.noted(entry).includes(copy.target)));
       }
     }
     await this.save(entry, copy, copies, { byHand: named !== null && options.item === entry.id, base: null });
+  }
+
+  /** The copy that an earlier push has saved, when that push ended before all other copies were written. Null when a copy here has something of its own. */
+  private async alreadySaved(entry: Entry, copies: Copy[]): Promise<Copy | null> {
+    const { files } = await this.work.api.item(entry.id);
+    const { replaces, stays } = lossesAt(this.work.ws.root, entry, files);
+    const isGone = copies.some((c) => c.states.some((s) => s.state === "missing" && files.some((f) => f.path === s.path)));
+    if (replaces.length || stays.length || isGone) return null;
+    return copies.find((c) => c.states.some((s) => s.state !== "unchanged") && sameFiles(this.wanted(entry, c), files)) ?? null;
   }
 
   /** The command that a person types to go on with a place. A note that looks like a secret is not repeated. */
@@ -250,6 +271,7 @@ class Push {
       files: final.files.map((f) => (local.get(f.path)?.sha256 === f.sha256 ? { ...f, local: local.get(f.path)!.local } : f)),
     };
     await this.record(after, final.name, line`Then run the same push again.`, changes, () => {
+      work.note([after], [copy.target, ...work.noted(entry)]);
       work.approve([
         ...(isSent ? [{ id: item.id, targets: [copy.target], approval: { send: true as const, ...(more.byHand && { receive: true as const }) } }] : []),
         { id: item.id, targets: touched, approval: { receive: true } },
@@ -281,7 +303,7 @@ class Push {
     const kind = isSkill ? "skill" : ws.kindAt(target);
     if (isSkill && !names.includes("SKILL.md")) throw new Problem("kind_refused", line`${target} has no SKILL.md, so it is not the folder of a skill. Name the folder of one skill, or a file.`);
     if (!kind) throw new Problem("no_place", line`${target} is not a place that an agent reads, so it cannot be linked. Move it to one, for example AGENTS.md or .claude/agents/, or upload it on the web page ${session.origin}/new.`);
-    ruled(target, () => { editFiles([], [], files); checkKind(kind, files); });
+    checkFiles(target, kind, files);
     if (isSkill && ws.what("skill", `${target}/SKILL.md`, skill) === null) {
       throw new Problem("no_place", target.split("/").at(-1) === skill
         ? line`${target} is not a place where agents look for skills, so it cannot be linked. Move it to .agents/skills/${skill!}, or upload it on the web page ${session.origin}/new.`
@@ -321,6 +343,7 @@ class Push {
     // The same push again would make a second item
     await this.record(entry, item.name, line`Then link it with ${this.command(target, item.id)}.`, null, () => {
       work.approve([{ id: item.id, targets, approval: { send: true, receive: true } }]);
+      work.note([entry]);
       this.pushed.push({ id: item.id, name: item.name, kind, version: item.version, targets, result: "created", sent: files.map((f) => f.path), deleted: [] });
     });
   }
@@ -366,9 +389,7 @@ class Push {
   /** The files as they will be saved, after the rules that the server has too. */
   private whole(item: Item, copy: Copy, wanted: FileEntry[]): FileContent[] {
     const files = copy.files.map((f) => ({ ...f, executable: wanted.find((w) => w.path === f.path)!.executable }));
-    ruled(copy.target, () => editFiles([], [], files));
-    const rule = kindRule(item.kind, files);
-    if (rule) ruled(copy.target, () => checkKind(item.kind, files));
+    checkFiles(copy.target, item.kind, files);
     return files;
   }
   private secrets(question: Question, findings: { path: string; line: number | null; fact: string }[]): void {
@@ -407,7 +428,10 @@ class Push {
   private async explain(error: unknown): Promise<never> {
     if (isProblem(error, "not_found")) {
       const me = await this.work.api.me().catch(() => null);
-      if (me?.actor === "token" && me.role === "read") throw new Problem("read_only", line`The login of this machine may only read. Run ${commandText("login", { server: this.work.session.origin })} for one that may write.`);
+      // `login` refuses while the variable is set, so it is no step then
+      if (me?.actor === "token" && me.role === "read") throw new Problem("read_only", this.work.session.from === "environment"
+        ? line`The token in LYNXPROMPT_TOKEN may only read. A push needs a token that may write in the variable.`
+        : line`The login of this machine may only read. Run ${commandText("login", { server: this.work.session.origin })} for one that may write.`);
       if (me?.actor === "token" && me.collectionId) throw new Problem("out_of_scope", line`The login of this machine covers one collection only (${me.collectionId}), and this is not in it. Run ${commandText("login", { server: this.work.session.origin })} for more.`);
     }
     throw error;
@@ -437,4 +461,4 @@ export async function follow(work: { api: Api; tell(text: Line): void }, saved: 
 }
 const sameFiles = (a: FileEntry[], b: FileEntry[]) => a.length === b.length && a.every((f, i) => f.path === b[i].path && f.sha256 === b[i].sha256 && f.executable === b[i].executable);
 const plain = (files: Entry["files"]): FileEntry[] => files.map(({ path, size, sha256: digest, executable }) => ({ path, size, sha256: digest, executable }));
-const changedCopy = (copies: Copy[]) => (copies.find((c) => c.states.some((s) => s.state === "changed" || s.state === "new")) ?? copies[0]).target;
+const changedCopy = (copies: Copy[]) => (copies.find((c) => c.states.some((s) => s.state === "changed" || s.state === "new")) ?? copies.find((c) => c.files.length) ?? copies[0]).target;

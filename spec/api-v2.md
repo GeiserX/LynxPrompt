@@ -39,10 +39,10 @@ Checks run in this order: credential, `X-For-Account` and `forAccount`, `Origin`
 ## Errors
 
 ```json
-{ "error": "limit_exceeded", "message": "docs/big.bin makes this version larger than 5,000,000 bytes.", "details": { "limit": "unpackedBytesPerVersion", "max": 5000000, "actual": 5100000, "path": "docs/big.bin" } }
+{ "error": "limit_exceeded", "message": "docs/big.bin: The files are larger than 5 MB in total.", "details": { "limit": "unpackedBytesPerVersion", "max": 5000000, "actual": 5100000, "path": "docs/big.bin" } }
 ```
 
-Clients branch on `error`. The codes, their status, and the keys and shapes of `details` are in [errors.json](errors.json). `onEveryOperation` lists the codes that any operation can give, and `x-errors` lists the rest. A list in `details` names every problem of that code. For `invalid_request` that is every problem of the first part that is wrong: the ids in the address, then the query, then the body. When unpacking stops at a limit, `actual` is the count at that moment and `path` is the file it stopped in.
+Clients branch on `error`. `message` says in words what is wrong, which rule or limit it breaks, and names the first few of a long list. It can change at any time. The codes, their status, and the keys and shapes of `details` are in [errors.json](errors.json). `onEveryOperation` lists the codes that any operation can give, and `x-errors` lists the rest. A list in `details` names every problem of that code. For `invalid_request` that is every problem of the first part that is wrong: the ids in the address, then the query, then the body. When unpacking stops at a limit, `actual` is the count at that moment and `path` is the file it stopped in.
 
 A path in an answer or a message can hold any character that a zip can hold. Clients show control and hidden characters in a visible form.
 
@@ -94,6 +94,7 @@ The collection is a base because it decides who can read the item. Its visibilit
 - The limits for files and unpacked bytes hold for the zip and also for the result.
 - When the result equals the current version, no version is added and the answer is 200 with `created: false`.
 - When a client did not get the answer to a save, it sends the save again. On `version_conflict` it reads the item. When the manifest is the one it wanted, the files are saved and there is nothing left to send. That does not prove that this client saved them: another one may have saved the same files with another note.
+- When the manifest is another one, somebody else saved in between. A client makes its change again on the files of the current version, and saves with that version as `baseVersion`. It never sends its old files again with only a new number, because that would undo the change of the other person.
 
 Version numbers only grow. The next one is the current number plus one. The current version cannot be deleted, so version 5 uses no number twice.
 
@@ -145,13 +146,13 @@ The login ends after `limits.cliLoginMinutes`, or at wrong try number `limits.cl
 `GET /me/export` streams one zip of the account and its library. The upload limits do not apply to it. The zip uses ZIP64 when it needs to, because an account can hold more files than a classic zip can count.
 
 ```
-account.json                          ExportAccount
-collections.json                      a list of CollectionDetail
-items/<item id>/item.json             ExportItem, its versions by number, smallest first
-items/<item id>/versions/<number>/…   the files, with their execute bit
+account.json                                 ExportAccount
+collections.json                             a list of CollectionDetail
+items/<name>-<item id>/item.json             ExportItem, its versions by number, smallest first
+items/<name>-<item id>/versions/<number>/…   the files, with their execute bit
 ```
 
-The names on the right are schemas in [openapi.yaml](openapi.yaml). Everything comes from one snapshot, so a save during the export is in it completely or not at all. The server holds one version in memory at a time. With `versions=current` only the current version of each item is in it, files and entry alike.
+The names on the right are schemas in [openapi.yaml](openapi.yaml). `<name>` is made of the name of the item. Hidden characters, and blanks that are no space, are taken out. Then a hyphen stands for everything that is no letter or digit, and the name is cut to 40 characters. When nothing is left of it, the folder is `<item id>` alone. The id is the last part, so no two items share a folder. Everything comes from one snapshot, so a save during the export is in it completely or not at all. The server holds one version in memory at a time. With `versions=current` only the current version of each item is in it, files and entry alike.
 
 When something fails on the way, the server breaks the stream off before the end record. It does the same when the client takes nothing for `limits.exportStallSeconds`, or when the export takes longer than `limits.exportMinutes`. A client that finds no end record, or files that differ from a manifest, says that the export is incomplete. Tokens, sessions, linked sign-ins and hashes of credentials are never in it.
 
@@ -162,7 +163,7 @@ When something fails on the way, the server breaks the stream off before the end
 - A name, description, note, search text, page size or token life over its limit gives `invalid_request` with the field.
 - Files, stored bytes, items, collections and tokens over their limit give `limit_exceeded`, with the file when one file is the reason.
 - Too many requests give 429 `rate_limited`. `limits.requestsPerMinute` counts per account, apart for its browsers, for its tokens and for each read link, so none of them can keep the owner from revoking it. Without a live credential it counts per network address. `limits.cliLoginsPerMinute` counts per network address too. An IPv6 address counts by its /64. The server works on `limits.uploadsAtOncePerUser` uploads of an account at once, and on `limits.uploadsAtOnce` of all accounts. One more gets the same answer. A client sends one after the other, or waits as `Retry-After` says.
-- `limits.requestBytes` for an upload and `limits.jsonRequestBytes` for every other body give 413 `request_too_large`. A body that takes longer than `limits.uploadSeconds` or `limits.jsonRequestSeconds` to arrive gives `invalid_request` with the field `body`. So does a body on an operation that has none. A full instance gives 507 `instance_full`.
+- `limits.requestBytes` for an upload and `limits.jsonRequestBytes` for every other body give 413 `request_too_large`. A body that takes longer than `limits.uploadSeconds` or `limits.jsonRequestSeconds` to arrive gives `invalid_request` with the field `body`. So does a body on an operation that has none. When a refused body goes on for long, the answer has `Connection: close`, and the server closes the connection. A full instance gives 507 `instance_full`.
 
 How they are counted:
 

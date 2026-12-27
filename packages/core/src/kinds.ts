@@ -15,6 +15,10 @@ export function asText(data: Uint8Array): string | null {
   return text === null || text.includes("\0") ? null : text;
 }
 
+/** Why a text can look right and still not be read: it starts with the byte order mark of UTF-8, or it is UTF-16. */
+export const formOf = ([a, b, c]: Uint8Array): "mark" | "utf16" | null =>
+  a === 0xef && b === 0xbb && c === 0xbf ? "mark" : (a === 0xff && b === 0xfe) || (a === 0xfe && b === 0xff) ? "utf16" : null;
+
 /** What the YAML between the first two `---` lines holds. Null without such lines, or when it breaks `frontmatter` of kinds.json. */
 export const frontmatter = (text: string): unknown => readFrontmatter(text)?.value ?? null;
 

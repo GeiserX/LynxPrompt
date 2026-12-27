@@ -163,7 +163,7 @@ export class Root {
     try {
       const stat = fs.fstatSync(fd);
       if (stat.ino !== before.ino || stat.dev !== before.dev || !stat.isFile()) throw new Problem("changed_meanwhile", line`${path} changed while it was read. Try again.`);
-      if (stat.size > LIMITS.unpackedBytesPerVersion) throw new Problem("limit_exceeded", line`${path} is larger than ${LIMITS.unpackedBytesPerVersion} bytes.`);
+      if (stat.size > LIMITS.unpackedBytesPerVersion) throw new Problem("limit_exceeded", line`${path} is larger than ${LIMITS.unpackedBytesPerVersion} bytes.`, { limit: "unpackedBytesPerVersion", max: LIMITS.unpackedBytesPerVersion, actual: stat.size });
       return { path, data: fs.readFileSync(fd), executable: process.platform !== "win32" && (stat.mode & 0o100) !== 0 };
     } finally {
       fs.closeSync(fd);
@@ -199,7 +199,7 @@ export class Root {
         else if (entry.isDirectory()) folders.push(path), walk(path);
         else if (entry.isFile()) files.push(path);
         else throw new Problem("in_the_way", line`${folder}/${path} is not a plain file.`);
-        if (files.length > LIMITS.filesPerVersion) throw new Problem("limit_exceeded", line`${folder} holds more than ${LIMITS.filesPerVersion} files. Move out what does not belong to it.`);
+        if (files.length > LIMITS.filesPerVersion) throw new Problem("limit_exceeded", line`${folder} holds more than ${LIMITS.filesPerVersion} files. Move out what does not belong to it.`, { limit: "filesPerVersion", max: LIMITS.filesPerVersion, actual: files.length });
       }
     };
     walk("");

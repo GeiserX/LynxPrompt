@@ -1,5 +1,5 @@
 {
-  "about": "Every error code of API v2. The body is `{ error, message, details? }`. Clients branch on `error` and never on `message`. `details` names the keys that are always present for that code.",
+  "about": "Every error code of API v2. The body is `{ error, message, details? }`. Clients branch on `error` and never on `message`, which says in words what is wrong. `details` names the keys that are always present for that code.",
   "errors": {
     "sign_in_required": {
       "status": 401,

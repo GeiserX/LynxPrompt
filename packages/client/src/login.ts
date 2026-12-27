@@ -20,6 +20,7 @@ export type Session = { origin: string; token: string | null; from: From; api: A
 const connect = (context: Context, origin: string, token: string | null): Api => {
   const connection = new Connection(origin, token, context.userAgent, context.settings.env);
   connection.onWait = (seconds) => context.ui.tell(line`${origin} asks to wait ${count(seconds, "second")}.`);
+  connection.onSlow = () => context.ui.tell(line`Still waiting for ${origin}. It is slow to answer.`);
   return new Api(connection);
 };
 
@@ -97,6 +98,9 @@ export function linkOf(address: string): { origin: string; token: string } | nul
   return match && match[2] === match[2].toLowerCase() ? { origin: originOf(match[1]).origin, token: match[2] } : null;
 }
 
+/** The id of a collection: the one that version 5 gives, or the one that a hierarchy of 4.x keeps. A name does not look like either. */
+const COLLECTION = /^(?:[0-9a-f]{32}|c[0-9a-z]{24})$/;
+
 export type LoginOptions = {
   server?: string; readOnly?: boolean; collection?: string; days?: number; browser?: boolean;
   /** Shows the page and the code in a window of the caller. This client then prints neither and starts no browser. */
@@ -111,7 +115,8 @@ export async function login(context: Context, options: LoginOptions = {}): Promi
   const { env } = settings;
   if (env.LYNXPROMPT_TOKEN) throw new Problem("settings", line`LYNXPROMPT_TOKEN is set, and it wins over a saved login. Remove it first.`);
   if (options.days !== undefined && !(Number.isInteger(options.days) && options.days >= 1 && options.days <= LIMITS.tokenDaysMax)) throw new Problem("usage", line`A login can last 1 to ${LIMITS.tokenDaysMax} days.`);
-  if (options.collection !== undefined && !isId(options.collection)) throw new Problem("bad_id", line`${options.collection} is not the id of a collection.`);
+  // The page in the browser could only say that no such collection is there
+  if (options.collection !== undefined && !COLLECTION.test(options.collection)) throw new Problem("bad_id", line`${options.collection} is not the id of a collection. Open the collection on the website: its id is the last part of the address, after /c/.`);
   if (signal?.aborted) throw new Problem("stopped", stoppedText);
   const current = settings.logins();
   const origin = await confirmed(context, options.server ?? (env.LYNXPROMPT_API_URL?.trim() || current.server || settings.old().server || OFFICIAL), signal);
@@ -165,7 +170,7 @@ export async function login(context: Context, options: LoginOptions = {}): Promi
   const code = `${answer.code.slice(0, 4)}-${answer.code.slice(4)}`;
   if (options.show) options.show(page, code);
   else {
-    ui.tell(line`Open this page and type the code:`);
+    ui.tell(line`Open this page and type the code within ${LIMITS.cliLoginMinutes} minutes:`);
     ui.tell(line`  ${page}`);
     ui.tell(line`  Code: ${code}`);
     if (options.browser !== false) openBrowser(page, env);
@@ -191,8 +196,8 @@ export async function login(context: Context, options: LoginOptions = {}): Promi
       fresh = { token: secret, id: token.id, role: token.role, collectionId: isId(token.collectionId) ? token.collectionId : null, expiresAt: token.expiresAt, name: String(token.name) };
       break;
     } catch (error) {
-      // The network of a laptop comes and goes while someone types a code
-      if (isProblem(error, "network", "unavailable")) {
+      // The network of a laptop comes and goes while someone types a code, and something on the way can answer in place of the server
+      if (isProblem(error, "network", "unavailable") || (error instanceof Problem && error.details.sent === true)) {
         isLost ||= error.details.sent !== false;
         continue;
       }

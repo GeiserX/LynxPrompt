@@ -1,3 +1,4 @@
+import { LIMITS } from "../../packages/core/src/limits";
 import type { FileContent } from "../../packages/core/src/paths";
 import { Refused } from "../../packages/core/src/refused";
 import { explain, type Details } from "./problems";
@@ -27,8 +28,19 @@ export const pageAccount = () => (typeof document === "undefined" ? undefined : 
 
 /** Says who is signed in now, so the person knows why nothing was sent. */
 export async function otherAccount(): Promise<Refusal> {
-  const now = await fetch("/api/v2/me", { cache: "no-store" }).then((answer) => answer.json()).catch(() => null);
+  const now = await fetch("/api/v2/me", { cache: "no-store", signal: inTime() }).then((answer) => answer.json()).catch(() => null);
   return new Refusal("other_account", { guest: pageAccount() === NOBODY, who: now?.account?.email ?? now?.account?.name });
+}
+
+/** How long a page waits for an answer once the server must have the whole request, and then for each next part of it. */
+const ANSWER_SECONDS = 60;
+/** For a request without files. One with files may take as long as the server waits for it, for a slow line. */
+const WAIT_SECONDS = LIMITS.jsonRequestSeconds + ANSWER_SECONDS;
+/** Ends a small request, with its answer, that takes longer than that. */
+export function inTime(): AbortSignal {
+  const stop = new AbortController();
+  setTimeout(() => stop.abort(), 1000 * WAIT_SECONDS);
+  return stop.signal;
 }
 
 type Ask = { json?: unknown; meta?: unknown; files?: FileContent[]; query?: Record<string, string>; /** A read link. It is judged alone, without the session of this browser. */ bearer?: string; /** What to do when a write may have worked although no answer came. */ unclear?: string };
@@ -50,10 +62,22 @@ export async function ask(method: "GET" | "POST" | "PATCH" | "DELETE", path: str
   // After a write without an answer nobody here knows whether it was done
   const lost = () => new Refusal(method === "GET" ? "offline" : "unclear", { text: unclear });
   let response: Response;
+  const stop = new AbortController();
+  const end = () => stop.abort();
+  let timer = setTimeout(end, 1000 * (meta === undefined ? WAIT_SECONDS : LIMITS.uploadSeconds + ANSWER_SECONDS));
   try {
-    response = await fetch(`/api/v2${path}${query ? `?${new URLSearchParams(query)}` : ""}`, { method, body, headers, cache: "no-store", credentials: bearer ? "omit" : "same-origin" });
+    const answer = await fetch(`/api/v2${path}${query ? `?${new URLSearchParams(query)}` : ""}`, { method, body, headers, cache: "no-store", credentials: bearer ? "omit" : "same-origin", signal: stop.signal });
+    // A large download may take long, as long as it goes on
+    const bytes = await whole(answer, () => { clearTimeout(timer); timer = setTimeout(end, 1000 * ANSWER_SECONDS); }).catch((problem) => {
+      // The status alone says that nothing was done
+      if (answer.status >= 400 && answer.status < 500) return null;
+      throw problem;
+    });
+    response = new Response(bytes, { status: answer.status, headers: answer.headers });
   } catch {
     throw lost();
+  } finally {
+    clearTimeout(timer);
   }
   if (response.ok) return response;
   const problem = await response.json().catch(() => null);
@@ -66,6 +90,28 @@ export async function ask(method: "GET" | "POST" | "PATCH" | "DELETE", path: str
   // For a guest there is nothing to sign in to again
   if (bearer && problem.error === "invalid_credential") throw new Refusal("link_gone");
   throw new Refusal(problem.error, problem.details);
+}
+
+/** The body to its end. `next` is told when the answer begins and with every part of it. Null when there is none. */
+async function whole(answer: Response, next: () => void): Promise<Uint8Array<ArrayBuffer> | null> {
+  next();
+  if (!answer.body) return null;
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  const reader = answer.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value);
+    size += value.length;
+    next();
+  }
+  // A browser can give an empty body to a 204, and no answer can be made from one
+  if (!size) return null;
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const part of parts) { all.set(part, at); at += part.length; }
+  return all;
 }
 
 /** Asks the API of this server. A page writes only through here. */
@@ -94,4 +140,4 @@ export async function filesOf(itemId: string, bearer?: string): Promise<{ files:
 }
 export const filesOfVersion = async (itemId: string, version: number): Promise<FileContent[]> => opened(await ask("GET", `/items/${itemId}/versions/${version}/archive`));
 
-const opened = async (response: Response) => openZip(new Uint8Array(await response.arrayBuffer().catch(() => { throw new Refusal("offline"); })));
+const opened = async (response: Response) => openZip(new Uint8Array(await response.arrayBuffer()));

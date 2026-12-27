@@ -71,4 +71,6 @@ export async function page<Row, T>(
 export const holdsWords = (columns: Prisma.Sql[], words: string | undefined): Prisma.Sql[] =>
   (words ?? "").split(/\s+/).filter(Boolean).map((word) => holds(columns, word));
 export const holds = (columns: Prisma.Sql[], part: string): Prisma.Sql =>
-  Prisma.sql`(${Prisma.join(columns.map((c) => Prisma.sql`strpos(lower(COALESCE(${c}, '')), lower(${part})) > 0`), " OR ")})`;
+  Prisma.sql`(${Prisma.join(columns.map((c) => Prisma.sql`strpos(lower(${composed(c)}), lower(${part.normalize("NFC")})) > 0`), " OR ")})`;
+/** An accent can be a character of its own or a part of its letter, and both look the same. Only a database in UTF-8 can join them. */
+const composed = (c: Prisma.Sql) => Prisma.sql`CASE WHEN getdatabaseencoding() = 'UTF8' THEN normalize(COALESCE(${c}, ''), NFC) ELSE COALESCE(${c}, '') END`;

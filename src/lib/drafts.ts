@@ -1,6 +1,6 @@
 import { LIMITS } from "../../packages/core/src/limits";
 import type { FileContent } from "../../packages/core/src/paths";
-import type { Found } from "./files";
+import { NOTHING_LEFT, type Found, type Left } from "./files";
 
 // What a person typed and has not saved stays in this browser, in IndexedDB:
 //
@@ -122,8 +122,9 @@ export async function forgetDrafts(account: string): Promise<void> {
   tell(ALL);
 }
 
-export const countDrafts = (account: string): Promise<number> =>
-  within<number>("readonly", 0, (store, give) => { const all = store.count(rowsOf("edit", account)); all.onsuccess = () => give(all.result); }).catch(() => 0);
+/** Without an account: all that lie here. Before a sign-in nobody knows yet whose they are. */
+export const countDrafts = (account?: string): Promise<number> =>
+  within<number>("readonly", 0, (store, give) => { const all = store.count(account === undefined ? IDBKeyRange.bound("edit ", "edit \uffff") : rowsOf("edit", account)); all.onsuccess = () => give(all.result); }).catch(() => 0);
 
 /** The name in the address of a page that somebody comes to from a sign-in. It is read once, before the page takes it out of there. */
 const arrived = typeof location === "undefined" ? null : new URLSearchParams(location.search).get("draft");
@@ -304,6 +305,12 @@ export class Session<T extends object> {
   });
   private stored = () => within<string | null>("readonly", null, (store, give) => { const row = store.get(this.key); row.onsuccess = () => give(row.result?.rev ?? null); });
 
+  /** Whether the store belongs to another account by now, or to nobody after a sign-out. */
+  private isElsewhere = () => within("readonly", false, (store, give) => {
+    const marked = store.get("account");
+    marked.onsuccess = () => give(marked.result !== undefined && marked.result !== this.account);
+  }).catch(() => false);
+
   /** Says what becomes of the parts of a kept draft while they go out, without writing all of it again. */
   mark = (sent: Sent): Promise<void> => this.queue(() => within("readwrite", undefined, (store) => {
     const known = store.get(this.key);
@@ -331,14 +338,15 @@ export class Session<T extends object> {
     return how;
   }
 
-  /** Tells when the kept state is not the one of this tab any more: somebody threw it away, or a doubled tab wrote over it. */
-  watch(changed: (what: "removed" | "replaced") => void): () => void {
+  /** Tells when the kept state is not the one of this tab any more: somebody threw it away, it went with the end of the sign-in here, or a doubled tab wrote over it. */
+  watch(changed: (what: "removed" | "elsewhere" | "replaced") => void): () => void {
     const look = () => this.queue(async () => {
       if (this.rev === null) return;
       const there = await this.stored().catch(() => this.rev);
       if (there === this.rev) return;
-      if (there === null) this.rev = null;
-      changed(there === null ? "removed" : "replaced");
+      if (there !== null) return changed("replaced");
+      this.rev = null;
+      changed((await this.isElsewhere()) ? "elsewhere" : "removed");
     });
     const hear = (key: string) => { if (key === ALL || key === this.key) void look(); };
     const back = () => { if (document.visibilityState === "visible") void look(); };
@@ -348,7 +356,7 @@ export class Session<T extends object> {
   }
 
   /** The files that waited for the sign-in which led here become a draft of this account. They are there once. */
-  adopt(waiting: (items: Waiting) => T): Promise<boolean> {
+  adopt(waiting: (items: Waiting, left: Left) => T): Promise<boolean> {
     memory.drop(WAITS);
     if (!arrived) return Promise.resolve(false);
     const id = random();
@@ -357,7 +365,7 @@ export class Session<T extends object> {
       kept.onsuccess = () => {
         store.delete(`new ${arrived}`);
         if (!kept.result || isOver(kept.result)) return;
-        store.put({ ...waiting(kept.result.items), rev: random(), savedAt: Date.now() }, `edit ${this.start}${id}`);
+        store.put({ ...waiting(kept.result.items, kept.result.left), rev: random(), savedAt: Date.now() }, `edit ${this.start}${id}`);
         give(true);
       };
     }).then((taken) => { if (taken) this.use(id); return taken; }, () => false);
@@ -379,25 +387,26 @@ export const dropDraftsOf = (account: string, item: string): Promise<void> =>
 /**
  * They belong to the one sign-in that is started for them in this tab. Their name
  * is in no address before it: `startSignIn` hands it to the server, and it comes
- * back only on the way from the provider or in the mail.
+ * back only on the way from the provider or in the mail. `left` is what the drop
+ * did not use, so that the page can say it again.
  */
 export const WAITING = "/new?draft";
-export async function keepForSignIn(items: Waiting): Promise<boolean> {
+export async function keepForSignIn(items: Waiting, left = NOTHING_LEFT): Promise<boolean> {
   const name = random();
-  const kept = await within("readwrite", undefined, (store) => { store.put({ savedAt: Date.now(), items }, `new ${name}`); }).then(() => true, () => false);
+  const kept = await within("readwrite", undefined, (store) => { store.put({ savedAt: Date.now(), items, left }, `new ${name}`); }).then(() => true, () => false);
   if (kept) memory.set(WAITS, name);
   return kept && memory.get(WAITS) === name;
 }
 /** For the page for new items, when the person goes back to it instead of signing in. The files are there once. */
-export function takeBack(): Promise<Waiting | null> {
+export function takeBack(): Promise<{ items: Waiting; left: Left } | null> {
   const name = cameBack() ? memory.get(WAITS) : null;
   if (!name) return Promise.resolve(null);
   memory.drop(WAITS);
-  return within<Waiting | null>("readwrite", null, (store, give) => {
+  return within<{ items: Waiting; left: Left } | null>("readwrite", null, (store, give) => {
     const kept = store.get(`new ${name}`);
     kept.onsuccess = () => {
       store.delete(`new ${name}`);
-      if (kept.result && !isOver(kept.result)) give(kept.result.items);
+      if (kept.result && !isOver(kept.result)) give({ items: kept.result.items, left: kept.result.left });
     };
   }).catch(() => null);
 }

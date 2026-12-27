@@ -5,7 +5,7 @@ import { logError } from "../log";
 import { limitRate } from "../rate";
 import { runtime, type Runtime } from "../runtime";
 import { ApiError, errorResponse } from "./errors";
-import { read, readJson, readNoBody, readQuery, readUpload } from "./input";
+import { read, readJson, readNoBody, readQuery, readRest, readUpload } from "./input";
 import { OPERATIONS, type Operation } from "./operations";
 
 const BASE = "/api/v2";
@@ -124,6 +124,7 @@ export async function handle(request: Request): Promise<Response> {
     response = await answer(request, () => (dead = true));
   } catch (error) {
     response = refused(error);
+    if (!(await readRest(request))) response.headers.set("Connection", "close");
     if (response.status === 500) logError(`${request.method} failed`, error);
     // The browser stops sending a cookie that is not live, and is without a credential from then on
     dead ||= error instanceof ApiError && error.code === "invalid_credential";

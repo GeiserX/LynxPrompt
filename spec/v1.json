@@ -16,8 +16,8 @@
     "status": 410,
     "headers": { "Content-Type": "application/json", "Cache-Control": "no-store" },
     "body": {
-      "error": "This server runs LynxPrompt 5, and this client is too old for it. To upgrade the command line, run: npm install -g lynxprompt@5. For the editor extension or the GitHub Action, install the newest version.",
-      "message": "This server runs LynxPrompt 5, and this client is too old for it. To upgrade the command line, run: npm install -g lynxprompt@5. For the editor extension or the GitHub Action, install the newest version."
+      "error": "This server runs LynxPrompt 5, and this client is too old for it. To upgrade the command line, run: npm install -g lynxprompt@5. For the editor extension or the GitHub Action, install the newest version. For a script of your own, the API is now at /api/v2: https://geiserx.github.io/LynxPrompt/usage/#the-api",
+      "message": "This server runs LynxPrompt 5, and this client is too old for it. To upgrade the command line, run: npm install -g lynxprompt@5. For the editor extension or the GitHub Action, install the newest version. For a script of your own, the API is now at /api/v2: https://geiserx.github.io/LynxPrompt/usage/#the-api"
     },
     "why": "The clients of 4.x print either `error` or `message`, so both hold the same sentence. The answer is given before any credential is read."
   },

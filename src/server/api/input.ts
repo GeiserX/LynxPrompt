@@ -91,6 +91,8 @@ export function readQuery<T extends z.ZodType>(schema: T, query: URLSearchParams
 
 /** How long a body may take to arrive. */
 const LONGEST = { jsonRequestBytes: LIMITS.jsonRequestSeconds, requestBytes: LIMITS.uploadSeconds };
+/** What is read and dropped of a body that nobody uses, before the connection closes. */
+const REST = { bytes: 10_000_000, seconds: 5 };
 const unreadable = () => invalid({ field: "body", reason: "value" });
 
 /** The whole body, or `request_too_large` as soon as one byte is too many. Nothing more is kept in memory then. */
@@ -99,8 +101,9 @@ export async function readBody(request: Request, limit: "jsonRequestBytes" | "re
   const tooLarge = new ApiError("request_too_large", { limit, max });
   if (!request.body) return Buffer.alloc(0);
   const reader = request.body.getReader();
+  let isLate = false;
   let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<never>((_, fail) => (timer = setTimeout(() => fail(unreadable()), LONGEST[limit] * 1000)));
+  const late = new Promise<never>((_, fail) => (timer = setTimeout(() => { isLate = true; fail(unreadable()); }, LONGEST[limit] * 1000)));
   try {
     if (Number(request.headers.get("content-length")) > max) throw tooLarge;
     const chunks: Uint8Array[] = [];
@@ -111,29 +114,40 @@ export async function readBody(request: Request, limit: "jsonRequestBytes" | "re
       if (size > max) throw tooLarge;
       chunks.push(value);
     }
-  } catch (error) {
-    void drop(reader, max);
-    throw error;
   } finally {
     clearTimeout(timer);
+    // A body that is late stays locked, and `readRest` waits for no more of it
+    if (!isLate) reader.releaseLock();
   }
 }
 
-/** A client that still sends would miss the answer if the connection closed at once. So a little more is read and dropped. */
-async function drop(reader: ReadableStreamDefaultReader<Uint8Array>, most: number): Promise<void> {
-  const end = () => void reader.cancel().catch(() => {});
-  const timer = setTimeout(end, 5_000);
+/**
+ * Whether the body has arrived to its end. What is left of it is read and dropped, if that is little and comes
+ * soon. The next request on the connection stands behind it, so without the end the connection has to close.
+ */
+export async function readRest(request: Request): Promise<boolean> {
+  if (!request.body) return true;
+  if (request.body.locked) return false;
+  // It would never come to its end below
+  if (Number(request.headers.get("content-length")) > LIMITS.requestBytes + REST.bytes) return false;
+  const reader = request.body.getReader();
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<null>((done) => (timer = setTimeout(() => done(null), REST.seconds * 1000)));
   try {
-    for (let left = most; left > 0; ) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      left -= value.length;
+    for (let left = REST.bytes; left > 0; ) {
+      const next = await Promise.race([reader.read(), late]);
+      if (!next) return false;
+      if (next.done) return true;
+      left -= next.value.length;
     }
+    return false;
   } catch {
     // The connection is gone
+    return false;
+  } finally {
+    clearTimeout(timer);
+    reader.releaseLock();
   }
-  clearTimeout(timer);
-  end();
 }
 
 /** For an operation that has no body: whatever one says, it would be ignored. */

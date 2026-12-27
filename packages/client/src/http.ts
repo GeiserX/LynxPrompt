@@ -15,6 +15,8 @@ export type Answer = { status: number; body: any; bytes: Buffer; headers: http.I
 const MB = 1_000_000;
 const SILENCE_MS = 30_000;
 const DEADLINE_MS = 180_000;
+/** After that a person wants to know what the command waits for. */
+const SLOW_MS = 5_000;
 /** The longest wait that a command takes upon itself when the server asks for one. */
 const LONGEST_WAIT_S = 90;
 
@@ -22,6 +24,11 @@ const NETWORK: Record<string, string> = {
   ENOTFOUND: "its name was not found", EAI_AGAIN: "its name was not found", ECONNREFUSED: "it refused the connection", ECONNRESET: "the connection was lost",
   ETIMEDOUT: "it did not answer in time", EHOSTUNREACH: "it cannot be reached", ENETUNREACH: "the network cannot be reached", EPIPE: "the connection was lost",
 };
+const BETWEEN = "A proxy or something else on the way may have answered";
+/** The message of these codes names the fields and paths itself. */
+const NAMED = new Set(["invalid_request", "path_refused", "junk_files", "edit_refused"]);
+/** What an older server says for them, without the reasons or the paths. */
+const NAMELESS = /^(Something in the request is wrong: |Some file paths are not allowed\.$|The zip holds files of the operating system or of git\.$|The list of deleted files does not fit\.$)/;
 const isCertificate = (code: string) => /CERT|SIGNATURE|SELF_SIGNED|ALTNAME/.test(code);
 
 /** A secret goes into the `Authorization` header and into no address. */
@@ -32,6 +39,10 @@ export function noSecretIn(text: string): void {
 export class Connection {
   /** Told once per wait, so nobody thinks that the command hangs. */
   onWait: (seconds: number) => void = () => {};
+  /** Told once, when the answers of a command take long together. */
+  onSlow: () => void = () => {};
+  /** What is left of `SLOW_MS`. Null when the person was told. */
+  private patience: number | null = SLOW_MS;
   private agents = new Map<string, http.Agent>();
 
   constructor(readonly origin: string, private readonly token: string | null, private readonly userAgent: string, private readonly env: Env = process.env) {}
@@ -66,8 +77,12 @@ export class Connection {
       [body, type] = [Buffer.from(await encoded.arrayBuffer()), encoded.headers.get("content-type")!];
     } else if (ask.json !== undefined) [body, type] = [Buffer.from(JSON.stringify(ask.json)), "application/json"];
     for (let waited = 0; ; ) {
-      const answer = await this.once(path, ask, body, type);
-      if (answer.status < 300) return answer;
+      const answer = await this.timed(() => this.once(path, ask, body, type));
+      if (answer.status < 300) {
+        // No call of the API answers with a web page
+        if (/^text\/html\b/.test(answer.headers["content-type"] ?? "")) throw new Problem("answer_refused", line`A web page came back from ${this.origin}. ${BETWEEN}, for example the sign-in page of a network. Open the address in a browser to see it.`, { sent: true });
+        return answer;
+      }
       if (answer.status === 429) {
         const seconds = Math.max(1, Math.ceil(Number(answer.headers["retry-after"] ?? answer.body?.details?.retryAfterSeconds)) || 1);
         if (waited + seconds > LONGEST_WAIT_S) throw new Problem("rate_limited", line`${this.origin} takes no more requests for ${count(seconds, "second")}${waited ? ` more, after ${count(waited, "second")} of waiting` : ""}. This request did nothing there. Try again after that.`, { retryAfterSeconds: seconds });
@@ -80,6 +95,23 @@ export class Connection {
     }
   }
 
+  private async timed<T>(work: () => Promise<T>): Promise<T> {
+    if (this.patience === null) return work();
+    const start = Date.now();
+    const timer = setTimeout(() => {
+      if (this.patience !== null) this.onSlow();
+      this.patience = null;
+    }, this.patience);
+    try {
+      return await work();
+    } finally {
+      clearTimeout(timer);
+      const took = Date.now() - start;
+      // Quick answers do not count, however many there are: a login asks again and again
+      if (this.patience !== null && took > SLOW_MS / 10) this.patience = Math.max(0, this.patience - took);
+    }
+  }
+
   private problem({ status, body, headers }: Answer): Problem {
     const code = typeof body?.error === "string" && /^[a-z_]{1,40}$/.test(body.error) ? (body.error as string) : null;
     if (status < 400) return new Problem("redirect", line`${this.origin} answered with a redirect${headers.location ? ` to ${headers.location.slice(0, 200)}` : ""}. This client never follows one, because the token belongs to one server. If the server has moved, run ${commandText("login", { server: "<address>" })}.`);
@@ -87,16 +119,17 @@ export class Connection {
     if (!code || typeof body.message !== "string") {
       // A page of a proxy in front, which may have given up waiting while the server went on. 520 to 530 are those of Cloudflare
       if ((status >= 502 && status <= 504) || (status >= 520 && status <= 530)) return new Problem("unavailable", line`${this.origin} is not ready (${status}). Try again in a moment.`, { sent: true, status });
+      if (status >= 500) return new Problem("not_lynxprompt", line`${this.origin} failed (${status}), and the answer does not come from LynxPrompt. ${BETWEEN}. Try again later, or tell the operator of the server.`, { sent: true, status });
       return new Problem("not_lynxprompt", line`${this.origin} did not answer like LynxPrompt 5 (${status}). Check the address, and that the server has version 5. A server with version 4 needs the client lynxprompt@4.`);
     }
     // A login changes nothing for a read link, nor for a token that the environment names
-    if (code === "invalid_credential" && this.token?.startsWith("lpr_")) return new Problem(code, line`This read link of ${this.origin} does not work any more. It has expired or was revoked. Ask the person who sent it for a new one.${this.token === this.env.LYNXPROMPT_TOKEN?.trim() ? " It is in LYNXPROMPT_TOKEN, so put the new one there, or remove the variable." : ""}`);
-    if (code === "invalid_credential" && this.token === this.env.LYNXPROMPT_TOKEN?.trim()) return new Problem(code, line`${this.origin} does not accept the token in LYNXPROMPT_TOKEN. It has expired or was revoked. Make a new one at ${this.origin}/settings and put it into the variable, or remove the variable.`);
+    if (code === "invalid_credential" && this.token?.startsWith("lpr_")) return new Problem(code, line`This read link of ${this.origin} does not work. It is mistyped or cut off, has expired, or was revoked. If it is the one that you got, ask the person who sent it for a new one.${this.token === this.env.LYNXPROMPT_TOKEN?.trim() ? " It is in LYNXPROMPT_TOKEN, so put the new one there, or remove the variable." : ""}`);
+    if (code === "invalid_credential" && this.token === this.env.LYNXPROMPT_TOKEN?.trim()) return new Problem(code, line`${this.origin} does not accept the token in LYNXPROMPT_TOKEN. It is mistyped or cut off, has expired, or was revoked. If it is the one that you copied, make a new one at ${this.origin}/settings and put it into the variable, or remove the variable.`);
     if (code === "invalid_credential") return new Problem(code, line`${this.origin} does not accept the login. It has expired or was revoked. Run ${commandText("login", { server: this.origin })}.`);
     if (code === "sign_in_required") return new Problem(code, line`This needs a login at ${this.origin}. Run ${commandText("login", { server: this.origin })}.`);
     if (code === "internal") return new Problem(code, line`${this.origin} failed. Nothing was saved. Try again later.`);
     const details = typeof body.details === "object" && body.details ? body.details : {};
-    const more = detailsText(code, details);
+    const more = NAMED.has(code) && !NAMELESS.test(body.message) ? null : detailsText(code, details);
     return new Problem(code, line`${this.origin}: ${body.message.slice(0, 1000)}${more ? line` ${more}` : ""}`, details);
   }
 
@@ -128,13 +161,13 @@ export class Connection {
         let size = 0;
         response.on("data", (part: Buffer) => {
           size += part.length;
-          if (size > max) return stop(line`${this.origin} sent more than ${max} bytes, so the answer was not used.`, "answer_refused");
+          if (size > max) return stop(line`${this.origin} sent more than ${max} bytes, so the answer was not used.`, "answer_refused", { sent: true });
           parts.push(part);
         });
         response.on("error", broken);
         response.on("end", () => {
           clearTimeout(deadline);
-          if (!response.complete) return stop(line`The answer from ${this.origin} is incomplete.`);
+          if (!response.complete) return stop(line`The answer from ${this.origin} is incomplete.`, "network", { sent: true });
           const bytes = Buffer.concat(parts);
           let value: unknown;
           if (/^application\/json\b/.test(response.headers["content-type"] ?? "")) {

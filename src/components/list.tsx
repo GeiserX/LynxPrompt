@@ -11,7 +11,7 @@ export function ItemRow({ item, now, from, children }: { item: ItemSummary; now:
         <a className="title" href={`/c/${item.collectionId}/${item.id}`}><Name>{item.name}</Name></a><KindMark kind={item.kind} />
       </div>
       <div className="side">
-        {from && <><Name>{from}</Name> · </>}{count(item.fileCount, "file")} · <Size>{item.size}</Size> · <When at={item.updatedAt} now={now} />
+        {from && <>in <Name>{from}</Name> · </>}{count(item.fileCount, "file")} · <Size>{item.size}</Size> · <When at={item.updatedAt} now={now} />
       </div>
       {item.description && <p className="about"><Shown>{item.description}</Shown></p>}
     </li>

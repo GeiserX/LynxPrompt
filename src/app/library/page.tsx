@@ -1,5 +1,5 @@
 import { NewCollection } from "@/components/collection-forms";
-import { Filters } from "@/components/filters";
+import { Filters, NoMatches } from "@/components/filters";
 import { LibraryList } from "@/components/library-list";
 import { Shell } from "@/components/shell";
 import { Empty, Name } from "@/components/text";
@@ -24,14 +24,14 @@ export default async function Library({ searchParams }: { searchParams: Promise<
               {collections.map((c) => <li key={c.id}><a href={`/c/${c.id}`}><span><Name>{c.name}</Name></span><span className="count">{c.visibility === "public" && "public · "}{c.itemCount}</span></a></li>)}
             </ul>
           </nav>
-          <div><NewCollection /></div>
+          <div><NewCollection names={collections.map((c) => c.name)} /></div>
         </aside>
         <section aria-label="Items">
           {total > 0 && <Filters q={q} kind={kind} sort={sort} />}
           {first.data.length ? (
             <LibraryList key={JSON.stringify(asked)} first={first} query={asked} now={Date.now()} names places={placesOf(collections)} />
           ) : total ? (
-            <Empty title="No matches"><p>Try fewer words or another kind. <a href="/library">Show everything</a></p></Empty>
+            <NoMatches q={q} all="/library" />
           ) : (
             <Empty title="Your library is empty">
               <p>Drop a folder of skills, a zip or a single AGENTS.md. You get a page for each item with the command that installs it.</p>

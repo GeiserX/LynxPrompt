@@ -1,13 +1,13 @@
 import * as fs from "node:fs";
 import { join } from "node:path";
-import { AGENTS, asText, checkKind, editFiles, isJunk, type FileContent, type Kind } from "../../core/src";
+import { AGENTS, asText, isJunk, type FileContent, type Kind } from "../../core/src";
 import type { Item } from "./api";
 import type { Context } from "./login";
 import { diffLines, type Hunk } from "./lines";
-import { skillName, type Outcome } from "./old";
+import { newIdOf, OLD_TRACKING, readOldTracking, skillName, type Outcome } from "./old";
 import { overlap, samePlace, Workspace } from "./places";
 import { lossesAt } from "./plan";
-import { Problem, ruled } from "./problem";
+import { checkFiles, isProblem, Problem } from "./problem";
 import type { Env } from "./settings";
 import { line, listed, type Line } from "./text";
 import { compare, placeOf, readTracking, seen, serverState, type Entry, type FileState, type Local, type Server } from "./tracking";
@@ -21,7 +21,8 @@ export type ItemStatus = {
   files: { path: string; state: FileState["state"] }[];
   notes: Line[]; clean: boolean;
 };
-export type Status = { server: string; signedIn: boolean; items: ItemStatus[]; old: { file: string; outcome: Outcome; note: Line }[]; clean: boolean };
+/** `account` is its name, or null when it has none or nobody is signed in. With a read link nobody is. */
+export type Status = { server: string; signedIn: boolean; readLink: boolean; account: string | null; items: ItemStatus[]; old: { file: string; outcome: Outcome; note: Line }[]; clean: boolean };
 
 /** Outcomes where an entry of 4.x waits for the person. The others never become a link. */
 const OPEN: Outcome[] = ["pull", "push", "same", "place", "choose", "settle", "missing"];
@@ -29,6 +30,8 @@ const OPEN: Outcome[] = ["pull", "push", "same", "place", "choose", "settle", "m
 export async function status(context: Context, where: Where): Promise<Status> {
   const work = await Work.open(context, where);
   try {
+    // Also without links: a login that was saved here may have ended on the server
+    const me = work.session.token === null ? null : await work.api.me();
     const now = await work.now(work.entries);
     const items: ItemStatus[] = [];
     for (const entry of work.entries) {
@@ -50,6 +53,8 @@ export async function status(context: Context, where: Where): Promise<Status> {
       if (entry.unconfirmed) notes.push(line`Linked by version 4. The first write asks once.`);
       const by = work.holder(entry.targets, entry);
       if (by) notes.push(line`May hold values that were filled in, so it is not pushed. ${await work.withoutValues(by)}`);
+      // A pull leaves a file alone that the link does not track, and writes one copy at a time
+      else if (server === "same" && local !== "missing") for (const { target, states } of copies) if (states.some((s) => s.state === "changed" || s.state === "missing")) notes.push(line`To undo your changes, run ${work.ws.command("pull", { at: target, replace: true })}.`);
       items.push({
         id: entry.id, name: at?.name ?? null, kind: entry.kind, version: entry.version, currentVersion: at?.version ?? null, targets: entry.targets, local, server, notes,
         files: copies.flatMap((c) => c.states.filter((s) => s.state !== "unchanged").map((s) => ({ path: placeOf(entry.kind, c.target, s.path), state: s.state }))),
@@ -57,15 +62,22 @@ export async function status(context: Context, where: Where): Promise<Status> {
       });
     }
     const old = (await work.old()).map(({ entry, outcome }) => ({ file: entry.file, outcome, note: oldText(work.ws, entry.file, outcome) }));
-    return { server: work.session.origin, signedIn: work.session.token !== null, items, old, clean: items.every((i) => i.clean) && !old.some((o) => OPEN.includes(o.outcome)) };
+    const hidden = [...items.filter((i) => i.server === "gone").map((i) => i.targets[0]), ...old.filter((o) => o.outcome === "gone" && !work.linkAt(o.file)).map((o) => o.file)];
+    // Without a login nobody knows whether an item is gone, so a link of 4.x to it is not settled either
+    const isHidden = hidden.length > 0 && work.session.token === null;
+    if (isHidden) work.tell(work.hiddenText(hidden));
+    return { server: work.session.origin, signedIn: me?.actor === "token", readLink: me?.actor === "read_link", account: me?.actor === "token" ? me.name : null, items, old, clean: items.every((i) => i.clean) && !isHidden && !old.some((o) => OPEN.includes(o.outcome)) };
   } finally {
     work.close();
   }
 }
 
 export type FileDiff = { path: string; state: "only here" | "only on the server" | "changed" | "execute bit"; facts: Line | null; hunks: Hunk[] | null };
-/** `unavailable` is an item that the server does not show. Nothing was compared then, and `name` and `version` are null. */
-export type ItemDiff = { id: string; name: string | null; kind: Kind; version: number | null; target: string; files: FileDiff[]; unavailable?: true };
+/**
+ * `unavailable`: nothing was compared, and `name` and `version` are null. The server does not show the item, or `note` has another
+ * reason. For a link of 4.x `kind` is null too.
+ */
+export type ItemDiff = { id: string; name: string | null; kind: Kind | null; version: number | null; target: string; files: FileDiff[]; unavailable?: true; note?: Line };
 
 /** The files here against the current version on the server. `-` is the server, `+` is here. */
 export async function diff(context: Context, options: Where & { what?: string[] }): Promise<ItemDiff[]> {
@@ -75,6 +87,7 @@ export async function diff(context: Context, options: Where & { what?: string[] 
     const what = (options.what ?? []).map((typed) => ({ typed, target: work.ws.target(typed) }));
     const hits = (target: string, id: string) => what.filter((w) => w.typed === id || (w.target !== null && (samePlace(w.target, target) || w.target.startsWith(`${target}/`))));
     const used = new Set<object>();
+    const hidden: string[] = [];
     const add = async (id: string, kind: Kind, target: string, paths: string[]) => {
       const { item, files } = await work.api.version(id);
       const all = kind === "skill" && work.ws.root.exists(target) ? work.ws.root.list(target).files : [];
@@ -91,21 +104,40 @@ export async function diff(context: Context, options: Where & { what?: string[] 
       try {
         await add(entry.id, entry.kind, target, entry.files.map((f) => f.path));
       } catch (error) {
-        if (!(error instanceof Problem) || error.code !== "not_found" || named.length) throw error;
-        work.tell(line`${target}: the server does not show this item to you.`);
+        if (!isProblem(error, "not_found")) throw error;
+        if (named.length) throw work.notShown(target);
+        hidden.push(target);
         out.push({ id: entry.id, name: null, kind: entry.kind, version: null, target, files: [], unavailable: true });
       }
     }
-    for (const { entry, server, target } of await work.old((e) => !what.length || what.some((w) => w.target !== null && (samePlace(w.target, e.file) || samePlace(`${w.target}/SKILL.md`, e.file))))) {
+    for (const { entry, server, target, outcome } of await work.old((e) => !what.length || what.some((w) => w.target !== null && (samePlace(w.target, e.file) || samePlace(`${w.target}/SKILL.md`, e.file))))) {
       what.filter((w) => w.target !== null && (samePlace(w.target, entry.file) || samePlace(`${w.target}/SKILL.md`, entry.file))).forEach((w) => used.add(w));
-      if (server && target !== undefined) await add(server.item.id, server.item.kind, target, []);
+      if (server && target !== undefined) {
+        await add(server.item.id, server.item.kind, target, []);
+        continue;
+      }
+      // A newer link has the place, and its files were compared above
+      if (work.linkAt(entry.file)) continue;
+      const note = outcome === "gone" ? undefined : oldText(work.ws, entry.file, outcome);
+      if (what.length) throw note ? new Problem("old_link", note) : work.notShown(entry.file);
+      if (!note) hidden.push(entry.file);
+      out.push({ id: newIdOf(entry.id), name: null, kind: null, version: null, target: entry.file, files: [], unavailable: true, ...(note && { note }) });
     }
+    if (hidden.length) work.tell(work.hiddenText(hidden));
     const unknown = what.filter((w) => !used.has(w));
     if (unknown.length) throw new Problem("not_linked", line`${listed(unknown.map((w) => w.typed))} is not linked here. ${work.ws.command("status")} shows what is.`);
     return out;
   } finally {
     work.close();
   }
+}
+
+/** Whether anything is linked there. Without a link, `diff` has compared nothing. */
+export function hasLinks(where: Where, env: Env = process.env): boolean {
+  const { root, tracking, place } = Workspace.open(where.cwd, where.user ?? false, env);
+  const textAt = (path: string) => { const file = root.read(path); return file && Buffer.from(file.data).toString("utf8"); };
+  const [now, old] = [textAt(tracking), place === "project" ? textAt(OLD_TRACKING) : null];
+  return (now !== null && readTracking(now, null, tracking).items.length > 0) || (old !== null && readOldTracking(old).length > 0);
 }
 
 function compareFiles(kind: Kind, before: FileContent[], after: FileContent[]): FileDiff[] {
@@ -181,7 +213,7 @@ function checkOne(ws: Workspace, target: string, kind: Kind, entry: Entry | unde
       if (!entry) problems.push(line`There is no file in ${target}.`);
       return;
     }
-    ruled(target, () => { editFiles([], [], files); checkKind(kind, files); });
+    checkFiles(target, kind, files);
     ws.check({ id: "", kind, name: target }, files, target, kind === "skill" ? skillName(files) : undefined);
   });
   // Without all of the files nobody knows which ones are missing
@@ -203,6 +235,7 @@ function checkOne(ws: Workspace, target: string, kind: Kind, entry: Entry | unde
   return { target, kind, problems, changes, notes };
 }
 
+const MOST_FOLDERS = 20_000;
 const KINDS: Kind[] = ["skill", "agent", "mcp", "instructions"];
 /**
  * The places in a project or a home folder where something lies. A folder of an agent is walked as far as a pattern leads, below
@@ -221,7 +254,7 @@ function findBelow(ws: Workspace, prefix: string, base: string, only: string[]):
   let folders = 0;
   // `tool` is the path from the first folder that a pattern names
   const walk = (folder: string, tool: string, known: string[]) => {
-    if (++folders > 20_000) throw new Problem("limit_exceeded", line`${ws.folder} has too many folders to look through. Name the places to check.`);
+    if (++folders > MOST_FOLDERS) throw new Problem("limit_exceeded", line`${ws.folder} has too many folders to look through. Name the places to check.`, { limit: "folders", max: MOST_FOLDERS, actual: folders });
     let entries: fs.Dirent[] = [];
     try {
       entries = fs.readdirSync(join(base, folder), { withFileTypes: true });

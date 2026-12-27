@@ -20,8 +20,8 @@ export type Logins = {
   confirmed: string[];
   logins: Record<string, Login>;
 };
-/** What the person agreed to for one place on this machine: to receive, to send, and to a version of someone else. */
-export type Approval = { receive?: true; send?: true; agreed?: number };
+/** What the person agreed to for one place on this machine: to receive, to send, and to a version of someone else. `version` is no answer: the files there come from that version. */
+export type Approval = { receive?: true; send?: true; agreed?: number; version?: number };
 /** By server, item and place on this machine. */
 export type Approvals = { format: 1; places: Record<string, Record<string, Record<string, Approval>>> };
 
@@ -108,7 +108,7 @@ export class Settings {
       renamed(temporary, join(folder, name));
     } catch (error) {
       if (error instanceof Problem) throw error;
-      throw new Problem("settings", line`The settings in ${folder} cannot be written (${codeOf(error) ?? "unknown"}).`);
+      throw new Problem("settings", line`The settings in ${folder} cannot be written (${codeOf(error) ?? "unknown"}). Check who owns the folder and that the disk has room, or set LYNXPROMPT_CONFIG_DIR to a folder of your own.`);
     } finally {
       fs.rmSync(temporary, { force: true });
       lock?.release();

@@ -8,7 +8,7 @@ import { beforeAsking, moveOf, newIdOf, OLD_TRACKING, readOldTracking, skillName
 import { overlap, samePlace, Workspace } from "./places";
 import { isProblem, Problem } from "./problem";
 import type { Approval } from "./settings";
-import { count, line, listed, sizeOf, type Line } from "./text";
+import { commandText, count, line, listed, sizeOf, type Line } from "./text";
 import { clashes, compare, localState, pathsOf, placeOf, readTracking, seen, TRACKING, trackingText, type Entry, type FileState, type Local } from "./tracking";
 
 // What pull, push, status and diff share: one session, one folder, its links
@@ -38,7 +38,26 @@ export class Work {
   get api(): Api { return this.session.api; }
   tell(text: Line): void { this.context.ui.tell(text); }
 
+  /** For a server, something private and something that does not exist are the same answer. So the text names both ways on. */
+  hiddenText(names: string[]): Line {
+    const { origin, token } = this.session;
+    const one = names.length === 1;
+    return token === null
+      ? line`${origin} does not show ${listed(names)} without a login. If ${one ? "it is" : "they are"} private, run ${commandText("login", { server: origin })} first.`
+      : line`${origin} does not show ${listed(names)} to you. ${one ? "It may be gone, or it needs" : "They may be gone, or they need"} another login.`;
+  }
+  notShown(...names: string[]): Problem { return new Problem("not_found", this.hiddenText(names)); }
+
   // ---- what lies here
+
+  /** The link that has this place: a file, or the folder of a skill with all that is in it. */
+  linkAt(place: string): { entry: Entry; target: string } | null {
+    for (const entry of this.entries) {
+      const target = entry.targets.find((t) => samePlace(t, place) || (entry.kind === "skill" && samePlace(t, place.slice(0, t.length)) && place[t.length] === "/"));
+      if (target !== undefined) return { entry, target };
+    }
+    return null;
+  }
 
   /** The files of an entry at each target. `all` also lists the files that the link does not track. */
   copies(entry: Pick<Entry, "kind" | "targets" | "files">, all: boolean): Copy[] {
@@ -54,12 +73,13 @@ export class Work {
       return { target, files, junk, states: compare(entry.files, seen(files)) };
     });
   }
-  /** The copies of an entry, and what differs in them from the link. With `all`, a file that the link does not know yet is a change too. */
-  state(entry: Entry, all: boolean): { copies: Copy[]; local: Local } {
+  /** The copies of an entry, and what differs in them from the link. With `all`, a file that the link does not know yet is a change too. `only`: the copies differ, and this one alone is not as the link says. */
+  state(entry: Entry, all: boolean): { copies: Copy[]; local: Local; only: Copy | null } {
     const copies = this.copies(entry, all);
     const same = copies.every((c) => JSON.stringify(seen(c.files)) === JSON.stringify(seen(copies[0].files)));
     const local = localState(copies.map((c) => c.states), same);
-    return { copies, local: all && local === "unchanged" && copies[0].states.some((s) => s.state === "new") ? "changed" : local };
+    const odd = copies.filter((c) => c.states.some((s) => s.state !== "unchanged"));
+    return { copies, only: local === "copies differ" && odd.length === 1 ? odd[0] : null, local: all && local === "unchanged" && copies[0].states.some((s) => s.state === "new") ? "changed" : local };
   }
   /** The files that lie at these paths, each once and with the name that the disk has for it. */
   readAt(kind: Kind, target: string, paths: string[]): FileContent[] {
@@ -235,6 +255,37 @@ export class Work {
     }
   }
 
+  /**
+   * Remembers which copies come from the version of the link: the ones that hold its files and no other ones, and the `sure` ones. A copy that
+   * git does not track stays old when git brings the others and the link. Without a note, a push only asks for the name of the copy.
+   */
+  note(entries: Entry[], sure: string[] = []): void {
+    const { settings } = this.context;
+    if (!settings.usable) return;
+    const isWhole = (entry: Entry, target: string) => {
+      try {
+        return this.copies({ ...entry, targets: [target] }, true)[0].states.every((s) => s.state === "unchanged");
+      } catch (error) {
+        // What is wrong with it is said when its turn comes
+        if (error instanceof Problem) return false;
+        throw error;
+      }
+    };
+    const found = entries.filter((e) => e.targets.length > 1)
+      .map((e) => ({ e, targets: e.targets.filter((t) => this.approval(e.id, t).version !== e.version && (sure.includes(t) || isWhole(e, t))) })).filter((f) => f.targets.length);
+    if (!found.length) return;
+    try {
+      settings.changeApprovals(({ places }) => {
+        const items = (places[this.session.origin] ??= {});
+        for (const { e, targets } of found) for (const at of targets.map((t) => this.ws.absolute(t))) items[e.id] = { ...items[e.id], [at]: { ...items[e.id]?.[at], version: e.version } };
+      });
+    } catch (error) {
+      if (!(error instanceof Problem)) throw error;
+    }
+  }
+  /** The copies of a link that come from its version, as far as this machine knows. A file in another one can be left from an older version. */
+  noted(entry: Entry): string[] { return entry.targets.filter((t) => this.approval(entry.id, t).version === entry.version); }
+
   // ---- writing
 
   private tracking(before = this.read?.before ?? null): Write {
@@ -306,13 +357,23 @@ export function placesNow({ targets }: Pick<Entry, "targets">, now?: Now): { to:
 export const takeAll = (ws: Workspace, link: Linked, now?: Now): Line => ws.command("pull", { what: [link.id], ...placesNow(link, now), replace: true });
 export const resetText = (command: Line): Line => line`To go on without the values, run ${command}. It replaces every copy with the server's files. If the server no longer has a file that is here, it asks before it deletes that file. \`--yes\` answers yes.`;
 
-/** Both sides changed. `changed` are the files here. `stays` are the ones of them that the new version no longer has: with these, only one of the two ways works. */
-export function conflictText(ws: Workspace, entry: Entry, now: { item: Item; files: FileContent[] }, changed: string[], stays: string[]): Line {
-  const keep = ws.command("pull", { at: entry.targets[0], keep: true });
+/** Both sides changed. `changed` are the files here. `stays` are the ones of them that the new version no longer has: with these, only one of the two ways works. `mayBeOld` as for `mayBeOldText`. */
+export function conflictText(ws: Workspace, entry: Entry, now: { item: Item; files: FileContent[] }, changed: string[], stays: string[], at = entry.targets[0], mayBeOld = false): Line {
+  const keep = ws.command("pull", { at, keep: true });
   const next = stays.length
-    ? line`The new version no longer has ${fileList(stays)}, and a changed file is never deleted. Delete ${stays.length === 1 ? "it" : "them"} yourself, or keep your files for the next push with ${keep}.`
-    : line`Then ${takeAll(ws, entry, now)} takes the server's files, and ${keep} keeps yours for the next push.`;
-  return line`${now.item.name}: changed here and on the server. Here: ${fileList(changed)}. Compare with ${ws.command("diff", { at: entry.targets[0] })}. ${next}`;
+    ? line`The new version no longer has ${fileList(stays)}, and a changed file is never deleted. Delete ${stays.length === 1 ? "it" : "them"} yourself.`
+    : line`Then ${takeAll(ws, entry, now)} takes the server's files.`;
+  return line`${now.item.name}: ${mayBeOld ? line`${at} differs from version ${entry.version}, and the server has version ${now.item.version}. ${unsure}` : "changed here and on the server."} Here: ${fileList(changed)}. Compare with ${ws.command("diff", { at })}. ${next} Or ${keep} keeps only the files that you changed, and ${mayBeOld ? line`a push that names ${at}` : "the next push"} replaces the server's with them.`;
+}
+const unsure = line`This copy may be out of date, or have changes of yours.`;
+/** For the one copy that differs from the link, when `noted` does not have it. It can be an old one, and it can as well be a change of the person. */
+export function mayBeOldText(ws: Workspace, { version }: Entry, { target, states }: Copy): Line {
+  const more = states.filter((s) => s.state === "new").map((s) => s.path);
+  const them = more.length === 1 ? "it" : "them";
+  const all = states.filter((s) => s.state !== "unchanged").map((s) => s.path);
+  return line`${target} differs from version ${version}: ${fileList(all)}. ${unsure} Compare with ${ws.command("diff", { at: target })}.${
+    more.length < all.length ? line` To bring it up to date, run ${ws.command("pull", { at: target, replace: true })}. That undoes your changes there.` : ""}${
+    more.length ? line` Version ${version} does not have ${fileList(more)}. A pull leaves ${them} there, so delete ${them} if you do not need ${them}.` : ""}`;
 }
 /** `stays` as for `conflictText`. */
 export const olderText = (ws: Workspace, at: { name: string; version: number }, entry: Entry, stays: string[]): Line =>
@@ -328,6 +389,13 @@ export const orNull = (error: unknown): null => {
 
 export function oldText(ws: Workspace, file: string, outcome: Moved["outcome"]): Line {
   const run = (name: string, more = {}) => ws.command(name, { at: file, ...more });
+  // A fresh clone may have the link without the file
+  const stays = (text: string): Line => {
+    try {
+      if (!ws.root.exists(file)) return "" as Line;
+    } catch { /* Behind a link nothing is read, and nothing is changed */ }
+    return line`${text}`;
+  };
   const say: Record<Moved["outcome"], () => Line> = {
     same: () => line`${file}: linked in version 4, and it is the current version.`,
     push: () => line`${file}: linked in version 4, and changed here since then.`,
@@ -336,9 +404,9 @@ export function oldText(ws: Workspace, file: string, outcome: Moved["outcome"]):
     choose: () => line`${file}: linked in version 4, and it differs from the server. Compare with ${run("diff")}. Then take the server's files with ${run("pull", { replace: true })}, or keep yours with ${run("pull", { keep: true })}.`,
     settle: () => line`${file}: ${file}.remote holds a conflict of version 4 that nobody has resolved. Merge both files into ${file}, delete ${file}.remote, and run the command again.`,
     missing: () => line`${file}: linked in version 4, and the file is gone. To have it again, run ${run("pull")}.`,
-    gone: () => line`${file}: the server does not show its item to you. The file stays as it is.`,
-    retired: () => line`${file}: came from a built-in template of version 4. Those are gone, and the file stays as it is.`,
-    no_place: () => line`${file}: lies where no agent reads this kind of file, so it is no longer linked. It stays as it is.`,
+    gone: () => line`${file}: the server does not show its item to you.${stays(" The file stays as it is.")}`,
+    retired: () => line`${file}: came from a built-in template of version 4. Those are gone${stays(", and the file stays as it is")}.`,
+    no_place: () => line`${file}: lies where no agent reads this kind of file, so it is no longer linked.${stays(" It stays as it is.")}`,
     ignored: () => line`${file}: is not a path that version 5 uses. The entry is left out.`,
   };
   return say[outcome]();

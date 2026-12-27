@@ -757,7 +757,8 @@ paths:
         - { name: kind, in: query, schema: { $ref: "#/components/schemas/Kind" } }
         - name: q
           in: query
-          description: Words to find in name and description, without regard to case. Every word must be there.
+          description: Words to find in name and description, without regard to case or to the Unicode form of an accent.
+            Every word must be there, alone or as part of a longer one.
           schema: { type: string, maxLength: 200, x-limit: searchCharacters }
         - { name: sort, in: query, schema: { enum: [ updated, name ], default: updated } }
         - name: limit
@@ -788,6 +789,8 @@ paths:
       summary: Create an item with version 1
       description: The zip holds the whole item. One common top folder is removed. Without `name` the item is called like
         the skill, or like its file. When that is not a valid name, the answer is `invalid_request` for `meta.name`.
+        Without `description` a skill takes the one in its `SKILL.md`. Null means none. Every other kind has only the
+        description that the request gives.
         `repositoryPath` is refused for a skill, also as null.
       x-access: [ item.create ]
       x-errors:
@@ -1060,7 +1063,7 @@ paths:
           headers:
             Content-Disposition:
               schema: { type: string }
-              description: Always `attachment`, with a name made of the item id and the version number.
+              description: Always `attachment`, with a file name made of the name of the item and the version number. The name is written as in the export (`api-v2.md`). When nothing is left of it, the item id stands there. `filename*` holds a name that is not ASCII.
             X-Item-Version: { schema: { type: integer, minimum: 1 } }
             Content-Security-Policy: { schema: { type: string }, description: Always `default-src 'none'; sandbox`. }
           content: { application/zip: { schema: { type: string, contentMediaType: application/zip } } }
@@ -1276,7 +1279,7 @@ paths:
           headers:
             Content-Disposition:
               schema: { type: string }
-              description: Always `attachment`, with a name made of the item id and the version number.
+              description: Always `attachment`, with a file name made of the name of the item and the version number. The name is written as in the export (`api-v2.md`). When nothing is left of it, the item id stands there. `filename*` holds a name that is not ASCII.
             Content-Security-Policy: { schema: { type: string }, description: Always `default-src 'none'; sandbox`. }
           content: { application/zip: { schema: { type: string, contentMediaType: application/zip } } }
         "401":
@@ -1375,7 +1378,8 @@ paths:
         - { $ref: "#/components/parameters/ForAccount" }
         - name: q
           in: query
-          description: Words to find in name and description, without regard to case. Every word must be there.
+          description: Words to find in name and description, without regard to case or to the Unicode form of an accent.
+            Every word must be there, alone or as part of a longer one.
           schema: { type: string, maxLength: 200, x-limit: searchCharacters }
         - { name: kind, in: query, schema: { $ref: "#/components/schemas/Kind" } }
         - name: limit
@@ -1410,7 +1414,7 @@ paths:
         - { $ref: "#/components/parameters/ForAccount" }
         - name: q
           in: query
-          description: Part of the name or email address.
+          description: Part of the name or email address, without regard to case or to the Unicode form of an accent.
           schema: { type: string, maxLength: 200, x-limit: searchCharacters }
         - name: limit
           in: query
@@ -1630,7 +1634,7 @@ components:
             - internal
             - unavailable
             - instance_full
-        message: { type: string, description: One plain sentence for a person. It may change. }
+        message: { type: string, description: What is wrong, in plain words for a person. It may change. }
         details: { type: object, description: The keys per code are in `errors.json`. }
     VersionConflict:
       type: object

@@ -15,28 +15,29 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
   return (
     <Shell title="Admin" current="admin">
       <h1>Admin</h1>
-      <p className="muted">Admins cannot see the names or contents of items.</p>
+      <p className="muted">Admins cannot see the names or contents of private items.</p>
       <section className="panel" aria-labelledby="server">
         <h2 id="server">Server</h2>
         <p>{bytes(settings.storedBytes)} of {bytes(settings.maxBytes)} used by all accounts</p>
         <meter min={0} max={settings.maxBytes} high={settings.maxBytes * 0.9} value={settings.storedBytes} aria-label="Storage of the server" />
         <div className="stack"><SignupOpen on={settings.signupOpen} closedByOperator={settings.signupClosedByOperator} /></div>
-        {settings.signupClosedByOperator && <p className="hint">The operator closed sign-up with ALLOW_SIGNUP. Only the settings of the server can open it.</p>}
+        <p className="hint">{settings.signupClosedByOperator ? "The operator closed sign-up with ALLOW_SIGNUP. Only the settings of the server can open it." : "While it is ticked, anyone who can open this site can create an account. To let in one person, clear it after their first sign-in."}</p>
       </section>
       <section aria-labelledby="accounts">
         <h2 id="accounts">Accounts</h2>
+        <p className="hint">An admin needs the tick for publishing too. When you clear it, what the account has published is no longer public.</p>
         <form className="row" role="search">
-          <div className="grow"><input type="search" name="q" defaultValue={q} aria-label="Search names and email addresses" placeholder="Search names and email addresses" maxLength={LIMITS.searchCharacters} /></div>
+          <div className="grow"><input type="search" name="q" defaultValue={q} aria-label="Search names and email addresses" placeholder="Search names and email addresses" pattern={`.{0,${LIMITS.searchCharacters}}`} title={`At most ${LIMITS.searchCharacters} characters`} /></div>
           <button type="submit">Search</button>
         </form>
         {users.data.length ? (
-          <div className="table" tabIndex={0} role="region" aria-label="Accounts">
+          <div className="table" tabIndex={0} role="group" aria-label="Accounts">
             <table>
               <thead><tr><th>Account</th><th>Items</th><th>Storage</th><th>Joined</th><th>Last sign-in</th><th>Publishing</th></tr></thead>
               <tbody>
                 {users.data.map((u) => (
                   <tr key={u.id}>
-                    <td className="words">{u.name && <Name>{u.name}</Name>} {u.role === "admin" && <span className="kind">Admin</span>}<br /><small className="muted">{u.email ? <Email>{u.email}</Email> : "no email address"}</small></td>
+                    <td className="words">{(u.name || u.role === "admin") && <>{u.name && <Name>{u.name}</Name>} {u.role === "admin" && <span className="kind">Admin</span>}<br /></>}<small className="muted">{u.email ? <Email>{u.email}</Email> : "no email address"}</small></td>
                     <td>{number(u.itemCount)}</td>
                     <td className="nowrap">{bytes(u.storedBytes)}</td>
                     <td className="nowrap"><When at={u.createdAt} now={now} /></td>

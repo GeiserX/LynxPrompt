@@ -1,4 +1,5 @@
 import { LIMITS, ZipWriter } from "../../packages/core/src";
+import { plainName } from "@/lib/plain-name";
 import { need, ownId, stillLive, type Who } from "./access";
 import { ApiError } from "./api/errors";
 import { exportedCollections } from "./collections";
@@ -16,6 +17,10 @@ const STALLED_MS = LIMITS.exportStallSeconds * 1000;
 /** What a client takes in one go, so a slow line is not one that stands still. */
 const PIECE = 64 * 1024;
 const running = new Set<string>();
+
+export { plainName };
+/** The plain name with the id, which no other item has. */
+export const folderOf = (name: string, id: string) => [plainName(name), id].filter(Boolean).join("-");
 
 /** One streamed zip. When something fails on the way it breaks off before the end record. */
 export function exportMe(rt: Runtime, who: Who, versions: "all" | "current"): ReadableStream<Uint8Array> {
@@ -56,12 +61,13 @@ export function exportMe(rt: Runtime, who: Who, versions: "all" | "current"): Re
         id, name, email, emailVerified, role, canPublish, termsAcceptedAt, termsVersion, privacyAcceptedAt, privacyVersion, lastLoginAt, createdAt, updatedAt,
       });
       await json("collections.json", await exportedCollections(rt, db, who));
-      const items = await db.item.findMany({ where: { collection: { userId } }, select: { id: true }, orderBy: { id: "asc" } });
-      for (const { id: itemId } of items) {
+      const items = await db.item.findMany({ where: { collection: { userId } }, select: { id: true, name: true }, orderBy: { id: "asc" } });
+      for (const { id: itemId, name: called } of items) {
+        const folder = `items/${folderOf(called, itemId)}`;
         const { item, stored } = await exportedItem(rt, db, itemId, versions);
-        for await (const bytes of zip.stream(`items/${itemId}/item.json`, item)) await send(bytes);
+        for await (const bytes of zip.stream(`${folder}/item.json`, item)) await send(bytes);
         for (const version of stored) {
-          for (const file of await filesOf(rt, db, version)) await send(zip.file({ ...file, path: `items/${itemId}/versions/${version.number}/${file.path}` }));
+          for (const file of await filesOf(rt, db, version)) await send(zip.file({ ...file, path: `${folder}/versions/${version.number}/${file.path}` }));
           await records.add(zip.takeRecords());
         }
       }

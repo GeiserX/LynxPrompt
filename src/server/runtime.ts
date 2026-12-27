@@ -1,12 +1,13 @@
 import pg from "pg";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Prisma, PrismaClient } from "@/generated/prisma/client";
+import { trustedProxy } from "@/lib/client-ip";
 import { checkInstance, InstanceError, MAKE_ADMIN } from "./instance";
 import { logError } from "./log";
-import { checkServerLogin, turnedAway } from "./login";
+import { checkServerLogin, connectionProblem, turnedAway } from "./login";
 import { readAddress, selectSchema, tlsOf } from "./schema";
 import { readKeys, type Keys } from "./sealing";
-import { readSettings, SettingError, type Settings } from "./settings";
+import { readSettings, SettingError, settingReader, type Settings } from "./settings";
 
 /** Everything that a request needs from the outside. Made once, after the checks of the start. */
 export type Runtime = Settings & {
@@ -20,19 +21,28 @@ export type Db = Prisma.TransactionClient;
 const NOT_LET_IN = "The database does not let the login in DATABASE_URL in. For a new installation run the command `fresh` or `import` once. After an update, a restore or a new password run `migrate`.";
 
 export async function makeRuntime(env: Record<string, string | undefined> = process.env): Promise<Runtime> {
-  const keys = readKeys(env);
-  const settings = readSettings(env);
-  if (!URL.canParse(env.DATABASE_URL ?? "")) throw new SettingError("DATABASE_URL has to be the address of the database");
+  const { read, done } = settingReader();
+  const keys = read(() => readKeys(env));
+  const settings = read(() => readSettings(env));
+  read(() => {
+    if (env.TRUSTED_PROXY && trustedProxy(env) === null) throw new SettingError("TRUSTED_PROXY has to be the number of reverse proxies in front of the server, 0 for none, or cloudflare");
+  });
+  read(() => {
+    if (!URL.canParse(env.DATABASE_URL ?? "")) throw new SettingError("DATABASE_URL has to be the address of the database");
+  });
+  const tls = read(() => tlsOf(env, "DATABASE_URL"));
+  done();
   const { connectionString, schema } = readAddress(env.DATABASE_URL!);
   const onConnect = async (client: pg.ClientBase) => {
     await selectSchema(client, schema);
     // The adapter of Prisma drops the offset of a time and takes it for UTC. In any other zone an ended login would live on
     await client.query("SET TimeZone TO 'UTC'");
   };
-  const pool = new pg.Pool({ connectionString, max: 10, ...tlsOf(env, "DATABASE_URL"), onConnect });
+  const pool = new pg.Pool({ connectionString, max: 10, ...tls, onConnect });
   // Without a listener, one lost idle connection would end the process
   pool.on("error", (error) => logError("database connection", error));
   try {
+    (await pool.connect().catch((error) => { throw turnedAway(error) ? error : connectionProblem(error, "DATABASE_URL"); })).release();
     await checkInstance(pool, keys);
     await checkServerLogin(pool);
     await grantFirstAdmin(pool, env.SUPERADMIN_EMAIL);

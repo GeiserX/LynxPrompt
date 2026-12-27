@@ -1,8 +1,10 @@
 import { redirect } from "next/navigation";
 import { Bare } from "@/components/shell";
+import { MailLink } from "@/components/sign-in";
 import { Name } from "@/components/text";
 import { siteName } from "@/server/settings";
 import { LIMITS } from "../../../../packages/core/src";
+import { DraftsHere } from "./drafts";
 
 const FIELDS = ["token", "email", "callbackUrl"] as const;
 
@@ -21,10 +23,10 @@ export default async function ConfirmPage({ searchParams }: { searchParams: Prom
       <h1>Sign in to {name}</h1>
       <p>You are about to sign in as</p>
       <p className="whom"><Name>{email}</Name></p>
-      <form method="post" action="/api/auth/callback/email">
+      <DraftsHere />
+      <MailLink>
         {values.map(([field, value]) => <input key={field} type="hidden" name={field} value={value} />)}
-        <button type="submit" className="primary">Sign in</button>
-      </form>
+      </MailLink>
       <p className="muted">Continue only if you asked for this email yourself. Otherwise close this page, and nothing happens.</p>
       <p className="muted small">The button works once, for {LIMITS.mailLinkMinutes} minutes after you asked for the email. It signs in this browser.</p>
     </Bare>

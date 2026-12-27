@@ -6,9 +6,9 @@ import { asText, readFrontmatter } from "../../packages/core/src/kinds";
 import { LIMITS } from "../../packages/core/src/limits";
 import { isJunk, pathRule, type FileContent } from "../../packages/core/src/paths";
 import { api, filesOf, filesOfVersion, Refusal } from "@/lib/api";
-import { Session, type EditDraft, type OtherDraft } from "@/lib/drafts";
+import { NEW, Session, type EditDraft, type OtherDraft } from "@/lib/drafts";
 import { readUpload } from "@/lib/drop";
-import { byPath, editOf, isMarkdown, join, mainFile, problemsOf, sameFile, sameSet, sorted, textsOf, type Clash, type Joined } from "@/lib/files";
+import { byPath, editOf, isMarkdown, isTextToMend, join, mainFile, problemsOf, sameFile, sameSet, sorted, textsOf, type Clash, type Joined } from "@/lib/files";
 import { ago, count } from "@/lib/format";
 import { visible } from "@/lib/hidden";
 import { pathText } from "@/lib/problems";
@@ -21,11 +21,13 @@ import { Changes } from "./changes";
 import { CodeEditor } from "./code-editor";
 import { Confirm, Dialog, Waiting, useFocusBack, usePatience, useWork } from "./controls";
 import { Tree } from "./file-view";
+import { Limit } from "./limit";
 import { Markdown } from "./markdown";
 import { SecretTexts } from "./review";
 import { Reviewed } from "./reviewed";
 import { SecretsAsk } from "./secrets";
 import { MoreDrafts } from "./more-drafts";
+import type { NewDraft } from "./new-items";
 import { Name, Notice, OldTexts, Problems, Shown, Size } from "./text";
 
 type Base = { version: number; collectionId: string; files: FileContent[] };
@@ -68,6 +70,10 @@ export function Editor({ item, accountId }: Props) {
   const [review, setReview] = useState<{ files: FileContent[]; list: Review[] } | null>(null);
   /** While a save runs nothing can change, so nothing can be missing in it. The page stays like that when it goes on. */
   const [frozen, setFrozen] = useState(false);
+  /** Somebody deleted the item. Every page about it is gone, so this one stays with what the person has. */
+  const [gone, setGone] = useState(false);
+  /** The name and the description that somebody gave the item in the library. The other ones follow the files. */
+  const given = useRef<{ name?: string; description?: string }>({});
   const lock = useRef(false);
   const { busy, error, run } = useWork();
   const upload = useRef<HTMLInputElement>(null);
@@ -109,6 +115,8 @@ export function Editor({ item, accountId }: Props) {
 
   const load = async () => {
     const [current, mine] = [await filesOf(item.id), (await session.read())?.draft];
+    const own = textsOf(item.kind, current.files);
+    given.current = { ...(item.name !== own.name ? { name: item.name } : {}), ...((item.description ?? "") !== own.description ? { description: item.description ?? "" } : {}) };
     setOthers(await session.others());
     setToday(Date.now());
     if (mine && mine.baseVersion !== current.version) {
@@ -163,8 +171,12 @@ export function Editor({ item, accountId }: Props) {
 
   /** Takes the files as they are. A file that stands there already is replaced, and keeps its mark. */
   async function take(list: File[]) {
-    const { files: more, skipped } = await readUpload(list);
+    const { files: loose, skipped } = await readUpload(list);
     const had = byPath(latest.current);
+    // A browser gives only the name. When one folder alone has a file with it, that is the file
+    const folders = (name: string) => (one || had.has(name) ? [] : [...had.keys()].filter((path) => path.endsWith(`/${name}`)));
+    const more = loose.map((f) => { const at = folders(f.path); return at.length === 1 ? { ...f, path: at[0] } : f; });
+    const unsure = loose.map((f) => ({ path: f.path, at: folders(f.path) })).filter(({ at }) => at.length > 1);
     if (one) {
       if (!more.length) return setNews({ title: "Nothing was replaced", text: `The system or git created ${names(skipped)}.` });
       set(open, { data: more[0].data });
@@ -178,6 +190,7 @@ export function Editor({ item, accountId }: Props) {
         <>
           {fresh.length > 0 && <p>Added {names(fresh)}.</p>}
           {known.length > 0 && <p>Replaced {names(known)}.</p>}
+          {unsure.map(({ path, at }) => <p key={path}>{visible(path)} is at the top now, because more than one folder has a file with this name. These did not change: {names(at)}.</p>)}
           {skipped.length > 0 && <p>Left out, because the system or git creates such files: {names(skipped)}.</p>}
         </>
       ),
@@ -230,6 +243,10 @@ export function Editor({ item, accountId }: Props) {
         setReview(null);
         return setNews({ title: "The item is in another collection now", text: "Someone moved it. Your changes are still here. Save again to save them there." });
       }
+      if (problem.code === "not_found") {
+        setReview(null);
+        return setGone(true);
+      }
       if (problem.code === "review_required" && !review) return setReview({ files: mine, list: problem.details!.reviews });
       throw problem;
     }
@@ -247,8 +264,22 @@ export function Editor({ item, accountId }: Props) {
   };
   /** Opens the draft of another tab here. The one of this tab stays too. */
   const goOn = (other: OtherDraft) => run(async () => {
+    // The page of an item that is gone would take away what is here
+    const there = await api("GET", `/items/${item.id}`).then(() => true, (problem) => {
+      if (problem instanceof Refusal && problem.code === "not_found") return false;
+      throw problem;
+    });
+    if (!there) return setGone(true);
     await draft.goes(() => { session.use(other.id); location.reload(); });
   });
+
+  /** What is on this page becomes a draft of the page for new items, in this tab. The person looks at it there and saves it. */
+  const asNew = () => run(() => alone(async () => {
+    const files = before?.files ?? latest.current;
+    const kept = await new Session<NewDraft>(accountId, NEW).keep({ entries: [{ key: 1, kind: item.kind, files, ...(one ? { typed: given.current } : { typed: {}, given: given.current }), open: one || isTextToMend(item.kind, files), ...(note.trim() ? { note } : {}), ...(item.repositoryPath ? { repositoryPath: item.repositoryPath } : {}) }], to: null, newPlace: "", lostPlace: null });
+    if (kept !== "kept") throw new Refusal("draft_not_kept");
+    await draft.leave(() => location.assign("/new"), true);
+  }));
 
   if (!base) return error ? <Notice tone="error"><p>{error}</p><p><button type="button" onClick={() => run(load)}>Try again</button></p></Notice> : <p role="status">Loading the files…</p>;
   const mark = (path: string) => {
@@ -350,12 +381,19 @@ export function Editor({ item, accountId }: Props) {
       <div className="savebar">
         <Waiting wait={wait} />
         {error && <Notice tone="error"><p>{error}</p></Notice>}
+        {gone && (
+          <Notice tone="error" title="This item no longer exists">
+            <p>Nothing can be saved in it, but your files are still on this page.</p>
+            <p><button type="button" disabled={busy || frozen} onClick={asNew}>Make a new item of them</button></p>
+          </Notice>
+        )}
         {question && <SecretsAsk found={question} disabled={!ready} save={() => { secrets.clear(); trySave(); }} />}
         <div className="row">
           {/* The other button of the bar asks with a form of its own, so this one stands beside it and not around it */}
           <form id={`${id}save`} className="grow" onSubmit={(event) => { event.preventDefault(); trySave(); }}>
             <label htmlFor={`${id}note`}>What did you change? <span className="hint">optional</span></label>
-            <input id={`${id}note`} value={note} readOnly={frozen} onChange={(e) => setNote(e.target.value)} maxLength={LIMITS.noteCharacters} />
+            <input id={`${id}note`} value={note} readOnly={frozen} onChange={(e) => setNote(e.target.value)} />
+            <Limit of={note} max={LIMITS.noteCharacters} />
           </form>
           <button type="submit" form={`${id}save`} className="primary" disabled={!ready}>{frozen ? "Saving…" : `Save as version ${base.version + 1}`}</button>
           {now && (
@@ -415,7 +453,7 @@ function Choices({ clashes, version, together, done }: { clashes: Clash[]; versi
   useEffect(() => title.current?.focus(), []);
   return (
     <form onSubmit={(event) => { event.preventDefault(); done(clashes.flatMap((c) => c[taken[c.path]] ?? [])); }}>
-      <Notice><h2 ref={title} tabIndex={-1}>Version {version} was saved while you were editing</h2><p>Nothing is lost and nothing is saved yet. Choose which side to keep for {clashes.length === 1 ? "this file" : `each of these ${clashes.length} files`}.</p>{together}</Notice>
+      <Notice><h2 ref={title} tabIndex={-1}>Version {version} was saved while you were editing</h2><p>Nothing is lost and nothing is saved yet. Choose which side to keep for {clashes.length === 1 ? "this file" : `each of these ${clashes.length} files`}. The changes of the other side are not in it then.</p>{together}</Notice>
       {clashes.map((clash) => {
         const renamed = clash.mine && clash.theirs && clash.mine.path !== clash.theirs.path;
         const called = (file: FileContent) => renamed && <>, with the name <span className="mono"><Name>{file.path}</Name></span></>;

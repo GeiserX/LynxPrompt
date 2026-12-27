@@ -2,7 +2,7 @@ import { asText } from "../../packages/core/src/kinds";
 import type { FileContent } from "../../packages/core/src/paths";
 import { isMarkdown } from "@/lib/files";
 import { count } from "@/lib/format";
-import { treeOf, type Branch } from "@/lib/tree";
+import { OPEN_FILE, treeOf, type Branch } from "@/lib/tree";
 import { Lines } from "./lines";
 import { Markdown } from "./markdown";
 import { Name, Size } from "./text";
@@ -12,7 +12,7 @@ type Place = { file: string; source?: string };
 type Go = { link: (to: Place) => string } | { pick: (to: Place) => void };
 
 function To({ go, to, children, ...more }: { go: Go; to: Place; children: React.ReactNode; className?: string; "aria-current"?: "true" }) {
-  return "link" in go ? <a href={go.link(to)} {...more}>{children}</a> : <button type="button" onClick={() => go.pick(to)} {...more} className={more.className ?? "link"}>{children}</button>;
+  return "link" in go ? <a href={`${go.link(to)}#${OPEN_FILE}`} {...more}>{children}</a> : <button type="button" onClick={() => go.pick(to)} {...more} className={more.className ?? "link"}>{children}</button>;
 }
 
 export function Tree({ branches, open, go, mark }: { branches: Branch<{ path: string; executable: boolean }>[]; open: string; go: Go; mark?: (path: string) => string | undefined }) {
@@ -46,8 +46,9 @@ export function FileView({ files, open, source, ...go }: Props) {
     <div className={files.length > 1 ? "files" : "files single"}>
       {files.length > 1 && <nav className="tree" aria-label="Files"><Tree branches={treeOf(files)} open={open} go={go} /></nav>}
       <div className="sheet">
+        {"link" in go && <span id={OPEN_FILE} className="phone" />}
         <header>
-          <h3 className="mono"><Name>{open}</Name></h3>
+          <h2 className="mono"><Name>{open}</Name></h2>
           <span className="muted">
             <Size>{file.data.length}</Size>{text !== null && `, ${count(text === "" ? 0 : text.split("\n").length - (text.endsWith("\n") ? 1 : 0), "line")}`}{file.executable && ", executable"}
             {markdown && <> · {source ? <To go={go} to={{ file: open }}>Preview</To> : <To go={go} to={{ file: open, source: "1" }}>Source</To>}</>}
