@@ -544,6 +544,14 @@ describe.runIf(base)("the form of a request", () => {
     });
   });
 
+  it("does not wait for the rest of a body that is announced as far too large", async () => {
+    const body = new ReadableStream({ start: (c) => c.enqueue(new Uint8Array(10)) });
+    const headers = { ...asPage(who.session), origin: ORIGIN, "content-type": "application/json", "content-length": "900000000" } as HeadersInit;
+    const start = Date.now();
+    const answer = await handle(new Request("http://localhost/api/v2/me", { method: "PATCH", headers, body, duplex: "half" } as RequestInit));
+    expect([answer.status, answer.headers.get("connection"), Date.now() - start < 2_000]).toEqual([413, "close", true]);
+  });
+
   it("limits the requests of an account and of an address", async () => {
     forgetRates();
     const tries = async (n: number, ...args: Parameters<typeof request>) => {

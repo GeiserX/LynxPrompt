@@ -267,6 +267,8 @@ describe("a text that an editor saved in another form", () => {
     expect(said("skill", "SKILL.md", `\ufeff${SKILL}`)).toEqual([BOM("SKILL.md")]);
     expect(said("skill", "SKILL.md", "\ufeff---\nname: a\n---\n")).toEqual([BOM("SKILL.md"), "The block at the start of SKILL.md has no description."]);
     expect(said("mcp", "mcp.json", `\ufeff${MCP}`)).toEqual([BOM("mcp.json")]);
+    // Once, however many there are
+    expect(said("skill", "SKILL.md", `${"\ufeff".repeat(20_000)}${SKILL}`)).toEqual([BOM("SKILL.md")]);
     expect(said("instructions", "AGENTS.md", "\ufeff# Rules\n")).toEqual([]);
     // Nobody can see the mark in a field either
     expect([`\ufeff${SKILL}`, "# No block\n"].map((text) => isTextToMend("skill", [file("SKILL.md", text)]))).toEqual([false, true]);

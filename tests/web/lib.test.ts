@@ -86,6 +86,8 @@ describe("a command as a skill", () => {
 it("a skill made of an item has the name from the library, when the person gave one", () => {
   const nameOf = (path: string, name: string) => headOf(asSkill(path, "Text\n", name)[0]).name;
   expect([nameOf("readme.md", "pr-helper"), nameOf("readme.md", "PR helper 1.2"), nameOf("readme.md", "readme.md"), nameOf("readme.md", "日本")]).toEqual(["pr-helper", "pr-helper-1-2", "readme", "readme"]);
+  // YAML would take these for something else than a text
+  for (const name of ["2026", "true", "null", "1e3"]) expect(nameOf("readme.md", name)).toBe(name);
 });
 
 describe("commands", () => {

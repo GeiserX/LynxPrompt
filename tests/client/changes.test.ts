@@ -333,6 +333,30 @@ describe.skipIf(!base)("changes to files", () => {
       expect((await status(context(), here())).clean).toBe(true);
     });
 
+    it("goes on without its name when the disk stopped it at a third copy", async () => {
+      const C = "tools/.agents/skills/tidy";
+      const three = async () => {
+        const id = await make(skill());
+        await pull(context(), { ...here(), what: [id], to: [A, B, C] });
+        change(A, "Two\n");
+        failOnce(`${C}/SKILL.md`);
+        expect((await push(context(), here()).then((r) => r.refused[0], (e) => e)).line).toContain("Then run the same push again.");
+        expect([A, B, C].map((t) => get(folder, `${t}/SKILL.md`) === two)).toEqual([true, true, false]);
+        return id;
+      };
+      const id = await three();
+      expect(await push(context(), here())).toMatchObject({ pushed: [{ id, version: 2, sent: [] }], refused: [] });
+      expect(get(folder, `${C}/SKILL.md`)).toBe(two);
+      expect([(await status(context(), here())).clean, (await current(id)).version]).toEqual([true, 2]);
+      // What the last copy has of its own is still a question
+      fs.rmSync(folder, { recursive: true, force: true });
+      fs.mkdirSync(join(folder, ".git"), { recursive: true });
+      const next = await three();
+      change(C, "Mine\n");
+      expect((await push(context(), here())).refused).toMatchObject([{ code: "copies_differ" }]);
+      expect([get(folder, `${C}/SKILL.md`), (await current(next)).version]).toEqual([head("tidy", "Mine\n"), 2]);
+    });
+
     it("is a conflict when the server has a newer version, and nothing is replaced", async () => {
       const id = await both();
       await save(id, 1, [file("SKILL.md", head("tidy", "Server\n"))]);

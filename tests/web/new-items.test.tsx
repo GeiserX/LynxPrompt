@@ -264,6 +264,20 @@ describe("what a drop does not use", () => {
     expect(notice("1 file not used").queryByText(/where no agent looks|choose the file itself/)).toBeNull();
     await waitFor(() => expect(button("Save").disabled).toBe(false));
   });
+  it("stays on the screen after the save of the only item, when a file still has to be added", async () => {
+    await open();
+    await choose({ "kit/a/SKILL.md": skill("a"), "kit/notes.txt": "x" });
+    await press("Save");
+    await screen.findByText(/^1 item saved/);
+    expect(notice("1 file not used").getByText("kit/notes.txt")).toBeTruthy();
+    await act(() => new Promise((done) => { setTimeout(done, 100); }));
+    expect(address.assign).not.toHaveBeenCalled();
+    // What the system created is nothing to add
+    await open();
+    await choose({ "kit/a/SKILL.md": skill("a"), "kit/.DS_Store": "" });
+    await press("Save");
+    await waitFor(() => expect(address.assign).toHaveBeenCalledWith(expect.stringMatching(/^\/c\/own\/new2/)));
+  });
   it("says that a zip in a folder was not opened", async () => {
     await open();
     await choose({ "old/a/SKILL.md": skill("a"), "old/backup.zip": "PK" });
@@ -290,6 +304,30 @@ describe("what a drop does not use", () => {
     await choose({ "x/account.json": "{}", "x/collections.json": "[]", "x/items/1/item.json": "{}", "x/items/1/versions/1/SKILL.md": skill("a"), "x/items/1/versions/2/SKILL.md": skill("a") });
     expect(notice("3 files not used").getByText(/^This is an export of LynxPrompt\. .* To bring one item back, unzip the export/)).toBeTruthy();
   });
+});
+
+it("takes the note and the name that an item had in its editor, and shows the note", async () => {
+  const { NEW, Session } = await open();
+  const entry = { key: 1, kind: "skill", files: [{ path: "SKILL.md", data: new TextEncoder().encode(skill("a")), executable: false }], typed: {}, given: { name: "Mine", description: "My words" }, note: "Why" };
+  await new Session<object>("me", NEW).keep({ entries: [entry], to: null, newPlace: "", lostPlace: null });
+  await open();
+  const note = await screen.findByLabelText<HTMLInputElement>(/^What did you change/);
+  expect(note.value).toBe("Why");
+  expect(screen.getByRole("heading", { name: /^Mine/ })).toBeTruthy();
+  fireEvent.change(note, { target: { value: "Why not" } });
+  await press("Save");
+  await waitFor(() => expect(sent).toMatchObject([{ kind: "skill", name: "Mine", description: "My words", note: "Why not" }]));
+});
+
+it("a file name stays open for a change until it is the one of a skill", async () => {
+  await open();
+  await choose({ "SKILL.md": skill("a") });
+  expect(screen.queryByLabelText("File name")).toBeNull();
+  fireEvent.change(screen.getByLabelText("Kind"), { target: { value: "instructions" } });
+  fireEvent.change(screen.getByLabelText("File name"), { target: { value: "AGENTS.md" } });
+  fireEvent.change(screen.getByLabelText("Kind"), { target: { value: "skill" } });
+  fireEvent.change(screen.getByLabelText("File name"), { target: { value: "SKILL.md" } });
+  await waitFor(() => expect(button("Save").disabled).toBe(false));
 });
 
 it("tells which folder a skill without a name comes from, also after it was left out", async () => {
@@ -490,6 +528,34 @@ describe("a save that did not work", () => {
     expect(screen.queryByText(/^This collection no longer exists/)).toBeNull();
     await press("Save 2 items");
     await screen.findByText(/^2 items saved/);
+  });
+  it("asks for it again after a reload, and a draft that nobody chose for does not", async () => {
+    refuse = () => says("not_found", 404);
+    const { NEW, Session } = await open();
+    await choose({ "SKILL.md": skill("a") });
+    fireEvent.change(screen.getByLabelText("Save in"), { target: { value: "tobias" } });
+    await press("Save");
+    await screen.findByText(/^This collection no longer exists/);
+    await waitFor(async () => expect((await new Session<{ to: string }>("me", NEW).read())?.draft.to).toBe(""), { timeout: 3000 });
+    await open();
+    await screen.findByText("One item to save");
+    expect([screen.getByLabelText<HTMLSelectElement>("Save in").value, button("Save").disabled]).toEqual(["", true]);
+    // An editor leaves its text here without a place
+    await new Session<object>("me", NEW).keep({ entries: [{ key: 1, kind: "skill", files: [{ path: "SKILL.md", data: new TextEncoder().encode(skill("a")), executable: false }], typed: {} }], to: null, newPlace: "", lostPlace: null });
+    await open();
+    await screen.findByText("One item to save");
+    expect(screen.getByLabelText<HTMLSelectElement>("Save in").value).toBe("own");
+  });
+  it("counts what it saved when it looks for the same name", async () => {
+    refuse = (meta) => (sent.length === 1 && meta ? says("limit_exceeded", 409, { limit: "itemsPerUser", max: 1000, actual: 1001 }) : undefined);
+    await open();
+    await choose({ "a.md": "Text\n", "b.md": "Text\n" });
+    await press("Save 2 items");
+    await screen.findByText(/^1 item saved/);
+    fireEvent.change(screen.getByLabelText("Name in the library"), { target: { value: "a.md" } });
+    expect(screen.getByText("Personal already has an item called a.md")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Save in"), { target: { value: "tobias" } });
+    expect(screen.queryByText(/already has an item called/)).toBeNull();
   });
   it("does not go back to a collection that is gone when the person starts over", async () => {
     const { showModal, close } = HTMLDialogElement.prototype;

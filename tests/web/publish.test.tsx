@@ -82,13 +82,23 @@ describe("a collection that changed after the look", () => {
     await publish();
     await screen.findByText("The server failed. Try again in a moment.");
     expect(words()).not.toContain("nothing was published");
+    // What was looked at is out of date by now
+    expect([button("Publish for everyone").disabled, screen.getByRole<HTMLInputElement>("checkbox").checked]).toEqual([true, false]);
     instead = {};
-    await act(async () => { fireEvent.click(button("Publish for everyone")); });
-    await screen.findByText(/so nothing was published/);
+    await act(async () => { fireEvent.click(button("Try again")); });
     await screen.findByText("New name");
     await screen.findByText(/^3 items\. Look at each one/);
     expect(button("Publish for everyone").disabled).toBe(true);
     expect(assign).not.toHaveBeenCalled();
+  });
+  it("says that nothing was published once it knows", async () => {
+    open();
+    await screen.findByText(/^3 items\. Look at each one/);
+    now = { ...collection, name: "New name", updatedAt: later };
+    await publish();
+    await screen.findByText(/so nothing was published/);
+    await screen.findByText("New name");
+    expect(button("Publish for everyone").disabled).toBe(true);
   });
 });
 

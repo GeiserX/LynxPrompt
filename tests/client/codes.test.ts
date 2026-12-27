@@ -50,7 +50,9 @@ describe("the codes and results of --json", () => {
     // What passes a code on takes it from another problem, from the server or from a rule of the contract. The page names the list of these two
     expect([...new Set(all.flatMap((a) => a.from))].sort()).toEqual(["code", "error.code"]);
     expect(page).toContain("/spec/errors.json)");
-    for (const [, code] of /code: (.*),/.exec(readFileSync("packages/core/src/refused.ts", "utf8"))![1].matchAll(/"(\w+)"/g)) expect(errors.errors).toHaveProperty(code);
+    const rules = [.../code: (.*),/.exec(readFileSync("packages/core/src/refused.ts", "utf8"))![1].matchAll(/"(\w+)"/g)].map((m) => m[1]);
+    expect(rules).toContain("path_refused");
+    for (const code of rules) expect(errors.errors).toHaveProperty(code);
     expect(page).toMatch(/`path_refused`, can also come from `lynxp` itself/);
     // The server gives this one for a full account too, also when the files are small
     expect(page).toMatch(/^\| `limit_exceeded` \| .*the account .*`details\.limit`/m);

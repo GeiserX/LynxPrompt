@@ -71,8 +71,8 @@ A new item is private and goes to your Personal collection, unless you name anot
 - `lynxp` asks before a push deletes files. It also asks before it sends text that looks like a password or key, or a file whose name usually means one, such as `.env` or `id_ed25519`. It also asks if the item was moved to another collection, or if the collection already has an item with that name. `--yes` answers yes.
 - If an item is installed in several places and you changed one copy, a push sends that one. If that copy may be out of date, the push stops and names it. This happens when git brings a new version of the other copy and does not track this one. It can also happen with a change of yours, if `lynxp` has not noted which version the copy had before. So look at it first with `lynxp diff .claude/skills/tidy`. `lynxp pull .claude/skills/tidy --replace` brings it up to date and undoes your changes there. `lynxp push .claude/skills/tidy` sends it as it is. If you changed more than one, name the right one: `lynxp push .claude/skills/tidy`. A push also updates the other copies, and `lynxp` names every file that it writes there. It asks before it replaces or deletes your files there, or changes whether one can be executed. A file that you changed in another copy is never deleted.
 - If the server is too busy for an upload, `lynxp` waits as long as the server says, 90 seconds at most. If a server is slow to answer, `lynxp` says once that it still waits.
-- If the answer to a new version gets lost on the way, `lynxp` checks whether the version was saved. If it cannot find out, it says so. Then run the same command again. It checks first and saves nothing twice.
-- If the answer to a new item gets lost, look in your library before you push again, because a second push makes a second item. If the item is there, link it with the command that `lynxp` prints.
+- If the answer to a new version gets lost on the way, or a proxy answers in place of the server, `lynxp` checks whether the version was saved. If it cannot find out, it says so. Then run the same command again. It checks first and saves nothing twice.
+- If the answer to a new item gets lost in this way, look in your library before you push again, because a second push makes a second item. If the item is there, link it with the command that `lynxp` prints.
 - You cannot push to a public collection. Save there on the website, where you see what everyone will be able to read.
 
 ### pull
@@ -117,7 +117,7 @@ lynxp pull tidy --to .claude/skills/tidy --to .agents/skills/tidy
 
 **See that it works.** Ask your agent: "Search LynxPrompt for my skills." It calls `search`, and the answer has `"where": "mine"`. If it has `"where": "public"`, the server runs without a login and finds public items only. In a terminal, `lynxp mcp` prints one line that says it is ready, and Ctrl-C ends it.
 
-**The login.** It uses the login of this machine, and after the first `lynxp login` it needs a restart. If its login ends while it runs, sign in again with `lynxp login`. It then goes on with the new one.
+**The login.** It uses the login of this machine, and after the first `lynxp login` it needs a restart. If its login ends while it runs, sign in again with `lynxp login`. It then goes on with the new one. If that may be for another account or another collection, the next save saves nothing and says so. The agent can then save again with the new login.
 
 **In a team.** The entry holds no login, so you can commit it. Each person runs `lynxp login` once, with `--server <address>` for your own server. Their agent then finds the library of their own account, not your private items. To let it read one of your collections, make a read link on the page of the collection. Your colleague sets two variables where the agent starts: `LYNXPROMPT_API_URL` to the address of the server, and `LYNXPROMPT_TOKEN` to the part of the link after `#`. With these, the agent sees that collection and public items, and nothing else of yours. Never write the link into the entry.
 
@@ -128,7 +128,7 @@ lynxp pull tidy --to .claude/skills/tidy --to .agents/skills/tidy
 Without `--write` the agent can only read. With `"mcp", "--write"` at the end of `args`, it also has `save_item`:
 
 - **It can:** create private items, in Personal unless it names another collection. Save new versions of your items, in which it adds, changes or deletes files. The name and description of a skill follow its `SKILL.md`, and the description of an agent follows its file.
-- **It cannot:** delete an item, publish or move one, save in a public collection, read old versions or change your settings. It makes no second item with the same name in one collection.
+- **It cannot:** delete an item, publish or move one, save in a public collection, read old versions or change your settings. It makes no second item of one kind with the same name in one collection. Two MCP servers that run at the same time do not know of each other, so these can.
 - **Who sees it:** you, and everyone with a read link of the collection that it saves in. They get new items and new versions at once. The answer to a save says this too, in `readers`.
 - **To undo it:** every save is a new version. **History** on the page of the item restores an older one, also with files that were deleted.
 

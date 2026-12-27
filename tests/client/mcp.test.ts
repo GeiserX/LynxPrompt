@@ -287,7 +287,8 @@ describe.skipIf(!base)("lynxp mcp", () => {
     logins("http://localhost:9", { "http://localhost:9": second.bearer! });
     expect(await search()).toMatchObject(ended);
     expect(server.seen.at(-1)!.authorization).toBe(`Bearer ${first.bearer}`);
-    logins(server.url, { [server.url]: second.bearer! });
+    // The one that a terminal uses by itself is another one by now
+    logins("http://localhost:9", { "http://localhost:9": first.bearer!, [server.url]: second.bearer! });
     const saved = read(await client.callTool({ name: "save_item", arguments: { kind: "instructions", files: [{ path: "again.md", text: "x\n" }] } }));
     expect(saved).toMatchObject({ failed: false, value: { version: 1 } });
     expect(await search()).toMatchObject({ failed: false, value: { items: [{ id }] } });
@@ -299,6 +300,52 @@ describe.skipIf(!base)("lynxp mcp", () => {
     await call(me.session, "DELETE", `/tokens/${named.id}`);
     expect(read(await other.callTool({ name: "search", arguments: {} })).value.message).toMatch(/LYNXPROMPT_TOKEN.* Then restart this MCP server\.$/);
     await other.close();
+  }, 30_000);
+
+  it("sends no save to a new login that may be for somebody else before the agent knows it", async () => {
+    const other = await person(rt);
+    const place = await collection(rt, me.id, { name: "Place" });
+    const folder = join(m.home, "changes");
+    const login = (bearer: string) => put(folder, { "logins.json": JSON.stringify({ format: 1, server: server.url, confirmed: [], logins: { [server.url]: { token: bearer, role: "write" } } }) });
+    const count = async () => (await call(other.session, "GET", "/items")).body.data.length;
+    const said = { failed: true, value: { error: "other_account", message: expect.stringContaining("Nothing was saved. This machine has a new login") } };
+    for (const [n, how] of ["the save is refused", "a search is refused first", "the server never said whose the old one was", "the new one covers less"].entries()) {
+      const old = await token(rt, me.id, "write");
+      login(old.bearer!);
+      if (n === 2) await call(me.session, "DELETE", `/tokens/${old.id}`);
+      const client = await ways["2026-07-28"](["--write"], { LYNXPROMPT_API_URL: "", LYNXPROMPT_CONFIG_DIR: folder });
+      const save = async (name: string) => read(await client.callTool({ name: "save_item", arguments: { kind: "instructions", files: [{ path: `${name}-${n}.md`, text: "x\n" }], ...(n === 3 && { collectionId: place }) } }));
+      const search = async () => read(await client.callTool({ name: "search", arguments: { query: "none" } }));
+      await search();
+      if (n !== 2) await call(me.session, "DELETE", `/tokens/${old.id}`);
+      login((n === 3 ? await token(rt, me.id, "write", place) : n === 2 ? await token(rt, me.id, "write") : await token(rt, other.id, "write")).bearer!);
+      const before = await count();
+      if (n === 1) expect(await search(), how).toMatchObject({ failed: false });
+      // Two that go out together: neither knew it
+      expect(await Promise.all([save("one"), save("two")]), how).toMatchObject([said, said]);
+      expect(await count(), how).toBe(before);
+      expect(await save("one"), how).toMatchObject({ failed: false, value: { version: 1 } });
+      expect(await count(), how).toBe(before + (n < 2 ? 1 : 0));
+      await client.close();
+    }
+  }, 60_000);
+
+  it("makes one item of two calls that come at once", async () => {
+    const client = await ways["2026-07-28"](["--write"]);
+    const save = (name: string) => client.callTool({ name: "save_item", arguments: { kind: "instructions", files: [{ path: name, text: "x\n" }] } }).then(read);
+    let posts = 0;
+    server.before = (request) => { if (request.method === "POST") posts++; return false; };
+    try {
+      const all = await Promise.all([save("twice.md"), save("twice.md"), save("twice.md"), save("other.md")]);
+      expect(all.map((a) => a.value.error ?? a.value.result)).toEqual(["created", "name_taken", "name_taken", "created"]);
+      expect(posts).toBe(2);
+      // One that fails holds nobody up
+      server.before = (request, response) => { if (request.method !== "POST" || ++posts !== 3) return false; request.resume(); response.writeHead(403, { "content-type": "application/json" }).end('{"error":"forbidden","message":"No."}'); return true; };
+      expect((await Promise.all([save("held.md"), save("held.md")])).map((a) => a.value.result ?? "refused").sort()).toEqual(["created", "refused"]);
+    } finally {
+      server.before = null;
+      await client.close();
+    }
   }, 30_000);
 
   it("says that there are more items, and gives all of them page by page", async () => {
@@ -428,7 +475,8 @@ describe.skipIf(!base)("lynxp mcp", () => {
     expect(added.failed).toBeFalsy();
     expect(read(await client.callTool({ name: "search", arguments: {} })).value.items).toHaveLength(2);
     expect(read(await client.callTool({ name: "get_item", arguments: { id } })).failed).toBe(true);
-    expect(read(await client.callTool({ name: "save_item", arguments: { kind: "instructions", collectionId: team, files: [{ path: "AGENTS.md", text: "x" }] } })).failed).toBe(true);
+    expect(read(await client.callTool({ name: "save_item", arguments: { kind: "instructions", collectionId: team, files: [{ path: "AGENTS.md", text: "x" }] } })).value.error).toBe("read_only");
+    expect(read(await client.callTool({ name: "save_item", arguments: {} })).value).toMatchObject({ error: "read_only", message: "A read link may only read, so save_item cannot save." });
     await client.close();
   }, 30_000);
 

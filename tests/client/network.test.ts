@@ -421,6 +421,18 @@ describe("a login", () => {
       expect([ended(s), logins()]).toEqual([[`Bearer ${OTHER}`], before]);
     });
 
+    it("asks again when something on the way answers in place of the server", async () => {
+      const { s, signedIn } = await world();
+      let first = true;
+      s.before = (request, response) => {
+        if (!isPoll(request) || !first) return false;
+        first = false;
+        response.writeHead(200, { "content-type": "text/html" }).end("<html>Sign in to this network</html>");
+        return true;
+      };
+      expect(await signedIn({ show: () => {} })).toBe("write");
+    });
+
     it("says that a login may still count when nobody knows how it ended", async () => {
       // The answer does not come, the token is not ended, or an earlier answer got lost
       for (const how of ["silent", "not revoked", "lost before"]) {
@@ -727,6 +739,55 @@ describe("a network that fails", () => {
     const refused = await create();
     expect(refused).toMatchObject({ code: "network", details: { sent: false } });
     expect(refused!.line).not.toContain("Nobody knows");
+  });
+
+  it("says that nobody knows when something on the way answers a write in place of the server", async () => {
+    const page = (status: number, type: string) => new Response("<html>", { status, headers: { "content-type": type } });
+    const files = [text("AGENTS.md", "x")];
+    const doubt: [string, () => Response, string][] = [
+      ["a page with 200", () => page(200, "text/html"), "answer_refused"], ["a plain 500", () => page(500, "text/plain"), "not_lynxprompt"],
+      ["504", () => page(504, "text/html"), "unavailable"], ["an answer that nobody can read", () => Response.json({ id: 1 }), "answer_refused"],
+    ];
+    const none: [string, () => Response, string][] = [
+      ["a refusal", () => Response.json({ error: "internal", message: "It failed." }, { status: 500 }), "internal"], ["not ready", () => Response.json({ error: "unavailable", message: "Not ready." }, { status: 503 }), "unavailable"],
+      ["a page with 403", () => page(403, "text/html"), "not_lynxprompt"],
+    ];
+    for (const [list, unknown] of [[doubt, true], [none, undefined]] as const) for (const [name, answer, code] of list) {
+      const s = await server(async (request) => (request.method === "POST" ? answer() : library(files)(request)));
+      const connection = new Connection(s.url, TOKEN, "test");
+      open.push(() => connection.close());
+      const api = new Api(connection);
+      const posts = () => s.seen.filter((r) => r.method === "POST").length;
+      const failed = async (work: Promise<unknown>) => work.then(() => null, (error: Problem) => error);
+      const made = await failed(api.create({ collectionId: "c1", kind: "instructions" }, files));
+      expect([made?.code, made?.details.unknown, made?.line.includes("Nobody knows")], name).toEqual([code, unknown, unknown === true]);
+      // Two items may have the same name, so this one goes out once
+      expect(posts(), name).toBe(1);
+
+      const edit = [text("AGENTS.md", "y")];
+      const base = { baseVersion: 1, baseCollectionId: "c1" };
+      const saved = await failed(api.save(ID, base, { files: edit, deleted: [] }, manifestOf(edit).files));
+      expect([saved?.details.unknown, saved?.line.includes("nobody knows")], name).toEqual([unknown, unknown === true]);
+      expect(posts(), name).toBe(unknown ? 4 : 2);
+      // The server has the files, so the version is saved
+      if (unknown) expect(await api.save(ID, base, { files, deleted: [] }, manifestOf(files).files), name).toMatchObject({ item: { version: 1 }, created: true });
+    }
+  });
+
+  it("does not end well when the one item that was named goes away meanwhile", async () => {
+    const files = [text("AGENTS.md", "x")];
+    for (const more of [{ LYNXPROMPT_TOKEN: TOKEN }, {}] as Record<string, string>[]) {
+      const s = await server(library(files));
+      const { m, folder } = machine(s.url, more);
+      const first = await m.run(folder, ["pull", ID, "--to", "AGENTS.md"]);
+      expect(first, first.err).toMatchObject({ status: 0 });
+      let reads = 0;
+      s.before = (request, response) => request.url === `/api/v2/items/${ID}` && ++reads > 1 && Boolean(response.writeHead(404, { "content-type": "application/json" }).end('{"error":"not_found","message":"Not found."}'));
+      const got = await m.run(folder, ["pull", "AGENTS.md", "--json"]);
+      expect(got).toMatchObject({ status: 2, json: { ok: false, error: { code: "not_found" } } });
+      expect(got.err).toContain("does not show AGENTS.md");
+      expect(reads).toBe(2);
+    }
   });
 
   it("works without a home folder when the environment has all it needs", async () => {

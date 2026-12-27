@@ -93,6 +93,46 @@ describe("how a page learns of a refusal", () => {
       expect(await after(api("POST", "/items", { meta: {}, files: FILES }))).toEqual(["waits", "waits", "waits", "unclear"]);
     } finally { vi.useRealTimers(); }
   });
+  it("takes a 204 with an empty body, as a browser gives it", async () => {
+    vi.stubGlobal("fetch", async () => ({ status: 204, ok: true, headers: new Headers(), body: new ReadableStream({ start: (c) => c.close() }) }));
+    await expect(api("DELETE", "/items/i1")).resolves.toBeUndefined();
+  });
+  it("ends an answer that stops in the middle, and no download that goes on", async () => {
+    vi.useFakeTimers();
+    try {
+      let parts!: ReadableStreamDefaultController<Uint8Array>;
+      const starts = (status: number, headers = {}) => vi.stubGlobal("fetch", async (_url: string, { signal }: RequestInit) => {
+        const body = new ReadableStream<Uint8Array>({ start: (c) => { parts = c; signal!.addEventListener("abort", () => c.error(signal!.reason)); } });
+        return new Response(body, { status, headers });
+      });
+      const end = async (ask: Promise<unknown>) => {
+        let code: unknown = "waits";
+        void ask.then(() => { code = "done"; }, (problem) => { code = problem.code; });
+        await vi.advanceTimersByTimeAsync(55_000);
+        const early = code;
+        await vi.advanceTimersByTimeAsync(10_000);
+        return [early, code];
+      };
+      for (const [status, read, written] of [[200, "offline", "unclear"], [502, "offline", "unclear"], [403, "", ""]] as const) {
+        starts(status);
+        expect(await end(api("GET", "/items")), String(status)).toEqual(["waits", read]);
+        starts(status);
+        expect(await end(api("POST", "/items", { meta: {} })), String(status)).toEqual(["waits", written]);
+      }
+      starts(200);
+      expect(await end(filesOfVersion("i1", 1))).toEqual(["waits", "offline"]);
+
+      starts(200, { "X-Item-Version": "3" });
+      const zip = writeZip(FILES);
+      const slow = filesOf("i1");
+      for (const byte of zip) {
+        await vi.advanceTimersByTimeAsync(50_000);
+        parts.enqueue(Uint8Array.of(byte));
+      }
+      parts.close();
+      expect(await slow).toEqual({ files: FILES, version: 3 });
+    } finally { vi.useRealTimers(); }
+  });
   it("lets a long download come to its end", async () => {
     vi.useFakeTimers();
     try {

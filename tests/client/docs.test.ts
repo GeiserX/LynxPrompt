@@ -62,7 +62,7 @@ describe("the pages of the client", () => {
     expect(JSON.parse(entry).mcpServers.lynxprompt).toEqual({ command: "npx", args: ["-y", "lynxprompt", "mcp"] });
     expect(help("mcp")).toContain(entry);
     for (const text of [help("mcp"), readFileSync("docs/usage.md", "utf8")]) expect(text).toContain("https://github.com/GeiserX/LynxPrompt/blob/main/cli/README.md#mcp");
-    expect(readFileSync("cli/README.md", "utf8")).toContain("\n### mcp\n");
+    expect(readFileSync("cli/README.md", "utf8")).toMatch(/^### mcp\r?$/m);
   });
 
   it("the help of login and its page name the server that nobody has to name", () => {

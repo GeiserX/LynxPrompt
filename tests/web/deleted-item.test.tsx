@@ -24,6 +24,8 @@ vi.mock("@/server/web", () => ({
 
 afterEach(() => { vi.unstubAllGlobals(); sessionStorage.clear(); });
 const text = () => screen.getByLabelText<HTMLTextAreaElement>("Text");
+/** What waits on the page for new items. */
+const kept = async () => (await new Session<{ entries: { typed: object; given?: object; note?: string; open?: boolean; files: { data: Uint8Array }[] }[] }>("me", NEW).read())!.draft.entries;
 const type = (value: string) => fireEvent.change(text(), { target: { value } });
 
 it("a draft of an item that is gone does not take away the text, which can become a new item", async () => {
@@ -67,6 +69,58 @@ it.each([
   await waitFor(() => expect(place.assign).toHaveBeenCalledWith("/new"));
   const found = await new Session<{ entries: { typed: object }[] }>("me", NEW).read();
   expect(found!.draft.entries.map((e) => e.typed)).toEqual([typed]);
+});
+
+it("nothing can be typed while the text goes to the page for new items, and again when the browser does not take it", async () => {
+  const { server, place } = await openEditor([file("SKILL.md", HEAD)]);
+  type(`${HEAD}mine`);
+  server.gone = true;
+  fireEvent.click(screen.getByRole("button", { name: "Save as version 2" }));
+  const move = await screen.findByRole("button", { name: "Make a new item of them" });
+  await waitFor(() => expect(move.matches(":enabled")).toBe(true));
+  const broken = vi.spyOn(indexedDB, "open").mockImplementation(() => { throw new Error("no store"); });
+  fireEvent.click(move);
+  expect(text().matches(":disabled")).toBe(true);
+  await screen.findByText(/^This browser cannot keep what you have here/);
+  expect(text().matches(":enabled")).toBe(true);
+  expect(place.assign).not.toHaveBeenCalled();
+
+  broken.mockRestore();
+  type(`${HEAD}more`);
+  fireEvent.click(move);
+  expect(text().matches(":disabled")).toBe(true);
+  expect(screen.getByLabelText<HTMLInputElement>(/^What did you change/).readOnly).toBe(true);
+  type(`${HEAD}late`);
+  expect(text().value).toBe(`${HEAD}more`);
+  await waitFor(() => expect(place.assign).toHaveBeenCalledWith("/new"));
+  // The page is on its way, so it stays as it is
+  expect(text().matches(":disabled")).toBe(true);
+  expect((await kept())[0].files.map((f) => new TextDecoder().decode(f.data))).toEqual([`${HEAD}more`]);
+});
+
+it("the note goes with the text", async () => {
+  const { server, place } = await openEditor([file("SKILL.md", HEAD)]);
+  type(`${HEAD}mine`);
+  fireEvent.change(screen.getByLabelText(/^What did you change/), { target: { value: "Two hours of work" } });
+  server.gone = true;
+  fireEvent.click(screen.getByRole("button", { name: "Save as version 2" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Make a new item of them" }));
+  await waitFor(() => expect(place.assign).toHaveBeenCalledWith("/new"));
+  expect(await kept()).toMatchObject([{ note: "Two hours of work", open: false }]);
+});
+
+it("a skill that cannot be saved comes with its text open, and with the name that it had", async () => {
+  const broken = "---\nname: notes\n---\n";
+  const { server, place } = await openEditor([file("SKILL.md", HEAD), file("a.md", "a")], undefined, { name: "Mine" });
+  type(`${HEAD}y`);
+  server.gone = true;
+  fireEvent.click(screen.getByRole("button", { name: "Save as version 2" }));
+  const move = await screen.findByRole("button", { name: "Make a new item of them" });
+  await waitFor(() => expect(move.matches(":enabled")).toBe(true));
+  type(broken);
+  fireEvent.click(move);
+  await waitFor(() => expect(place.assign).toHaveBeenCalledWith("/new"));
+  expect(await kept()).toMatchObject([{ open: true, typed: {}, given: { name: "Mine" } }]);
 });
 
 it("a save into an item that is gone says so and keeps the text", async () => {
