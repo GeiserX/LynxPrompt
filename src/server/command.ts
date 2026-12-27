@@ -8,7 +8,7 @@ import { runImport } from "./import/run";
 import { readSettings, SettingsError } from "./import/settings";
 import { connectOwner } from "./import/source";
 import { KeyError, readKeys, SealError } from "./sealing";
-import { SettingError } from "./settings";
+import { SettingError, signupAllowed } from "./settings";
 
 // node instance.cjs fresh | import | migrate | rewrap | admin <user id>
 //
@@ -41,8 +41,8 @@ const makeTables = (login: Login, db: Client, first?: () => Promise<void>) => mi
 const COMMANDS: Record<string, (id?: string) => Promise<unknown>> = {
   // Sign-up starts open, unless the operator closed it
   fresh: async () => {
-    const [keys, login] = [readKeys(), readLogin(process.env)];
-    await withTarget((db) => makeTables(login, db, () => freshStart(db, keys, process.env.ALLOW_SIGNUP !== "false")));
+    const [keys, login, signupOpen] = [readKeys(), readLogin(process.env), signupAllowed(process.env)];
+    await withTarget((db) => makeTables(login, db, () => freshStart(db, keys, signupOpen)));
     return { ready: true };
   },
   import: async () => {

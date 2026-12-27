@@ -1,7 +1,7 @@
 import { escapeIdentifier, type ClientBase, type ClientConfig } from "pg";
 import database from "../../spec/database.json";
 import sealing from "../../spec/sealing.json";
-import { SettingError } from "./settings";
+import { isOn, SettingError, settingReader } from "./settings";
 
 type Queryable = Pick<ClientBase, "query">;
 export type Column = { table: string; column: string; type: string; udt: string };
@@ -42,12 +42,17 @@ export function readAddress(address: string): { connectionString: string; schema
   url.searchParams.delete("schema");
   return { connectionString: url.toString(), schema };
 }
-/** TLS to the one database, for the server and for its commands. The driver prefers what the address says, so with `DB_SSL=true` the address may say nothing about it. */
+/** TLS to the one database, for the server and for its commands. The driver prefers what the address says, so with `DB_SSL=true` the address may say nothing about it. Who calls this checks that it is an address. */
 export function tlsOf(env: Record<string, string | undefined>, name: "DATABASE_URL" | "DATABASE_OWNER_URL"): Pick<ClientConfig, "ssl"> {
-  if (env.DB_SSL !== "true") return {};
-  // ssl, sslmode, sslcert, sslkey, sslrootcert and sslnegotiation
-  if ([...new URL(env[name]!).searchParams.keys()].some((key) => key.startsWith("ssl"))) throw new SettingError(`With DB_SSL=true, ${name} may not have sslmode or another parameter that begins with ssl`);
-  return { ssl: { rejectUnauthorized: env.DB_SSL_REJECT_UNAUTHORIZED !== "false" } };
+  const { read, done } = settingReader();
+  const [tls, rejectUnauthorized] = [read(() => isOn(env, "DB_SSL", false)), read(() => isOn(env, "DB_SSL_REJECT_UNAUTHORIZED", true))];
+  const address = env[name] ?? "";
+  read(() => {
+    // ssl, sslmode, sslcert, sslkey, sslrootcert and sslnegotiation
+    if (tls && URL.canParse(address) && [...new URL(address).searchParams.keys()].some((key) => key.startsWith("ssl"))) throw new SettingError(`With DB_SSL=true, ${name} may not have sslmode or another parameter that begins with ssl`);
+  });
+  done();
+  return tls ? { ssl: { rejectUnauthorized } } : {};
 }
 /** Every name without a schema means this one, for as long as the connection lives. */
 export async function selectSchema(db: Queryable, schema: string): Promise<void> {

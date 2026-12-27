@@ -4,6 +4,7 @@ import { analytics } from "@/lib/env";
 import { visible } from "@/lib/hidden";
 import { visitor } from "@/server/web";
 import { Menu, SignOut, ThemeButton, Tidy, Visit } from "./controls";
+import { Terms } from "./terms";
 import { Email, Name } from "./text";
 
 export const MANUAL = "https://geiserx.github.io/LynxPrompt/";
@@ -95,10 +96,10 @@ export async function Shell({ title, current, open, size, children }: Props) {
           )}
         </div>
       </header>
-      <main id="main" tabIndex={-1} className={`frame ${size ?? ""}`} data-account={me?.id ?? NOBODY}>{children}</main>
+      <main id="main" tabIndex={-1} className={`frame ${size ?? ""}`} data-account={me?.id ?? NOBODY}><Terms exist={!!rt.site.terms}>{children}</Terms></main>
       <footer className="bottom">
         <div className="frame">
-          <a href={MANUAL}>Manual</a>
+          <a href={`${MANUAL}usage/`}>Manual</a>
           <a href="/security">Security</a>
           {rt.site.privacy && <a href="/privacy">Privacy</a>}
           {rt.site.terms && <a href="/terms">Terms</a>}

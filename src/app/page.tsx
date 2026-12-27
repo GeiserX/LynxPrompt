@@ -1,3 +1,4 @@
+import { Ended } from "@/components/controls";
 import { Lines } from "@/components/lines";
 import { NewItems } from "@/components/new-items";
 import { Shell } from "@/components/shell";
@@ -13,6 +14,7 @@ export default async function Home() {
   const [skill] = starter("skill");
   return (
     <Shell title={name} open={{ path: "/", description: "Keep, edit, version and share the skills, instructions, agents and MCP configs that steer coding agents." }}>
+      <Ended />
       <div className="hero">
         <h1>One place for the files that steer your coding agents</h1>
         <p>{name} keeps your skills, AGENTS.md files, agents and MCP configs with every version, and puts them into any project with one command.</p>
@@ -28,7 +30,7 @@ export default async function Home() {
         </section>
         <section>
           <h2>And this puts it into a project</h2>
-          <p>The command shows what it will write, and where. The files land where your agents look for them.</p>
+          <p>The files land where your agents look for them. The command lists them, and asks before it replaces files that you have.</p>
           {/* No button to copy it: these names lead nowhere */}
           <div className="command"><code>{pull(rt.origin, "your-collection", "your-skill")}</code></div>
           <h2>What you get</h2>

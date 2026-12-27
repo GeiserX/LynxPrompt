@@ -28,8 +28,8 @@ export function noteConnections(): void {
 }
 
 /** `cloudflare`, or the number of proxies, or null when the setting says neither. */
-export function trustedProxy(): "cloudflare" | number | null {
-  const setting = (process.env.TRUSTED_PROXY ?? "").trim().toLowerCase();
+export function trustedProxy(env: Record<string, string | undefined> = process.env): "cloudflare" | number | null {
+  const setting = (env.TRUSTED_PROXY ?? "").trim().toLowerCase();
   return setting === "cloudflare" ? setting : /^\d+$/.test(setting) ? Number(setting) : null;
 }
 

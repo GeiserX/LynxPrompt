@@ -3,6 +3,7 @@ import { Client, escapeIdentifier, escapeLiteral, type ClientBase } from "pg";
 import database from "../../spec/database.json";
 import { InstanceError } from "./instance";
 import { mayNot } from "./schema";
+import { SettingError } from "./settings";
 
 type Queryable = Pick<ClientBase, "query">;
 
@@ -74,7 +75,7 @@ async function trySignIn({ host, port, database, ssl }: Client, { name, password
   } catch (error) {
     // The password was right, and this database has not let the login in yet
     if (mayNot(error)) return;
-    if (!turnedAway(error)) throw error;
+    if (!turnedAway(error)) throw connectionProblem(error, "DATABASE_URL");
     throw new InstanceError("server_login", "PostgreSQL does not take the login in DATABASE_URL with this password, and this command does not change it: the login also serves another database, or the one in DATABASE_OWNER_URL may not change it. Give the password that it has, change it yourself with ALTER ROLE, or name another login. Nothing was changed.");
   } finally {
     await client.end().catch(() => {});
@@ -124,5 +125,31 @@ export async function checkServerLogin(db: Queryable): Promise<void> {
   if (await mayMore(db, null)) throw new InstanceError("server_login", `The login in DATABASE_URL ${MORE}`);
 }
 
+/** Whether the database refused the connection because it has no TLS. PostgreSQL gives the same code for a login that may not come in, and up to version 13 it writes "SSL off". */
+const wantsTls = (error: unknown) => {
+  const { code, message } = (error ?? {}) as { code?: string; message?: string };
+  return code === "28000" && /pg_hba\.conf.*, (no encryption|SSL off)$/.test(message ?? "");
+};
 /** Whether the database turned a login away, or lets it read nothing. */
-export const turnedAway = (error: unknown) => mayNot(error) || ["28P01", "28000"].includes((error as { code?: string } | null)?.code ?? "");
+export const turnedAway = (error: unknown) => mayNot(error) || !wantsTls(error) && ["28P01", "28000"].includes((error as { code?: string } | null)?.code ?? "");
+
+/** Why there is no connection, by what the error says. The ones of the driver itself have no code, only a text that never changes. */
+const CAUSES: [RegExp, (setting: string) => string][] = [
+  [/^The server does not support SSL connections$/, (s) => `it offers no TLS, and DB_SSL=true or sslmode in ${s} asks for it`],
+  [/CERT|^UNABLE_TO_|^HOSTNAME_MISMATCH$/, (s) => `LynxPrompt does not trust its certificate for the host in ${s}. DB_SSL=true with DB_SSL_REJECT_UNAUTHORIZED=false accepts any`],
+  [/^(ENOTFOUND|EAI_AGAIN)$/, (s) => `the host name in ${s} is not known here`],
+  [/^ECONNREFUSED$/, (s) => `nothing answers at the host and port in ${s}. Check both, and that the database runs`],
+  [/^(ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|EHOSTDOWN)$|timeout/, (s) => `the host in ${s} does not answer`],
+  [/^3D000$/, (s) => `it does not have the database that ${s} names`],
+  [/client password must be a/, (s) => `it asks for a password, and there is none in ${s} or PGPASSWORD`],
+  [/^57P03$/, () => "it is starting or stopping. Try again in a moment"],
+];
+
+/** An error of the first connection in words. It names the setting to look at, and never what is in it: not the host, the login or the password. */
+export function connectionProblem(error: unknown, setting: "DATABASE_URL" | "DATABASE_OWNER_URL"): SettingError {
+  const { code, message } = error as Error & { code?: string };
+  const cause = wantsTls(error)
+    ? `it refuses this connection without TLS. If it takes connections with TLS only, as many hosted databases do, set DB_SSL=true. If not, its pg_hba.conf has no line for the login and the database in ${setting}`
+    : CAUSES.find(([says]) => says.test(code ?? message))?.[1](setting) ?? `look at ${setting}${code ? ` (${code})` : ""}`;
+  return new SettingError(`LynxPrompt cannot connect to the database: ${cause}`);
+}

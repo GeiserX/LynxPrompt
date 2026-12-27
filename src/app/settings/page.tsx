@@ -9,13 +9,14 @@ import { signedIn } from "@/server/web";
 
 export default async function Settings() {
   const { rt, who, me, storage } = await signedIn("/settings");
+  const { contact } = rt.site;
   const [tokens, collections] = await Promise.all([all((paging) => listTokens(rt, who, true, paging)), allCollections(rt, who)]);
   return (
     <Shell title="Settings" current="settings" size="narrow">
       <h1>Settings</h1>
       <section className="panel" aria-labelledby="account">
         <h2 id="account">Account</h2>
-        <p className="muted">{me.email ? <Email>{me.email}</Email> : "No email address"}, since {day(me.createdAt)}. {me.canPublish ? "You can publish collections." : "You cannot publish."}</p>
+        <p className="muted">{me.email ? <Email>{me.email}</Email> : "No email address"}, since {day(me.createdAt)}. {me.canPublish ? "You can publish collections." : <>You cannot publish until an admin of this server allows it.{contact && <> Write to <a href={`mailto:${contact}`}><Email>{contact}</Email></a>.</>}</>}</p>
         <NameForm name={me.name ?? ""} />
         <div className="actions"><SignOut className="" /><EverywhereOut /></div>
       </section>
@@ -27,6 +28,7 @@ export default async function Settings() {
       </section>
       <section className="panel" aria-labelledby="tokens">
         <h2 id="tokens">Tokens and read links</h2>
+        <p className="hint">A token is for a program. Everyone who has a read link can read its collection.</p>
         <Tokens origin={rt.origin} first={tokens} now={Date.now()} places={collections.map((c) => ({ id: c.id, name: c.name }))} />
       </section>
       <section className="panel" aria-labelledby="export">
@@ -39,7 +41,7 @@ export default async function Settings() {
       </section>
       <section className="panel" aria-labelledby="delete">
         <h2 id="delete">Delete the account</h2>
-        <p>This deletes your account and everything in it immediately.</p>
+        <p>This deletes your account and everything in it from this server.</p>
         <DeleteAccount confirm={me.email ?? me.id} items={collections.reduce((sum, c) => sum + c.itemCount, 0)} />
       </section>
     </Shell>

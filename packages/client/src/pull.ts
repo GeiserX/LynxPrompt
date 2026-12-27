@@ -8,9 +8,9 @@ import { Changes, keepAt, lossesAt, spelledAt, type Plan } from "./plan";
 import { isProblem, Problem } from "./problem";
 import { originOf } from "./server";
 import { commandText, count, holdsAccess, line, listed, type Line, type Options } from "./text";
-import { changeOf, clashes, consentFor, decide, pathsOf, placeOf, serverState, withLocal, type Entry, type Spelled, type Tracked } from "./tracking";
+import { changeOf, clashes, consentFor, decide, localState, pathsOf, placeOf, serverState, withLocal, type Entry, type Spelled, type Tracked } from "./tracking";
 import { fill, type Values } from "./variables";
-import { conflictText, describe, fileList, olderText, oldText, orNull, placesNow, Question, resetText, titleOf, Work, type Copy, type Old, type Where } from "./work";
+import { conflictText, describe, fileList, mayBeOldText, olderText, oldText, orNull, placesNow, Question, resetText, titleOf, Work, type Copy, type Old, type Where } from "./work";
 
 export type PullOptions = Where & {
   /** Items, collections, names, addresses, or places that are linked. None is everything that is linked. */
@@ -81,6 +81,8 @@ class Pull {
   private readonly out: Pulled[] = [];
   private readonly jobs: Job[] = [];
   private byAddress = false;
+  /** Links that the server does not show, when this machine has no login there. */
+  private readonly hidden: string[] = [];
   private readonly versions = new Map<string, Promise<{ item: Item; files: FileContent[] }>>();
   constructor(private readonly work: Work, private readonly options: PullOptions) {}
 
@@ -116,13 +118,19 @@ class Pull {
   private async everything(): Promise<void> {
     const { work } = this;
     // Values are given per item, so that one is never part of a pull of everything
-    const newer = (await work.takeOver()).filter((o) => o.outcome === "pull" && !o.entry.variables);
+    const linked = await work.takeOver();
+    const newer = linked.filter((o) => o.outcome === "pull" && !o.entry.variables);
     for (const old of newer) {
       const copies = newer.filter((o) => o.server!.item.id === old.server!.item.id);
       if (copies[0] === old) await this.fromOld(old, null, copies.slice(1));
     }
-    if (!work.entries.length && !this.jobs.length) return work.tell(line`Nothing is linked here. Get an item with ${work.ws.command("pull", { what: ["<item or collection>"] })}.`);
+    if (work.session.token === null) this.hidden.push(...linked.filter((o) => o.outcome === "gone" && !work.linkAt(o.entry.file)).map((o) => o.entry.file));
+    if (!work.entries.length && !this.jobs.length && !this.hidden.length) return work.tell(line`Nothing is linked here. Get an item with ${work.ws.command("pull", { what: ["<item or collection>"] })}.`);
     await this.update(work.entries.filter((e) => !this.jobs.some((j) => j.item.id === e.id)), null);
+    if (!this.hidden.length) return;
+    // Nothing came, and maybe only a login is missing. A script must not take that for done
+    if (!this.jobs.length && this.out.every((o) => o.result === "gone")) throw work.notShown(...this.hidden);
+    work.tell(work.hiddenText(this.hidden));
   }
 
   /** Links that exist, against the server. `target` is the copy that the person named. */
@@ -130,9 +138,12 @@ class Pull {
     const { work, options } = this;
     const now = await work.now(entries);
     const refused: Line[] = [];
+    work.note(entries);
     for (const entry of entries) {
       const at = now.get(entry.id) ?? null;
-      const { copies, local } = work.state(entry, false);
+      const { copies, local, only } = work.state(entry, false);
+      const changed = only?.target ?? entry.targets[0];
+      const mayBeOld = only !== null && !work.noted(entry).includes(only.target);
       const server = serverState(entry, at);
       const isFilled = work.holder(entry.targets, entry) !== null;
       const say = (result: Pulled["result"]) => this.out.push({ id: entry.id, name: at?.name ?? null, kind: entry.kind, version: entry.version, targets: entry.targets, result, written: [], removed: [] });
@@ -146,12 +157,13 @@ class Pull {
         await this.add(entry.id, entry, entry.targets, entry.targets, found, { mayReplace: true });
         continue;
       }
-      const todo = decide("pull", local, server, found?.target !== undefined);
+      const todo = decide("pull", only && found?.target === undefined ? localState([only.states], true) : local, server, found?.target !== undefined);
       const again = found && options.replace;
       if (isFilled && !["nothing", "say gone", "say changed"].includes(todo)) throw this.needsValues(await this.version(entry.id), entry.targets);
       switch (todo) {
         case "say gone":
-          work.tell(line`${entry.targets[0]}: the server does not show this item to you any more. The files stay as they are.`);
+          if (work.session.token === null) this.hidden.push(entry.targets[0]);
+          else work.tell(line`${work.hiddenText([entry.targets[0]])}${local === "missing" ? "" : " The files here stay as they are."}`);
           say("gone");
           continue;
         case "nothing": say("unchanged"); continue;
@@ -161,7 +173,11 @@ class Pull {
           continue;
         case "say changed":
           if (!again) {
-            work.tell(line`${entry.targets[0]} is changed here, and the server has nothing newer: ${fileList(changedIn(copies))}.`);
+            const at = copies.filter((c) => changedIn([c]).length).map((c) => c.target);
+            // Each command writes one copy
+            const undo = at.map((target) => work.ws.command("pull", { at: target, replace: true })).join(" and ") as Line;
+            if (only && mayBeOld && !isFilled && !entry.filled) work.tell(line`${mayBeOldText(work.ws, entry, work.copies({ ...entry, targets: [only.target] }, true)[0])} The server has nothing newer.`);
+            else work.tell(line`${listed(at)} ${at.length === 1 ? "is" : "are"} changed here, and the server has nothing newer: ${fileList(changedIn(copies))}.${isFilled || entry.filled ? "" : line` To undo that, run ${undo}.`}`);
             say("changed here");
             continue;
           }
@@ -174,7 +190,7 @@ class Pull {
           const now = await this.version(entry.id);
           const { replaces, stays } = lossesAt(work.ws.root, entry, now.item.files);
           if (!replaces.length && !stays.length) break;
-          refused.push(conflictText(work.ws, entry, now, [...replaces, ...stays], stays));
+          refused.push(conflictText(work.ws, entry, now, [...replaces, ...stays], stays, changed, mayBeOld));
           continue;
         }
       }
@@ -221,25 +237,18 @@ class Pull {
   /** Reads the item, and stops when the person named another version than the current one. */
   private async exact(found: Found) {
     const got = await this.version(found.id).catch(orNull);
-    if (!got) throw this.notShown(found.id);
+    if (!got) throw this.work.notShown(found.id);
     if (found.version !== undefined && found.version !== got.item.version) {
       throw new Problem("other_version", line`${got.item.name} is at version ${got.item.version} now, not at ${found.version}. Only the current version can be installed. Look at it, and name that one.`, { currentVersion: got.item.version });
     }
     return got;
   }
 
-  /** For a server, something private and something that does not exist are the same answer. */
-  private notShown(id: string): Problem {
-    const { origin, token } = this.work.session;
-    return new Problem("not_found", token === null
-      ? line`${origin} does not show ${id} without a login. If it is private, run ${commandText("login", { server: origin })} first.`
-      : line`${origin} does not show ${id} to you. It may be gone, or it needs another login.`);
-  }
-
   /** `more` are other copies of the same item, for one link with all of them. */
   private async fromOld(old: Old, found: Found | null = null, more: Old[] = []): Promise<void> {
     const { work, options } = this;
     const { server, target, entry } = old;
+    if (old.outcome === "gone") throw work.notShown(entry.file);
     if (!server || target === undefined || !["pull", "choose", "missing"].includes(old.outcome)) throw new Problem("old_link", oldText(work.ws, entry.file, old.outcome));
     if (old.outcome === "choose" && !options.replace && !options.keep) throw new Problem("old_link", oldText(work.ws, entry.file, old.outcome));
     const { item } = server;
@@ -352,9 +361,8 @@ class Pull {
     }
     const target = work.ws.target(typed);
     if (target !== null) {
-      const inside = (e: Entry) => e.targets.find((t) => samePlace(t, target) || (e.kind === "skill" && samePlace(t, target.slice(0, t.length)) && target[t.length] === "/"));
-      const entry = work.entries.find(inside);
-      if (entry) return [{ id: entry.id, target: inside(entry) }];
+      const link = work.linkAt(target);
+      if (link) return [{ id: link.entry.id, target: link.target }];
       const [old] = await work.old((e) => samePlace(e.file, target) || samePlace(e.file, `${target}/SKILL.md`));
       if (old && this.options.keep) await this.alone(old);
       if (old?.link) {
@@ -382,7 +390,7 @@ class Pull {
   }
   private async ofCollection(id: string): Promise<Found[]> {
     const { api } = this.work;
-    await api.collection(id).catch((error) => { throw isProblem(error, "not_found") ? this.notShown(id) : error; });
+    await api.collection(id).catch((error) => { throw isProblem(error, "not_found") ? this.work.notShown(id) : error; });
     return this.chosen(await api.items({ collection: id }));
   }
   /** With `-g` a collection gives only skills and agents. Instructions go there when the person names the item. */
@@ -517,13 +525,17 @@ class Pull {
       if (left.length) keptLines.push(line`Left as they are here: ${listed(left.map((k) => line`${k.path}${k.isGone ? " (deleted)" : ""}`))}.`);
       const both = left.filter((k) => k.both).map((k) => k.path);
       const at = parts?.findIndex((p) => p.kept.some((k) => k.both)) ?? -1;
-      if (both.length) keptLines.push(line`Changed on the server too: ${listed(both)}. The next push replaces what the server has there. To see the difference first, run ${ws.command("diff", { at: write[at] })}.`);
+      const unsure = entry && entry.targets.length > 1 ? write.filter((t, i) => parts?.[i].kept.length && !work.noted(entry).includes(t)) : [];
+      if (unsure.length) keptLines.push(line`What was kept in ${listed(unsure)} may be out of date. Before you push it, look at it with ${ws.command("diff", { at: unsure[0] })}.`);
+      if (both.length) keptLines.push(line`Changed on the server too: ${listed(both)}. ${unsure.length ? "A push of that" : "The next push"} replaces what the server has there.${unsure[0] === write[at] ? "" : line` To see the difference first, run ${ws.command("diff", { at: write[at] })}.`}`);
     }
 
     await question.settle(work, line`Write these files?`, shown);
     // Before the files, so that the same command finishes when it is stopped
     work.approve(answers);
     await work.write(after, { writes: changes.writes, removals: changes.removals, first, ...(reset.places.length && { reset }) }, () => {
+      // What a copy has of its own was there with the version before too. With --keep that can be an old text, so a copy without a note gets none
+      work.note(after, jobs.flatMap((j) => { const noted = j.entry ? work.noted(j.entry) : []; return j.write.filter((t) => noted.includes(t)); }));
       this.out.push(...results);
       keptLines.forEach((text) => work.tell(text));
     });

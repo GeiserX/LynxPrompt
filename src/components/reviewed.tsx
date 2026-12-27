@@ -3,8 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Refusal, textOf } from "@/lib/api";
 import type { Review } from "@/lib/types";
+import type { Sending } from "@/lib/secrets";
 import { Form } from "./controls";
-import { BeforePublic, Looked, ReviewItem } from "./review";
+import { BeforePublic, Looked, NoSecret, ReviewItem } from "./review";
 import { Notice } from "./text";
 
 type Props = {
@@ -18,6 +19,8 @@ type Props = {
   about?: string;
   /** The review that a first try has brought already. */
   given?: Review[];
+  /** What the person typed for the change itself. */
+  texts?: Sending["texts"];
   children: React.ReactNode;
 };
 
@@ -25,7 +28,7 @@ type Props = {
  * A change that can make files public. The server refuses it once with the
  * review of exactly what would become public. The person looks at it and sends it again.
  */
-export function Reviewed({ act, action, close, href, about = "", given, children }: Props) {
+export function Reviewed({ act, action, close, href, about = "", given, texts, children }: Props) {
   const [list, setList] = useState<Review[] | null>(given ?? null);
   const [seen, setSeen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -56,12 +59,13 @@ export function Reviewed({ act, action, close, href, about = "", given, children
     setBusy(false);
   }
   return (
-    <Form busy={busy} onSubmit={() => void send()}>
+    <Form busy={busy} texts={texts} onSubmit={() => void send()}>
       {children}
       {list && (
         <section ref={top} tabIndex={-1} aria-label="What becomes public">
           <BeforePublic links={href !== undefined} />
           {list.map((r, i) => <ReviewItem key={r.itemId ?? i} review={r} href={href?.(r.itemId)} />)}
+          <NoSecret findings={list.flatMap((r) => r.findings)} />
           <Looked checked={seen} set={setSeen} />
         </section>
       )}

@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ask, NOBODY, pageAccount, Refusal, textOf } from "@/lib/api";
-import { signOut } from "@/lib/auth-client";
+import { signOut, take, type Ending } from "@/lib/auth-client";
 import { countDrafts, tidyDrafts } from "@/lib/drafts";
 import { count } from "@/lib/format";
 import type { Sending } from "@/lib/secrets";
@@ -54,6 +54,34 @@ export function Tidy({ account }: { account: string | null }) {
   return null;
 }
 
+/** What the page before this one left for it. It comes a moment after the start: a screen reader reads out only what changes. */
+export function useLeft(what: Parameters<typeof take>[0]): string | null {
+  const [left, setLeft] = useState<string | null>(null);
+  useEffect(() => {
+    const timer = setTimeout(() => setLeft(take(what)), 100);
+    return () => clearTimeout(timer);
+  }, [what]);
+  return left;
+}
+
+const ENDED: Record<Ending, string> = {
+  out: "You are signed out.",
+  everywhere: "You are signed out in every browser.",
+  delete: "Your account and everything in it are deleted from this server.",
+};
+/** On the pages that a sign-out and the end of an account lead to. */
+export function Ended() {
+  const left = useLeft("ended");
+  const text = left && pageAccount() === NOBODY ? ENDED[left as Ending] : undefined;
+  return <div role="status" className={text && "notice good"}>{text}</div>;
+}
+
+/** To the sign-in, and back to this page after it. */
+export function SignInHere({ children }: { children: React.ReactNode }) {
+  const here = useSyncExternalStore(never, () => location.pathname + location.search, () => null);
+  return <a href={here === null ? "/signin" : `/signin?to=${encodeURIComponent(here)}`}>{children}</a>;
+}
+
 /**
  * Counts a visit with the Umami of the operator: the request that its tracker sends for a page.
  * The tracker itself does not run here, because a script of another server could read files and drafts.
@@ -90,9 +118,39 @@ export function Days({ id, value, set, most }: { id: string; value: number; set:
   return <select id={id} value={value} onChange={(e) => set(Number(e.target.value))}>{choices.map((n) => <option key={n} value={n}>{count(n, "day")}</option>)}</select>;
 }
 
+/** Older browsers do not say when they go to another page. */
+const ways = () => (window as { navigation?: EventTarget }).navigation;
+/** Calls `stay` when this page stays after all: the person stopped the loading, or came back to the page. */
+export function onStay(stay: () => void): () => void {
+  const way = ways();
+  window.addEventListener("pageshow", stay);
+  way?.addEventListener("navigateerror", stay);
+  return () => { window.removeEventListener("pageshow", stay); way?.removeEventListener("navigateerror", stay); };
+}
+
+type Way = Event & { hashChange: boolean; downloadRequest: string | null; destination: { sameDocument: boolean } };
+/** True from the moment when an action has called up another page until that page is there. The action is done by then, so nobody should start it again. */
+function useGoing(busy: boolean): boolean {
+  const [going, setGoing] = useState(false);
+  useEffect(() => {
+    const way = ways();
+    if (!busy || !way) return;
+    const go = (event: Event) => {
+      const { hashChange, downloadRequest, destination } = event as Way;
+      if (!hashChange && downloadRequest === null && !destination.sameDocument) setGoing(true);
+    };
+    way.addEventListener("navigate", go);
+    // Some browsers start a moment after the action has ended
+    return () => { setTimeout(() => way.removeEventListener("navigate", go), 100); };
+  }, [busy]);
+  useEffect(() => onStay(() => setGoing(false)), []);
+  return going;
+}
+
 /** Runs one action at a time and keeps what went wrong. */
 export function useWork() {
   const [busy, setBusy] = useState(false);
+  const going = useGoing(busy);
   const [error, setError] = useState<string | null>(null);
   // A second click can come before the button is off
   const running = useRef(false);
@@ -112,7 +170,7 @@ export function useWork() {
       setBusy(false);
     }
   };
-  return { busy, error, setError, run };
+  return { busy: busy || going, error, setError, run };
 }
 
 const never = () => () => {};
@@ -142,8 +200,10 @@ type FormProps = {
   texts?: Sending["texts"];
 };
 
-/** A form with one action. While it runs, nothing in it can change, and a dialog around it stays open. */
-export function Form({ busy, className, onSubmit, texts, children }: FormProps) {
+/** A form with one action. While it runs, and while the page after it loads, nothing in it can change, and a dialog around it stays open. */
+export function Form({ busy: works, className, onSubmit, texts, children }: FormProps) {
+  const going = useGoing(works);
+  const busy = works || going;
   const box = useRef<HTMLFieldSetElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const started = useStarted();
@@ -221,17 +281,21 @@ type Link = { path: string; query?: Record<string, string>; label: string; /** I
  */
 export function Download({ account = NOBODY, first, links, className = "" }: { account?: string; first: string; links: Link[]; className?: string }) {
   const { busy, error, run } = useWork();
+  const [started, setStarted] = useState(false);
   const get = (event: React.MouseEvent<HTMLAnchorElement>) => {
     event.preventDefault();
     const { href } = event.currentTarget;
+    setStarted(false);
     void run(async () => {
       await ask("GET", first);
       Object.assign(document.createElement("a"), { href, download: "" }).click();
+      setStarted(true);
     });
   };
   return (
     <>
       {links.map(({ path, query, label, nameless }) => <a key={label} className={`button ${className}`} href={`/api/v2${path}${nameless ? "" : `?${new URLSearchParams({ ...query, forAccount: account })}`}`} download aria-disabled={busy || undefined} onClick={get}>{label}</a>)}
+      <span className="hint later" role="status">{busy ? "Asking the server for the download…" : started && "The download starts."}</span>
       {error && <Notice tone="error">{error}</Notice>}
     </>
   );

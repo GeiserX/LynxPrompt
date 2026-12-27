@@ -1,4 +1,5 @@
-import { Refused } from "../../core/src";
+import { asText, checkKind, editFiles, Refused, type FileContent, type Kind } from "../../core/src";
+import { formOf, readFrontmatter } from "../../core/src/kinds";
 import { count, line, listed, visible, type Line } from "./text";
 
 /**
@@ -50,6 +51,45 @@ export function ruled<T>(of: string, work: () => T): T {
   } catch (error) {
     if (!(error instanceof Refused)) throw error;
     throw new Problem(error.code, refusedText(error, of), error.details);
+  }
+}
+
+/** The rules of the server for the files of a version, before anything is sent. */
+export function checkFiles(of: string, kind: Kind, files: FileContent[]): void {
+  ruled(of, () => editFiles([], [], files));
+  try {
+    ruled(of, () => checkKind(kind, files));
+  } catch (error) {
+    const why = isProblem(error, "kind_refused") ? causeOf(String(error.details.rule), files) : null;
+    throw why ? new Problem("kind_refused", line`${of}: ${why}.`, (error as Problem).details) : error;
+  }
+}
+/** The one fault behind a rule that stands for several. Null when the text of the rule says it. */
+function causeOf(rule: string, files: FileContent[]): string | null {
+  const isSkill = rule === "skill_frontmatter_invalid";
+  const data = (isSkill ? files.find((f) => f.path === "SKILL.md") : files[0])?.data ?? new Uint8Array();
+  if (isSkill || rule === "not_text" || rule === "not_mcp_json") {
+    const [name, form] = [isSkill ? "SKILL.md" : "the file", formOf(data)];
+    if (form === "utf16") return `${name} is saved as UTF-16. Save it as UTF-8`;
+    if (form === "mark") return `${name} starts with a byte order mark (BOM), which nobody sees. Save it as UTF-8 without BOM`;
+  }
+  const text = asText(data);
+  if (text === null) return null;
+  if (rule === "skill_frontmatter_invalid") {
+    const [first, ...rest] = text.split(/\r?\n/);
+    if (first !== "---" || readFrontmatter(text) !== null) return null;
+    return rest.includes("---")
+      ? "the frontmatter of SKILL.md cannot be read. A text with a colon in it needs quotes, and no name may be there twice"
+      : "the frontmatter of SKILL.md has no end. Put a line with only --- after its last field";
+  }
+  if (rule !== "not_mcp_json" || !files[0].path.endsWith(".json")) return null;
+  try {
+    JSON.parse(text);
+    return null;
+  } catch (error) {
+    // The message can hold a part of the file, so only the line is taken from it
+    const at = /\(line (\d+)/.exec(String(error))?.[1];
+    return `the file is not valid JSON${at ? `, near line ${at}` : ""}. JSON takes no comments, and no comma after the last entry`;
   }
 }
 

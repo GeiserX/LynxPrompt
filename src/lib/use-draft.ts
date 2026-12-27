@@ -34,7 +34,7 @@ export function useDraft<T extends object>(session: Session<T> | null, now: T | 
 
   useEffect(() => session?.watch((what) => {
     // A doubled tab wrote over it: this one keeps its own again, under another name
-    setKnown((old) => (what === "replaced" ? null : old && { ...old, how: "removed" }));
+    setKnown((old) => (what === "replaced" ? null : old && { ...old, how: what }));
   }), [session]);
 
   useEffect(() => {

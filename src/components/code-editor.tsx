@@ -17,6 +17,12 @@ const aboveTheBar = EditorView.scrollMargins.of((view) => {
   return top < view.dom.getBoundingClientRect().bottom ? { bottom: window.innerHeight - top } : null;
 });
 
+/** The words of the search, as the rest of the site writes them. */
+const WORDS = EditorState.phrases.of({
+  next: "Next", previous: "Previous", all: "Select all", "match case": "Match case", regexp: "Regular expression", "by word": "Whole words",
+  replace: "Replace", "replace all": "Replace all", close: "Close", go: "Go",
+});
+
 /** A file keeps the line ends that it came with. When they are mixed, each `\r` stays where it is and is shown. */
 const lineEnd = (text: string) => (/\r\n/.test(text) && !/(^|[^\r])\n|\r(?!\n)/.test(text) ? "\r\n" : "\n");
 // The end of a line too, not only what is hidden inside of one
@@ -53,7 +59,7 @@ export function CodeEditor({ path, value, frozen, onChange, onSave }: Props) {
           EditorState.lineSeparator.of(end),
           EditorView.clipboardInputFilter.of((text) => text.replace(/\r\n?|\n/g, end)),
           lock.current.of(EditorState.readOnly.of(isFrozen.current)),
-          lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(), drawSelection(), history(), search({ top: true }), highlightSelectionMatches(),
+          lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(), drawSelection(), history(), search({ top: true }), WORDS, highlightSelectionMatches(),
           highlightSpecialChars({
             specialChars: SPECIAL,
             render: (code) => Object.assign(document.createElement("span"), { className: "cm-specialChar", textContent: codeOf(String.fromCodePoint(code)), title: code === 13 ? "A Windows line ending" : "A character that is not visible" }),

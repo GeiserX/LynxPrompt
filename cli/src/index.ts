@@ -1,5 +1,5 @@
 import { parseArgs, styleText, type ParseArgsConfig } from "node:util";
-import { check, commandText, diff, forCi, json, line, listed, login, logout, Problem, pull, push, PushStopped, Settings, status, visible, count, type Checked, type ItemDiff, type ItemStatus, type Line, type Pushed, type Ui, type Values } from "../../packages/client/src";
+import { check, commandText, diff, forCi, hasLinks, json, line, listed, login, logout, Problem, pull, push, PushStopped, Settings, status, visible, count, type Checked, type ItemDiff, type ItemStatus, type Line, type Pushed, type Ui, type Values } from "../../packages/client/src";
 import { serveMcp } from "./mcp";
 
 const VERSION = process.env.LYNXP_VERSION ?? "0.0.0";
@@ -12,6 +12,8 @@ type Command = {
   usage: string;
   flags: Record<string, Flags[string] & { about: string; value?: string }>;
   noArguments?: true;
+  /** What the help says below the options. */
+  more?: string;
   run(args: string[], flags: GivenFlags, out: Out): Promise<number>;
 };
 
@@ -59,6 +61,7 @@ const colored = (color: "red" | "green" | "cyan" | "bold", text: Line): Line => 
 // ---- commands
 
 const whereOf = (flags: GivenFlags) => ({ cwd: process.cwd(), user: flags.user === true });
+const nothingLinked = (flags: GivenFlags) => line`Nothing is linked here. Get an item with ${commandText("pull", { user: flags.user === true, what: ["<item or collection>"] })}, or send one with ${commandText("push", { user: flags.user === true, what: ["<place>"] })}.`;
 
 function valuesOf(given: unknown): Values | undefined {
   if (!Array.isArray(given)) return undefined;
@@ -74,7 +77,7 @@ const COMMANDS: Record<string, Command> = {
   login: {
     about: "Sign in this machine", usage: "login [--server <address>]", noArguments: true,
     flags: {
-      server: { type: "string", value: "address", about: "The server, for example https://lynxprompt.example. Later commands use it too" },
+      server: { type: "string", value: "address", about: "The server, https://lynxprompt.com at first. Later commands use it too" },
       "read-only": { type: "boolean", about: "This machine may only read" },
       collection: { type: "string", value: "id", about: "This machine may use one collection only" },
       days: { type: "string", value: "number", about: "Days until the login ends, 30 by default and 365 at most" },
@@ -102,7 +105,7 @@ const COMMANDS: Record<string, Command> = {
     flags: { local: { type: "boolean", about: "Forget the login here even if the server cannot be reached" } },
     async run(_, flags, out) {
       const done = await logout(contextOf(out), { local: flags.local === true });
-      out.say(done.revoked ? line`Signed out of ${done.server}. The login no longer works.` : line`The login is forgotten on this machine, but it still works. Revoke it at ${done.server}/settings.`);
+      out.say(done.revoked ? line`Signed out of ${done.server}. A browser that is signed in stays signed in.` : line`The login is forgotten on this machine, but it still works. Revoke it at ${done.server}/settings.`);
       out.result(done);
       return EXIT.clean;
     },
@@ -163,10 +166,10 @@ const COMMANDS: Record<string, Command> = {
     about: "Show what differs between here and the server", usage: "status", noArguments: true, flags: { ...USER },
     async run(_, flags, out) {
       const found = await status(contextOf(out), whereOf(flags));
-      out.say(line`${found.server}${found.signedIn ? "" : ", without a login"}`);
+      out.say(line`${found.server}, ${found.readLink ? "with a read link" : !found.signedIn ? "without a login" : found.account === null ? "signed in" : `signed in as ${found.account}`}`);
       found.items.forEach((item) => sayStatus(item, out));
       found.old.forEach((o) => out.say(o.note));
-      if (!found.items.length && !found.old.length) out.say(line`Nothing is linked here. Get an item with ${commandText("pull", { user: flags.user === true, what: ["<item or collection>"] })}, or send one with ${commandText("push", { user: flags.user === true, what: ["<place>"] })}.`);
+      if (!found.items.length && !found.old.length) out.say(nothingLinked(flags));
       out.result(found);
       return found.clean ? EXIT.clean : EXIT.differences;
     },
@@ -176,7 +179,7 @@ const COMMANDS: Record<string, Command> = {
     async run(what, flags, out) {
       const items = await diff(contextOf(out), { ...whereOf(flags), what });
       items.forEach((item) => sayDiff(item, out));
-      if (!items.length) out.say(line`No differences.`);
+      if (!items.length) out.say(hasLinks(whereOf(flags)) ? line`No differences.` : nothingLinked(flags));
       out.result({ items });
       return EXIT.clean;
     },
@@ -188,7 +191,7 @@ const COMMANDS: Record<string, Command> = {
       // A gate that looked at nothing must not pass
       if (!places.length) throw new Problem("nothing", line`No agent reads anything here, so nothing was checked. Run it in the folder of a project, or name a place.`);
       const bad = places.filter(isBad);
-      places.filter((p) => isBad(p) || p.notes.length).forEach((place) => sayChecked(place, out));
+      places.forEach((place) => sayChecked(place, out));
       out.say(line`${count(places.length, "place", "places")} checked, ${bad.length} with problems or changes.`);
       out.result({ clean: !bad.length, places });
       return bad.length ? EXIT.differences : EXIT.clean;
@@ -197,7 +200,14 @@ const COMMANDS: Record<string, Command> = {
   mcp: {
     about: "Serve your library to an agent over MCP, on stdin and stdout", usage: "mcp [--write]", noArguments: true,
     flags: { write: { type: "boolean", about: "Also let the agent save items (save_item)" } },
+    more: `Add this entry to the MCP file of the agent, for example .mcp.json in the project:
+
+  { "mcpServers": { "lynxprompt": { "command": "npx", "args": ["-y", "lynxprompt", "mcp"] } } }
+
+More: https://github.com/GeiserX/LynxPrompt/blob/main/cli/README.md#mcp`,
     async run(_, flags, out) {
+      // It speaks JSON by itself, and its answers have another form
+      if (process.argv.includes("--json")) throw new Problem("usage", line`mcp does not take --json. See lynxp mcp --help.`);
       await serveMcp(contextOf(out), { write: flags.write === true, version: VERSION });
       return EXIT.clean;
     },
@@ -228,8 +238,8 @@ const range = (first: number, lines: { sign: string }[], other: string): string 
   const count = lines.filter((l) => l.sign !== other).length;
   return `${count ? first : first - 1},${count}`;
 };
-function sayDiff({ name, version, target, files, unavailable }: ItemDiff, out: Out): void {
-  if (unavailable) return out.say(line`${target}: not compared, because the server does not show this item to you.`);
+function sayDiff({ name, version, target, files, unavailable, note }: ItemDiff, out: Out): void {
+  if (unavailable) return out.say(note ?? line`${target}: not compared, because the server does not show this item to you.`);
   out.say(colored("bold", line`${name!}, version ${version!} on the server against ${target} here`));
   for (const { path, state, facts, hunks } of files) {
     out.say(line`${path}: ${state === "execute bit" ? "only the execute permission differs" : state}`);
@@ -284,7 +294,7 @@ function help(name?: string): Line {
     return list.map(([left, right]) => `  ${left.padEnd(width)}  ${right}`).join("\n");
   };
   const flags = (all: Command["flags"]) => rows(Object.entries(all).map(([key, f]) => [`${f.short ? `-${f.short}, ` : ""}--${key}${f.value ? ` <${f.value}>` : ""}`, f.about]));
-  if (name) return `Usage: lynxp ${COMMANDS[name].usage}\n\n${COMMANDS[name].about}.\n\n${flags({ ...COMMANDS[name].flags, ...(name === "mcp" ? { help: GLOBAL.help } : GLOBAL) })}` as Line;
+  if (name) return `Usage: lynxp ${COMMANDS[name].usage}\n\n${COMMANDS[name].about}.\n\n${flags({ ...COMMANDS[name].flags, ...(name === "mcp" ? { help: GLOBAL.help } : GLOBAL) })}${COMMANDS[name].more ? `\n\n${COMMANDS[name].more}` : ""}` as Line;
   return `lynxp ${VERSION}: keep, version and share the files that steer coding agents
 
 Usage: lynxp <command> [options]
@@ -301,6 +311,13 @@ function sayHelp(name: string | undefined, out: Out): void {
   out.result({ help: help(name) });
 }
 
+/** The command of that name, or what to use in its place. */
+function commandOf(name: string): Command {
+  if (Object.hasOwn(OLD, name)) throw new Problem("old_command", visible(OLD[name]));
+  if (!Object.hasOwn(COMMANDS, name)) throw new Problem("usage", line`${name} is not a command. The commands are ${listed(Object.keys(COMMANDS))}.`);
+  return COMMANDS[name];
+}
+
 async function main(argv: string[]): Promise<number> {
   const [name, ...rest] = argv[0] === "--json" ? argv.slice(1) : argv;
   // Before anything can go wrong, so an error comes as JSON too
@@ -308,7 +325,9 @@ async function main(argv: string[]): Promise<number> {
   try {
     if (name === undefined || name === "help" || name === "--help" || name === "-h") {
       if (name === undefined && out.json) throw new Problem("usage", line`No command was named. The commands are ${listed(Object.keys(COMMANDS))}.`);
-      sayHelp(rest[0] !== undefined && Object.hasOwn(COMMANDS, rest[0]) ? rest[0] : undefined, out);
+      const about = rest.find((word) => !word.startsWith("-") && word !== "help");
+      if (about !== undefined) commandOf(about);
+      sayHelp(about, out);
       return name === undefined ? EXIT.failed : EXIT.clean;
     }
     if (name === "--version" || name === "-V" || name === "-v" || name === "version") {
@@ -316,9 +335,7 @@ async function main(argv: string[]): Promise<number> {
       out.result({ version: VERSION });
       return EXIT.clean;
     }
-    if (Object.hasOwn(OLD, name)) throw new Problem("old_command", visible(OLD[name]));
-    if (!Object.hasOwn(COMMANDS, name)) throw new Problem("usage", line`${name} is not a command. The commands are ${listed(Object.keys(COMMANDS))}.`);
-    const command = COMMANDS[name];
+    const command = commandOf(name);
     let parsed: { values: GivenFlags; positionals: string[] };
     try {
       parsed = parseArgs({ args: rest, options: { ...command.flags, ...GLOBAL }, allowPositionals: true, strict: true }) as typeof parsed;
@@ -348,5 +365,11 @@ async function main(argv: string[]): Promise<number> {
 }
 
 // A reader that has seen enough closes the pipe, as `| head` does
-process.stdout.on("error", (error: NodeJS.ErrnoException) => { if (error.code === "EPIPE") process.exit(EXIT.clean); });
+process.stdout.on("error", (error: NodeJS.ErrnoException) => {
+  if (error.code === "EPIPE") process.exit(EXIT.clean);
+  process.stderr.write(line`The output cannot be written (${error.code ?? error.message}), so it is not complete.\n`);
+  process.exit(EXIT.failed);
+});
+// Nobody can be told any more, and the exit code still counts
+process.stderr.on("error", () => {});
 main(process.argv.slice(2)).then((code) => { process.exitCode = code; });

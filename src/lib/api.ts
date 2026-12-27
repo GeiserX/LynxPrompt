@@ -1,3 +1,4 @@
+import { LIMITS } from "../../packages/core/src/limits";
 import type { FileContent } from "../../packages/core/src/paths";
 import { Refused } from "../../packages/core/src/refused";
 import { explain, type Details } from "./problems";
@@ -27,8 +28,19 @@ export const pageAccount = () => (typeof document === "undefined" ? undefined : 
 
 /** Says who is signed in now, so the person knows why nothing was sent. */
 export async function otherAccount(): Promise<Refusal> {
-  const now = await fetch("/api/v2/me", { cache: "no-store" }).then((answer) => answer.json()).catch(() => null);
+  const now = await fetch("/api/v2/me", { cache: "no-store", signal: inTime() }).then((answer) => answer.json()).catch(() => null);
   return new Refusal("other_account", { guest: pageAccount() === NOBODY, who: now?.account?.email ?? now?.account?.name });
+}
+
+/** How long a page waits for an answer once the server must have the whole request. */
+const ANSWER_SECONDS = 60;
+/** For a request without files. One with files may take as long as the server waits for it, for a slow line. */
+const WAIT_SECONDS = LIMITS.jsonRequestSeconds + ANSWER_SECONDS;
+/** Ends a small request, with its answer, that takes longer than that. */
+export function inTime(): AbortSignal {
+  const stop = new AbortController();
+  setTimeout(() => stop.abort(), 1000 * WAIT_SECONDS);
+  return stop.signal;
 }
 
 type Ask = { json?: unknown; meta?: unknown; files?: FileContent[]; query?: Record<string, string>; /** A read link. It is judged alone, without the session of this browser. */ bearer?: string; /** What to do when a write may have worked although no answer came. */ unclear?: string };
@@ -50,10 +62,15 @@ export async function ask(method: "GET" | "POST" | "PATCH" | "DELETE", path: str
   // After a write without an answer nobody here knows whether it was done
   const lost = () => new Refusal(method === "GET" ? "offline" : "unclear", { text: unclear });
   let response: Response;
+  // Only until the answer begins. A large download may take longer
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), 1000 * (meta === undefined ? WAIT_SECONDS : LIMITS.uploadSeconds + ANSWER_SECONDS));
   try {
-    response = await fetch(`/api/v2${path}${query ? `?${new URLSearchParams(query)}` : ""}`, { method, body, headers, cache: "no-store", credentials: bearer ? "omit" : "same-origin" });
+    response = await fetch(`/api/v2${path}${query ? `?${new URLSearchParams(query)}` : ""}`, { method, body, headers, cache: "no-store", credentials: bearer ? "omit" : "same-origin", signal: stop.signal });
   } catch {
     throw lost();
+  } finally {
+    clearTimeout(timer);
   }
   if (response.ok) return response;
   const problem = await response.json().catch(() => null);

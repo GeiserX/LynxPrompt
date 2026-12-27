@@ -1,7 +1,7 @@
 import pg, { type ClientConfig } from "pg";
 import tablesSpec from "../../../spec/migration/tables.json";
 import rules from "../../../spec/migration/rules.json";
-import { turnedAway } from "../login";
+import { connectionProblem, turnedAway } from "../login";
 import { readAddress, readSchema, sameNames, seeAllOrFail, selectSchema, targetProblem, type Column } from "../schema";
 import { ImportStop, TYPES } from "./rules";
 import { SettingsError, STORES, type ImportSettings, type Store } from "./settings";
@@ -53,7 +53,7 @@ const OWNER_TURNED_AWAY =
   "So the database of an earlier installation can still be there. What to do: https://github.com/GeiserX/LynxPrompt/blob/main/docs/troubleshooting.md";
 export const connectOwner = (address: string, tls?: Pick<ClientConfig, "ssl">): Promise<pg.Client> =>
   connect(address, tls).catch((error) => {
-    throw turnedAway(error) ? new SettingsError(OWNER_TURNED_AWAY) : error;
+    throw turnedAway(error) ? new SettingsError(OWNER_TURNED_AWAY) : connectionProblem(error, "DATABASE_OWNER_URL");
   });
 
 const listed = (columns: { table: string; column: string }[]) => columns.map((c) => `${c.table}.${c.column}`);

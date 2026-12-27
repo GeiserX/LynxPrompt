@@ -49,7 +49,7 @@ export function buildCSP(nonce: string, { pathname, host }: { pathname: string; 
   const counted = analytics(host, pathname);
   // A visit is counted with one request. No script of the counter runs, because it could read files and drafts
   const counter = counted ? [new URL(counted.script).origin] : [];
-  const check = pathname === "/signin" && /^(true|1)$/.test(process.env.ENABLE_TURNSTILE ?? "") ? ["https://challenges.cloudflare.com"] : [];
+  const check = pathname === "/signin" && process.env.ENABLE_TURNSTILE === "true" ? ["https://challenges.cloudflare.com"] : [];
   return [
     "default-src 'self'",
     // React's dev build uses eval for stack traces, and its overlay writes styles

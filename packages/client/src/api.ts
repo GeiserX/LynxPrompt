@@ -60,6 +60,8 @@ const collection = (account: boolean) => (v: any): Collection => ({
 });
 
 const PAGES = 30;
+/** `nextCursor` gives the next page with the same filter, and is null on the last one. */
+export type Page<T> = { data: T[]; nextCursor: string | null };
 
 export class Api {
   private readonly item_: (v: any) => Item;
@@ -76,18 +78,21 @@ export class Api {
   private async get<T>(path: string, reader: (v: any) => T): Promise<T> {
     return this.read((await this.connection.ask(`/api/v2${path}`)).body, reader);
   }
-  private async all<T>(path: string, query: Record<string, string | undefined>, reader: (v: any) => T, most = PAGES * 100): Promise<T[]> {
+  private async page<T>(path: string, query: Record<string, string | undefined>, reader: (v: any) => T, limit: number, cursor?: string): Promise<Page<T>> {
     Object.values(query).forEach((text) => noSecretIn(text ?? ""));
+    const search = new URLSearchParams({ limit: String(limit) });
+    for (const [key, value] of Object.entries({ ...query, cursor })) if (value !== undefined) search.set(key, value);
+    return this.get(`${path}?${search}`, (v) => ({ data: must(v.data, list).map(reader), nextCursor: must(v.nextCursor, textOrNull) }));
+  }
+  private async all<T>(path: string, query: Record<string, string | undefined>, reader: (v: any) => T): Promise<T[]> {
     const out: T[] = [];
-    let cursor: string | null = null;
-    for (let pages = 0; pages < PAGES && out.length < most; pages++) {
-      const search = new URLSearchParams({ limit: String(Math.min(100, most)) });
-      for (const [key, value] of Object.entries({ ...query, cursor: cursor ?? undefined })) if (value !== undefined) search.set(key, value);
-      const page = await this.get(`${path}?${search}`, (v) => ({ data: must(v.data, list).map(reader), next: must(v.nextCursor, textOrNull) }));
+    let cursor: string | undefined;
+    for (let pages = 0; pages < PAGES; pages++) {
+      const page: Page<T> = await this.page(path, query, reader, 100, cursor);
       out.push(...page.data);
-      if (!(cursor = page.next)) break;
+      if (!(cursor = page.nextCursor ?? undefined)) break;
     }
-    return out.slice(0, most);
+    return out;
   }
   /** Every id goes through here before it is part of an address. */
   private id(value: string): string {
@@ -105,11 +110,15 @@ export class Api {
     if (got.id !== id) throw new Problem("answer_refused", line`${this.connection.origin} sent another item instead of ${id}.`);
     return got;
   }
-  items(filter: { collection?: string; q?: string; kind?: Kind }, most?: number): Promise<Summary[]> {
-    return this.all("/items", { ...filter, ...(filter.collection !== undefined && { collection: this.id(filter.collection) }) }, summary(this.connection.isAccount), most);
+  items(filter: { collection?: string; q?: string; kind?: Kind }): Promise<Summary[]> {
+    return this.all("/items", { ...filter, ...(filter.collection !== undefined && { collection: this.id(filter.collection) }) }, summary(this.connection.isAccount));
   }
-  publicItems(filter: { q?: string; kind?: Kind }, most: number): Promise<PublicSummary[]> {
-    return this.all("/public/items", filter, (v) => ({ ...common(v), collectionName: named(v.collectionName) }), most);
+  /** One page of `items`, `limit` at most 100. */
+  itemsPage(filter: { q?: string; kind?: Kind }, limit: number, cursor?: string): Promise<Page<Summary>> {
+    return this.page("/items", filter, summary(this.connection.isAccount), limit, cursor);
+  }
+  publicItemsPage(filter: { q?: string; kind?: Kind }, limit: number, cursor?: string): Promise<Page<PublicSummary>> {
+    return this.page("/public/items", filter, (v) => ({ ...common(v), collectionName: named(v.collectionName) }), limit, cursor);
   }
   collections(): Promise<Collection[]> { return this.all("/collections", {}, collection(this.connection.isAccount)); }
   collection(id: string): Promise<Collection> { return this.get(`/collections/${this.id(id)}`, collection(this.connection.isAccount)); }

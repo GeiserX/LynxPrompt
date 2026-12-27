@@ -6,7 +6,7 @@ import * as accounts from "../accounts";
 import * as admin from "../admin";
 import * as cli from "../cli-logins";
 import * as collections from "../collections";
-import { exportMe } from "../export";
+import { exportMe, plainName } from "../export";
 import * as items from "../items";
 import { limitRate } from "../rate";
 import type { Runtime } from "../runtime";
@@ -50,10 +50,15 @@ const done = async (work: Promise<unknown>, headers?: Record<string, string>) =>
   await work;
   return new Response(null, { status: 204, headers });
 };
-const zip = (body: BodyInit, name: string, more: Record<string, string> = {}) =>
+/** The name of the download. A header holds ASCII only, so any other name stands beside one that every client can read (RFC 6266). */
+const fileName = (item: { id: string; name: string }, version: number) => {
+  const [name, plain] = [`${plainName(item.name) || item.id}-${version}.zip`, `${item.id}-${version}.zip`];
+  return /^[\w.-]+$/.test(name) ? `filename="${name}"` : `filename="${plain}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+};
+const zip = (body: BodyInit, file: string, more: Record<string, string> = {}) =>
   new Response(body, {
     headers: {
-      "Content-Type": "application/zip", "Content-Disposition": `attachment; filename="${name}.zip"`,
+      "Content-Type": "application/zip", "Content-Disposition": `attachment; ${file}`,
       "Content-Security-Policy": "default-src 'none'; sandbox", ...more,
     },
   });
@@ -98,7 +103,7 @@ export const OPERATIONS: Operation[] = [
   operation("deleteMe", "POST /me/delete", { body: z.strictObject({ confirm: z.string() }) }, ({ rt, who, body }) =>
     done(accounts.deleteMe(rt, who, body.confirm), clearedCookie())),
   operation("exportMe", "GET /me/export", { download: true, query: z.strictObject({ versions: z.enum(["all", "current"]).default("all"), ...forAccount }) }, async ({ rt, who, query }) =>
-    zip(exportMe(rt, who, query.versions), "lynxprompt-export")),
+    zip(exportMe(rt, who, query.versions), 'filename="lynxprompt-export.zip"')),
   operation("signOutEverywhere", "DELETE /me/sessions", {}, ({ rt, who }) => done(accounts.signOutEverywhere(rt, who), clearedCookie())),
 
   // ---- tokens
@@ -199,8 +204,8 @@ export const OPERATIONS: Operation[] = [
   operation("deleteItem", "DELETE /items/{itemId}", { params: itemId, query: z.strictObject({ baseVersion: is.fromText.number(is.version), baseCollectionId: is.id }) }, ({ rt, who, params, query }) =>
     done(items.deleteItem(rt, who, params.itemId, query))),
   operation("downloadItem", "GET /items/{itemId}/archive", { anonymous: true, download: true, params: itemId, query: z.strictObject(forAccount) }, async ({ rt, who, params }) => {
-    const { zip: bytes, version } = await items.downloadItem(rt, who, params.itemId);
-    return zip(new Uint8Array(bytes), `${params.itemId}-${version}`, { "X-Item-Version": String(version) });
+    const { zip: bytes, version, name } = await items.downloadItem(rt, who, params.itemId);
+    return zip(new Uint8Array(bytes), fileName({ id: params.itemId, name }, version), { "X-Item-Version": String(version) });
   }),
   operation("reviewItem", "GET /items/{itemId}/review", { params: itemId }, ({ rt, who, params }) => ok(items.reviewItem(rt, who, params.itemId))),
 
@@ -214,8 +219,10 @@ export const OPERATIONS: Operation[] = [
   operation("getVersion", "GET /items/{itemId}/versions/{number}", { params: oneVersion }, ({ rt, who, params }) => ok(items.getVersion(rt, who, params.itemId, params.number))),
   operation("deleteVersion", "DELETE /items/{itemId}/versions/{number}", { params: oneVersion, query: z.strictObject({ baseVersion: is.fromText.number(is.version) }) }, ({ rt, who, params, query }) =>
     done(items.deleteVersion(rt, who, params.itemId, params.number, query))),
-  operation("downloadVersion", "GET /items/{itemId}/versions/{number}/archive", { params: oneVersion }, async ({ rt, who, params }) =>
-    zip(new Uint8Array(await items.downloadVersion(rt, who, params.itemId, params.number)), `${params.itemId}-${params.number}`)),
+  operation("downloadVersion", "GET /items/{itemId}/versions/{number}/archive", { params: oneVersion }, async ({ rt, who, params }) => {
+    const { zip: bytes, name } = await items.namedVersion(rt, who, params.itemId, params.number);
+    return zip(new Uint8Array(bytes), fileName({ id: params.itemId, name }, params.number));
+  }),
   operation("restoreVersion", "POST /items/{itemId}/versions/{number}/restore", { params: oneVersion, body: z.strictObject({ ...based, ...newContent }) }, async ({ rt, who, params, body }) =>
     saved(await items.restoreVersion(rt, who, params.itemId, params.number, body))),
 

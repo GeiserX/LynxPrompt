@@ -18,8 +18,11 @@ export function ago(date: Date | string, now: number): string {
   const ms = now - new Date(date).getTime();
   const [size, future] = [Math.abs(ms), ms < 0];
   if (size < 60_000) return future ? "in a moment" : "just now";
-  const [n, unit] = size < 3_600_000 ? [size / 60_000, "minute"] : size < DAY ? [size / 3_600_000, "hour"] : [size / DAY, "day"];
+  // What was made for 7 days a moment ago ends in 7 days, not in 6
+  const whole = future ? Math.round : Math.floor;
+  const [minutes, hours] = [whole(size / 60_000), whole(size / 3_600_000)];
+  const [n, unit] = minutes < 60 ? [minutes, "minute"] : hours < 24 ? [hours, "hour"] : [whole(size / DAY), "day"];
   if (size > 60 * DAY && !future) return `on ${day(date)}`;
-  const text = count(Math.floor(n), unit);
+  const text = count(n, unit);
   return future ? `in ${text}` : `${text} ago`;
 }

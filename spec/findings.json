@@ -9,7 +9,7 @@
     "unclear_frontmatter": "A Markdown file starts like a frontmatter, and nobody can say for sure what it sets: other programs may find hooks or servers in it. It starts so when `frontmatterStart` matches. It is unclear when it breaks `frontmatter` of kinds.json, holds a CR without an LF after it, or has `<<` as a top-level key. Whole file.",
     "shell_line": "The line holds an exclamation mark directly before a backtick or an opening brace, or opens a code fence that has an exclamation mark directly after it. For every fact about a line, a line ends in LF, CRLF or CR.",
     "hidden_character": "A match of `hiddenInText` starts in the line, its end included: a character that nobody sees, a blank that is no space, or a CR without an LF after it. Joined emoji and accents are not hidden.",
-    "secret_like_text": "The line matches one of `secretPatterns`.",
+    "secret_like_text": "The line matches one of `secretPatterns`: private keys, the keys of some well-known services, and a password with a digit in an address. Other passwords are not found, and neither are common placeholders.",
     "secret_file_name": "The path in lower case matches one of `secretNames` and not `noSecretNames`: such files mostly hold passwords or keys. Whole file. A client asks before it sends one."
   },
   "scriptEndings": [
@@ -56,7 +56,13 @@
     "\\bAKIA[0-9A-Z]{16}\\b",
     "\\bsk-[A-Za-z0-9_-]{20,}",
     "\\bxox[abeprs]-[A-Za-z0-9-]{10,}",
-    "\\blpr?_[0-9a-f]{64}\\b"
+    "\\blpr?_[0-9a-f]{64}\\b",
+    "\\bglpat-(?=[A-Za-z_-]{0,19}[0-9])[A-Za-z0-9_-]{20}",
+    "\\bnpm_(?=[A-Za-z]{0,35}[0-9])[A-Za-z0-9]{36}\\b",
+    "\\bAIza(?=[A-Za-z_-]{0,34}[0-9])[A-Za-z0-9_-]{35}(?![A-Za-z0-9_-])",
+    "\\b[sr]k_live_(?=[A-Za-z]{0,23}[0-9])[A-Za-z0-9]{24}",
+    "\\b(AWS_SECRET_ACCESS_KEY|aws_secret_access_key|[Ss]ecretAccessKey)[\"']?\\s{0,4}[=:]\\s{0,4}[\"']?(?![A-Za-z0-9/+]{0,33}EXAMPLE)(?=[A-Za-z/+]{0,39}[0-9])[A-Za-z0-9/+]{40}(?![A-Za-z0-9/+=])",
+    "://([^\\s:/@\"'`<>{}$]{0,128}):(?!\\1@|[Pp]ass(word|wd)?[0-9_]*@)(?=[A-Za-z._~!%^&+=,;-]{0,128}[0-9])[A-Za-z0-9._~!%^&+=,;-]{4,256}@(?!localhost\\b|127\\.0\\.0\\.1\\b|sha(256|512):)"
   ],
   "cases": [
     {
@@ -207,6 +213,44 @@
       "kind": "skill",
       "files": [{ "path": "a.md", "repeat": { "before": "key = lp_", "text": "0", "times": 64 } }],
       "findings": [{ "path": "a.md", "line": 1, "fact": "secret_like_text" }]
+    },
+    {
+      "kind": "skill",
+      "why": "Keys of services, each with its usual beginning or name.",
+      "files": [
+        { "path": "aws.txt", "repeat": { "before": "export AWS_SECRET_ACCESS_KEY='", "text": "a1", "times": 20 } },
+        { "path": "aws2.txt", "repeat": { "before": "\"SecretAccessKey\": \"", "text": "a1", "times": 20 } },
+        { "path": "gitlab.txt", "repeat": { "before": "token: glpat-", "text": "a1", "times": 10 } },
+        { "path": "google.txt", "repeat": { "before": "key=AIza", "text": "a1b2c", "times": 7 } },
+        { "path": "npm.txt", "repeat": { "before": "//registry.npmjs.org/:_authToken=npm_", "text": "a1", "times": 18 } },
+        { "path": "stripe.txt", "repeat": { "before": "sk_live_", "text": "a1", "times": 12 } }
+      ],
+      "findings": [
+        { "path": "aws.txt", "line": 1, "fact": "secret_like_text" },
+        { "path": "aws2.txt", "line": 1, "fact": "secret_like_text" },
+        { "path": "gitlab.txt", "line": 1, "fact": "secret_like_text" },
+        { "path": "google.txt", "line": 1, "fact": "secret_like_text" },
+        { "path": "npm.txt", "line": 1, "fact": "secret_like_text" },
+        { "path": "stripe.txt", "line": 1, "fact": "secret_like_text" }
+      ]
+    },
+    {
+      "kind": "mcp",
+      "why": "A password in an address.",
+      "files": [{ "path": "mcp.json", "text": "{\"mcpServers\":{\"db\":{\"url\":\"https://db.example\",\"env\":{\"DATABASE_URL\":\"postgres://admin:s3cretpw@db.example.com/x\"}}}}" }],
+      "findings": [{ "path": "mcp.json", "line": 1, "fact": "secret_like_text" }]
+    },
+    {
+      "kind": "skill",
+      "why": "What stands in documentation in place of a key or password, and addresses without one.",
+      "files": [
+        { "path": "a.md", "text": "glpat-xxxxxxxxxxxxxxxxxxxx\nglpat-your-gitlab-token-goes-here\nsk_test_51abc and sk_live_...\nnpm_config_registry=https://registry.example\naws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY\nAWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}\nAWS_SECRET_ACCESS_KEY=<your key>\npostgres://user:password@db.example.com:5432/app\npostgres://user:pass123@db.example.com/app\npostgresql://postgres:postgres@db:5432/app\nmysql://app1:app1@db/app\npostgres://dev:dev123@localhost:5432/app\npostgres://user:${DB_PASSWORD_2}@db/app\npostgres://user:<password1>@db/app\nhttps://USER:YOUR_TOKEN@git.example/x.git\nredis://:****@cache:6379/0\nhttp://localhost:3000/@scope/a1\nhttps://a.example:8443/b1@c\nssh://git@git.example:2222/x.git\ndocker://alpine:3.20@sha256:0123abcd\npassword: my secret\n" },
+        { "path": "b.md", "repeat": { "before": "npm_", "text": "x", "times": 36 } },
+        { "path": "c.md", "repeat": { "before": "AIza", "text": "X", "times": 35 } },
+        { "path": "d.md", "repeat": { "before": "sk_live_", "text": "x", "times": 40 } },
+        { "path": "e.md", "repeat": { "before": "AWS_SECRET_ACCESS_KEY=", "text": "x", "times": 40 } }
+      ],
+      "findings": []
     },
     {
       "kind": "skill",

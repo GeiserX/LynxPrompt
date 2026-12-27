@@ -159,7 +159,7 @@
         { "local": "any", "server": "older", "pull": "refuse, and say how to go on", "push": "refuse, and say how to go on" }
       ],
       "missing": "`missing` means that no file of the item is left. When some files are left, the item is `changed`, and push lists the missing ones and asks before it names them in `deleted`.",
-      "copies": "Every target of an item is compared by itself. `copies differ` means that two of them do not hold the same files, bytes and execute bits."
+      "copies": "Every target of an item is compared by itself. `copies differ` means that two of them do not hold the same files, bytes and execute bits. When only one copy is not as the link says and the command names no target, the row of that copy counts: `changed`, or `missing` for a pull. A push then also writes the saved version to the other copies. For a push, the row `copies differ` stays in two cases: the copy has none of its files, or the client has no note that the copy comes from `version`, as tracking.md says."
     },
     "updates": {
       "about": "What a pull does with single files. `tracked` are the files of the version on this machine, `disk` what lies there now, `next` the files of the new version. Files are compared as `v5.states` says, with `local` and the execute bit. `remove` happens only after the person agrees, and only for a tracked file that is unchanged. Anything in `refuse` stops the pull before the first write. On a disk where capitals make no difference, `path` in `disk` is the name that the disk has, and `also` holds the other names of the same file. A new name in `write` that differs only in capitals takes the place of the old one, in one step, and the old name in `remove` needs no yes.",

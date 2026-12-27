@@ -1,12 +1,12 @@
 import { Prisma } from "@/generated/prisma/client";
 import type { ItemKind } from "@/generated/prisma/enums";
 import {
-  checkKind, checkSet, editFiles, frontmatter, asText, LIMITS, manifestOf, manifestText, openZip, pathRule, readZip, Refused, reviewOf, writeZip,
+  checkKind, checkSet, editFiles, headOf, LIMITS, manifestOf, manifestText, openZip, pathRule, readZip, Refused, reviewOf, writeZip,
   type FileContent, type ItemState, type Manifest, type Review,
 } from "../../packages/core/src";
 import { isMine, may, need, type Action, type Place, type Who } from "./access";
 import { ApiError, fromRefused, invalid, overLimit } from "./api/errors";
-import { checkRepositoryPath, name as nameRule } from "./api/input";
+import { checkRepositoryPath, description as descriptionRule, name as nameRule } from "./api/input";
 import { change, checkReviewed, checkRoom, later, laterInSql, look, newId } from "./change";
 import { holdsWords, page, type Key, type Page, type Paging } from "./pages";
 import type { Db, Runtime } from "./runtime";
@@ -164,7 +164,7 @@ const currentFiles = (rt: Runtime, db: Db, row: Row) => filesOf(rt, db, { id: ro
 export const downloadItem = (rt: Runtime, who: Who, itemId: string) =>
   look(rt, who, async (db) => {
     const row = await itemFor(db, who, "item.download", itemId);
-    return { zip: await archiveOf(rt, db, row.versionId), version: row.currentVersion };
+    return { zip: await archiveOf(rt, db, row.versionId), version: row.currentVersion, name: row.name };
   });
 
 export const reviewItem = (rt: Runtime, who: Who, itemId: string) => look(rt, who, async (db) => reviewRow(rt, db, await itemFor(db, who, "item.review", itemId)));
@@ -219,13 +219,20 @@ type NewItem = {
   collectionId: string; kind: ItemKind; name?: string; description?: string | null; repositoryPath?: string | null; note?: string; publicReviewed: boolean;
 };
 
+/** The name and the description in SKILL.md. `checkKind` has found both there. */
+const headOfSkill = (files: FileContent[]) => headOf(files.find((f) => f.path === "SKILL.md")!);
+
 function nameFromFiles(kind: ItemKind, files: FileContent[]): string {
-  const from = kind === "skill" ? (frontmatter(asText(files.find((f) => f.path === "SKILL.md")!.data)!) as { name: string }).name : files[0].path;
+  const from = kind === "skill" ? headOfSkill(files).name! : files[0].path;
   const result = nameRule.safeParse(from);
   if (result.success) return result.data;
   const tooLong = [...from.trim()].length > LIMITS.nameCharacters;
   throw invalid({ field: "meta.name", ...(tooLong ? { reason: "limit", limit: "nameCharacters" } : { reason: "value" }) });
 }
+
+/** Null for a text with a character that the database does not keep, which a YAML escape can write. */
+const descriptionFromFiles = (kind: ItemKind, files: FileContent[]): string | null =>
+  (kind === "skill" && descriptionRule.safeParse(headOfSkill(files).description).data) || null;
 
 export async function createItem(rt: Runtime, who: Who, meta: NewItem, archive: Uint8Array) {
   const place = await collectionPlace(rt.db, meta.collectionId);
@@ -237,6 +244,8 @@ export async function createItem(rt: Runtime, who: Who, meta: NewItem, archive: 
     return read;
   });
   const name = meta.name ?? nameFromFiles(meta.kind, files);
+  // Null says that there is none
+  const description = meta.description === undefined ? descriptionFromFiles(meta.kind, files) : meta.description;
   const manifest = manifestOf(files);
   const id = newId();
   const version = newVersion(rt, id, 1, files, manifest, meta.note);
@@ -248,12 +257,12 @@ export async function createItem(rt: Runtime, who: Who, meta: NewItem, archive: 
     if (items >= LIMITS.itemsPerUser) throw overLimit("itemsPerUser", items + 1);
     await checkRoom(rt, db, now.userId, version.size);
     if (now.visibility === "public" && !meta.publicReviewed) {
-      const texts = { name, description: meta.description ?? null, updatedAt: null };
+      const texts = { name, description, updatedAt: null };
       throw new ApiError("review_required", { reviews: [reviewOf(meta.kind, files, { ...texts, itemId: null, version: null }) satisfies Review] });
     }
     await db.item.create({
       data: {
-        id, collectionId: now.id, kind: meta.kind, name, description: meta.description ?? null, currentVersion: 1,
+        id, collectionId: now.id, kind: meta.kind, name, description, currentVersion: 1,
         repositoryPath: sealPath(rt, id, meta.repositoryPath), createdAt: version.createdAt, updatedAt: version.createdAt,
       },
     });
@@ -416,13 +425,15 @@ export const getVersion = (rt: Runtime, who: Who, itemId: string, number: number
     };
   });
 
-export const downloadVersion = (rt: Runtime, who: Who, itemId: string, number: number) =>
+/** With the name of the item, for the name of the download. */
+export const namedVersion = (rt: Runtime, who: Who, itemId: string, number: number) =>
   look(rt, who, async (db) => {
-    await itemFor(db, who, "history.download", itemId);
+    const { name } = await itemFor(db, who, "history.download", itemId);
     const v = await db.version.findUnique({ where: { itemId_number: { itemId, number } }, select: { id: true, archive: true } });
     if (!v) throw new ApiError("not_found");
-    return open(rt.keys, "Version.archive", v.id, v.archive);
+    return { zip: open(rt.keys, "Version.archive", v.id, v.archive), name };
   });
+export const downloadVersion = async (rt: Runtime, who: Who, itemId: string, number: number) => (await namedVersion(rt, who, itemId, number)).zip;
 
 export async function deleteVersion(rt: Runtime, who: Who, itemId: string, number: number, base: Base): Promise<void> {
   const { userId } = await itemFor(rt.db, who, "history.delete", itemId);

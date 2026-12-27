@@ -10,13 +10,15 @@ const GONE = "Nothing was changed. You are no longer an admin, or the account wa
 /** A switch that shows what the server has stored, not what was clicked. */
 function Switch({ on, label, whom, disabled, change }: { on: boolean; label: string; whom?: string; disabled?: boolean; change: (on: boolean) => Promise<boolean> }) {
   const [now, setNow] = useState(on);
+  const [saved, setSaved] = useState(false);
   const { busy, error, run } = useWork();
   return (
     <>
-      <label className="check"><input type="checkbox" checked={now} disabled={disabled || busy} onChange={(e) => { const next = e.target.checked; void run(async () => setNow(await change(next).catch((problem) => {
+      <label className="check"><input type="checkbox" checked={now} disabled={disabled || busy} onChange={(e) => { const next = e.target.checked; setSaved(false); void run(async () => { setNow(await change(next).catch((problem) => {
         // Only an admin gets this far, so what is gone is the role, or the account in this row
         throw problem instanceof Refusal && problem.code === "not_found" ? new Refusal("not_found", { text: GONE }) : problem;
-      }))); }} /> <span>{label}{whom && <span className="sr">: {whom}</span>}</span></label>
+      })); setSaved(true); }); }} /> <span>{label}{whom && <span className="sr">: {whom}</span>}</span></label>
+      <p className="hint later" role="status">{saved && "Saved."}</p>
       {error && <Notice tone="error">{error}</Notice>}
     </>
   );

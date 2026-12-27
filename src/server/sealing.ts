@@ -14,7 +14,7 @@ export const SEALED_COLUMNS = spec.sealedColumns as SealedColumn[];
 /** New values take `current`. Old ones may still need `previous`. */
 export type Keys = { current: Buffer; previous?: Buffer };
 
-/** The keys are not usable. The message names the variable and never its value. */
+/** The keys are not usable. The message has a line for each wrong variable. It names the variable and never its value. */
 export class KeyError extends Error {
   name = "KeyError";
 }
@@ -30,18 +30,19 @@ export class SealError extends Error {
 const TEST_KEYS = Object.values(spec.testKeys).map((k) => k.hex);
 
 export function readKeys(env: Record<string, string | undefined> = process.env): Keys {
-  const read = (name: string) => {
+  const { current, previous } = spec.environment;
+  const problem = (name: string): string | null => {
     const hex = env[name];
-    if (!hex) return undefined;
-    if (!/^[0-9a-f]{64}$/i.test(hex)) throw new KeyError(`${name} is not 64 hex characters (openssl rand -hex 32)`);
-    if (TEST_KEYS.includes(hex.toLowerCase())) throw new KeyError(`${name} is a published test key`);
-    return Buffer.from(hex, "hex");
+    if (!hex) return name === current ? `${name} is not set (openssl rand -hex 32)` : null;
+    if (!/^[0-9a-f]{64}$/i.test(hex)) return `${name} is not 64 hex characters (openssl rand -hex 32)`;
+    if (TEST_KEYS.includes(hex.toLowerCase())) return `${name} is a published test key`;
+    if (name === previous && hex.toLowerCase() === env[current]?.toLowerCase()) return `${name} is the same key as ${current}`;
+    return null;
   };
-  const current = read(spec.environment.current);
-  const previous = read(spec.environment.previous);
-  if (!current) throw new KeyError(`${spec.environment.current} is not set (openssl rand -hex 32)`);
-  if (previous?.equals(current)) throw new KeyError(`${spec.environment.previous} is the same key as ${spec.environment.current}`);
-  return { current, previous };
+  const wrong = [current, previous].map(problem).filter((text) => text !== null);
+  if (wrong.length) throw new KeyError(wrong.join("\n"));
+  const key = (hex: string) => Buffer.from(hex, "hex");
+  return { current: key(env[current]!), previous: env[previous] ? key(env[previous]) : undefined };
 }
 
 export const keyId = (key: Buffer) => createHmac("sha256", key).update(spec.keyIdLabel).digest().subarray(0, 8);

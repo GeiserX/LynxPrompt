@@ -1,7 +1,8 @@
 import { DeleteCollection, Publish, ReadLinks, Unpublish } from "@/components/collection-actions";
 import { EditCollection } from "@/components/collection-forms";
-import { Command } from "@/components/controls";
-import { Filters } from "@/components/filters";
+import { Command, Copy } from "@/components/controls";
+import { Filters, NoMatches } from "@/components/filters";
+import { InstallNote } from "@/components/install";
 import { LibraryList } from "@/components/library-list";
 import { ItemRow } from "@/components/list";
 import { Shell } from "@/components/shell";
@@ -39,7 +40,7 @@ export default async function CollectionPage({ params, searchParams }: { params:
           <ul className="facts">
             <li>{count(collection.itemCount, "item")}</li>
             <li>{isPublic ? (mine && !me?.canPublish ? "Marked public, but only you and people with a read link can see it while your account cannot publish" : "Public") : "Private"}</li>
-            <li>Changed <When at={collection.updatedAt} now={now} /></li>
+            <li>Details changed <When at={collection.updatedAt} now={now} /></li>
             {collection.repositoryRoot && <li>Belongs to <span className="mono"><Name>{collection.repositoryRoot}</Name></span></li>}
           </ul>
         </div>
@@ -52,7 +53,8 @@ export default async function CollectionPage({ params, searchParams }: { params:
           </div>
         )}
       </div>
-      {one(query, "published") && isPublic && me?.canPublish && <Notice tone="good" title="This collection is public"><p>Everyone with this address can read it, and it is listed under <a href="/public">Public</a>.</p></Notice>}
+      {one(query, "published") && isPublic && me?.canPublish && <Notice tone="good" title="This collection is public"><p>Everyone with this address can read it, and it is listed under <a href="/public">Public</a>.</p><div className="command secret"><code tabIndex={0}>{rt.origin + here}</code><Copy text={rt.origin + here} what="the address" /></div></Notice>}
+      {one(query, "deleted") && mine && <Notice tone="good" title="The item was deleted" />}
       {one(query, "private") && !isPublic && <Notice tone="good" title="This collection is private again" />}
 
       {collection.itemCount > 0 && (
@@ -67,7 +69,7 @@ export default async function CollectionPage({ params, searchParams }: { params:
           ) : (
             <>
               <Command>{pull(rt.origin, id)}</Command>
-              {!isPublic && <p className="hint">On a new computer, run <code>{login(rt.origin)}</code> first.</p>}
+              <InstallNote login={isPublic && (!mine || me?.canPublish) ? undefined : login(rt.origin)} others={!mine} />
             </>
           )}
         </section>
@@ -77,17 +79,17 @@ export default async function CollectionPage({ params, searchParams }: { params:
         {first.data.length ? (
           mine ? <LibraryList key={JSON.stringify(asked)} first={first} query={asked} now={now} names={false} places={placesOf(places)} />
             : <ul className="list">{first.data.map((item) => <ItemRow key={item.id} item={item} now={now} />)}</ul>
-        ) : q || kind ? <Empty title="No matches"><p>Try fewer words or another kind. <a href={here}>Show everything</a></p></Empty>
+        ) : q || kind ? <NoMatches q={q} all={here} />
           : cursor ? <p>There are no more.</p>
           : <Empty title="Nothing in here yet">{mine && <p>Add files to it, or select items in the <a href="/library">library</a> and move them here.</p>}</Empty>}
         {!mine && first.nextCursor && <p className="more"><a className="button" href={address(here, { q, kind, sort, cursor: first.nextCursor })}>Next page</a></p>}
       </section>
 
-      {mine && !collection.personal && <ReadLinks collection={collection} first={readLinks} />}
+      {mine && !collection.personal && <ReadLinks collection={collection} first={readLinks} now={now} />}
       {mine && !collection.personal && !isPublic && !me?.canPublish && (
         <section className="panel" aria-labelledby="publish">
           <h2 id="publish">Publishing is off for your account</h2>
-          <p>An admin of this server switches it on, one account at a time. {rt.site.contact ? <>Write to <a href={`mailto:${rt.site.contact}`}><Email>{rt.site.contact}</Email></a> and say what you want to share.</> : "Ask an admin of this server."} A read link works without it.</p>
+          <p>An admin of this server switches it on, one account at a time. {rt.site.contact ? <>Write to <a href={`mailto:${rt.site.contact}`}><Email>{rt.site.contact}</Email></a>, name the email address of your account and say what you want to share.</> : "Ask an admin of this server, and name the email address of your account."} A read link works without it.</p>
         </section>
       )}
       {mine && collection.personal && <p className="hint">Personal is always private. To share something, move it to another collection.</p>}

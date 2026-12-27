@@ -118,12 +118,14 @@ const LONE_RETURN = /\r(?!\n)/;
 
 /** `whole` is for a text of the operator: there is nothing to download, so its source has no bound. */
 export function Markdown({ children, whole = false }: { children: string; whole?: boolean }) {
-  const head = HEAD.exec(children);
-  const read = head && readFrontmatter(children);
+  // Editors on Windows put a byte order mark in front. It is no part of the first line
+  const text = children.replace(/^\ufeff/, "");
+  const head = HEAD.exec(text);
+  const read = head && readFrontmatter(text);
   const values = read?.value;
   // The header counts too: it is shown above the text
   const hides = LONE_RETURN.test(children);
-  const tokens = hides || children.length > MOST_CHARACTERS || !fits([children]) ? null : tokensOf(head ? children.slice(head[0].length) : children);
+  const tokens = hides || children.length > MOST_CHARACTERS || !fits([children]) ? null : tokensOf(head ? text.slice(head[0].length) : text);
   if (!tokens) {
     return (
       <>

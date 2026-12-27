@@ -5,6 +5,7 @@ These rules hold for every client: the CLI, the editor extension, GitHub Action 
 ## One server
 
 - A command reads the server address once, from the settings of the person or the machine. It uses that origin for every request, for the token and for the sign-in page.
+- The MCP server runs for long, so it does the same for its whole run. Only when the server refuses the login, it reads the saved login of the same origin once more, and goes on with it if it is a new one.
 - The person can also name the server in the command itself, with the address of an item, a collection or a read link. Such an address chooses the server for this one command and is not saved. The token is the one that belongs to exactly that origin, or none. When the environment names another server, or two addresses name two servers, the client refuses before it sends anything.
 - A client never takes a server or a token from a file of the repository or from workspace settings.
 - The address is `https`. Plain `http` is allowed for this computer, and for a private network after the person confirmed that server on this machine. The cases are under `server`.
@@ -14,6 +15,8 @@ These rules hold for every client: the CLI, the editor extension, GitHub Action 
 ## Sign in
 
 The client checks `loginId`, builds `<origin>/signin?cli=<loginId>` itself, and prints that address. It starts the browser with the system program directly, with the address as one argument: `open` on macOS, `xdg-open` on Linux, `rundll32 url.dll,FileProtocolHandler` on Windows. No shell, no PowerShell and no package that uses one takes part.
+
+`login --collection` takes the id of a collection: 32 hexadecimal digits, or the 25 characters that start with `c` of a hierarchy from 4.x. The client refuses anything else before it asks the server, because the page in the browser cannot tell a name from an id that is gone.
 
 A person can stop the login at any time, also at the question about a server without https. Then the client saves nothing and keeps the login that is here. When a token may be on its way, the client waits a few seconds for it and ends it on the server. When it cannot be sure of that, the message says that a login may still work, and names the settings page where the person can revoke it.
 
@@ -30,6 +33,8 @@ When a step fails, nothing is written and the exit code is 2.
 ### Approval of a link
 
 A tracking file can arrive with a repository that someone else wrote. So an entry counts on this machine only after the person approved it here. The approval names server origin, item id and target path. It lies in the settings folder of the person, outside every repository. For a pull it is recorded right after the yes and before the files are written, so the same pull can finish after a stop. It stays when that install fails. For a push it is recorded after the save has succeeded. An approval to receive is none to send: a copy that a push brings up to date may only receive. Installing an item by hand approves it. A `pull` and a `push` both need it, for the person's own items too. Without a terminal, the command has to name the item and the target.
+
+Next to the approvals the client notes which version the files of a copy come from, as [tracking.md](tracking.md) says. That note approves nothing.
 
 ### Consent to files of other people
 
@@ -84,6 +89,8 @@ Names, descriptions, notes, paths, machine names and messages from the server or
 | 0 | Clean: done, or nothing to do |
 | 1 | `check` and `status` found differences, or `check` found a problem or nothing to check |
 | 2 | The command failed, or stopped at a choice that nobody made |
+
+Without a login, a client cannot tell a private item from one that is gone. So it says that a login may be missing, and names the command. A `pull` of links that gets no item for this reason has failed. One that gets some of them has not: as with a login, it names the others and ends with 0. `status` ends with 1 as long as the server does not show one of them. That includes an entry of 4.x with the outcome `gone`, unless a newer link has its place. With a login such an entry is settled, and `status` only names it.
 
 `check` tells a broken file from an edited one. `problems` of a place says what an agent or the server would not take. `changes` has the files that differ from the linked version, or is `null`. Both give exit code 1.
 
