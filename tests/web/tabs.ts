@@ -29,11 +29,12 @@ class Channel {
   }
 }
 
-/** The server behind the browser. `lost`: it does the work, and its answer does not arrive. `down`: it is not reached. */
-export const server = { signedIn: null as string | null, lost: new Set<string>(), down: new Set<string>(), asked: [] as string[], before: async (_: string): Promise<void> => {} };
-async function answer(address: string, { method = "GET", headers = {} }: { method?: string; headers?: Record<string, string> } = {}): Promise<Response> {
+/** The server behind the browser. `lost`: it does the work, and its answer does not arrive. `down`: it is not reached. `silent`: it never answers. */
+export const server = { signedIn: null as string | null, lost: new Set<string>(), down: new Set<string>(), silent: new Set<string>(), asked: [] as string[], before: async (_: string): Promise<void> => {} };
+async function answer(address: string, { method = "GET", headers = {}, signal }: { method?: string; headers?: Record<string, string>; signal?: AbortSignal } = {}): Promise<Response> {
   server.asked.push(`${method} ${address}`);
   if (server.down.has(address)) throw new TypeError("no network");
+  if (server.silent.has(address)) return new Promise((_, fail) => signal?.addEventListener("abort", () => fail(signal.reason)));
   const [account, now] = [headers["X-For-Account"], server.signedIn];
   const reply = ((): Response => {
     if (address === "/api/auth/csrf") return Response.json({ csrfToken: "t" });
@@ -56,7 +57,7 @@ export async function newBrowser(): Promise<void> {
   await new Promise((done) => { indexedDB.deleteDatabase("lynxprompt-drafts").onsuccess = done; });
   told.length = 0;
   channels.clear();
-  Object.assign(server, { signedIn: null, lost: new Set(), down: new Set(), asked: [], before: async () => {} });
+  Object.assign(server, { signedIn: null, lost: new Set(), down: new Set(), silent: new Set(), asked: [], before: async () => {} });
   vi.stubGlobal("BroadcastChannel", Channel);
   vi.stubGlobal("fetch", answer);
   for (const [name, own] of [["sessionStorage", "storage"], ["location", "location"]] as const) {

@@ -2,7 +2,7 @@
 
 Every setting is an environment variable. With Docker Compose they are in `.env`, and [env.example](https://github.com/GeiserX/LynxPrompt/blob/main/env.example) has a line for each. With Kubernetes, secrets are in a Secret and the others under `settings` ([Kubernetes](kubernetes.md)).
 
-The server reads them when it starts. If a needed one is missing or one is wrong, the server names it and does not start. After a change, run `docker compose up -d --wait`.
+The server reads them when it starts. If needed ones are missing or some are wrong, the server names them all and does not start. A setting that turns something on or off takes `true` or `false`, and nothing else. An empty setting counts as not set. After a change, run `docker compose up -d --wait`.
 
 ## Required
 
@@ -47,6 +47,7 @@ Set up at least one way: email, GitHub or Google. Without one the server starts,
 |---|---|
 | `SMTP_HOST` | The mail server that sends sign-in links. Without it there is no sign-in by email |
 | `SMTP_PORT` | Default: `587`. `465` uses TLS from the first byte |
+| `SMTP_REQUIRE_TLS` | Default: `true`. The server sends mail only over TLS. On every port except `465`, the mail server has to offer STARTTLS, or nothing is sent. `false` also sends without TLS if the mail server offers none. Then others on the way can read the sign-in links and the login. Use it only for a relay on your own machine or a test mailbox |
 | `SMTP_USER`, `SMTP_PASSWORD` | The login for the mail server, if it needs one |
 | `SMTP_FROM` | The sender. Default: `noreply@` and the host of `NEXTAUTH_URL` |
 | `ENABLE_EMAIL_AUTH` | `false` turns off the sign-in by email |
@@ -68,7 +69,7 @@ Set up at least one way: email, GitHub or Google. Without one the server starts,
 |---|---|
 | `APP_NAME` | The name on the pages and in emails. Default: LynxPrompt |
 | `CONTACT_EMAIL` | The email address that the pages show, for example to people who want to publish |
-| `TERMS_FILE`, `PRIVACY_FILE` | Markdown files with your texts. The pages `/terms` and `/privacy` exist only if you set these |
+| `TERMS_FILE`, `PRIVACY_FILE` | Markdown files with your texts. The pages `/terms` and `/privacy` exist only if you set these. Before people make something public, the website links to your terms for what others may do with it |
 | `TERMS_VERSION`, `PRIVACY_VERSION` | The version that people accept when they sign in, saved with their account. Each one needs its file |
 | `UMAMI_SCRIPT_URL`, `NEXT_PUBLIC_UMAMI_WEBSITE_ID` | The address of the script of your own Umami, and the website id there. They count visits only on the pages that are the same for everyone, and only for people without an account. The website does not load the script. For each visit the browser sends one request to `api/send` in the folder of the script. It sends none if the browser asks not to be tracked |
 | `UMAMI_WEBSITE_IDS_BY_HOST` | A JSON object from host names to website ids, for a server with several names |
@@ -82,7 +83,7 @@ services:
       - ./legal:/legal:ro
 ```
 
-Then set `TERMS_FILE=/legal/terms.md` and `PRIVACY_FILE=/legal/privacy.md`. The server needs permission to read them: `chmod -R a+rX legal`.
+Then set `TERMS_FILE=/legal/terms.md` and `PRIVACY_FILE=/legal/privacy.md`. The server needs permission to read them: `chmod -R a+rX legal`. Add `legal` and `compose.override.yml` to [your backup](backup.md).
 
 A command that names its files with `-f` does not read `compose.override.yml`. So with the test mailbox, start with `docker compose -f compose.yml -f compose.override.yml -f compose.trial.yml up -d --wait`.
 

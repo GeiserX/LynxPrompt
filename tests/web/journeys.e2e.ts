@@ -23,7 +23,7 @@ test("a folder of skills from the first page to the install command, with the si
   await expect(page.getByText("1 file or folder left out")).toBeVisible();
   await expect(page.getByText("1 file not used")).toBeVisible();
   await accessible(page);
-  await page.getByRole("button", { name: "Sign in and save" }).click();
+  await page.getByRole("button", { name: "Sign in to save" }).click();
 
   await page.getByLabel("Email").fill("folder@example.com");
   await page.getByRole("button", { name: "Send me a sign-in link" }).click();
@@ -31,8 +31,12 @@ test("a folder of skills from the first page to the install command, with the si
   await openMail(page, "folder@example.com");
   // The files waited in the browser
   await expect(page.getByRole("heading", { name: "2 items to save" })).toBeVisible();
+  await expect(page.getByText("You are signed in, but nothing is saved yet")).toBeVisible();
+  // So did the names of what is not used
+  await expect(page.getByText("1 file not used")).toBeVisible();
   await page.getByRole("button", { name: "Save 2 items" }).click();
   await expect(page.getByText("2 items saved")).toBeVisible();
+  await expect(page.getByText("1 file not used")).toBeVisible();
   await page.getByRole("link", { name: "Open the collection" }).click();
   await expect(page.locator(".command code")).toHaveText(new RegExp(`npx lynxprompt pull ${ORIGIN}/c/[0-9a-f]{32}$`));
   await page.getByRole("link", { name: "one", exact: true }).click();
@@ -56,6 +60,7 @@ test("the page of a mail link signs nobody in by itself", async ({ visitor }) =>
   await page.getByLabel("Email").fill("reader@example.com");
   await page.getByRole("button", { name: "Send me a sign-in link" }).click();
   await expect(page).toHaveURL("/signin?sent=1");
+  await expect(page.getByText("We sent a link to reader@example.com.")).toBeVisible();
   const link = await mailLink("reader@example.com");
   // A program that opens every link in a mail
   const program = await visitor();
@@ -98,6 +103,20 @@ test("the sign-in waits for its script, so no address ever holds the mail addres
   await page.getByLabel("Email").fill("early@example.com");
   await page.getByRole("button", { name: "Send me a sign-in link" }).click();
   await expect(page).toHaveURL("/signin?sent=1");
+});
+
+test("the page for what is not there leads back after the sign-in", async ({ person, visitor }) => {
+  const { email, item, collection } = await person();
+  const made = await item((await collection("Mine")).id, skill("my-notes"));
+  const page = await visitor();
+  await page.goto(`/c/${made.collectionId}/${made.id}?view=history`);
+  await page.locator("main").getByRole("link", { name: "Sign in" }).click();
+  await page.getByLabel("Email").fill(email);
+  await page.getByRole("button", { name: "Send me a sign-in link" }).click();
+  await expect(page).toHaveURL("/signin?sent=1");
+  await openMail(page, email);
+  await expect(page).toHaveURL(`/c/${made.collectionId}/${made.id}?view=history`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("my-notes");
 });
 
 test("a mail link that is too old", async ({ visitor }) => {
@@ -340,7 +359,7 @@ test("a read link opens one collection, and ends when it is revoked", async ({ p
   await page.getByRole("dialog").getByRole("button", { name: "Revoke" }).click();
   await expect(page.getByRole("button", { name: "Revoke" })).toHaveCount(0);
   await guest.reload();
-  await expect(guest.getByText("This read link no longer works.")).toBeVisible();
+  await expect(guest.getByText("This read link does not work.")).toBeVisible();
 });
 
 test("the export, and the ways to delete", async ({ person }) => {
@@ -351,10 +370,11 @@ test("the export, and the ways to delete", async ({ person }) => {
   const download = page.waitForEvent("download");
   await page.getByRole("link", { name: "Export with all versions" }).click();
   expect(names(await readFile(await (await download).path())).some((name) => name.endsWith("/SKILL.md"))).toBe(true);
+  await expect(page.getByText("The download starts.")).toBeVisible();
 
   await page.goto(`/c/${place.id}`);
   await page.getByRole("button", { name: "Delete", exact: true }).click();
-  await expect(page.getByText("It still holds 1 item.")).toBeVisible();
+  await expect(page.getByText("It still holds 1 item. Move or delete it first.")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "Delete", exact: true })).toBeFocused();
   await page.goto(`/c/${place.id}/${made.id}`);
@@ -372,6 +392,7 @@ test("the export, and the ways to delete", async ({ person }) => {
   await page.getByLabel(`Type ${email} to continue`).fill(email);
   await page.getByRole("button", { name: "Delete everything" }).click();
   await expect(page).toHaveURL("/");
+  await expect(page.getByRole("status").filter({ hasText: "Your account and everything in it are deleted from this server." })).toBeVisible();
   await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
 });
 
@@ -383,7 +404,7 @@ test("a token is shown once, works, and ends", async ({ person }) => {
   await page.getByLabel("Name", { exact: true }).fill("Build server");
   await accessible(page);
   await page.getByRole("button", { name: "Create token" }).click();
-  const secret = await page.locator(".notice .command code").innerText();
+  const secret = await page.locator(".notice .secret code").innerText();
   // The dialog is gone, so the person reaches the secret
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByRole("button", { name: "Copy token" }).click();
@@ -394,10 +415,12 @@ test("a token is shown once, works, and ends", async ({ person }) => {
   await expect(page.locator("body")).not.toContainText(secret);
   await page.getByRole("button", { name: "Revoke" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Revoke" }).click();
-  await expect(page.getByText("No active tokens.")).toBeVisible();
+  await expect(page.getByText("Build server is revoked.")).toBeVisible();
+  await expect(page.getByText("No active tokens or read links.")).toBeVisible();
   expect(await status()).toBe(401);
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page.getByRole("link", { name: "Sign in" })).toBeVisible();
+  await expect(page.getByText("You are signed out.")).toBeVisible();
   expect((await context.request.get("/api/v2/me")).status()).toBe(401);
 });
 

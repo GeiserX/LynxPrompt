@@ -77,9 +77,38 @@ describe("how a page learns of a refusal", () => {
       await expect(api("DELETE", "/items/a")).rejects.toThrow("not clear whether this was done");
     }
   });
-  it("tells a guest that the link has ended, and nobody else", async () => {
+  it("does not wait without end, and longer for files than for a text", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal("fetch", (_url: string, { signal }: RequestInit) => new Promise((_, fail) => signal?.addEventListener("abort", () => fail(signal.reason))));
+      const after = async (ask: Promise<unknown>) => {
+        let end: unknown = "waits";
+        void ask.catch((problem) => { end = problem.code; });
+        const seen: unknown[] = [];
+        for (const seconds of [85, 10, 80, 10]) { await vi.advanceTimersByTimeAsync(seconds * 1000); seen.push(end); }
+        return seen;
+      };
+      expect(await after(api("GET", "/items"))).toEqual(Array(4).fill("offline").with(0, "waits"));
+      expect(await after(api("POST", "/collections", { json: {} }))).toEqual(Array(4).fill("unclear").with(0, "waits"));
+      expect(await after(api("POST", "/items", { meta: {}, files: FILES }))).toEqual(["waits", "waits", "waits", "unclear"]);
+    } finally { vi.useRealTimers(); }
+  });
+  it("lets a long download come to its end", async () => {
+    vi.useFakeTimers();
+    try {
+      let given: AbortSignal | undefined;
+      vi.stubGlobal("fetch", async (_url: string, { signal }: RequestInit) => { given = signal!; return new Response(writeZip(FILES) as BodyInit); });
+      await filesOf("i1");
+      await vi.advanceTimersByTimeAsync(600_000);
+      expect(given?.aborted).toBe(false);
+    } finally { vi.useRealTimers(); }
+  });
+  it("tells a guest that the link does not work, and nobody else", async () => {
     answers(() => Response.json({ error: "invalid_credential" }, { status: 401 }));
-    await expect(api("GET", "/items", { bearer: "lpr_1" })).rejects.toMatchObject({ code: "link_gone" });
+    await expect(api("GET", "/items", { bearer: "lpr_1" })).rejects.toMatchObject({
+      code: "link_gone",
+      message: "This read link does not work. It is mistyped or cut off, has expired, or was revoked. If it is the one that you got, ask the person who sent it for a new one.",
+    });
     await expect(api("GET", "/items")).rejects.toMatchObject({ code: "invalid_credential" });
   });
   it("knows how long to wait, also from a proxy that says it only in the header", async () => {

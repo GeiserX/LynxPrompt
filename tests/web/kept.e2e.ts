@@ -216,7 +216,7 @@ test("what was saved before the page was left does not come back", async ({ pers
   post.go();
   await expect(page).toHaveURL(/saved=1/);
   await page.goBack();
-  await expect(page.getByRole("heading", { name: "Or start from an example" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Or write or paste a text" })).toBeVisible();
   await expect(page.getByText("Your draft is back")).toHaveCount(0);
 });
 
@@ -272,7 +272,7 @@ test("files from before a sign-in go only to the sign-in that was started for th
   const drop = async () => {
     await page.goto("/new");
     await page.getByTestId("files").setInputFiles({ name: "AGENTS.md", mimeType: "text/markdown", buffer: Buffer.from("DROPPED\n") });
-    await page.getByRole("button", { name: "Sign in and save" }).click();
+    await page.getByRole("button", { name: "Sign in to save" }).click();
     await expect(page.getByLabel("Email")).toBeVisible();
   };
   await drop();
@@ -330,7 +330,7 @@ test("files that wait for a sign-in come back to who dropped them, and to nobody
   const drop = async () => {
     await page.goto("/new");
     await page.getByTestId("files").setInputFiles({ name: "AGENTS.md", mimeType: "text/markdown", buffer: Buffer.from("DROPPED\n") });
-    await page.getByRole("button", { name: "Sign in and save" }).click();
+    await page.getByRole("button", { name: "Sign in to save" }).click();
     await expect(page.getByLabel("Email")).toBeVisible();
   };
   const theFile = async () => {
@@ -351,7 +351,7 @@ test("files that wait for a sign-in come back to who dropped them, and to nobody
   await expect(dropped).toBeVisible();
   await theFile();
   await expect.poll(waiting).toEqual([]);
-  await page.getByRole("button", { name: "Sign in and save" }).click();
+  await page.getByRole("button", { name: "Sign in to save" }).click();
   await expect(page.getByLabel("Email")).toBeVisible();
   // A reload, and a look at what one agrees to, change nothing
   await page.reload();
@@ -428,6 +428,33 @@ test("a deleted item takes its draft along in every tab", async ({ person }) => 
   await other.getByRole("button", { name: "Delete the item" }).click();
   await expect(other.getByText("Nothing in here yet")).toBeVisible();
   await expect(editor.getByText(KEPT)).toHaveCount(0);
+});
+
+test("a draft of a deleted item does not take away the text of the tab, which becomes a new item", async ({ person }) => {
+  const { page, context, item, collection, files } = await person();
+  const made = await item((await collection("Things")).id, skill("gone", file("a.md", "a\n")));
+  const address = `/c/${made.collectionId}/${made.id}`;
+  const other = await context.newPage();
+  await other.goto(`${address}/edit`);
+  await write(other, "OTHER");
+  await expect(other.getByText(KEPT)).toBeVisible();
+  await page.goto(`${address}/edit`);
+  await write(page, "MINE");
+  await expect(page.getByText(KEPT)).toBeVisible();
+  await other.goto(address);
+  await other.getByRole("button", { name: "Delete", exact: true }).click();
+  await other.getByRole("button", { name: "Delete the item" }).click();
+  await expect(other.getByText("The item was deleted")).toBeVisible();
+  await page.getByRole("button", { name: /^Open this draft/ }).click();
+  await expect(page.getByText("This item no longer exists")).toBeVisible();
+  await expect(page.locator(".cm-content")).toContainText("MINE");
+  await page.getByRole("button", { name: "Make a new item of them" }).click();
+  await expect(page).toHaveURL("/new");
+  await expect(page.getByText("Your draft is back")).toBeVisible();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page).toHaveURL(/saved=1/);
+  const saved = await files({ id: new URL(page.url()).pathname.split("/").pop()! });
+  expect([saved["SKILL.md"].includes("MINE"), saved["a.md"]]).toEqual([true, "a\n"]);
 });
 
 test("a sign-out counts the drafts of its own account", async ({ person }) => {

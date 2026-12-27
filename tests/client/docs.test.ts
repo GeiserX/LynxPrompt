@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import * as client from "../../packages/client/src";
+import { OFFICIAL } from "../../packages/client/src/server";
 import { CLI } from "./serve";
 
 // Every command, option, exit code and name in the pages of the client is one that it has.
@@ -54,6 +55,27 @@ describe("the pages of the client", () => {
       expect([name, status, stdout, stderr.trim().split("\n").length], name).toEqual([name, 2, "", 1]);
       expect(unknown(stderr), name).toEqual([]);
     }
+  });
+
+  it("the help of mcp shows the same entry as its page, and the usage page leads there", () => {
+    const entry = /^\{ "mcpServers": .*$/m.exec(readFileSync("cli/README.md", "utf8"))![0];
+    expect(JSON.parse(entry).mcpServers.lynxprompt).toEqual({ command: "npx", args: ["-y", "lynxprompt", "mcp"] });
+    expect(help("mcp")).toContain(entry);
+    for (const text of [help("mcp"), readFileSync("docs/usage.md", "utf8")]) expect(text).toContain("https://github.com/GeiserX/LynxPrompt/blob/main/cli/README.md#mcp");
+    expect(readFileSync("cli/README.md", "utf8")).toContain("\n### mcp\n");
+  });
+
+  it("the help of login and its page name the server that nobody has to name", () => {
+    expect(help("login")).toContain(`${OFFICIAL} at first.`);
+    expect(readFileSync("cli/README.md", "utf8")).toContain(`the first login goes to ${OFFICIAL}`);
+  });
+
+  it("the page that approves a login names the command as a person types it", () => {
+    // The short name, and the only one of the snap and the ready-made programs. That one is also in the form with npx
+    const names = [...readFileSync("src/app/signin/page.tsx", "utf8").matchAll(/<code>([^<]* login)<\/code>/g)].map((m) => m[1]);
+    expect(names).toEqual(["lynxp login", "lynxprompt login"]);
+    expect(readFileSync("docs/usage.md", "utf8")).toContain(names[0]);
+    expect(readFileSync("src/lib/commands.ts", "utf8")).toContain(names[1]);
   });
 
   it("the page of the client names only what it exports", () => {

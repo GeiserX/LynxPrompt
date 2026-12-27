@@ -39,6 +39,13 @@ describe("the settings of a person", () => {
     expect(fs.readdirSync(folder)).toEqual(["logins.json"]);
   });
 
+  it("say what to do when their folder cannot be written", () => {
+    if (windows) return;
+    const folder = join(home, "own");
+    fs.mkdirSync(folder, { mode: 0o500 });
+    expect(() => new Settings({ ...env, LYNXPROMPT_CONFIG_DIR: folder }).changeLogins(() => {})).toThrow(/cannot be written \(EACCES\)\. Check who owns the folder .* or set LYNXPROMPT_CONFIG_DIR/);
+  });
+
   it("stay as they are when they cannot be read", () => {
     const settings = new Settings(env);
     settings.changeLogins(() => {});

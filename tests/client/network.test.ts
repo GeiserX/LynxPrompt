@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import { createServer, request as ask } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -11,7 +12,8 @@ import { login, type LoginOptions } from "../../packages/client/src/login";
 import { Problem } from "../../packages/client/src/problem";
 import { Settings } from "../../packages/client/src/settings";
 import type { Ui } from "../../packages/client/src/ui";
-import { Machine, put, serve, tree, type Served } from "./serve";
+import { ApiError, errorResponse, invalid, type Field } from "@/server/api/errors";
+import { CLI, Machine, put, serve, tree, type Served } from "./serve";
 
 // One server per command, and a network that does not do what it should. The
 // answers here are made up, so these run without a database.
@@ -352,6 +354,18 @@ describe("a login", () => {
     expect(got.err).toContain("could not be revoked");
   });
 
+  it("takes no name for the id of a collection, and says where the id is", async () => {
+    const s = await signIn(start);
+    const { m } = machine(s.url, {});
+    for (const name of ["Work", "My notes", "frontend-platform-skills", "customer_support_agents_2", "c-tools-for-the-whole-team"]) {
+      const got = await m.run(m.home, ["login", "--no-browser", "--collection", name, "--json"]);
+      expect(got, name).toMatchObject({ status: 2, json: { error: { code: "bad_id", message: expect.stringContaining("the last part of the address, after /c/") } } });
+    }
+    expect(s.seen).toEqual([]);
+    // The id that version 5 gives, and one that came from 4.x
+    for (const id of [ID, "cmgx3k2p90000l508h2v7q1zt"]) expect(await m.run(m.home, ["login", "--no-browser", "--collection", id]), id).toMatchObject({ status: 0 });
+  });
+
   it("reads the answer of the server field by field", async () => {
     for (const wrong of [{ code: 12345678 }, { intervalSeconds: null }, { intervalSeconds: false }, { intervalSeconds: "" }, { expiresAt: 1 }]) {
       const s = await signIn({ ...start, ...wrong });
@@ -614,14 +628,26 @@ describe("a network that fails", () => {
     expect(await m.run(folder, ["pull", "--json"])).toMatchObject({ status: 2, json: { error: { code: "rate_limited", details: { retryAfterSeconds: 3600 } } } });
   });
 
+  it("says once what it waits for when the answers take long", async () => {
+    const s = await server(library([text("AGENTS.md", "x")]));
+    s.before = async () => { await new Promise((done) => setTimeout(done, 3000)); return false; };
+    const { m, folder } = machine(s.url);
+    const got = await m.run(folder, ["pull", ID, "--to", "AGENTS.md", "--json"]);
+    expect(got, got.err).toMatchObject({ status: 0, json: { ok: true } });
+    expect(got.err.split(`Still waiting for ${s.url}.`)).toHaveLength(2);
+    s.before = null;
+    expect((await m.run(folder, ["pull"])).err).not.toContain("Still waiting");
+  }, 30_000);
+
   it("names every problem that the server found, and what to do about a request that is too large", async () => {
     const answers: [number, object, string[]][] = [
-      [422, { error: "invalid_request", message: "Something is wrong.", details: { fields: [{ field: "meta.name", reason: "limit", limit: "nameCharacters" }, { field: "archive", reason: "missing" }, { field: "meta.x\u001b[2J", reason: "unknown" }, { field: "baseUpdatedAt", reason: "value" }] } },
+      [422, { error: "invalid_request", message: "Something in the request is wrong: a field.", details: { fields: [{ field: "meta.name", reason: "limit", limit: "nameCharacters" }, { field: "archive", reason: "missing" }, { field: "meta.x\u001b[2J", reason: "unknown" }, { field: "baseUpdatedAt", reason: "value" }] } },
         ["meta.name is over the limit nameCharacters", "archive is missing", "meta.x\\u{1b}[2J is not a known field", "baseUpdatedAt has a value that is not valid"]],
-      [422, { error: "invalid_request", message: "Something is wrong.", details: { fields: [{ field: "body", reason: "value" }] } }, ["did not arrive whole or in time, so try again"]],
-      [422, { error: "invalid_request", message: "Something is wrong.", details: { fields: [{ field: "body", reason: "unknown" }] } }, ["takes no body"]],
-      [422, { error: "path_refused", message: "Not allowed.", details: { paths: [{ path: "a:b", rule: "path_reserved_character" }, { path: "nul", rule: "path_reserved_name" }] } }, ["a:b holds a character that Windows reserves", "nul holds a name that Windows reserves"]],
-      [422, { error: "junk_files", message: "Junk.", details: { paths: [".DS_Store", "a/.git/x"] } }, [".DS_Store; a/.git/x"]],
+      [422, { error: "invalid_request", message: "Something in the request is wrong: a field.", details: { fields: [{ field: "body", reason: "value" }] } }, ["did not arrive whole or in time, so try again"]],
+      [422, { error: "invalid_request", message: "Something in the request is wrong: a field.", details: { fields: [{ field: "body", reason: "unknown" }] } }, ["takes no body"]],
+      [422, { error: "path_refused", message: "Some file paths are not allowed.", details: { paths: [{ path: "a:b", rule: "path_reserved_character" }, { path: "nul", rule: "path_reserved_name" }] } }, ["a:b holds a character that Windows reserves", "nul holds a name that Windows reserves"]],
+      [422, { error: "junk_files", message: "The zip holds files of the operating system or of git.", details: { paths: [".DS_Store", "a/.git/x"] } }, [".DS_Store; a/.git/x"]],
+      [422, { error: "edit_refused", message: "The list of deleted files does not fit.", details: { rule: "delete_unknown", paths: ["gone.md"] } }, ["does not fit. gone.md."]],
       [413, { error: "request_too_large", message: "Too large.", details: { limit: "requestBytes", max: 6_000_000 } }, ["Leave some out, or make two items of them"]],
       [413, { error: "request_too_large", message: "Too large.", details: { limit: "jsonRequestBytes", max: 500_000 } }, ["Make the texts of the request shorter"]],
       // An answer that does not have the shape of the contract
@@ -638,6 +664,22 @@ describe("a network that fails", () => {
     }
   });
 
+  it("says once what the message of the server names already", async () => {
+    const field = { field: "meta.name", reason: "missing" };
+    for (const { code, details } of [
+      invalid(field as Field), new ApiError("path_refused", { paths: [{ path: "nul", rule: "path_reserved_name" }] }),
+      new ApiError("junk_files", { paths: [".DS_Store"] }), new ApiError("edit_refused", { rule: "delete_unknown", paths: ["gone.md"] }),
+    ]) {
+      const answer = errorResponse(new ApiError(code, details));
+      const { message } = await answer.clone().json();
+      const s = await server(async () => answer.clone());
+      const { m, folder } = machine(s.url);
+      const got = await m.run(folder, ["pull", ID, "--json"]);
+      expect(got).toMatchObject({ status: 2, json: { error: { code } } });
+      expect(got.json.error.message).toBe(`${s.url}: ${message}`);
+    }
+  });
+
   it("says that nobody answers, and that a server is not of version 5", async () => {
     const s = await server(async () => new Response("<html>", { status: 404 }));
     const { m, folder } = machine(s.url);
@@ -646,6 +688,21 @@ describe("a network that fails", () => {
     const got = await m.run(folder, ["pull", ID, "--json"]);
     expect(got).toMatchObject({ status: 2, json: { error: { code: "network" } } });
     expect(got.err).toContain("refused the connection");
+  });
+
+  it("does not blame the version when something on the way answers", async () => {
+    let answer = () => new Response();
+    const s = await server(async () => answer());
+    const { m, folder } = machine(s.url);
+    const plain = (type: string, status: number) => () => new Response("Internal Server Error", { status, headers: { "content-type": type } });
+    for (const [got, code, part] of [[plain("text/plain", 500), "not_lynxprompt", "failed (500)"], [plain("text/html; charset=utf-8", 200), "answer_refused", "A web page came back"]] as const) {
+      answer = got;
+      const ran = await m.run(folder, ["pull", ID, "--json"]);
+      expect(ran).toMatchObject({ status: 2, json: { error: { code } } });
+      expect(ran.err).toContain(part);
+      expect(ran.err).toContain("something else on the way may have answered");
+      expect(ran.err).not.toMatch(/version|up to date/);
+    }
   });
 
   it("calls a server unavailable when only the proxy in front of it answers", async () => {
@@ -714,6 +771,46 @@ describe("the command line", () => {
       expect(got.err, name).not.toContain("is not a command");
     }
   }, 60_000);
+
+  it("answers `help` for a name that is no command as it answers that name", async () => {
+    const { m, folder } = machine("http://localhost:9");
+    for (const name of ["list", "foo"]) {
+      const got = await m.run(folder, ["help", name]);
+      expect([got.status, got.out, got.err], name).toEqual([2, "", (await m.run(folder, [name])).err]);
+    }
+    expect((await m.run(folder, ["help", "push"])).out).toContain("Usage: lynxp push");
+    expect((await m.run(folder, ["help", "help"])).out).toContain("Usage: lynxp <command>");
+  });
+
+  it("does not call files equal that nothing links", async () => {
+    const s = await server(library([text("AGENTS.md", "x")]));
+    const { m, folder } = machine(s.url);
+    put(folder, { "AGENTS.md": "x" });
+    const none = await m.run(folder, ["diff"]);
+    expect([none.status, none.out]).toEqual([0, expect.stringContaining("Nothing is linked here. Get an item with")]);
+    // A file of version 4 without an entry links nothing either
+    put(folder, { ".lynxprompt/blueprints.yml": 'version: "1"\nblueprints: []\n' });
+    expect(await m.run(folder, ["diff"])).toMatchObject({ status: 0, out: none.out });
+    expect(await m.run(folder, ["pull", ID, "--to", "AGENTS.md"])).toMatchObject({ status: 0 });
+    expect(await m.run(folder, ["diff"])).toMatchObject({ status: 0, out: "No differences.\n" });
+  });
+
+  it("fails when its output cannot be written, but not when the reader has seen enough", async () => {
+    const { m, folder } = machine("http://localhost:9", {});
+    const into = (stdout: number | "pipe", args: string[]) => {
+      const child = spawn(process.execPath, [CLI, ...args], { cwd: folder, env: m.env as unknown as NodeJS.ProcessEnv, stdio: ["ignore", stdout, "pipe"] });
+      let err = "";
+      child.stderr!.on("data", (d) => (err += d));
+      child.stdout?.destroy();
+      return new Promise((done) => child.on("close", (status) => done([status, err])));
+    };
+    // A file that is open for reading only refuses every byte, as a full disk does
+    put(folder, { full: "" });
+    const full = fs.openSync(join(folder, "full"), "r");
+    for (const args of [["--version"], ["help"], ["status", "--json"]]) expect(await into(full, args), args[0]).toEqual([2, expect.stringMatching(/^The output cannot be written \(\w+\), so it is not complete\.\n$/)]);
+    fs.closeSync(full);
+    expect(await into("pipe", ["help"])).toEqual([0, ""]);
+  });
 
   it("keeps JSON on stdout, also for a mistake in the command", async () => {
     const { m, folder } = machine("http://localhost:9");
@@ -791,6 +888,36 @@ describe("the command line", () => {
     expect(await m.run(folder, ["check", ".cache/copy/AGENTS.md", "--json"])).toMatchObject({ status: 0, json: { places: [{ target: ".cache/copy/AGENTS.md" }] } });
   });
 
+  it("names the fault in a file that it cannot read, and repeats nothing from it", async () => {
+    const { m, folder } = machine("http://localhost:9");
+    const place = ".claude/skills/tidy";
+    const problems = async (files: Record<string, string>) => {
+      put(folder, files);
+      const { places } = (await m.run(folder, ["check", "--json"])).json;
+      return places.flatMap((p: { problems: string[] }) => p.problems);
+    };
+    expect(await problems({ [`${place}/SKILL.md`]: "---\nname: tidy\ndescription: d\n\nSteps.\n" })).toEqual([`${place}: the frontmatter of SKILL.md has no end. Put a line with only --- after its last field.`]);
+    expect(await problems({ [`${place}/SKILL.md`]: "---\nname: tidy\ndescription: Use: always\n---\n" })).toEqual([expect.stringContaining("A text with a colon in it needs quotes")]);
+    // It can be read, and the two fields are what is missing
+    for (const head of ["name: tidy\n", "", "# nothing yet\n"]) expect(await problems({ [`${place}/SKILL.md`]: `---\n${head}---\n` }), head).toEqual([expect.stringContaining("SKILL.md needs frontmatter with a name")]);
+    const good = { [`${place}/SKILL.md`]: "---\nname: tidy\ndescription: d\n---\n" };
+    expect(await problems({ [`${place}/SKILL.md`]: `\ufeff${good[`${place}/SKILL.md`]}` })).toEqual([`${place}: SKILL.md starts with a byte order mark (BOM), which nobody sees. Save it as UTF-8 without BOM.`]);
+    fs.writeFileSync(join(folder, place, "SKILL.md"), Buffer.from("\ufeff---\nname: tidy\n", "utf16le"));
+    expect(await problems({})).toEqual([`${place}: SKILL.md is saved as UTF-16. Save it as UTF-8.`]);
+    const broken = await problems({ ...good, ".mcp.json": '{\n  "mcpServers": {}, // my own\n}\n' });
+    expect(broken).toEqual([".mcp.json: the file is not valid JSON, near line 2. JSON takes no comments, and no comma after the last entry."]);
+    expect(await problems({ ".mcp.json": '{"mcpServers":{"a":{"env":{"KEY": hunter2}}}}' })).toEqual([expect.not.stringContaining("hunter2")]);
+    expect(await problems({ ".mcp.json": '{"mcpServers":{},"x":1}' })).toEqual([".mcp.json: the file has to be JSON with mcpServers as its only key."]);
+    expect(await problems({ ".mcp.json": '{"mcpServers":{}}' })).toEqual([]);
+  });
+
+  it("names every place that it counts", async () => {
+    const s = await server(library([text("AGENTS.md", "x")]));
+    const { m, folder } = machine(s.url);
+    expect(await m.run(folder, ["pull", ID, "--to", "AGENTS.md"])).toMatchObject({ status: 0 });
+    expect(await m.run(folder, ["check"])).toMatchObject({ status: 0, out: "= AGENTS.md (instructions)\n1 place checked, 0 with problems or changes.\n" });
+  });
+
   it("checks files without the network", async () => {
     const { m, folder } = machine("http://localhost:9");
     put(folder, { "AGENTS.md": "x", "node_modules/a/AGENTS.md": "x", ".agents/skills/good/SKILL.md": "---\nname: good\ndescription: d\n---\n", ".agents/skills/good/run.sh": "x" });
@@ -799,7 +926,7 @@ describe("the command line", () => {
     const got = await m.run(folder, ["check"]);
     expect(got).toMatchObject({ status: 1 });
     expect(got.out).toContain("Give the folder the name from SKILL.md.");
-    expect(got.out).toContain("mcpServers");
+    expect(got.out).toContain("not valid JSON");
     expect(await m.run(folder, ["check", "AGENTS.md"])).toMatchObject({ status: 0 });
     fs.symlinkSync(join(folder, ".agents"), join(folder, ".cursor"), "junction");
     expect((await m.run(folder, ["check", ".cursor/skills/good"])).err + (await m.run(folder, ["check", ".cursor/skills/good"])).out).toContain("is a link");

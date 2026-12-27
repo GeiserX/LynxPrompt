@@ -94,7 +94,7 @@ flowchart LR
 
 - All data is in your PostgreSQL. LynxPrompt keeps no other files.
 - The server contacts only what you set up: your mail server, GitHub, Google and Cloudflare Turnstile. If you set up your own Umami, the visitor's browser sends each visit there.
-- Admins cannot see the names or contents of items.
+- An admin inside the site cannot see the names or contents of private items. Whoever runs the server and has its database also holds the key, so its operator could read your files.
 - You can export everything in your account, and delete the account.
 
 ## Getting help

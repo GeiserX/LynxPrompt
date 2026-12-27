@@ -10,7 +10,7 @@ import { oldChecksum } from "../../packages/client/src/old";
 import { handle } from "@/server/api/handler";
 import type { Runtime } from "@/server/runtime";
 import { base, dropDatabases } from "../server/databases";
-import { call, collection, endWorld, file, person, token, world, type As, type Person } from "../server/world";
+import { call, collection, endWorld, file, person, publicNow, token, world, type As, type Person } from "../server/world";
 import { get, Machine, put, serve, tree, type Served } from "./serve";
 
 // The commands with a person who answers, against the real server.
@@ -216,17 +216,17 @@ describe.skipIf(!base)("the commands of the shared client", () => {
   });
 
   describe("pull", () => {
-    it("writes both copies of a skill when Claude Code is there, and `push` asks which one is right when they differ", async () => {
+    it("writes both copies of a skill when Claude Code is there, and `push` asks which one is right when both were changed", async () => {
       put(folder, { "CLAUDE.md": "x" });
       const { id } = await make([file("SKILL.md", head("tidy"))]);
       await pull(context(), { ...here(), what: ["tidy"] });
       const twin = ".claude/skills/tidy";
       expect(tracked()[0].targets).toEqual([place, twin]);
-      put(folder, { [`${twin}/SKILL.md`]: head("tidy", "Changed\n") });
+      put(folder, { [`${place}/SKILL.md`]: head("tidy", "Another\n"), [`${twin}/SKILL.md`]: head("tidy", "Changed\n") });
       const refused = (await push(context(), here())).refused[0];
-      expect([refused.code, refused.line.includes(place), refused.line.includes(`lynxp push ${twin}`)]).toEqual(["copies_differ", true, true]);
+      expect([refused.code, refused.line.includes(`${place}, ${twin}`), refused.line.includes(`lynxp push ${place}`)]).toEqual(["copies_differ", true, true]);
       expect((await refusal(pull(context(), here()))).code).toBe("conflict");
-      expect((await push(context(), { ...here(), what: [twin] })).pushed[0]).toMatchObject({ version: 2, sent: ["SKILL.md"] });
+      expect((await push(context(), { ...here(), what: [twin], yes: true })).pushed[0]).toMatchObject({ version: 2, sent: ["SKILL.md"] });
       expect(get(folder, `${place}/SKILL.md`)).toBe(head("tidy", "Changed\n"));
 
       put(folder, { [`${place}/SKILL.md`]: head("tidy", "Wrong\n") });
@@ -477,7 +477,8 @@ describe.skipIf(!base)("the commands of the shared client", () => {
 
     it("says so when the login may only read, and when a place is none", async () => {
       put(folder, { "AGENTS.md": "x", "docs/a.md": "x", "skills/tidy/SKILL.md": head("tidy") });
-      expect((await refusal(push(context(await token(rt, me.id, "read")), { ...here(), what: ["AGENTS.md"] }))).code).toBe("read_only");
+      // `lynxp login` refuses while the token is in the variable, so it is no step there
+      expect(await refusal(push(context(await token(rt, me.id, "read")), { ...here(), what: ["AGENTS.md"] }))).toMatchObject({ code: "read_only", message: "The token in LYNXPROMPT_TOKEN may only read. A push needs a token that may write in the variable." });
       for (const path of ["docs/a.md", "skills/tidy"]) expect((await refusal(push(context(), { ...here(), what: [path] }))).code).toBe("no_place");
       expect((await refusal(push(context(), { ...here(), what: ["../x"] }))).code).toBe("no_place");
       put(folder, { [`${place}/SKILL.md`]: head("tidy"), ...Object.fromEntries(Array.from({ length: LIMITS.filesPerVersion }, (_, i) => [`${place}/${i}.md`, ""])) });
@@ -694,6 +695,50 @@ describe.skipIf(!base)("the commands of the shared client", () => {
       for (const run of [pull, push, status, diff]) expect((await refusal(run(context(), here()))).code).toBe("tracking");
     });
 
+    it("are not called equal when nothing was compared, and name the login that is missing", async () => {
+      const { id } = await single("One\n");
+      const kept = entry(id, "AGENTS.md", "One\n");
+      old([kept, { ...kept, id: "sys_cursor", file: "sub/AGENTS.md" }, { ...kept, file: "notes.txt" }]);
+      const needsLogin = `${server.url} does not show AGENTS.md without a login. If it is private, run \`lynxp login --server ${server.url}\` first.`;
+      expect(await diff(context(), here())).toMatchObject([
+        { target: "AGENTS.md", files: [{ state: "only on the server" }] },
+        { target: "sub/AGENTS.md", unavailable: true, note: "sub/AGENTS.md: came from a built-in template of version 4. Those are gone." },
+        { target: "notes.txt", unavailable: true, note: expect.stringContaining("so it is no longer linked.") },
+      ]);
+      expect(await refusal(diff(context(), { ...here(), what: ["sub/AGENTS.md"] }))).toMatchObject({ code: "old_link", line: expect.stringContaining("built-in template") });
+
+      old([kept]);
+      told = [];
+      expect(await diff(context(null), here())).toEqual([{ id, name: null, kind: null, version: null, target: "AGENTS.md", files: [], unavailable: true }]);
+      expect(told).toEqual([needsLogin]);
+      for (const run of [diff, pull]) expect(await refusal(run(context(null), { ...here(), what: ["AGENTS.md"] }))).toMatchObject({ code: "not_found", line: needsLogin });
+      const shown = await m.run(folder, ["diff"]);
+      expect([shown.status, shown.out]).toEqual([0, "AGENTS.md: not compared, because the server does not show this item to you.\n"]);
+      // Nothing stays where there is no file
+      const note = async () => (await status(context(null), here())).old[0].note;
+      expect(await note()).toBe("AGENTS.md: the server does not show its item to you.");
+      put(folder, { "AGENTS.md": "One\n" });
+      expect(await note()).toBe("AGENTS.md: the server does not show its item to you. The file stays as it is.");
+    });
+
+    it.each(["sys_cursor", `bp_${"0".repeat(32)}`])("say nothing of a place that has a newer link (%s)", async (id) => {
+      const skill = `${place}/SKILL.md`;
+      old([{ ...entry("x", "AGENTS.md", "One\n"), id }, { ...entry("x", skill, "One\n"), id }]);
+      put(folder, { "AGENTS.md": "One\n", [skill]: head("tidy") });
+      expect((await push(context(), { ...here(), what: ["AGENTS.md", place] })).pushed.map((p) => p.result)).toEqual(["created", "created"]);
+      expect(await diff(context(), here())).toEqual([]);
+      put(folder, { "AGENTS.md": "Two\n", [skill]: head("tidy", "Two\n") });
+      told = [];
+      for (const what of ["AGENTS.md", place, skill]) expect(await diff(context(), { ...here(), what: [what] }), what).toMatchObject([{ files: [{ state: "changed" }] }]);
+      expect(await diff(context(), here())).toMatchObject([{ target: "AGENTS.md", version: 1 }, { target: place, version: 1 }]);
+      expect(told).toEqual([]);
+      // Without a login each place is named once, for the link that has it
+      const hidden = `${server.url} does not show AGENTS.md, ${place} without a login.`;
+      await status(context(null), here());
+      expect(told).toEqual([expect.stringContaining(hidden)]);
+      expect((await refusal(pull(context(null), here()))).line).toContain(hidden);
+    });
+
     it("bring all copies of one item together", async () => {
       const { id } = await single("New\n");
       old([entry(id, "AGENTS.md", "Before\n"), entry(id, "sub/AGENTS.md", "Before\n")]);
@@ -742,6 +787,10 @@ describe.skipIf(!base)("the commands of the shared client", () => {
         }
         expect(await logout(context(null), { server: `${server.url}/` })).toEqual({ server: server.url, revoked: true });
         expect([elsewhere.seen, Object.keys(new Settings(m.env).logins().logins)]).toEqual([[], [elsewhere.url]]);
+        // The page of the CLI names this way to end the other one
+        m.env.LYNXPROMPT_API_URL = elsewhere.url;
+        expect(await logout(context(null))).toEqual({ server: elsewhere.url, revoked: true });
+        expect(new Settings(m.env).logins().logins).toEqual({});
       } finally {
         await elsewhere.close();
       }
@@ -799,6 +848,78 @@ describe.skipIf(!base)("the commands of the shared client", () => {
       const now = new Settings(m.env).logins().logins[server.url].token;
       expect([await live(first), await live(second), await live({ bearer: now })]).toEqual([false, false, true]);
     });
+  });
+
+  describe("links on a machine without a login", () => {
+    const shared = async () => {
+      const mineOnly = await make([file("SKILL.md", head("tidy"))]);
+      await pull(context(), { ...here(), what: [mineOnly.id] });
+      const links = JSON.parse(get(folder, ".lynxprompt/items.json"));
+      [m, told] = [new Machine(server.url), []];
+      folder = m.project("clone");
+      put(folder, { ".lynxprompt/items.json": JSON.stringify(links) });
+      return links;
+    };
+    const needsLogin = () => expect.stringContaining(`${server.url} does not show ${place} without a login. If it is private, run \`lynxp login --server ${server.url}\` first.`);
+
+    it("fail a pull that gets nothing, and name the login that is missing", async () => {
+      await shared();
+      expect(await refusal(pull(context(null), here()))).toMatchObject({ code: "not_found", line: needsLogin() });
+      const got = await m.run(folder, ["pull", "--json"]);
+      expect(got).toMatchObject({ status: 2, json: { ok: false, error: { code: "not_found", message: needsLogin() } } });
+      expect(Object.keys(tree(folder))).toEqual([".lynxprompt/items.json"]);
+      m.remove();
+    });
+
+    it("name that login in status and diff too", async () => {
+      await shared();
+      expect(await status(context(null), here())).toMatchObject({ clean: false, items: [{ server: "gone" }] });
+      expect(told).toEqual([needsLogin()]);
+      told = [];
+      expect(await diff(context(null), here())).toMatchObject([{ unavailable: true }]);
+      expect(told).toEqual([needsLogin()]);
+      expect(await refusal(diff(context(null), { ...here(), what: [place] }))).toMatchObject({ code: "not_found", line: needsLogin() });
+      m.remove();
+    });
+
+    it("bring what is public, and name the others", async () => {
+      const open = await collection(rt, other.id, { name: "Open" });
+      const everyone = await make([file("SKILL.md", head("open"))], "skill", other, open);
+      await publicNow(rt, open);
+      const links = await shared();
+      expect(links.items).toHaveLength(1);
+      const { body } = await call(other.session, "GET", `/items/${everyone.id}`);
+      const { files } = body.manifest;
+      put(folder, { ".lynxprompt/items.json": JSON.stringify({ ...links, items: [...links.items, { id: everyone.id, kind: "skill", version: 1, collectionId: open, updatedAt: body.updatedAt, targets: [".agents/skills/open"], files }] }) });
+      answers = [true, true];
+      expect((await pull(context(null), here())).map((i) => i.result).sort()).toEqual(["gone", "updated"]);
+      expect(told).toContainEqual(needsLogin());
+      // One item is still missing, and a script sees that in the exit code of `status`
+      expect((await status(context(null), here())).clean).toBe(false);
+      expect(get(folder, ".agents/skills/open/SKILL.md")).toBe(head("open"));
+      m.remove();
+    });
+
+    it("are not settled by a status when only the file of version 4 names the item that is missing", async () => {
+      const missing = await make([file("AGENTS.md", "One\n")], "instructions", me, me.personal, { repositoryPath: "" });
+      put(folder, { "AGENTS.md": "One\n", ".lynxprompt/blueprints.yml": YAML.stringify({ version: "1", blueprints: [{ id: `bp_${missing.id}`, file: "AGENTS.md", checksum: oldChecksum("One\n") }] }) });
+      expect(await status(context(null), here())).toMatchObject({ clean: false, old: [{ outcome: "gone" }] });
+      expect(told).toContainEqual(expect.stringContaining("does not show AGENTS.md without a login"));
+      expect(await m.run(folder, ["status"])).toMatchObject({ status: 1 });
+      // With a login the item is known to be gone, and nothing is left to do
+      await rt.db.item.delete({ where: { id: missing.id } });
+      expect(await status(context(), here())).toMatchObject({ clean: true, old: [{ outcome: "gone" }] });
+    });
+  });
+
+  it("says nothing of a login to a person who has one", async () => {
+    const { id } = await make([file("SKILL.md", head("tidy"))]);
+    await pull(context(), { ...here(), what: [id] });
+    await rt.db.item.delete({ where: { id } });
+    fs.rmSync(join(folder, ".agents"), { recursive: true });
+    told = [];
+    expect(await pull(context(), here())).toMatchObject([{ result: "gone" }]);
+    expect(told).toEqual([`${server.url} does not show ${place} to you. It may be gone, or it needs another login.`]);
   });
 
   it("reports changes, news and items that are gone without changing a file", async () => {

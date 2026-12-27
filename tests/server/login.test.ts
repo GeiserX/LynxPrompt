@@ -181,7 +181,7 @@ describe.runIf(base)("the login of the server", () => {
       await withClient(two, async (db) => {
         await db.query("BEGIN");
         const owner = { host: "127.0.0.1", port: (listener.address() as AddressInfo).port, database: db.database, ssl: { rejectUnauthorized: false }, query: db.query.bind(db) } as unknown as pg.Client;
-        await expect(letServerIn(owner, serverOf(one).login)).rejects.toThrow("The server does not support SSL connections");
+        await expect(letServerIn(owner, serverOf(one).login)).rejects.toThrow("it offers no TLS");
         await db.query("ROLLBACK");
       });
       const REQUEST_FOR_TLS = 80877103;

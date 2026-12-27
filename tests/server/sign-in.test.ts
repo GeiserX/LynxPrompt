@@ -51,7 +51,7 @@ describe.runIf(base)("the sign-in", () => {
     const own = `http://127.0.0.1:${(hosts.address() as AddressInfo).port}`;
 
     rt = await world("signin", {
-      SMTP_HOST: "127.0.0.1", SMTP_PORT: `${box.port}`, SMTP_FROM: "noreply@example.com",
+      SMTP_HOST: "127.0.0.1", SMTP_PORT: `${box.port}`, SMTP_REQUIRE_TLS: "false", SMTP_FROM: "noreply@example.com",
       ENABLE_GITHUB_OAUTH: "true", GITHUB_CLIENT_ID: "hub-id", GITHUB_CLIENT_SECRET: "x", ENABLE_GOOGLE_OAUTH: "true", GOOGLE_CLIENT_ID: "google-id", GOOGLE_CLIENT_SECRET: "x",
     });
 

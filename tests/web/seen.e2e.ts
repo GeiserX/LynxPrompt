@@ -380,6 +380,22 @@ test("a description that leaves the file leaves the library too, when the file g
   expect(await save(own, "", 2)).toBe("My words");
 });
 
+test("the button that copies a command keeps its place and its size", async ({ person }) => {
+  const { page, item, collection } = await person();
+  const made = await item((await collection("Things")).id, skill("copied"));
+  await page.setViewportSize({ width: 393, height: 659 });
+  await page.goto(`/c/${made.collectionId}/${made.id}`);
+  const button = page.getByRole("button", { name: "Copy the command", exact: true });
+  for (const works of [true, false]) {
+    await page.evaluate((ok) => Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: () => (ok ? Promise.resolve() : Promise.reject(new Error("no"))) } }), works);
+    const before = await button.boundingBox();
+    await button.click();
+    await expect(button).toHaveText(works ? "Copied" : "Select it");
+    expect(await button.boundingBox()).toEqual(before);
+    await page.reload();
+  }
+});
+
 test("a visit is one request, on the open pages and for somebody without an account only", async ({ visitor, person }) => {
   const watched = async (page: Page, path: string, look = accessible) => {
     const seen: { url: string; body: string | null }[] = [];

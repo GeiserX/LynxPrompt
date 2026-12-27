@@ -312,6 +312,24 @@ describe("findings.json", () => {
     }
   });
 
+  it("finds the password in the address that the README of the CLI shows", () => {
+    const [, address] = /a password in an address such as `([^`]+)`/.exec(readFileSync(join(ROOT, "cli/README.md"), "utf8"))!;
+    expect(spec.secretPatterns.some((p: string) => new RegExp(p).test(address))).toBe(true);
+  });
+
+  it("looks for secrets in a time that grows with the text and not faster", () => {
+    const starts = ["-----BEGIN ", "-----BEGIN A", "ghp_", "AKIA", "sk-", "xoxb-", "lp_", "glpat-", "npm_", "AIza", "sk_live_", "AWS_SECRET_ACCESS_KEY", "AWS_SECRET_ACCESS_KEY=", "SecretAccessKey ", "://", "://a", "://a:", "://a:b", ":", "a", "A", "1", "/", " ", "@", "a1", "a:"];
+    const patterns = spec.secretPatterns.map((p: string) => new RegExp(p));
+    const size = 500_000;
+    const slow = starts.flatMap((start) => ["", "://a:", "://", "AWS_SECRET_ACCESS_KEY ", "glpat-"].flatMap((before) => {
+      const text = before + start.repeat(size / start.length);
+      const from = performance.now();
+      patterns.forEach((p: RegExp) => p.test(text));
+      return performance.now() - from > 1000 ? [before + start] : [];
+    }));
+    expect(slow).toEqual([]);
+  }, 60_000);
+
   it("explains every fact of the API and shows each one", () => {
     const facts = api.components.schemas.Finding.properties.fact.enum;
     expect(Object.keys(spec.facts)).toEqual(facts);
@@ -337,6 +355,9 @@ describe("v1.json", () => {
     expect(v1.gone.body.error).toBe(v1.gone.body.message);
     expect(v1.gone.headers["Cache-Control"]).toBe("no-store");
     expect(v1.gone.body.error).toContain("npm install -g lynxprompt@5.");
+    // Who calls the old API with a script of their own finds the new one, and the page about it
+    expect(v1.gone.body.error).toMatch(/ \/api\/v2: https:\/\/geiserx\.github\.io\/LynxPrompt\/usage\/#the-api$/);
+    expect(readFileSync(join(ROOT, "docs/usage.md"), "utf8")).toMatch(/^## The API$/m);
   });
 
   it("covers every client route of 4.x that is still in the code", () => {

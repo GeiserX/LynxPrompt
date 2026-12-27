@@ -4,6 +4,7 @@ import archive from "../../spec/archive.json";
 import errors from "../../spec/errors.json";
 import kinds from "../../spec/kinds.json";
 import paths from "../../spec/paths.json";
+import { problemsOf } from "@/lib/files";
 import { explain, pathText, ruleText } from "@/lib/problems";
 
 const DETAILS: Record<string, any> = {
@@ -36,13 +37,41 @@ describe("the text of a refusal", () => {
       ["junk_files", { paths: [name] }], ["kind_refused", { kind: "skill", rule: "skill_file_missing", path: name }], ["limit_exceeded", { limit: "x", max: 1, actual: 2, path: name }], ["other_account", { who: name }],
     ] as [string, any][]) expect(explain(...details), details[0]).not.toContain("\u202e");
   });
+  it.each([["I \u2764\ufe0f rules.md", "U+FE0F"], ["\u{1f469}\u200d\u{1f4bb}.md", "U+200D"], ["\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645.md", "U+200C"], ["a\u00a0b\u200b.md", "U+00A0, U+200B"]])("names the character that %j cannot have, and does not ask for the same name again", (path, codes) => {
+    const text = `The name holds a character that nobody sees, or an unusual space: ${codes}. Some emoji and some words have one inside. Choose a name without it.`;
+    expect(pathText("path_hidden_character", path)).toBe(text);
+    expect(explain("path_refused", { paths: [{ path, rule: "path_hidden_character" }] })).toContain(text);
+    expect(problemsOf("instructions", [{ path, data: new Uint8Array(), executable: false }]).map((p) => p.text)).toEqual([text]);
+  });
   it("goes without a reason that it does not know", () => expect(explain("login_closed", { reason: "new" })).toMatch(/^This login is closed\. +Start again in the terminal\.$/));
+  it.each(["approved", "collected"])("sends nobody back to a login that was already %s", (reason) => {
+    const text = explain("login_closed", { reason });
+    expect(text).toContain("already approved");
+    expect(text).not.toContain("Start again");
+  });
+  it("says what to do when something is gone", () => expect(explain("not_found")).toBe("It no longer exists, or you do not have access to it. Reload the page to see what is there now."));
   it("names every field that does not fit", () =>
     expect(explain("invalid_request", { fields: [{ field: "meta.name", reason: "missing" }, { field: "note", reason: "limit" }, { field: "sort", reason: "invalid" }] })).toBe("The name is missing. The note is too long or too large. The field sort is not valid."));
   it("says where a field stands that is one of many, and every problem of one request", () =>
     expect(explain("invalid_request", { fields: [{ field: "archive", reason: "missing" }, { field: "reviewed.3.version", reason: "value" }, { field: "items.2.name", reason: "limit" }, { field: "meta.color", reason: "unknown" }] })).toBe(
       "The files did not arrive, so nothing was saved. Try again. The field reviewed.3.version is not valid. The name (items.2.name) is too long or too large. The server does not know the field meta.color. Reload the page and try again.",
     ));
+  it.each([
+    ["name", "value", undefined, "The name is empty, or it holds a tab or another control character. Type it again."],
+    ["meta.name", "limit", "nameCharacters", "The name is longer than 200 characters."],
+    ["description", "limit", "descriptionCharacters", "The description is longer than 1,024 characters."],
+    ["repositoryRoot", "limit", "pathBytes", "The repository is longer than 1,024 bytes."],
+    ["expiresInDays", "limit", "tokenDaysMax", "The number of days is more than 365."],
+    ["repositoryPath", "value", undefined, "The folder in the repository has a name that only the operating system or git uses, such as .git. Choose another one."],
+  ])("says what is wrong with %s: %s", (field, reason, limit, text) => expect(explain("invalid_request", { fields: [{ field, reason, limit }] })).toBe(text));
+  it("shows only the start of a path that is too long", () => {
+    expect(explain("path_refused", { paths: [{ path: "a".repeat(1201), rule: "path_too_long" }] })).toBe(`${"a".repeat(100)}…: The path is longer than 1,024 bytes.`);
+    expect(explain("path_refused", { paths: [{ path: "a".repeat(120) + "?", rule: "path_reserved_character" }] })).toContain("a?: ");
+  });
+  it("counts one item as one", () => {
+    expect(explain("collection_not_empty", { itemCount: 1 })).toBe("The collection still holds 1 item. Move or delete it first.");
+    expect(explain("collection_not_empty", { itemCount: 2 })).toBe("The collection still holds 2 items. Move or delete them first.");
+  });
   it("asks for another try when a request did not arrive whole", () => expect(explain("invalid_request", { fields: [{ field: "body", reason: "value" }] })).toContain("did not get the whole request"));
   it("tells a request that is too long from files that are too large", () => {
     expect(explain("request_too_large", { limit: "jsonRequestBytes", max: 500_000 })).toBe("This is more than the 500 kB that one request can have. Send less at a time.");

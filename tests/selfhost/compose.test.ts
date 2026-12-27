@@ -23,7 +23,7 @@ describe.runIf(process.env.IMAGE)("a fresh installation with Docker Compose", ()
   let me: As;
   let place: string;
   let item: string;
-  let throwAway: string;
+  const [throwAway] = start.take("Uninstall", 1);
   const isThere = async () => expect(await texts(me, `/items/${item}/archive`)).toMatchObject({ "a.txt": "made-up text" });
 
   beforeAll(async () => {
@@ -50,12 +50,16 @@ describe.runIf(process.env.IMAGE)("a fresh installation with Docker Compose", ()
     await isThere();
   });
 
-  it("starts with legal files and the try-out mailbox together", async () => {
-    const page = "docs/configuration.md";
+  const page = "docs/configuration.md";
+  const ownTerms = () => {
     const [override] = new Page(page).take("The website", 1, "yaml");
     operator.write("compose.override.yml", override);
-    operator.do("mkdir legal && echo 'Our own terms' > legal/terms.md && chmod -R a+rX legal");
+    operator.do("mkdir -p legal && echo 'Our own terms' > legal/terms.md && chmod -R a+rX legal");
     operator.set("TERMS_FILE", "/legal/terms.md");
+  };
+
+  it("starts with legal files and the try-out mailbox together", async () => {
+    ownTerms();
     expect(operator.try("docker compose -f compose.yml -f compose.trial.yml up -d --wait").status).not.toBe(0);
     operator.do(/`(docker compose -f [^`]*compose\.override\.yml[^`]*)`/.exec(readFileSync(page, "utf8"))![1]);
     expect(await (await fetch(`${SERVER}/terms`)).text()).toContain("Our own terms");
@@ -94,8 +98,8 @@ describe.runIf(process.env.IMAGE)("a fresh installation with Docker Compose", ()
     for (const sql of ["CREATE TABLE x (y int)", 'DROP TABLE "User"', 'TRUNCATE "User"', "DELETE FROM _prisma_migrations"]) expect(asServer(sql), sql).toMatchObject({ status: 1, err: expect.stringMatching(/permission denied|must be owner/) });
   });
 
-  it("keeps everything over a restart, an update and a new start", async () => {
-    for (const again of ["docker compose restart lynxprompt postgres", `docker compose down && ${up}`, ...start.take("Update", 1)]) {
+  it("keeps everything over a restart, a stop, an update and a new start", async () => {
+    for (const again of ["docker compose restart lynxprompt postgres", `docker compose down && ${up}`, ...start.take("Stop and start", 1), ...start.take("Update", 1)]) {
       operator.do(again, up);
       await isThere();
     }
@@ -137,14 +141,13 @@ describe.runIf(process.env.IMAGE)("a fresh installation with Docker Compose", ()
     operator.set("DB_PASSWORD", `it's a/${made()}@b:5`); // an address could not hold this as it is
     expect(operator.try(up).status).not.toBe(0);
     expect(operator.do("docker compose logs --tail 20 lynxprompt")).toContain("a new password run `migrate`");
-    const [change, discard, login] = trouble.take("`The database does not take the login in DATABASE_OWNER_URL`", 3);
+    const [change, login] = trouble.take("`The database does not take the login in DATABASE_OWNER_URL`", 2);
     operator.do(login);
     await isThere();
     operator.set("DB_OWNER_PASSWORD", `it's/${made()}@c:6`);
     expect(operator.try(migrate)).toMatchObject({ status: 1, err: expect.stringContaining("does not take the login in DATABASE_OWNER_URL") });
     operator.do(change, migrate, up);
     await isThere();
-    throwAway = discard;
   });
 
   it("changes the key while the server is stopped", async () => {
@@ -194,6 +197,23 @@ describe.runIf(process.env.IMAGE)("a fresh installation with Docker Compose", ()
     operator.do(goOn, goOn);
     await isThere();
   });
+
+  it("comes back in another folder with nothing but the files that the page names", async () => {
+    ownTerms();
+    operator.do(up, ...backup.take("Back up", 1));
+    const [named] = /Put `lynxprompt\.dump` into one folder.*$/m.exec(readFileSync("docs/backup.md", "utf8"))!;
+    const files = new Set([...named.matchAll(/`([a-z.]+)`/g)].map((m) => m[1]));
+    // The test mailbox goes too, although the command does not name its file
+    operator.do("docker compose -f compose.yml -f compose.override.yml -f compose.trial.yml up -d --wait", throwAway);
+    expect(operator.do("docker ps --all --quiet --filter label=com.docker.compose.project=lynxprompt5; docker volume ls --quiet --filter name=lynxprompt5-; docker network ls --quiet --filter name=lynxprompt5_")).toBe("");
+    operator.do(`mkdir ../other && cp -R ${[...files].join(" ")} ../other && cd ../other`, ...backup.take("Restore", 2).slice(0, 1));
+    await until("the restored server answers", async () => (await health()) === 200);
+    expect(await (await fetch(`${SERVER}/terms`)).text()).toContain("Our own terms");
+    await isThere();
+    // The dump has the sign-ins of its day
+    operator.do(...backup.take("End all sign-ins", 1));
+    expect((await ask(me, "GET", "/me")).status).toBe(401);
+  });
 });
 
 const guide = new Page("UPGRADING.md");
@@ -234,6 +254,9 @@ describe.runIf(process.env.IMAGE)(`the upgrade from ${OLD}, with one project nam
   let load: string;
   let discard: string;
   const volumes = () => run("docker", "volume", "ls", "-q", "--filter", "name=lynxprompt5-").trim().split("\n").filter(Boolean).sort();
+  const everyVolume = () => run("docker", "volume", "ls", "-q").split("\n");
+  /** The image declares a volume that the service `old-copy` does not name, so Docker makes one without a name. */
+  const namelessVolume = () => operator.do(`docker inspect -f '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}}{{end}}{{end}}' "$(docker compose -f compose.yml -f compose.upgrade.yml --profile instance ps -aq old-copy)"`).trim();
   const oldFiles = () => ["lynxprompt5_pgdata", "lynxprompt5_uploads"].map(fingerprint);
 
   beforeAll(async () => {
@@ -289,8 +312,11 @@ describe.runIf(process.env.IMAGE)(`the upgrade from ${OLD}, with one project nam
   it("throws away an import that did not finish, and no other", () => {
     const all = volumes();
     expect(all).toEqual(expect.arrayContaining(["lynxprompt5-export", "lynxprompt5-old", "lynxprompt5-pgdata"]));
+    const nameless = namelessVolume();
+    expect(everyVolume()).toContain(nameless);
     expect(operator.try(discard).status).not.toBe(0);
     expect(volumes()).toEqual(all);
+    expect(everyVolume()).not.toContain(nameless);
     const ready5 = (value: string) => `docker compose up -d --wait postgres && docker compose exec -T postgres psql -U lynxprompt -c 'UPDATE "Instance" SET "readyAt" = ${value}'`;
     const both = "docker compose -f compose.yml -f compose.upgrade.yml";
     // Somebody starts the import again after the block has looked, and it finishes
@@ -325,6 +351,8 @@ describe.runIf(process.env.IMAGE)(`the upgrade from ${OLD}, with one project nam
   });
 
   it("hands out the exports, and takes the copies away", () => {
+    const nameless = namelessVolume();
+    expect(everyVolume()).toContain(nameless);
     operator.do(...guide.take("5. Save the exports and clean up", 1), "mkdir exports && tar -xf exports.tar -C exports");
     const zip = (name: string) => openZip(readFileSync(operator.path("exports/4.x", name)), Infinity);
     expect(operator.do("ls exports/4.x/owners").split("\n")).toEqual(expect.arrayContaining([`${u1}.zip`, `${u3}.zip`]));
@@ -333,6 +361,7 @@ describe.runIf(process.env.IMAGE)(`the upgrade from ${OLD}, with one project nam
     expect(face?.unpack(1000)).toEqual(UPLOADS[`avatars/${u1}/face.png`]);
     expect(Object.keys(JSON.parse(operator.read("exports/4.x/ids.json")))).toContain("sign_in_lost");
     expect(volumes()).toEqual(["lynxprompt5-pgdata", "lynxprompt5-tmp"]);
+    expect(everyVolume()).not.toContain(nameless);
   });
 
   it("goes back to 4.x, where nothing has changed", async () => {

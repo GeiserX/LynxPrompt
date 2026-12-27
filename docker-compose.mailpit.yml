@@ -18,4 +18,6 @@ services:
     environment:
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"
+      # It has no TLS
+      SMTP_REQUIRE_TLS: "false"
       SMTP_FROM: noreply@localhost

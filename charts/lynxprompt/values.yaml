@@ -21,6 +21,7 @@ settings: {}
 #  SMTP_HOST: smtp.example.com
 #  SMTP_USER: lynxprompt
 #  SMTP_FROM: lynxprompt@example.com
+# Mail goes out only over TLS. For a relay without it: SMTP_REQUIRE_TLS: false
 
 # One command as a Job: fresh, migrate, rewrap, or admin and an account id. No
 # server runs during the first three. Set it for one `helm upgrade`, and leave it

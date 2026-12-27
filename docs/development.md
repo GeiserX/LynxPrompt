@@ -22,7 +22,7 @@ export DATABASE_URL=postgresql://lynxprompt_server@127.0.0.1:5432/postgres   # `
 export DATA_ENCRYPTION_KEY=$(openssl rand -hex 32)
 export NEXTAUTH_SECRET=$(openssl rand -hex 32)
 export NEXTAUTH_URL=http://localhost:3000 TRUSTED_PROXY=0
-export SMTP_HOST=127.0.0.1 SMTP_PORT=1025
+export SMTP_HOST=127.0.0.1 SMTP_PORT=1025 SMTP_REQUIRE_TLS=false   # the test mailbox has no TLS
 npm run instance -- fresh
 npm run dev
 ```

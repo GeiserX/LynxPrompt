@@ -67,8 +67,8 @@ for (const width of [360, 1280]) {
     await page.getByLabel("Name", { exact: true }).fill("Second machine");
     await page.getByRole("button", { name: "Create token" }).click();
     // A token is no command, so it has no prompt in front
-    await expect(page.locator(".notice .command code")).toHaveText(/^lp_/);
-    expect(await page.locator(".notice .command code").evaluate((code) => getComputedStyle(code, "::before").content)).toBe("none");
+    await expect(page.locator(".notice .secret code")).toHaveText(/^lp_/);
+    expect(await page.locator(".notice .secret code").evaluate((code) => getComputedStyle(code, "::before").content)).toBe("none");
     await expect(page.getByRole("row", { name: /Second machine/ })).toBeVisible();
     expect(await broken(page, ".table td, .table th, .table button")).toEqual([]);
     await page.goto("/admin");

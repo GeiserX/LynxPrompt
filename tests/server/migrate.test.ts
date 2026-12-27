@@ -130,7 +130,7 @@ describe.runIf(base)("the command that makes the tables", () => {
   it("asks for TLS when the server would", async () => {
     // The PostgreSQL of the tests has none, so asking shows as a refusal
     const url = await database("tls");
-    expect(command(["migrate"], { ...logins(url), DB_SSL: "true" })).toMatchObject({ status: 1 });
+    expect(command(["migrate"], { ...logins(url), DB_SSL: "true" })).toMatchObject({ status: 1, stderr: "LynxPrompt cannot connect to the database: it offers no TLS, and DB_SSL=true or sslmode in DATABASE_OWNER_URL asks for it\n" });
     // Not even when the address says something else
     const plain = Object.assign(new URL(url), { search: "sslmode=disable" }).toString();
     for (const name of ["migrate", "fresh", "rewrap"]) {

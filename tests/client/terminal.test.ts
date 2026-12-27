@@ -43,6 +43,17 @@ describe.skipIf(process.platform === "win32")("a question in a terminal", () => 
   const answer = (typed: string, folder: string) => new Promise<{ status: number; out: string }>((done) =>
     execFile("python3", ["-c", PTY, typed, process.execPath, CLI, "pull", ID], { cwd: folder, env: m.env as unknown as NodeJS.ProcessEnv }, (error, out) => done({ status: error ? Number(error.code) : 0, out })));
 
+  it("tells a person that the MCP server is ready, and an agent nothing", async () => {
+    const show = (program: string, args: string[]) => new Promise<string>((done) => {
+      const child = execFile(program, args, { env: m.env as unknown as NodeJS.ProcessEnv }, (_, out, err) => done(out + err));
+      child.stdin!.end();
+    });
+    const READY = "Ready, and waiting for an agent.";
+    // Ctrl-C as soon as the line is there
+    expect(await show("python3", ["-c", PTY.replace("[y/N]", "Ctrl-C ends it"), "\u0003", process.execPath, CLI, "mcp"])).toContain(READY);
+    expect(await show(process.execPath, [CLI, "mcp"])).toBe("");
+  }, 20_000);
+
   it.each([["n\r", 2], ["\r", 2], ["\u0003", 2], ["\u0004", 2], ["y\r", 0]] as const)("takes %j", async (typed, status) => {
     const folder = m.project(`p${status}-${typed.charCodeAt(0)}`);
     const got = await answer(typed, folder);
