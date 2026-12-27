@@ -33,15 +33,15 @@ gh workflow run release.yml -R GeiserX/LynxPrompt -f bump=patch
 gh workflow run release.yml -R GeiserX/LynxPrompt --ref <branch> -f dry_run=true   # computes and tests everything, publishes nothing
 ```
 
-A manual run always releases. A real release runs only from `main`; on any other branch only `dry_run` is allowed. The branch `v5` can also make a prerelease, as below.
+A manual run always releases. A release and a prerelease run only from `main`. On any other branch only `dry_run` is allowed.
 
 To test the whole release first, add `-f prerelease=true`:
 
 ```bash
-gh workflow run release.yml -R GeiserX/LynxPrompt -f bump=major -f prerelease=true   # with --ref v5 before v5 is merged
+gh workflow run release.yml -R GeiserX/LynxPrompt -f bump=major -f prerelease=true
 ```
 
-This releases `X.Y.Z-rc.1`, and the next try is `-rc.2`. People get it only if they ask for that exact version or for `next`: the GitHub release is a prerelease, npm has it under `next`, and the image has only its own tag. Homebrew, Chocolatey, the Snap Store, the AUR, the Helm chart, the self-host pins and the production check are left out. Its notes are the `## [X.Y.Z]` section, so write that first. The publish jobs use the workflow files of `main`, also for a prerelease of `v5`. If a prerelease fails halfway, do not start it again. Release the next number.
+This releases `X.Y.Z-rc.1`, and the next try is `-rc.2`. People get it only if they ask for that exact version or for `next`: the GitHub release is a prerelease, npm has it under `next`, and the image has only its own tag. Homebrew, Chocolatey, the Snap Store, the AUR, the Helm chart, the self-host pins and the production check are left out. Its notes are the `## [X.Y.Z]` section, so write that first. If a prerelease fails halfway, do not start it again. Release the next number.
 
 ### 2. What the release triggers
 

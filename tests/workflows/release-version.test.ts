@@ -159,7 +159,7 @@ describe("one release workflow", () => {
   // Runs the step as GitHub does, and gives what the other jobs read from it
   const decide = (ref: string, inputs: { prerelease?: boolean; dry_run?: boolean }, event = "workflow_dispatch") => {
     const { env: names, run } = parse(release).jobs.prepare.steps.find((s: { id?: string }) => s.id === "decide");
-    const env = Object.fromEntries(["DRY_RUN", "PRERELEASE"].map((name) => {
+    const env = Object.fromEntries(["DRY_RUN"].map((name) => {
       const [, input] = /^\$\{\{ inputs\.(\w+) == true \}\}$/.exec(names[name])!;
       return [name, String((inputs as Record<string, unknown>)[input] === true)];
     }));
@@ -171,16 +171,16 @@ describe("one release workflow", () => {
     return [status, readFileSync(output, "utf8").trim().replaceAll("\n", " ")];
   };
 
-  it("allows a real release from main, and from v5 only a prerelease", () => {
-    const [main, v5] = ["refs/heads/main", "refs/heads/v5"];
+  it("allows a release and a prerelease from main only", () => {
+    const main = "refs/heads/main";
     const goes = [0, "release=true dry_run=false"];
     expect(decide(main, {})).toEqual(goes);
     expect(decide(main, { prerelease: true })).toEqual(goes);
-    expect(decide(v5, { prerelease: true })).toEqual(goes);
     // No output, so every job that needs this one is skipped
-    expect(decide(v5, {})).toEqual([1, ""]);
-    for (const ref of ["refs/heads/develop", "refs/heads/v5-more", "refs/tags/v5"]) expect(decide(ref, { prerelease: true }), ref).toEqual([1, ""]);
-    for (const ref of [main, v5, "refs/heads/develop"]) expect(decide(ref, { dry_run: true }), ref).toEqual([0, "release=true dry_run=true"]);
+    for (const ref of ["refs/heads/develop", "refs/heads/main-more", "refs/tags/main"]) {
+      for (const inputs of [{}, { prerelease: true }]) expect(decide(ref, inputs), ref).toEqual([1, ""]);
+    }
+    for (const ref of [main, "refs/heads/develop"]) expect(decide(ref, { dry_run: true }), ref).toEqual([0, "release=true dry_run=true"]);
     expect(decide(main, {}, "push")).toEqual([0, "release=false dry_run=false"]);
   });
 

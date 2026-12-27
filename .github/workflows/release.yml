@@ -10,7 +10,6 @@ name: Release
 # prerelease tries the whole way out as X.Y.Z-rc.N: the image under that tag only,
 # npm under the dist-tag `next`, and the binaries on a GitHub prerelease. Homebrew,
 # Chocolatey, the Snap Store, the AUR, the chart and the pins stay as they are.
-# The branch v5 may do that too, before it is merged, and nothing else.
 on:
   push:
     branches: [main]
@@ -77,10 +76,9 @@ jobs:
         env:
           LAST: ${{ steps.version.outputs.last }}
           DRY_RUN: ${{ inputs.dry_run == true }}
-          PRERELEASE: ${{ inputs.prerelease == true }}
         run: |
-          if [[ "$DRY_RUN" != true && "$GITHUB_REF" != refs/heads/main && ! ( "$GITHUB_REF" == refs/heads/v5 && "$PRERELEASE" == true ) ]]; then
-            echo "::error::a real release runs only from main, and a prerelease also from v5; use dry_run on $GITHUB_REF"
+          if [[ "$DRY_RUN" != true && "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "::error::a release and a prerelease run only from main; use dry_run on $GITHUB_REF"
             exit 1
           fi
           # Releases are manual: a push to main only runs the tests.

@@ -11,9 +11,6 @@ reviews:
   auto_review:
     enabled: true
     drafts: false
-    # Regular expressions. The default branch is always reviewed.
-    base_branches:
-      - "^v5$"
     ignore_title_keywords:
       - "WIP"
       - "DO NOT REVIEW"

@@ -4,7 +4,7 @@ on:
   # No path filter on pull requests: "Build CLI from Source" is a required
   # check, and a required check that never starts blocks the PR forever.
   pull_request:
-    branches: [main, v5]
+    branches: [main]
   # On main, release.yml runs all of it on every push, before it tags a release.
   workflow_call:
   workflow_dispatch:
