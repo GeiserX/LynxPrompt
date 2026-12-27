@@ -18,6 +18,8 @@ const WHOLE_BYTES = 200_000;
 const TOGETHER_MS = 1_000;
 
 type Tool = { name: string; description: string; inputSchema: object; annotations: object; run(input: Record<string, unknown>): Promise<unknown> };
+/** `knows` is how many changes of the login the agent was told about when it asked, and `tells` how many it knows with the answer. */
+type Request = { isCancelled: boolean; knows: number; tells?: number };
 class RpcError extends Error {
   constructor(readonly code: number, message: string, readonly data?: unknown) { super(message); }
 }
@@ -273,14 +275,14 @@ export async function serveMcp(context: Context, options: { write: boolean; vers
   let [changes, told] = [0, 0];
   /**
    * What a tool answers. A tool that the server refused because of the login has saved nothing, so it runs again with a new login.
-   * `knows` is what the agent was told when it asked: a save that was meant for another login goes nowhere.
+   * A save that was meant for another login goes nowhere.
    */
-  async function run(name: string, input: Record<string, unknown>, knows: number, isAgain = false): Promise<unknown> {
-    if (name === "save_item" && knows !== changes) {
+  async function run(name: string, input: Record<string, unknown>, request: Request, isAgain = false): Promise<unknown> {
+    if (name === "save_item" && request.knows !== changes) {
       const now = changes;
       // Calls that an agent makes together come in one after the other, and none of them was made with that in mind
       await new Promise((done) => setTimeout(done, TOGETHER_MS));
-      told = now;
+      request.tells = now;
       throw new Problem("other_account", line`Nothing was saved. This machine has a new login, and it may be for another account or another collection than before. The person sees the account with ${commandText("status")}. To save with the new login, call save_item again.`);
     }
     const used = session;
@@ -306,16 +308,16 @@ export async function serveMcp(context: Context, options: { write: boolean; vers
       calls.set(used, left);
       if (!left && session !== used) used.api.connection.close();
     }
-    return run(name, input, knows, true);
+    return run(name, input, request, true);
   }
 
   const send = (message: object) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
   /** The requests that have no answer yet, by their id. */
-  const open = new Map<unknown, { isCancelled: boolean }>();
+  const open = new Map<unknown, Request>();
   const running = new Set<Promise<void>>();
   let greeted = false;
 
-  async function answer(method: string, params: Record<string, any>, knows: number): Promise<object> {
+  async function answer(method: string, params: Record<string, any>, request: Request): Promise<object> {
     const meta = params._meta ?? {};
     const version: unknown = meta[`${META}protocolVersion`];
     const modern = version !== undefined || method === "server/discover";
@@ -345,7 +347,7 @@ export async function serveMcp(context: Context, options: { write: boolean; vers
       const unknown = Object.keys(input).filter((key) => !known.includes(key));
       if (unknown.length) throw wrong(`${tool.name} does not know ${unknown.join(", ")}.`);
       // Hidden characters are escaped, so a model and its person see that they are there. Only the text of a file keeps what looks like a token
-      return complete({ content: [{ type: "text", text: json(await run(tool.name, input, knows), false) }], isError: false });
+      return complete({ content: [{ type: "text", text: json(await run(tool.name, input, request), false) }], isError: false });
     } catch (error) {
       if (!(error instanceof Problem)) throw error;
       return complete({ content: [{ type: "text", text: json({ error: error.code, message: error.line, details: error.details }, false) }], isError: true });
@@ -370,17 +372,20 @@ export async function serveMcp(context: Context, options: { write: boolean; vers
       if (request) request.isCancelled = true;
       return;
     }
-    const request = { isCancelled: false };
+    const request: Request = { isCancelled: false, knows: told };
     open.set(id, request);
     let reply: object;
     try {
-      reply = { result: await answer(method, typeof params === "object" && params !== null ? params : {}, told) };
+      reply = { result: await answer(method, typeof params === "object" && params !== null ? params : {}, request) };
     } catch (error) {
       if (!(error instanceof RpcError)) context.ui.tell(line`${error instanceof Error ? error.message : String(error)}`);
       reply = { error: error instanceof RpcError ? { code: error.code, message: error.message, ...(error.data !== undefined && { data: error.data }) } : { code: -32603, message: "Internal error" } };
     }
     if (open.get(id) === request) open.delete(id);
-    if (!request.isCancelled) send({ id, ...reply });
+    if (request.isCancelled) return;
+    send({ id, ...reply });
+    // Nobody reads the answer to a call that was cancelled, so only now the agent knows it
+    if (request.tells !== undefined) told = request.tells;
   }
 
   // A person who types the command sees that it works. An agent never has a terminal there
