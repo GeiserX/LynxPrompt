@@ -42,22 +42,17 @@ ignore:
   - "**/*.spec.tsx"
   - "tests/**"
   - "**/vitest.config.ts"
-  - "**/vitest-setup.ts"
 
   # Configuration files
   - "*.config.ts"
   - "*.config.js"
   - "*.config.mjs"
-  - "eslint.config.mjs"
-  - "postcss.config.mjs"
-  - "next.config.ts"
 
   # Generated code
   - "src/generated/**"
   - "prisma/**"
 
   # Tooling
-  - "tooling/**"
   - "scripts/**"
 
 # Coverage flags for different parts of the codebase

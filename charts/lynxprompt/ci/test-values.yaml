@@ -1,0 +1,4 @@
+# What `ct lint` and the tests fill in: the values that have no default
+url: https://prompts.example.com
+trustedProxy: 1
+existingSecret: lynxprompt

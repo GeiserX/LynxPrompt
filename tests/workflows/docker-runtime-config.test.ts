@@ -35,42 +35,49 @@ describe("runtime-only public config", () => {
   );
 
   // A prerendered page keeps the build's APP_URL in its canonical and
-  // Open Graph URLs, and the build's feature flags.
+  // Open Graph URLs.
   it("renders the root layout per request", () => {
     expect(read("src/app/layout.tsx")).toMatch(/^export const dynamic = "force-dynamic";$/m);
   });
 });
 
-describe("Dockerfile Prisma CLI stage", () => {
+// The design of version 5: the image holds the server and the commands of the operator. The server never runs them.
+describe("Dockerfile", () => {
   const dockerfile = read("Dockerfile");
-  const stage = dockerfile.slice(
-    dockerfile.indexOf("AS prisma-deps"),
-    dockerfile.indexOf("\nFROM ", dockerfile.indexOf("AS prisma-deps")),
-  );
 
-  // It installed every dependency of package.json with no lockfile: about a
-  // gigabyte of unpinned packages, test tools included, in the runtime image.
-  it("installs against the lockfile", () => {
-    expect(stage).toMatch(/COPY package\.json package-lock\.json \.\//);
-    expect(stage).not.toContain("--no-save");
+  const image = dockerfile.slice(dockerfile.indexOf(" AS production")).replace(/^#.*\n/gm, "");
+
+  it("puts the commands into the image, and no Prisma command line or package", () => {
+    expect(image.match(/^COPY .*$/gm)!.filter((line) => /prisma|node_modules|entrypoint|instance/.test(line))).toEqual([
+      "COPY --from=builder /app/.next/instance.cjs ./",
+      "COPY --from=builder /app/prisma/migrations ./prisma/migrations",
+    ]);
+    expect(image.replace(/^RUN rm -rf .*$/m, "")).not.toMatch(/npm|npx|apk|ENTRYPOINT|--chown/);
+    expect(image).toMatch(/^CMD \["node", "server\.js"\]$/m);
   });
 
-  it("does not leave a no-op TURBOPACK switch", () => {
-    expect(dockerfile).not.toMatch(/TURBOPACK=/);
+  it("starts from one exact base image", () => {
+    expect(dockerfile.match(/^FROM (?!base|tools|deps|builder)\S+/gm)).toEqual([expect.stringMatching(/^FROM node:\d+\.\d+\.\d+-alpine\d+\.\d+@sha256:[0-9a-f]{64}$/)]);
+  });
+
+  it("gives temporary files and exports a place that the user of the server may write", () => {
+    const made = image.search(/^RUN mkdir -p \/data\/tmp \/data\/export && chown -R nextjs:nodejs \/data$/m);
+    expect(made).toBeGreaterThan(-1);
+    expect(image.search(/^USER nextjs$/m)).toBeGreaterThan(made);
+    expect(image).toMatch(/^ENV TMPDIR=\/data\/tmp$/m);
+  });
+
+  it("builds with the types checked, and with no value of one installation", () => {
+    expect(dockerfile).not.toMatch(/TURBOPACK=|TSC_COMPILE_ON_ERROR|APP_URL/);
   });
 });
 
 // A dynamic fs path makes Turbopack trace the whole project (docs, cli,
-// charts, tests) into the standalone output. The blog upload directory is a
-// runtime volume, so these reads are marked to be ignored by the tracer.
-describe("blog upload routes", () => {
-  it.each([
-    ["src/app/api/upload/blog/route.ts", ["existsSync("]],
-    ["src/app/api/uploads/blog/[filename]/route.ts", ["existsSync(", "stat(", "readFile("]],
-  ])("%s keeps its runtime paths out of the build trace", (file, calls) => {
-    const source = read(file);
-    for (const call of calls) {
-      expect(source, call).toContain(`${call}/*turbopackIgnore: true*/`);
-    }
+// charts, tests) into the standalone output.
+describe("the texts of the operator", () => {
+  it("are read without a trace of their paths", () => {
+    const calls = read("src/server/settings.ts").match(/readFileSync\([^)]*/g)!;
+    expect(calls.length).toBeGreaterThan(0);
+    for (const call of calls) expect(call).toContain("/*turbopackIgnore: true*/");
   });
 });

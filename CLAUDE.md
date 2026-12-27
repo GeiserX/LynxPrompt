@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-LynxPrompt is a self-hostable web app and CLI (`lynxp`, npm package `lynxprompt`) that generates AI IDE configuration files (`AGENTS.md`, `CLAUDE.md`, `.cursor/rules/*.mdc`, Copilot instructions, Agent Skills, MCP configs) through a wizard and stores them as blueprints. Production is https://lynxprompt.com.
+LynxPrompt is a self-hostable web app and CLI (`lynxp`, npm package `lynxprompt`) that keeps, versions and shares the files that steer coding agents: skills, instructions such as `AGENTS.md`, agents and MCP configurations. Production is https://lynxprompt.com.
 
 This repository is public. Secrets live in GitHub Secrets, the private GitOps repo and local gitignored `.env` files; `env.example` holds placeholders only.
 
@@ -10,42 +10,37 @@ The app and the CLI ship as one release with one version: tag `vX.Y.Z`, the imag
 
 1. Every change is a pull request to `main`, branched from `origin/main`. Merge once CI is green. Merging releases nothing.
 2. Before releasing, write the `## [X.Y.Z] - YYYY-MM-DD` section of `CHANGELOG.md` for the version the release will get, with an "Upgrade notes" part when operators must act (a destructive migration, a new required variable). The release publishes that section as its notes.
-3. Release by dispatching `.github/workflows/release.yml` from `main`:
-   ```bash
-   unset GITHUB_TOKEN GH_TOKEN
-   gh workflow run release.yml -R GeiserX/LynxPrompt -f bump=patch          # or minor / major
-   gh workflow run release.yml -R GeiserX/LynxPrompt --ref <branch> -f dry_run=true   # CI, CLI tests and Docker smoke build only
-   ```
-   A dry run computes the version and runs CI, the CLI tests and the Docker smoke build, then stops: no tag, no release, no image or CLI publish, no production check, no pins PR. A real run tags, creates the release and starts `docker-publish.yml` and `publish-cli.yml`. The image publish then starts `deploy-production.yml` (which polls `/api/health` for the new version) and `selfhost-pins.yml`, which opens a PR moving `docker-compose.selfhost.yml` and the Helm chart to the new image; merge that PR once its checks are green.
-4. Check every channel: `gh run list -R GeiserX/LynxPrompt -w <workflow>` for "Release", "Docker Publish" and "Publish CLI", then `gh release list -R GeiserX/LynxPrompt` and `npm view lynxprompt version`. "Publish CLI" stays green when Chocolatey fails (`publish-chocolatey` has `continue-on-error`), so read the Chocolatey row of that run's summary: anything but "pushed, awaiting moderation" means the push did not go through. A publish that did not start or failed is rerun by hand with `-f version=X.Y.Z` (see [`RELEASING.md`](RELEASING.md)).
-5. Deploy: back up the production databases first, then set the pin in the private GitOps repo's `lynxprompt/docker-compose.yml` to `drumsergio/lynxprompt:X.Y.Z@sha256:<digest>` (digest from `docker buildx imagetools inspect drumsergio/lynxprompt:X.Y.Z --format '{{.Manifest.Digest}}'`), commit and push. The push makes the deploy webhook redeploy the stack. Renovate also opens that bump once the image is a day old. Changing only the tag deploys nothing, because Docker resolves the image by digest. Redeploy only through that push; a hand-run `docker compose up` or `docker restart` races the webhook.
+3. Release by running `.github/workflows/release.yml` by hand from `main`. [`RELEASING.md`](RELEASING.md) has the commands, the dry run, the checks of every channel, the deploy and the rollback. Follow it.
+4. Back up the production databases before a deploy, and deploy only through a push to the private GitOps repo. A major never deploys by itself.
 
-The release workflow owns every tag and package. Version bumps exist only in the tagged commit, so on `main` both `package.json` files lag the tags, and `.github/scripts/release-version.sh` still picks a version above every tag. Keep the root and `cli/package.json` versions equal (a test checks it). The release job cannot push to `main` (the ruleset takes changes only through PRs), so it must not try. `RELEASING.md` has the full procedure, the rollback rules and the secrets.
+The release workflow owns every tag and package. Version bumps exist only in the tagged commit, so on `main` both `package.json` files lag the tags, and `.github/scripts/release-version.sh` still picks a version above every tag. Keep the root and `cli/package.json` versions equal (a test checks it). The release job cannot push to `main` (the ruleset takes changes only through PRs), so it must not try.
+
+## Version 5
+
+Version 5 is a rebuild, and shares almost no code with 4.x. `spec/` is the contract: when code and contract differ, the code is wrong. `src/server/` is the new server, with one database (`prisma/schema.prisma`). `docs/configuration.md` lists every setting and command, and `src/server/README.md` says how the server and the commands work.
+
+- Who may do what is decided in `src/server/access.ts`, from `spec/access.json`. A route parses, calls the service and answers. A new operation is one entry in `src/server/api/operations.ts`.
+- `src/proxy.ts` lists the addresses that are served, and everything else answers 404. Add a new page to that list. It also sends the strict Content-Security-Policy: no inline script, no `style` attribute, nothing from other hosts.
+- The pages in `src/app/` read through `src/server/web.ts` and the services, and write only through `/api/v2` (`src/lib/api.ts`). They never repeat a rule about who may do what. Links are plain `<a>` elements, because each page is a document of its own.
+- Text from a file or a person is shown with `Shown` or `Name` (`src/components/text.tsx`), which make hidden characters visible. `src/components/markdown.tsx` builds React elements and never sets HTML. No page calls an item safe.
+- `src/app/globals.css` is the one stylesheet, dark by default.
+- `src/server/log.ts` is the only way to write to the log, never with a message of a foreign error.
+- `tests/server/` runs against a real PostgreSQL (`MIGRATE_TEST_DATABASE_URL`), and `tests/image/` in CI against the built image.
+- `tests/selfhost/` runs the commands of `docs/getting-started.md`, `docs/backup.md`, `docs/kubernetes.md` and `UPGRADING.md` in CI, exactly as they are written. Change a page and its test together.
+- One image holds the server and the operator's commands (`node instance.cjs <command>`, bundled from `src/server/command.ts`). The server never changes a table. Only `fresh`, `import` and `migrate` do, with the login in `DATABASE_OWNER_URL`. The login of the server, in `DATABASE_URL`, reads and writes rows only (`src/server/login.ts`).
+- `tests/web/*.e2e.ts` are the journeys through the website: `npx playwright test`, with `MIGRATE_TEST_DATABASE_URL`. They start the development server, or the image that `IMAGE` names.
+
+The web app of 4.x is gone. Only two parts of 4.x are still in the tree: its four schemas with their migrations, and `packages/shared`, for the tests of the import.
 
 ## Databases and migrations
 
-Four PostgreSQL databases, each with its own schema and Prisma client:
+Version 5 has one PostgreSQL database: `prisma/schema.prisma` and `prisma/migrations/`. The command `migrate` applies the migrations and writes the same history as `prisma migrate deploy`.
 
-| Database | Schema | Client import |
-|---|---|---|
-| app | `prisma/schema-app.prisma` | `prismaApp` from `@/lib/db-app` |
-| users | `prisma/schema-users.prisma` | `prismaUsers` from `@/lib/db-users` |
-| blog | `prisma/schema-blog.prisma` | `prismaBlog` from `@/lib/db-blog` |
-| support | `prisma/schema-support.prisma` | `prismaSupport` from `@/lib/db-support` |
+- A schema change is a new timestamped folder, written with `prisma migrate diff` (recipe in [`docs/development.md`](docs/development.md)), together with `spec/database.json` and `MIGRATIONS` in `src/server/schema.ts`.
+- Never edit a migration that was released. A database that has run it never runs it again.
+- A migration that drops columns makes rollback by image tag impossible. Say so in the release's "Upgrade notes".
 
-Blog and support are optional. The image migrates them only while `ENABLE_BLOG` / `ENABLE_SUPPORT_FORUM` is on.
-
-On start, `entrypoint.sh` runs `prisma migrate deploy` per database against `prisma/migrations-{app,users,blog,support}/`, each starting at `0_init`. A database an old release built with `db push` is first baselined from `prisma/baseline/`, then migrated; an image refuses to start on a database a newer release migrated.
-
-Rules for a schema change:
-
-- Add a new timestamped migration folder under the database's `prisma/migrations-*` directory, written with `prisma migrate diff` from the schema on `origin/main` to yours (recipe in [`docs/development.md`](docs/development.md)). A data fix is a data-only migration.
-- Never edit an existing migration. Databases that recorded it never rerun it.
-- `prisma/baseline/` must stay the schema `0_init` creates. Never update it to the current schema.
-- A migration that drops columns makes rollback by image tag impossible; say so in the release's "Upgrade notes".
-- `npm run db:push` is for a local dev database only.
-
-Upgrades are proven by `tests/workflows/entrypoint-upgrade-db.test.ts`, which CI runs against a real Postgres (it is skipped without `MIGRATE_TEST_DATABASE_URL`). For a risky migration, also replay it on a copy of a real database on a scratch box before releasing.
+The four schemas of 4.x (`prisma/schema-app.prisma`, `prisma/schema-users.prisma`, `prisma/schema-blog.prisma`, `prisma/schema-support.prisma`) and their `prisma/migrations-*` are frozen. The tests of the import build 4.x databases with them, and the image does not hold them.
 
 ## Testing
 
@@ -54,34 +49,23 @@ npm run db:generate        # Prisma clients; tests and typecheck need them
 npx vitest run             # one pass (npm test is watch mode)
 npm run typecheck
 npm run build
-cd cli && npm run build && npm run typecheck
-bash cli/test/regression.sh lynxp   # CLI regressions, after `npm link` in cli/
+(cd cli && npm run build && npm run typecheck)
+npx vitest run tests/client             # the built CLI against the server; build it first, and set MIGRATE_TEST_DATABASE_URL
+bash cli/test/package.sh /tmp/packed    # packs the npm package, installs it and uses it
 ```
 
-`tests/workflows/` tests the workflows, the Dockerfile, `entrypoint.sh` and this file itself, so a change to any of them needs those tests green too.
+`tests/workflows/` tests the workflows, the Dockerfile, the compose files, the Helm chart, the settings in the docs and this file itself, so a change to any of them needs those tests green too.
 
 ## Code rules
 
-- API routes authenticate through `src/lib/api-auth.ts`, never a bare `getServerSession`. The helpers also enforce the passkey second factor on writes. Add every new write route to `tests/api/auth/passkey-write-gate.test.ts`. The v1 API (`/api/v1/*`) authenticates with `validateApiToken` and checks `hasPermission` per route.
-  ```typescript
-  const auth = await requireSession(request);       // browser-only route
-  if (auth instanceof NextResponse) return auth;
-  const caller = await requireUser(request);        // also takes an API token
-  if (caller instanceof NextResponse) return caller;
-  if (!canPerform(caller, "blueprints:write")) { /* 403 */ }
-  ```
 - Never reveal whether an email exists, check ownership on every user resource, and accept only relative or same-origin `callbackUrl` values.
-- The CLI and the web wizard keep feature parity: same options, same generated files. The platform table (`packages/shared/src/platforms.ts`) and rules formatting (`packages/shared/src/rules-format.ts`) are shared; change a platform there. Wizard code lives in `src/app/wizard/` and `cli/src/commands/wizard.ts` / `cli/src/utils/generator.ts`.
-- Cursor configs are `.cursor/rules/*.mdc`; `.cursorrules` is deprecated. Generate the `.mdc` form only.
-- There is no billing. `TemplateTier` is the blueprint length class, not a plan. Add no pricing, plan checks or checkout.
-- Feature flags are the `ENABLE_*` variables in `src/lib/feature-flags.ts`; `env.example` lists every variable.
-- Account deletion (`src/lib/account-deletion.ts`) and `/privacy` describe the same data; change them together.
+- `packages/client` is the one client for the CLI, the editor extension and the Action, and `spec/` is its contract. The checks are inside its functions, so no caller has to remember one. The CLI bundles it and publishes it as `lynxprompt/client`. `cli/src` holds the arguments, the output and the MCP server only.
+- There is no billing. Add no pricing, plan checks or checkout.
 - Docker images use pinned semver tags, never `:latest`.
 
 ## Traps
 
-- `useSearchParams` in a client component needs a Suspense boundary, and a page that reads the database needs `export const dynamic = "force-dynamic"` or the build tries to query it.
-- React 19 hydration recovery (error #418) remounts the tree and drops `data-precedence` CSS links. The `MutationObserver` script in `src/app/layout.tsx` keeps the styles; leave it in place.
+- The root layout has `export const dynamic = "force-dynamic"`. Without it the build tries to query the database.
 - Chocolatey: depend on `nodejs-lts`, never `nodejs`, which hangs in Chocolatey's test VMs.
 - ArtifactHub reads `artifacthub-repo.yml` from the `gh-pages` branch, not from `charts/lynxprompt/`.
 

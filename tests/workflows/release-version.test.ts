@@ -4,6 +4,8 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { parse } from "yaml";
+import { job } from "./job";
 
 // The app and the CLI were released as app-v* and cli-v* with two version
 // lines. They now share one version and one v<version> tag, which must come out
@@ -35,8 +37,8 @@ function repo({ app, cli, tags }: { app: string; cli: string; tags: string[] }) 
   return dir;
 }
 
-function next(dir: string, bump = "patch") {
-  const run = spawnSync("bash", [script, bump], { cwd: dir, encoding: "utf8" });
+function next(dir: string, ...args: string[]) {
+  const run = spawnSync("bash", [script, ...(args.length ? args : ["patch"])], { cwd: dir, encoding: "utf8" });
   const out = Object.fromEntries(run.stdout.trim().split("\n").filter(Boolean).map((line) => line.split("=", 2)));
   return { status: run.status, ...out };
 }
@@ -93,6 +95,15 @@ describe("release version", () => {
     expect(next(repo({ app: "1.0.0", cli: "1.0.0", tags: [] }))).toEqual({ status: 0, version: "1.0.0", last: "" });
   });
 
+  it("numbers the prereleases of the next version, and does not count them as releases", () => {
+    const tags = ["v4.1.0", "v5.0.0-rc.2", "v5.0.0-rc.10", "v5.0.0-rc.x", "v5.1.0-rc.12"];
+    expect(next(repo({ app: "3.0.0", cli: "3.0.0", tags: ["v4.1.0"] }), "major", "prerelease")).toEqual({ status: 0, version: "5.0.0-rc.1", last: "v4.1.0" });
+    const dir = repo({ app: "3.0.0", cli: "3.0.0", tags });
+    expect(next(dir, "major", "prerelease")).toEqual({ status: 0, version: "5.0.0-rc.11", last: "v4.1.0" });
+    expect(next(dir, "major")).toEqual({ status: 0, version: "5.0.0", last: "v4.1.0" });
+    expect(next(dir, "major", "beta").status).toBe(2);
+  });
+
   it("refuses a bump it does not know and a version that is not X.Y.Z", () => {
     expect(next(repo({ app: "1.0.0", cli: "1.0.0", tags: [] }), "huge").status).toBe(2);
     expect(next(repo({ app: "1.0.0-beta", cli: "1.0.0", tags: [] })).status).toBe(1);
@@ -105,14 +116,6 @@ describe("release version", () => {
     expect(version("package-lock.json")).toBe(version("package.json"));
   });
 });
-
-function job(workflow: string, name: string): string {
-  const start = workflow.indexOf(`\n  ${name}:\n`);
-  expect(start, `job ${name} not found`).toBeGreaterThan(-1);
-  const rest = workflow.slice(start + 1);
-  const next = rest.slice(1).search(/\n  [\w-]+:\n/);
-  return next === -1 ? rest : rest.slice(0, next + 1);
-}
 
 // Each step of the release job, keyed by its name.
 function steps(body: string): Record<string, string> {
@@ -153,8 +156,40 @@ describe("one release workflow", () => {
     expect(dispatch).toMatch(/dry_run:\n\s+description: .*\n\s+required: true\n\s+type: boolean\n\s+default: false/);
   });
 
-  it("allows a real release from main only", () => {
-    expect(job(release, "prepare")).toContain('"$DRY_RUN" != true && "$GITHUB_REF" != refs/heads/main');
+  // Runs the step as GitHub does, and gives what the other jobs read from it
+  const decide = (ref: string, inputs: { prerelease?: boolean; dry_run?: boolean }, event = "workflow_dispatch") => {
+    const { env: names, run } = parse(release).jobs.prepare.steps.find((s: { id?: string }) => s.id === "decide");
+    const env = Object.fromEntries(["DRY_RUN"].map((name) => {
+      const [, input] = /^\$\{\{ inputs\.(\w+) == true \}\}$/.exec(names[name])!;
+      return [name, String((inputs as Record<string, unknown>)[input] === true)];
+    }));
+    const dir = mkdtempSync(join(tmpdir(), "decide-"));
+    repos.push(dir);
+    const output = join(dir, "output");
+    writeFileSync(output, "");
+    const { status } = spawnSync("bash", ["-e", "-c", run], { encoding: "utf8", env: { PATH: process.env.PATH, ...env, LAST: "v4.1.0", GITHUB_REF: ref, GITHUB_EVENT_NAME: event, GITHUB_OUTPUT: output } as unknown as NodeJS.ProcessEnv });
+    return [status, readFileSync(output, "utf8").trim().replaceAll("\n", " ")];
+  };
+
+  it("allows a release and a prerelease from main only", () => {
+    const main = "refs/heads/main";
+    const goes = [0, "release=true dry_run=false"];
+    expect(decide(main, {})).toEqual(goes);
+    expect(decide(main, { prerelease: true })).toEqual(goes);
+    // No output, so every job that needs this one is skipped
+    for (const ref of ["refs/heads/develop", "refs/heads/main-more", "refs/tags/main"]) {
+      for (const inputs of [{}, { prerelease: true }]) expect(decide(ref, inputs), ref).toEqual([1, ""]);
+    }
+    for (const ref of [main, "refs/heads/develop"]) expect(decide(ref, { dry_run: true }), ref).toEqual([0, "release=true dry_run=true"]);
+    expect(decide(main, {}, "push")).toEqual([0, "release=false dry_run=false"]);
+  });
+
+  it("makes nothing unless the job that decides went well", () => {
+    const { jobs } = parse(release);
+    expect(jobs.release.needs).toContain("prepare");
+    expect(jobs.release.if).toBe("${{ needs.prepare.outputs.release == 'true' }}");
+    // The other jobs may only read
+    for (const [name, { permissions }] of Object.entries<{ permissions?: object }>(jobs)) if (name !== "release") expect(permissions ?? parse(release).permissions, name).toEqual({ contents: "read" });
   });
 
   it("a dry run creates no tag, no release and starts no publish", () => {
@@ -170,8 +205,27 @@ describe("one release workflow", () => {
     const all = steps(job(release, "release"));
     expect(all["Create the tag"]).toContain('git tag -a "$TAG"');
     expect(job(release, "release")).toContain("TAG: v${{ needs.prepare.outputs.version }}");
-    expect(all["Create the GitHub release"]).toContain("make_latest: 'true'");
+    expect(all["Create the GitHub release"]).toContain("make_latest: ${{ env.PRERELEASE != 'true' }}");
     expect(all["Create the GitHub release"]).toContain("name: LynxPrompt ${{ env.TAG }}");
+  });
+
+  // publish-version.test.ts has what the publishes do with one
+  it("a prerelease is marked as one, and names no channel that it does not reach", () => {
+    expect(job(release, "prepare")).toContain("${{ inputs.prerelease && 'prerelease' || '' }}");
+    const { env, steps: all } = parse(release).jobs.release as { env: Record<string, string>; steps: { name: string; run?: string; with?: Record<string, unknown> }[] };
+    expect(env.PRERELEASE).toBe("${{ contains(needs.prepare.outputs.version, '-') }}");
+    expect(all.find((s) => s.name === "Create the GitHub release")!.with).toMatchObject({ prerelease: "${{ env.PRERELEASE }}", make_latest: "${{ env.PRERELEASE != 'true' }}" });
+    const summary = (VERSION: string, PRERELEASE: string) => {
+      const dir = mkdtempSync(join(tmpdir(), "summary-"));
+      repos.push(dir);
+      writeFileSync(join(dir, "release-notes.md"), "");
+      const file = join(dir, "summary");
+      const { status } = spawnSync("bash", ["-e", "-c", all.find((s) => s.name === "Summary")!.run!], { cwd: dir, env: { ...process.env, VERSION, PRERELEASE, TAG: `v${VERSION}`, LAST: "v4.1.0", DRY_RUN: "false", GITHUB_STEP_SUMMARY: file } });
+      expect(status).toBe(0);
+      return ["Homebrew", "pins", "`next`", "Latest"].filter((word) => readFileSync(file, "utf8").includes(word));
+    };
+    expect(summary("5.0.0-rc.1", "true")).toEqual(["`next`"]);
+    expect(summary("5.0.0", "false")).toEqual(["Homebrew", "pins", "Latest"]);
   });
 
   it("puts the one version into both packages of the tagged commit", () => {
@@ -197,9 +251,6 @@ describe("one release workflow", () => {
   });
 
   it("main's CI is the release run, so ci.yml and cli-tests.yml skip pushes to main", () => {
-    for (const file of ["ci.yml", "cli-tests.yml"]) {
-      const push = read(file).match(/\n  push:\n((?: {4}.*\n)*)/)![1];
-      expect(push, file).toContain("branches: [develop]");
-    }
+    for (const file of ["ci.yml", "cli-tests.yml"]) expect(Object.keys(parse(read(file)).on), file).not.toContain("push");
   });
 });

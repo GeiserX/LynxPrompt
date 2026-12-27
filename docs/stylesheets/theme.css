@@ -1,12 +1,10 @@
-/* docs/stylesheets/theme.css: the site takes its surfaces from the banner and
- * its accent from the app.
+/* docs/stylesheets/theme.css: the site takes its surfaces from the banner.
  *
  * banner.svg is two halves: off-white #f6f6f4 with "Lynx" in near-black
  * #0b0b0c, and near-black with "Prompt" in off-white; #55555c and #a9a9b2 are
- * its secondary text. The banner has no hue. The app's header paints "Prompt"
- * purple (src/components/logo.tsx, purple-600 #9333ea to pink-600 #db2777), so
- * links, buttons and card hovers take that purple, lightened on the dark page
- * and darkened on the light one so both pass 4.5:1.
+ * its secondary text. The banner has no hue, so links and card hovers take a
+ * purple, lighter on the dark page and darker on the light one so both pass
+ * 4.5:1.
  */
 :root {
   --md-primary-fg-color: #0b0b0c; /* banner dark half: the header */
@@ -66,40 +64,8 @@
   margin-left: 0.2rem;
 }
 
-/* Buttons.
- *
- * Material paints .md-button in --md-primary-fg-color, the header colour. On
- * the dark page that is also the page background, so a button would show as
- * plain text. Outline buttons take the link colour instead. */
-.md-typeset .md-button {
-  color: var(--md-typeset-a-color);
-  border-color: var(--md-typeset-a-color);
-  border-radius: 0.5rem;
-}
-
-.md-typeset .md-button:focus,
-.md-typeset .md-button:hover {
-  background-color: var(--md-typeset-a-color);
-  border-color: var(--md-typeset-a-color);
-  color: #ffffff;
-}
-
-.md-typeset .md-button--primary,
-.md-typeset .md-button--primary:focus,
-.md-typeset .md-button--primary:hover {
-  /* purple-700 to pink-700: white on either end is above 4.5:1. */
-  background: linear-gradient(90deg, #7e22ce 0%, #be185d 100%);
-  border-color: transparent;
-  color: #ffffff;
-}
-
-.md-typeset .md-button--primary:focus,
-.md-typeset .md-button--primary:hover {
-  box-shadow: 0 0.2rem 0.8rem #a855f759;
-}
-
 /* Grid cards: the border picks up the accent on hover, so the cards match
-   the buttons and links. */
+   the links. */
 .md-typeset .grid.cards > ul > li,
 .md-typeset .grid > .card {
   border-radius: 0.5rem;
@@ -127,37 +93,9 @@
   border: 0;
 }
 
-/* Environment variable names in tables, such as DB_SUPPORT_PASSWORD, must not
+/* Names of settings in tables, such as DATA_ENCRYPTION_KEY_PREVIOUS, must not
    wrap mid-word. Material sets word-break: break-word on code; normal keeps a
    name whole but still lets a long log line wrap at its spaces. */
 .md-typeset table:not([class]) code {
   word-break: normal;
-}
-
-/* The phone screenshots on the home page: three in a row on a wide screen,
-   one column on a phone, each with a short caption. */
-.md-typeset .lp-phone-gallery {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 0.8rem;
-  margin: 1em 0;
-}
-
-.md-typeset .lp-phone-gallery figure {
-  margin: 0;
-}
-
-.md-typeset .lp-phone-gallery img {
-  border-radius: 0.4rem;
-}
-
-.md-typeset .lp-phone-gallery figcaption {
-  margin-top: 0.3rem;
-  font-size: 0.7rem;
-}
-
-@media screen and (max-width: 44.9375em) {
-  .md-typeset .lp-phone-gallery {
-    grid-template-columns: 1fr;
-  }
 }

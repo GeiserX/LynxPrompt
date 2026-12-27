@@ -17,10 +17,8 @@ describe("CLAUDE.md", () => {
     expect(paths.filter((path) => !existsSync(resolve(root, path)))).toEqual([]);
   });
 
-  it("shows the route auth helpers, not a bare getServerSession check", () => {
-    expect(doc).toContain("requireSession(request)");
-    expect(doc).toContain("requireUser(request)");
-    expect(doc).not.toMatch(/const session = await getServerSession\(authOptions\)/);
+  it("says where access is decided", () => {
+    expect(doc).toContain("Who may do what is decided in `src/server/access.ts`");
   });
 
   it("describes no billing, and migrations instead of db push for schema changes", () => {

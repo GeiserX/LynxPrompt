@@ -1,0 +1,12 @@
+{
+  "name": "@lynxprompt/core",
+  "version": "1.0.0",
+  "private": true,
+  "description": "File rules that the LynxPrompt server, importer and clients share",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "dependencies": {
+    "yaml": "^2.9.1"
+  }
+}

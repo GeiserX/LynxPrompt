@@ -1,22 +1,19 @@
 name: lynxprompt
 version: '2.1.41'
-summary: CLI for generating and managing AI IDE configuration files
+summary: Keep, version and share the files that steer coding agents
 description: |
-  LynxPrompt CLI lets you generate, sync, and manage AI coding tool
-  configurations from your terminal. Supports AGENTS.md, CLAUDE.md,
-  .cursor/rules/, .github/copilot-instructions.md, .windsurfrules,
-  and 30+ AI tools.
+  lynxp keeps skills, instructions such as AGENTS.md, agents and MCP
+  configurations on a LynxPrompt server. It saves them there, installs them in
+  other projects and on other machines, and shows what changed.
 
-  Features:
-    - Interactive wizard for generating AI config files
-    - Pull and push blueprints from/to LynxPrompt cloud
-    - Validate configs in CI/CD pipelines
-    - Search public blueprints in the marketplace
-    - Track and diff config changes against cloud versions
+  Commands: login, logout, push, pull, status, diff, check and mcp.
+  The snap installs the command `lynxprompt`. To use the short name `lynxp` too,
+  run `sudo snap alias lynxprompt lynxp` once.
 
-  Available as both `lynxprompt` and the short alias `lynxp`.
+  A snap cannot read hidden folders in your home folder. To use -g, install
+  lynxprompt from npm or Homebrew.
 
-  Full documentation: https://lynxprompt.com/docs/cli
+  Full documentation: https://geiserx.github.io/LynxPrompt/usage/
 grade: stable
 confinement: strict
 base: core22
@@ -29,7 +26,7 @@ architectures:
   - build-on: [amd64]
   - build-on: [arm64]
 
-# The CLI keeps its config under XDG_CONFIG_HOME. Confinement denies the user's
+# The CLI keeps its login under XDG_CONFIG_HOME. Confinement denies the user's
 # ~/.config, so a user who exports XDG_CONFIG_HOME got EACCES on every command;
 # keep the config in the snap's own data directory instead.
 environment:
@@ -54,7 +51,7 @@ parts:
       - curl
       - xz-utils
     override-build: |
-      VERSION="22.16.0"
+      VERSION="22.24.0"
       DEB_ARCH=$(dpkg --print-architecture)
       case "$DEB_ARCH" in
         amd64) ARCH="x64" ;;

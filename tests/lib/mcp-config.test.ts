@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { convertMcpConfig } from "@/lib/platforms";
+import { convertMcpConfig } from "../../packages/shared/src/platforms";
 
 const claude = {
   mcpServers: {

@@ -1,0 +1,223 @@
+// The one database of version 5. spec/database.json names every table and
+// column. Columns of type Bytes are sealed (src/server/sealing.ts).
+//
+// Prisma cannot express the checks and the partial index, so they stand at the
+// end of migrations/0_init/migration.sql.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  importFileExtension = ""
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum UserRole {
+  user
+  admin
+}
+
+enum TokenRole {
+  read
+  write
+  read_link
+}
+
+enum TokenScope {
+  all
+  collection
+}
+
+enum CliSessionStatus {
+  pending
+  approved
+  denied
+  collected
+}
+
+enum Visibility {
+  private
+  public
+}
+
+enum ItemKind {
+  skill
+  instructions
+  agent
+  mcp
+}
+
+enum InstanceStart {
+  fresh
+  import
+}
+
+model User {
+  id                String    @id
+  name              String?
+  email             String?   @unique
+  emailVerified     DateTime? @db.Timestamptz(3)
+  role              UserRole  @default(user)
+  canPublish        Boolean   @default(false)
+  termsAcceptedAt   DateTime? @db.Timestamptz(3)
+  termsVersion      String?
+  privacyAcceptedAt DateTime? @db.Timestamptz(3)
+  privacyVersion    String?
+  lastLoginAt       DateTime? @db.Timestamptz(3)
+  createdAt         DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime  @db.Timestamptz(3)
+
+  accounts    Account[]
+  sessions    Session[]
+  cliSessions CliSession[]
+  apiTokens   ApiToken[]
+  collections Collection[]
+}
+
+model Account {
+  id                String  @id
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  providerEmail     String?
+  providerUsername  String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  id        String   @id
+  tokenHash String   @unique
+  userId    String
+  expires   DateTime @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model VerificationToken {
+  identifier String
+  tokenHash  String
+  expires    DateTime @db.Timestamptz(3)
+
+  @@id([identifier, tokenHash])
+}
+
+model CliSession {
+  id                    String           @id
+  codeHash              String
+  codeChallenge         String
+  machine               String
+  address               String
+  requestedRole         TokenRole
+  requestedScope        TokenScope
+  // Not a relation: whoever starts a login can name any id, and must not learn from an error that it exists
+  requestedCollectionId String?
+  requestedDays         Int
+  status                CliSessionStatus @default(pending)
+  wrongTries            Int              @default(0)
+  userId                String?
+  apiTokenId            String?
+  token                 Bytes?
+  createdAt             DateTime         @default(now()) @db.Timestamptz(3)
+  expiresAt             DateTime         @db.Timestamptz(3)
+
+  user     User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  apiToken ApiToken? @relation(fields: [apiTokenId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([apiTokenId])
+  @@index([expiresAt])
+}
+
+model ApiToken {
+  id           String     @id
+  userId       String
+  name         String
+  tokenHash    String     @unique
+  lastFour     String
+  role         TokenRole
+  scope        TokenScope
+  collectionId String?
+  createdAt    DateTime   @default(now()) @db.Timestamptz(3)
+  expiresAt    DateTime   @db.Timestamptz(3)
+  lastUsedAt   DateTime?  @db.Timestamptz(3)
+  revokedAt    DateTime?  @db.Timestamptz(3)
+
+  user        User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  // A live token of the collection stops the delete, by the check on scope: revoke it first
+  collection  Collection?  @relation(fields: [collectionId], references: [id], onDelete: SetNull)
+  cliSessions CliSession[]
+
+  @@index([userId])
+  @@index([collectionId])
+}
+
+model Collection {
+  id             String     @id
+  userId         String
+  name           String
+  description    String?
+  visibility     Visibility @default(private)
+  isPersonal     Boolean    @default(false)
+  repositoryRoot Bytes?
+  createdAt      DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime   @db.Timestamptz(3)
+
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items     Item[]
+  apiTokens ApiToken[]
+
+  @@index([userId])
+}
+
+model Item {
+  id             String   @id
+  collectionId   String
+  kind           ItemKind
+  name           String
+  description    String?
+  currentVersion Int
+  repositoryPath Bytes?
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime @db.Timestamptz(3)
+
+  // Only an empty collection can be deleted
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Restrict)
+  versions   Version[]
+
+  @@index([collectionId, updatedAt(sort: Desc), id])
+}
+
+model Version {
+  id        String   @id
+  itemId    String
+  number    Int
+  size      Int
+  fileCount Int
+  archive   Bytes
+  manifest  Bytes
+  note      Bytes?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  item Item @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@unique([itemId, number])
+}
+
+model Instance {
+  id           String        @id
+  keyCheck     Bytes
+  signupOpen   Boolean
+  startedAs    InstanceStart
+  readyAt      DateTime?     @db.Timestamptz(3)
+  importReport Json?
+}

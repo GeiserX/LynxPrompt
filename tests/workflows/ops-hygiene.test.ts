@@ -10,21 +10,15 @@ const workflows = Object.fromEntries(
 const releasing = readFileSync(resolve(process.cwd(), "RELEASING.md"), "utf8");
 
 describe("development server", () => {
-  // The dev and test instances were retired on 2026-10-30. The CLI jobs that
-  // need a live server read the DEV_URL variable and skip without it.
+  // The dev and test instances were retired on 2026-10-30. The CLI tests start
+  // their own server.
   it("no workflow names a lynxprompt.com dev or test host", () => {
     const hits = Object.entries(workflows).filter(([, t]) => /(dev|test)\.lynxprompt\.com/.test(t)).map(([f]) => f);
     expect(hits).toEqual([]);
   });
 
-  it("every dev-server job is gated on DEV_URL", () => {
-    expect(workflows["deploy-development.yml"]).toBeUndefined();
-    expect(workflows["ci.yml"]).toMatch(/integration-smoke:[\s\S]*?if: .*vars\.DEV_URL != ''/);
-    expect(workflows["cli-tests.yml"]).toContain("LYNXPROMPT_API_URL: ${{ vars.DEV_URL }}");
-  });
-
-  it("a dev health wait that fails turns the run red", () => {
-    expect(workflows["cli-tests.yml"]).not.toContain("proceeding anyway");
+  it("the CLI tests call no hosted server and read no secret", () => {
+    expect(workflows["cli-tests.yml"]).not.toMatch(/lynxprompt\.com|DEV_URL|secrets\./);
   });
 });
 

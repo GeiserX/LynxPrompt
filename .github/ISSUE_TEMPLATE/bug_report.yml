@@ -45,6 +45,14 @@ body:
     validations:
       required: true
 
+  - type: textarea
+    id: version
+    attributes:
+      label: Version and Log
+      description: "Your own server: the version of LynxPrompt, the names of the settings that you set (no values), and the last 50 lines of the log. The CLI: `lynxp --version` and your system."
+    validations:
+      required: false
+
   - type: dropdown
     id: browser
     attributes:
@@ -63,16 +71,3 @@ body:
     attributes:
       label: Additional Context
       description: Any other context, screenshots, or error messages.
-
-
-
-
-
-
-
-
-
-
-
-
-

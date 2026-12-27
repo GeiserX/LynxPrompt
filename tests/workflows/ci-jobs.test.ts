@@ -4,6 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { job } from "./job";
 
 // CI jobs waited for a free runner far longer than they ran: a 2-minute suite
 // sat up to 20 minutes in the queue while several PRs ran at once. So CI uses
@@ -12,14 +13,6 @@ import { afterEach, describe, expect, it } from "vitest";
 const workflows = resolve(process.cwd(), ".github/workflows");
 const read = (name: string) => readFileSync(resolve(workflows, name), "utf8");
 const dirs: string[] = [];
-
-function job(workflow: string, name: string): string {
-  const start = workflow.indexOf(`\n  ${name}:\n`);
-  expect(start, `job ${name} not found`).toBeGreaterThan(-1);
-  const rest = workflow.slice(start + 1);
-  const next = rest.slice(1).search(/\n  [\w-]+:\n/);
-  return next === -1 ? rest : rest.slice(0, next + 1);
-}
 
 // The run script of the build job's "Did the CLI change?" step.
 function changeScript(): string {
@@ -60,14 +53,23 @@ afterEach(() => {
 });
 
 describe("CLI test jobs on pull requests", () => {
-  it("run when the PR changes the CLI, the shared package or the workflow", () => {
-    for (const path of ["cli/src/index.ts", "cli/test/regression.sh", "packages/shared/src/platforms.ts", ".github/workflows/cli-tests.yml"]) {
+  it("run when the PR changes the CLI, what it is built from, its server or the workflow", () => {
+    for (const path of ["cli/src/index.ts", "packages/client/src/pull.ts", "packages/core/src/paths.ts", "spec/client.json", "src/server/items.ts", "prisma/schema.prisma", "tests/client/serve.ts", "tests/server/world.ts", "docs/usage.md", "vitest.config.ts", "tsconfig.json", "src/lib/client-ip.ts", "src/lib/commands.ts", "src/lib/safe-callback-url.ts", "package-lock.json", ".github/scripts/start-postgres.sh", ".github/workflows/cli-tests.yml"]) {
       expect(cliChanged("pull_request", [path]), path).toEqual({ status: 0, output: "cli=true" });
     }
   });
 
-  it("are skipped when the PR changes neither", () => {
-    expect(cliChanged("pull_request", ["src/app/page.tsx", "docs/cli.md", "tests/cli/x.test.ts", "packages/other/x.ts"])).toEqual({ status: 0, output: "cli=false" });
+  it("do not run again after a merge, except in the release", () => {
+    expect(read("cli-tests.yml").split("\njobs:")[0]).not.toMatch(/^ {2}push:/m);
+  });
+
+  it("are started with inputs that they have", () => {
+    expect(read("cli-tests.yml")).toMatch(/^ {2}workflow_dispatch:\n(?! {4})/m);
+    expect(read("selfhost-pins.yml")).toMatch(/gh workflow run cli-tests\.yml --ref "\$BRANCH"$/m);
+  });
+
+  it("are skipped when the PR changes none of them", () => {
+    expect(cliChanged("pull_request", ["src/app/page.tsx", "docs/cli.md", "tests/lib/x.test.ts", "packages/other/x.ts"])).toEqual({ status: 0, output: "cli=false" });
   });
 
   it("always run outside pull requests, including the release's call", () => {
@@ -90,27 +92,70 @@ describe("CLI test jobs on pull requests", () => {
     expect(build).toContain("fetch-depth: 2");
     expect(build).toContain("cli: ${{ steps.changes.outputs.cli }}");
     expect(build).not.toMatch(/\n    if:/);
-    expect(job(workflow, "public-tests")).toContain("if: ${{ needs.build-test.outputs.cli == 'true' }}");
-    expect(job(workflow, "authenticated-tests")).toContain("if: ${{ !inputs.release && needs.build-test.outputs.cli == 'true' }}");
+    expect(build).toContain("name: Build CLI from Source");
+    expect(job(workflow, "systems")).toContain("if: ${{ needs.build-test.outputs.cli == 'true' }}");
+  });
+});
+
+describe("the required check of the CLI tests", () => {
+  const check = job(read("cli-tests.yml"), "public-tests");
+  const passes = (build: string, systems: string, cli: string) => {
+    const script = check.split("run: |\n")[1].replace(/^ {10}/gm, "")
+      .replaceAll("${{ needs.build-test.result }}", build).replaceAll("${{ needs.systems.result }}", systems).replaceAll("${{ needs.build-test.outputs.cli }}", cli);
+    return spawnSync("bash", ["-e", "-c", script]).status === 0;
+  };
+
+  it("always runs, under the name that the branch rules know", () => {
+    expect(check).toContain("name: Public CLI Tests");
+    expect(check).toContain("if: always()");
+    expect(check).toContain("needs: [build-test, systems]");
+  });
+
+  it("passes only when every system passed, or when there was nothing to test", () => {
+    expect(passes("success", "success", "true")).toBe(true);
+    expect(passes("success", "skipped", "false")).toBe(true);
+    for (const [build, systems, cli] of [["success", "failure", "true"], ["success", "skipped", "true"], ["success", "cancelled", "true"], ["failure", "skipped", ""], ["cancelled", "skipped", ""]]) {
+      expect(passes(build, systems, cli), `${build} ${systems} ${cli}`).toBe(false);
+    }
+  });
+
+  it("tests on Linux, macOS and Windows", () => {
+    const systems = job(read("cli-tests.yml"), "systems");
+    for (const os of ["ubuntu-latest", "macos-latest", "windows-latest"]) expect(systems).toContain(`os: ${os}, node: 2`);
+    // The oldest versions that the package allows
+    const { engines } = JSON.parse(readFileSync("cli/package.json", "utf8"));
+    expect(engines.node).toBe(">=22.21.0 <23 || >=24.5.0");
+    for (const oldest of ["22.21.0", "24.5.0"]) expect(systems).toContain(`node: ${oldest} }`);
+    expect(systems).toContain("run: npx vitest run tests/client\n");
   });
 });
 
 describe("CI jobs", () => {
   const ci = read("ci.yml");
 
-  it("type checks and builds in one job, before the build", () => {
+  it("type checks and lints in the job of the build, before it", () => {
     expect(ci).not.toMatch(/\n  lint:\n/);
     const build = job(ci, "build");
     expect(build).toContain("name: Type Check & Build");
     expect(build.indexOf("run: npm run typecheck")).toBeGreaterThan(build.indexOf("npm run db:generate"));
     expect(build.indexOf("run: npm run typecheck")).toBeLessThan(build.indexOf("run: npm run build"));
+    expect(build).toMatch(/^ {8}run: npm run lint\n[\s\S]*run: npm run build$/m);
   });
 
-  it("CI Summary fails unless the tests and the type check and build pass", () => {
+  it("CI Summary fails unless the tests, the type check and build, and the image pass", () => {
     const summary = job(ci, "summary");
     expect(summary).toContain("name: CI Summary");
-    expect(summary).toContain("needs: [test, build]");
+    expect(summary).toContain("needs: [test, build, image]");
     expect(summary).toContain('"${{ needs.test.result }}" != "success"');
     expect(summary).toContain('"${{ needs.build.result }}" != "success"');
+    expect(summary).toContain('"${{ needs.image.result }}" != "success"');
+  });
+
+  it("runs the test of the image against the image it built, and cannot skip it", () => {
+    const image = job(ci, "image");
+    expect(image).toContain("tags: lynxprompt:test");
+    expect(image).toContain("IMAGE: lynxprompt:test");
+    expect(image).toContain("run: npx vitest run tests/image");
+    expect(readFileSync(resolve(process.cwd(), "tests/image/image.test.ts"), "utf8")).toContain("describe.runIf(process.env.IMAGE)");
   });
 });

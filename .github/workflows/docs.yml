@@ -1,26 +1,11 @@
 name: Docs
 
-# The docs workflow for a repo whose gh-pages branch is ALSO its Helm chart
-# repository: index.yaml and artifacthub-repo.yml live there (the .tgz packages
-# are release assets that index.yaml points at), and `helm repo add
-# https://geiserx.github.io/<repo>` reads them from the Pages URL. Pumperly,
-# LynxPrompt and genieacs-container are in this case.
+# The branch gh-pages also holds the Helm repository (index.yaml and
+# artifacthub-repo.yml). So the deploy job copies the site into that branch and
+# leaves those files alone. It shares the group `gh-pages` with release-chart.yml,
+# so the two never push at once.
 #
-# The site therefore stays on the branch flow: build strictly, rsync the site
-# into a checkout of gh-pages with the Helm files excluded, commit, push. Never
-# the artifact flow of docs-pages.yml (Pages then stops serving the branch, so
-# a chart release would publish an index nobody can fetch until the next docs
-# deploy). The `gh-pages` concurrency group is shared with the chart release
-# workflow (helm/chart-releaser-action) so the two never push at once: add the
-# same `concurrency` block to that workflow's push job, AND a run-level
-# `concurrency: {group: chart-${{ github.ref }}, cancel-in-progress: false}` at
-# the top of release-chart.yml. GitHub keeps one pending job per group, so
-# without the run-level lock two chart releases queued on gh-pages beside a
-# docs deploy cancel each other (a cancelled chart run is covered by the newer
-# one: chart-releaser releases every chart changed since the last tag).
-#
-# Zensical has no --site-dir flag and site_dir must stay inside the repo, so
-# the deploy job builds into the default site/ and rsyncs from there.
+# Zensical has no flag for the output folder, so the site is built into site/.
 on:
   push:
     branches:

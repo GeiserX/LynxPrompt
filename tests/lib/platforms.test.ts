@@ -19,7 +19,7 @@ import {
   PLATFORM_COUNT,
   COMMAND_COUNT,
   PLATFORM_FILES,
-} from "@/lib/platforms";
+} from "../../packages/shared/src/platforms";
 
 describe("getPlatform", () => {
   it("returns platform definition by id", () => {

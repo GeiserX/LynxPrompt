@@ -71,7 +71,7 @@ describe("release notes from CHANGELOG.md", () => {
   it("the release uses it and falls back to the commit list", () => {
     const release = readFileSync(resolve(process.cwd(), ".github/workflows/release.yml"), "utf8");
     const job = release.slice(release.indexOf("\n  release:\n"));
-    expect(job).toContain('bash .github/scripts/changelog-section.sh "$VERSION" > notes.md');
+    expect(job).toContain('bash .github/scripts/changelog-section.sh "${VERSION%%-*}" > notes.md');
     expect(job.indexOf("changelog-section.sh")).toBeLessThan(job.indexOf('--pretty=format:"- %s"'));
     expect(job).toContain("body_path: release-notes.md");
   });

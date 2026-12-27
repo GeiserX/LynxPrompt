@@ -79,9 +79,6 @@ jobs:
           sed -i "s/^version: .*/version: '${{ inputs.version }}'/" snap/snapcraft.yaml
           sed -i "s/lynxprompt@[0-9.]*/lynxprompt@${{ inputs.version }}/" snap/snapcraft.yaml
 
-      # Built straight on the runner, which matches the snap's core22 base (Ubuntu
-      # 22.04). Inside an LXD instance on the arm64 runner the Node download from
-      # nodejs.org stalled in three of four builds.
       # The snap installs lynxprompt from npm, and the registry can take a few
       # minutes to serve a version it just accepted (2.1.42's snap failed with
       # ETARGET one minute after the publish). Wait for it before building.
@@ -95,6 +92,9 @@ jobs:
           echo "::error::npm still does not serve lynxprompt@$want after 10 minutes"
           exit 1
 
+      # Built straight on the runner, which matches the snap's core22 base (Ubuntu
+      # 22.04). Inside an LXD instance on the arm64 runner the Node download from
+      # nodejs.org stalled in three of four builds.
       - name: Build the snap
         run: sudo snapcraft pack --destructive-mode
 
