@@ -24,8 +24,8 @@ entries:
     - self-hosted
     kubeVersion: '>=1.21.0-0'
     maintainers:
-    - email: acsdesk@protonmail.com
-      name: Sergio Fernandez
+    - email: support@lynxprompt.com
+      name: GeiserX
     name: lynxprompt
     sources:
     - https://github.com/GeiserX/LynxPrompt
@@ -55,8 +55,8 @@ entries:
     - self-hosted
     kubeVersion: '>=1.21.0-0'
     maintainers:
-    - email: acsdesk@protonmail.com
-      name: Sergio Fernandez
+    - email: support@lynxprompt.com
+      name: GeiserX
     name: lynxprompt
     sources:
     - https://github.com/GeiserX/LynxPrompt
@@ -86,8 +86,8 @@ entries:
     - self-hosted
     kubeVersion: '>=1.21.0-0'
     maintainers:
-    - email: acsdesk@protonmail.com
-      name: Sergio Fernandez
+    - email: support@lynxprompt.com
+      name: GeiserX
     name: lynxprompt
     sources:
     - https://github.com/GeiserX/LynxPrompt
@@ -117,8 +117,8 @@ entries:
     - self-hosted
     kubeVersion: '>=1.21.0-0'
     maintainers:
-    - email: acsdesk@protonmail.com
-      name: Sergio Fernandez
+    - email: support@lynxprompt.com
+      name: GeiserX
     name: lynxprompt
     sources:
     - https://github.com/GeiserX/LynxPrompt
@@ -148,8 +148,8 @@ entries:
     - self-hosted
     kubeVersion: '>=1.21.0-0'
     maintainers:
-    - email: acsdesk@protonmail.com
-      name: Sergio Fernandez
+    - email: support@lynxprompt.com
+      name: GeiserX
     name: lynxprompt
     sources:
     - https://github.com/GeiserX/LynxPrompt
@@ -179,8 +179,8 @@ entries:
     - self-hosted
     kubeVersion: '>=1.21.0-0'
     maintainers:
-    - email: acsdesk@protonmail.com
-      name: Sergio Fernandez
+    - email: support@lynxprompt.com
+      name: GeiserX
     name: lynxprompt
     sources:
     - https://github.com/GeiserX/LynxPrompt
@@ -210,8 +210,8 @@ entries:
     - self-hosted
     kubeVersion: '>=1.21.0-0'
     maintainers:
-    - email: acsdesk@protonmail.com
-      name: Sergio Fernandez
+    - email: support@lynxprompt.com
+      name: GeiserX
     name: lynxprompt
     sources:
     - https://github.com/GeiserX/LynxPrompt
@@ -241,8 +241,8 @@ entries:
     - self-hosted
     kubeVersion: '>=1.21.0-0'
     maintainers:
-    - email: acsdesk@protonmail.com
-      name: Sergio Fernandez
+    - email: support@lynxprompt.com
+      name: GeiserX
     name: lynxprompt
     sources:
     - https://github.com/GeiserX/LynxPrompt
@@ -272,8 +272,8 @@ entries:
     - self-hosted
     kubeVersion: '>=1.21.0-0'
     maintainers:
-    - email: acsdesk@protonmail.com
-      name: Sergio Fernandez
+    - email: support@lynxprompt.com
+      name: GeiserX
     name: lynxprompt
     sources:
     - https://github.com/GeiserX/LynxPrompt
@@ -303,8 +303,8 @@ entries:
     - self-hosted
     kubeVersion: '>=1.21.0-0'
     maintainers:
-    - email: acsdesk@protonmail.com
-      name: Sergio Fernandez
+    - email: support@lynxprompt.com
+      name: GeiserX
     name: lynxprompt
     sources:
     - https://github.com/GeiserX/LynxPrompt
@@ -334,8 +334,8 @@ entries:
     - self-hosted
     kubeVersion: '>=1.21.0-0'
     maintainers:
-    - email: acsdesk@protonmail.com
-      name: Sergio Fernandez
+    - email: support@lynxprompt.com
+      name: GeiserX
     name: lynxprompt
     sources:
     - https://github.com/GeiserX/LynxPrompt
@@ -365,8 +365,8 @@ entries:
     - self-hosted
     kubeVersion: '>=1.21.0-0'
     maintainers:
-    - email: acsdesk@protonmail.com
-      name: Sergio Fernandez
+    - email: support@lynxprompt.com
+      name: GeiserX
     name: lynxprompt
     sources:
     - https://github.com/GeiserX/LynxPrompt
@@ -398,8 +398,8 @@ entries:
     - self-hosted
     kubeVersion: '>=1.21.0-0'
     maintainers:
-    - email: acsdesk@protonmail.com
-      name: Sergio Fernandez
+    - email: support@lynxprompt.com
+      name: GeiserX
     name: lynxprompt
     sources:
     - https://github.com/GeiserX/LynxPrompt
@@ -431,8 +431,8 @@ entries:
     - self-hosted
     kubeVersion: '>=1.21.0-0'
     maintainers:
-    - email: acsdesk@protonmail.com
-      name: Sergio Fernandez
+    - email: support@lynxprompt.com
+      name: GeiserX
     name: lynxprompt
     sources:
     - https://github.com/GeiserX/LynxPrompt
@@ -462,8 +462,8 @@ entries:
     - self-hosted
     kubeVersion: '>=1.21.0-0'
     maintainers:
-    - email: acsdesk@protonmail.com
-      name: Sergio Fernandez
+    - email: support@lynxprompt.com
+      name: GeiserX
     name: lynxprompt
     sources:
     - https://github.com/GeiserX/LynxPrompt
@@ -490,8 +490,8 @@ entries:
     - self-hosted
     kubeVersion: '>=1.21.0-0'
     maintainers:
-    - email: acsdesk@protonmail.com
-      name: Sergio Fernandez
+    - email: support@lynxprompt.com
+      name: GeiserX
     name: lynxprompt
     sources:
     - https://github.com/GeiserX/LynxPrompt
@@ -519,8 +519,8 @@ entries:
     - self-hosted
     kubeVersion: '>=1.21.0-0'
     maintainers:
-    - email: acsdesk@protonmail.com
-      name: Sergio Fernandez
+    - email: support@lynxprompt.com
+      name: GeiserX
     name: lynxprompt
     sources:
     - https://github.com/GeiserX/LynxPrompt
