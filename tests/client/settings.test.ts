@@ -40,7 +40,7 @@ describe("the settings of a person", () => {
   });
 
   it("say what to do when their folder cannot be written", () => {
-    if (windows) return;
+    if (windows || process.getuid?.() === 0) return;
     const folder = join(home, "own");
     fs.mkdirSync(folder, { mode: 0o500 });
     expect(() => new Settings({ ...env, LYNXPROMPT_CONFIG_DIR: folder }).changeLogins(() => {})).toThrow(/cannot be written \(EACCES\)\. Check who owns the folder .* or set LYNXPROMPT_CONFIG_DIR/);

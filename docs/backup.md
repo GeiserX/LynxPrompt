@@ -30,6 +30,8 @@ This puts a dump into a new, empty installation. Put `lynxprompt.dump` into one 
 
 If you have only the key and the dump, make a new folder with the first block of [Install](getting-started.md#install), and put the old key into its `.env`. The passwords and `NEXTAUTH_SECRET` can be new. Set up the sign-in again.
 
+The last line of this block opens the site, also for people whose access was ended after the backup. If that matters, read [End all sign-ins](#end-all-sign-ins) first.
+
 ```sh
 docker compose up -d --wait postgres &&
 docker compose exec -T postgres pg_restore -U lynxprompt -d lynxprompt --single-transaction --exit-on-error --no-acl < lynxprompt.dump &&
@@ -55,14 +57,20 @@ Try this once on another machine before you need it. The server starts only if t
 
 ### End all sign-ins
 
-A restore also brings back the sign-ins, tokens and read links of the day of the backup. One that somebody ended later works again until its time runs out. If that matters, for example after a lost laptop, end all of them right after the restore:
+A restore also brings back the sign-ins, sign-in links, tokens and read links of the day of the backup. One that somebody ended or used later works again until its time runs out. If that matters, for example after a lost laptop, end all of them before the site opens:
+
+1. Restore without the last line, `docker compose up -d --wait`, and without the `&&` before it. Both blocks above end with this line.
+2. Run this block. It stops the server if it runs, and starts it only when all of them have ended:
 
 ```sh
-docker compose exec -T postgres psql -U lynxprompt --single-transaction -v ON_ERROR_STOP=1 <<'EOF'
+docker compose stop lynxprompt &&
+docker compose exec -T postgres psql -U lynxprompt --single-transaction -v ON_ERROR_STOP=1 <<'EOF' &&
 DELETE FROM "Session";
 DELETE FROM "CliSession";
+DELETE FROM "VerificationToken";
 UPDATE "ApiToken" SET "revokedAt" = now() WHERE "revokedAt" IS NULL;
 EOF
+docker compose up -d --wait
 ```
 
 Then everyone has to sign in again, and to make new tokens and read links. Accounts and items stay. Each person can also do this for their own account under **Settings**: "Sign out everywhere" for the browsers, and "Revoke" for each token and read link.
@@ -102,7 +110,7 @@ Change it if someone may have seen it, and then also [the other secrets](#the-ot
 
 Whoever saw your `.env` also saw the other secrets in it. Change them too:
 
-- `NEXTAUTH_SECRET`: write a new value from `openssl rand -hex 32`. People stay signed in. Only sign-in links that nobody has opened yet stop working.
+- `NEXTAUTH_SECRET`: write a new value from `openssl rand -hex 32`. People stay signed in. Only the sign-in links that have not been used to sign in stop working.
 - `DB_PASSWORD` and `DB_OWNER_PASSWORD`: [Troubleshooting](troubleshooting.md#the-database-does-not-take-the-login-in-database_owner_url) has the commands.
 - `SMTP_PASSWORD`, `GITHUB_CLIENT_SECRET`, `GOOGLE_CLIENT_SECRET` and `TURNSTILE_SECRET_KEY`, if you use them: make a new one where you got the old one.
 

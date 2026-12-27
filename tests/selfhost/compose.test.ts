@@ -205,14 +205,32 @@ describe.runIf(process.env.IMAGE)("a fresh installation with Docker Compose", ()
     const files = new Set([...named.matchAll(/`([a-z.]+)`/g)].map((m) => m[1]));
     // The test mailbox goes too, although the command does not name its file
     operator.do("docker compose -f compose.yml -f compose.override.yml -f compose.trial.yml up -d --wait", throwAway);
+    const [restore] = backup.take("Restore", 2);
     expect(operator.do("docker ps --all --quiet --filter label=com.docker.compose.project=lynxprompt5; docker volume ls --quiet --filter name=lynxprompt5-; docker network ls --quiet --filter name=lynxprompt5_")).toBe("");
-    operator.do(`mkdir ../other && cp -R ${[...files].join(" ")} ../other && cd ../other`, ...backup.take("Restore", 2).slice(0, 1));
+    operator.do(`mkdir ../other && cp -R ${[...files].join(" ")} ../other && cd ../other`, restore);
     await until("the restored server answers", async () => (await health()) === 200);
     expect(await (await fetch(`${SERVER}/terms`)).text()).toContain("Our own terms");
     await isThere();
     // The dump has the sign-ins of its day
-    operator.do(...backup.take("End all sign-ins", 1));
-    expect((await ask(me, "GET", "/me")).status).toBe(401);
+    const [end] = backup.take("End all sign-ins", 1);
+    const closed = restore.replace(/ &&\ndocker compose up -d --wait\s*$/, "\n");
+    expect(closed).not.toBe(restore);
+    const sql = (text: string) => operator.do(`docker compose exec -T postgres psql -U lynxprompt -qtA -v ON_ERROR_STOP=1 <<'EOF'\n${text}\nEOF`).trim();
+    const left = () => sql('SELECT (SELECT count(*) FROM "Session"), (SELECT count(*) FROM "VerificationToken")');
+    // Before the site opens, as the page says, and with a link in it that nobody has used
+    operator.do(throwAway, closed);
+    sql(`INSERT INTO "VerificationToken" VALUES ('you@example.com', 'made-up', now() + interval '1 hour')`);
+    expect(await health()).toBe(0);
+    expect(left()).toMatch(/^[1-9]\d*\|1$/);
+    // A failure in between leaves the site closed
+    expect(operator.try(end.replace('"CliSession"', '"NoSuchTable"')).status).not.toBe(0);
+    expect(await health()).toBe(0);
+    expect(left()).toMatch(/^[1-9]\d*\|1$/);
+    for (let again = 0; again < 2; again++) {
+      operator.do(end);
+      expect(left()).toBe("0|0");
+      expect((await ask(me, "GET", "/me")).status).toBe(401);
+    }
   });
 });
 
