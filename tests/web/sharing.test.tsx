@@ -17,6 +17,7 @@ import CollectionPage from "@/app/c/[collection]/page";
 import ItemPage from "@/app/c/[collection]/[item]/page";
 import SignIn from "@/app/signin/page";
 import type { CollectionDetail, ItemDetail, Review, Token } from "@/lib/types";
+import { idle } from "./idle";
 
 // What the website says to the people who share, publish, read and let others in.
 
@@ -60,7 +61,7 @@ beforeEach(() => {
     return answers[key] === null ? new Response(null, { status: 204 }) : Response.json(answers[key]);
   });
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.history.replaceState(null, "", "/"); });
+afterEach(async () => { await idle(); cleanup(); vi.unstubAllGlobals(); window.history.replaceState(null, "", "/"); });
 
 const textIn = () => document.body.textContent!;
 /** A page is one Shell, which waits for the server too. */

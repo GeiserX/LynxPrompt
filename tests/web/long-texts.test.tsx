@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Filters } from "@/components/filters";
 import { EditItem } from "@/components/item-actions";
 import { ReadLinks } from "@/components/collection-actions";
@@ -9,9 +9,11 @@ import { NewItems } from "@/components/new-items";
 import { NameForm, Tokens } from "@/components/settings";
 import type { CollectionDetail } from "@/lib/types";
 import { item } from "./editor-page";
+import { idle } from "./idle";
 
 vi.mock("@/components/code-editor", () => ({ CodeEditor: () => null }));
 beforeEach(() => { HTMLDialogElement.prototype.showModal = function () { this.open = true; }; });
+afterEach(idle);
 
 it("cuts no name and no description, and says when one is too long", () => {
   render(<EditItem item={item} visibility="private" />);

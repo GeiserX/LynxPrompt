@@ -330,6 +330,39 @@ describe.skipIf(!base)("lynxp mcp", () => {
     }
   }, 60_000);
 
+  it("says it again when the agent cancelled the call that would have told it", async () => {
+    const other = await person(rt);
+    const folder = join(m.home, "cancelled");
+    const login = (bearer: string) => put(folder, { "logins.json": JSON.stringify({ format: 1, server: server.url, confirmed: [], logins: { [server.url]: { token: bearer, role: "write" } } }) });
+    const old = await token(rt, me.id, "write");
+    login(old.bearer!);
+    const child = spawn(process.execPath, [CLI, "mcp", "--write"], { env: { ...m.env, LYNXPROMPT_API_URL: "", LYNXPROMPT_CONFIG_DIR: folder } as unknown as NodeJS.ProcessEnv, stdio: ["pipe", "pipe", "inherit"] });
+    const waits = new Map<number, (answer: any) => void>();
+    const seen: number[] = [];
+    let out = "";
+    child.stdout.on("data", (d) => {
+      const lines = (out += d).split("\n");
+      out = lines.pop()!;
+      for (const answer of lines.map((l) => JSON.parse(l))) { seen.push(answer.id); waits.get(answer.id)?.(answer); }
+    });
+    const send = (message: object) => child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
+    const _meta = { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {} };
+    const ask = (requestId: number, name: string, args: object) => new Promise<any>((done) => { waits.set(requestId, done); send({ id: requestId, method: "tools/call", params: { _meta, name, arguments: args } }); });
+    const save = (requestId: number) => ask(requestId, "save_item", { kind: "instructions", files: [{ path: "cancelled.md", text: "x\n" }] }).then((a) => read(a.result));
+    await ask(1, "search", { query: "none" });
+    await call(me.session, "DELETE", `/tokens/${old.id}`);
+    login((await token(rt, other.id, "write")).bearer!);
+    void save(2);
+    send({ method: "notifications/cancelled", params: { requestId: 2 } });
+    // Longer than the answer to a save takes that is held back
+    await new Promise((done) => setTimeout(done, 3_000));
+    expect(await save(3)).toMatchObject({ failed: true, value: { error: "other_account" } });
+    expect(await save(4)).toMatchObject({ failed: false, value: { version: 1 } });
+    expect(seen).toEqual([1, 3, 4]);
+    child.stdin.end();
+    expect(await new Promise((done) => child.on("close", done))).toBe(0);
+  }, 30_000);
+
   it("makes one item of two calls that come at once", async () => {
     const client = await ways["2026-07-28"](["--write"]);
     const save = (name: string) => client.callTool({ name: "save_item", arguments: { kind: "instructions", files: [{ path: name, text: "x\n" }] } }).then(read);

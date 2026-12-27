@@ -6,6 +6,7 @@ import { MoveItem, Restore } from "@/components/item-actions";
 import { NewItems } from "@/components/new-items";
 import { Shell } from "@/components/shell";
 import type { CollectionDetail, ItemDetail, Review } from "@/lib/types";
+import { idle } from "./idle";
 
 // Everybody who makes something public hears first that the terms of the server
 // say what others may do with it, on a server that has terms. The editor asks
@@ -36,7 +37,7 @@ beforeEach(() => {
     return Response.json(path.endsWith("/review") ? review : path === "/api/v2/collections/c" ? collection : { data: path === "/api/v2/items" ? [item] : [], nextCursor: null });
   });
 });
-afterEach(() => { vi.unstubAllGlobals(); });
+afterEach(async () => { await idle(); vi.unstubAllGlobals(); });
 
 for (const [way, asks, buttons] of WAYS) {
   it.each([["names the terms of a server that has some", "Our own terms"], ["says nothing about terms on a server without them", undefined]])(`${way}: the question %s`, async (_, terms) => {
