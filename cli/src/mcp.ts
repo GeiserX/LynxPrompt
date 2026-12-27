@@ -1,5 +1,5 @@
 import { asText, checkKind, editFiles, holdsSecret, LIMITS, reviewOf, type FileContent } from "../../packages/core/src";
-import { Api, commandText, isId, isKind, json, line, openSession, Problem, type Collection, type Context, type Line, type Session } from "../../packages/client/src";
+import { Api, commandText, isId, isKind, json, line, openSession, Problem, type Collection, type Context, type Line, type Me, type Session } from "../../packages/client/src";
 import { Connection } from "../../packages/client/src/http";
 import { isProblem, ruled } from "../../packages/client/src/problem";
 import { follow, textsOf } from "../../packages/client/src/push";
@@ -15,6 +15,7 @@ const NEWEST = "2026-07-28";
 const OLDER = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const META = "io.modelcontextprotocol/";
 const WHOLE_BYTES = 200_000;
+const TOGETHER_MS = 1_000;
 
 type Tool = { name: string; description: string; inputSchema: object; annotations: object; run(input: Record<string, unknown>): Promise<unknown> };
 class RpcError extends Error {
@@ -47,6 +48,19 @@ const isText = (v: unknown): v is string => typeof v === "string";
 const isCount = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 1;
 const isUpTo = (most: number) => (v: unknown): v is string => isText(v) && [...v].length <= most;
 const isTexts = (v: unknown): v is string[] => Array.isArray(v) && v.every(isText);
+
+/** The last work under each name, until it is done. */
+const turns = new Map<string, Promise<unknown>>();
+/** One after the other under one name, so that two calls at once do not both find that nothing is there yet. Only inside this process. */
+async function inTurn<T>(name: string, work: () => Promise<T>): Promise<T> {
+  const mine = (turns.get(name) ?? Promise.resolve()).then(work, work);
+  turns.set(name, mine);
+  try {
+    return await mine;
+  } finally {
+    if (turns.get(name) === mine) turns.delete(name);
+  }
+}
 
 function tools(session: Session, write: boolean): Tool[] {
   const { api } = session;
@@ -126,7 +140,7 @@ function tools(session: Session, write: boolean): Tool[] {
     if (me && me.actor === "token" && me.role === "read") throw new Problem("read_only", readOnlyText(session));
     if (me && me.actor === "token" && me.collectionId) throw new Problem("out_of_scope", session.from === "environment"
       ? line`The token in LYNXPROMPT_TOKEN covers one collection only (${me.collectionId}), and this is not in it. That needs a token for more in the variable, and then a restart of this MCP server.`
-      : line`The login of this machine covers one collection only (${me.collectionId}), and this is not in it. The person runs ${commandText("login", { server: api.connection.origin })} for more, and then restarts this MCP server.`);
+      : line`The login of this machine covers one collection only (${me.collectionId}), and this is not in it. The person runs ${commandText("login", { server: api.connection.origin })} for more.`);
     throw error;
   };
   return [...read, {
@@ -143,6 +157,7 @@ function tools(session: Session, write: boolean): Tool[] {
     },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     async run(input) {
+      if (!api.connection.isAccount) throw new Problem("read_only", readOnlyText(session));
       const id = field(input, "id", isId, "the id of an item");
       const baseVersion = field(input, "baseVersion", isCount, "a version number");
       const note = field(input, "note", isUpTo(LIMITS.noteCharacters), `text of at most ${LIMITS.noteCharacters} characters`);
@@ -171,10 +186,12 @@ function tools(session: Session, write: boolean): Tool[] {
         const collection = await collectionFor(collectionId, line`The item`);
         const head = textsOf(sent.find((f) => f.path === "SKILL.md") ?? sent[0]);
         const name = (kind === "skill" && head.name) || sent[0].path;
-        const twin = (await api.items({ collection: collectionId, q: [...name].slice(0, LIMITS.searchCharacters).join(""), kind })).find((i) => i.name === name);
-        if (twin) throw new Problem("name_taken", line`${collection.name} has an item called ${name} already (${twin.id}), so nothing was saved. To save on top of it, read it with get_item, and give its id and baseVersion. If the person wants a second one, they can send it with ${commandText("push", { what: ["<file or folder>"], ...(!collection.personal && { collection: collectionId }) })}.`);
         const { description } = kind === "skill" || kind === "agent" ? head : {};
-        const made = await api.create({ collectionId, kind, ...(description !== undefined && { description }), ...(note !== undefined && { note }) }, sent).catch(explain);
+        const made = await inTurn(JSON.stringify([collectionId, kind, name]), async () => {
+          const twin = (await api.items({ collection: collectionId, q: [...name].slice(0, LIMITS.searchCharacters).join(""), kind })).find((i) => i.name === name);
+          if (twin) throw new Problem("name_taken", line`${collection.name} has an item called ${name} already (${twin.id}), so nothing was saved. To save on top of it, read it with get_item, and give its id and baseVersion. If the person wants a second one, they can send it with ${commandText("push", { what: ["<file or folder>"], ...(!collection.personal && { collection: collectionId }) })}.`);
+          return api.create({ collectionId, kind, ...(description !== undefined && { description }), ...(note !== undefined && { note }) }, sent).catch(explain);
+        });
         return { id: made.id, name: made.name, version: made.version, result: "created", readers: readersOf(collection) };
       }
       const { item } = before;
@@ -224,13 +241,18 @@ export async function serveMcp(context: Context, options: { write: boolean; vers
   // Said at the start, and not only when the first save is refused. Nothing waits for the server here, and nothing fails without it
   let readOnly = options.write && mayOnlyRead(session, context);
   if (readOnly) context.ui.tell(readOnlyText(session));
-  const asking = readOnly === null ? new Connection(session.origin, session.token, context.userAgent, context.settings.env) : null;
+  /** The account of the login and what the login covers. Null when the server has not said it. */
+  let who: string | null = null;
+  const reach = (me: Me) => (me.actor === "token" ? JSON.stringify([me.accountId, me.collectionId]) : null);
+  const asking = options.write && !readOnly ? new Connection(session.origin, session.token, context.userAgent, context.settings.env) : null;
   if (asking) {
     const asked = session;
     // Not worth a wait that the server asks for
     asking.onWait = () => { throw new Error("busy"); };
     new Api(asking).me().then((me) => {
-      if (session !== asked || me.actor !== "token" || me.role !== "read") return;
+      if (session !== asked) return;
+      who = reach(me);
+      if (me.actor !== "token" || me.role !== "read") return;
       readOnly = true;
       context.ui.tell(readOnlyText(asked));
     }).catch(() => {}).finally(() => asking.close());
@@ -245,22 +267,46 @@ export async function serveMcp(context: Context, options: { write: boolean; vers
   const instructions = () => `The library of skills, instructions, agents and MCP configurations at ${session.origin}. Search first, then read an item by its id. ${install} Without lynxp installed, it is npx lynxprompt pull.${reads}${readOnly ? ` ${readOnlyText(session)}` : ""}`;
   const capabilities = { tools: {} };
 
-  /** What a tool answers. A tool that the server refused because of the login has saved nothing, so it runs again with a new login. */
-  async function run(name: string, input: Record<string, unknown>): Promise<unknown> {
-    const call = () => all.find((t) => t.name === name)!.run(input);
-    const { token, from, origin } = session;
-    try {
-      return await call();
-    } catch (error) {
-      if (!isProblem(error, "invalid_credential")) throw error;
-      if (from === "environment") throw new Problem(error.code, line`${error.line} Then restart this MCP server.`);
-      const now = await openSession(context).catch(() => null);
-      if (!now?.token || now.token === token || now.origin !== origin) throw error;
-      session = now;
-      readOnly = options.write && mayOnlyRead(now, context);
-      all = tools(now, options.write);
-      return call();
+  /** How many calls use a session now. One that was replaced closes its connections after the last of them. */
+  const calls = new Map<Session, number>();
+  /** How often a new login came that is not known to be for the same account and collections, and how many of these the agent was told about. */
+  let [changes, told] = [0, 0];
+  /**
+   * What a tool answers. A tool that the server refused because of the login has saved nothing, so it runs again with a new login.
+   * `knows` is what the agent was told when it asked: a save that was meant for another login goes nowhere.
+   */
+  async function run(name: string, input: Record<string, unknown>, knows: number, isAgain = false): Promise<unknown> {
+    if (name === "save_item" && knows !== changes) {
+      const now = changes;
+      // Calls that an agent makes together come in one after the other, and none of them was made with that in mind
+      await new Promise((done) => setTimeout(done, TOGETHER_MS));
+      told = now;
+      throw new Problem("other_account", line`Nothing was saved. This machine has a new login, and it may be for another account or another collection than before. The person sees the account with ${commandText("status")}. To save with the new login, call save_item again.`);
     }
+    const used = session;
+    calls.set(used, (calls.get(used) ?? 0) + 1);
+    try {
+      return await all.find((t) => t.name === name)!.run(input);
+    } catch (error) {
+      if (isAgain || !isProblem(error, "invalid_credential")) throw error;
+      if (used.from === "environment") throw new Problem(error.code, line`${error.line} Then restart this MCP server.`);
+      // Another call can have taken the new login already
+      const now = session === used ? await openSession(context, used.origin).catch(() => null) : session;
+      if (!now?.token || now.token === used.token || now.origin !== used.origin) throw error;
+      const reaches = options.write && session === used ? await now.api.me().then(reach, () => null) : null;
+      if (session === used) {
+        session = now;
+        if (reaches === null || reaches !== who) changes++;
+        who = reaches;
+        readOnly = options.write && mayOnlyRead(now, context);
+        all = tools(now, options.write);
+      }
+    } finally {
+      const left = calls.get(used)! - 1;
+      calls.set(used, left);
+      if (!left && session !== used) used.api.connection.close();
+    }
+    return run(name, input, knows, true);
   }
 
   const send = (message: object) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
@@ -269,7 +315,7 @@ export async function serveMcp(context: Context, options: { write: boolean; vers
   const running = new Set<Promise<void>>();
   let greeted = false;
 
-  async function answer(method: string, params: Record<string, any>): Promise<object> {
+  async function answer(method: string, params: Record<string, any>, knows: number): Promise<object> {
     const meta = params._meta ?? {};
     const version: unknown = meta[`${META}protocolVersion`];
     const modern = version !== undefined || method === "server/discover";
@@ -299,7 +345,7 @@ export async function serveMcp(context: Context, options: { write: boolean; vers
       const unknown = Object.keys(input).filter((key) => !known.includes(key));
       if (unknown.length) throw wrong(`${tool.name} does not know ${unknown.join(", ")}.`);
       // Hidden characters are escaped, so a model and its person see that they are there. Only the text of a file keeps what looks like a token
-      return complete({ content: [{ type: "text", text: json(await run(tool.name, input), false) }], isError: false });
+      return complete({ content: [{ type: "text", text: json(await run(tool.name, input, knows), false) }], isError: false });
     } catch (error) {
       if (!(error instanceof Problem)) throw error;
       return complete({ content: [{ type: "text", text: json({ error: error.code, message: error.line, details: error.details }, false) }], isError: true });
@@ -328,7 +374,7 @@ export async function serveMcp(context: Context, options: { write: boolean; vers
     open.set(id, request);
     let reply: object;
     try {
-      reply = { result: await answer(method, typeof params === "object" && params !== null ? params : {}) };
+      reply = { result: await answer(method, typeof params === "object" && params !== null ? params : {}, told) };
     } catch (error) {
       if (!(error instanceof RpcError)) context.ui.tell(line`${error instanceof Error ? error.message : String(error)}`);
       reply = { error: error instanceof RpcError ? { code: error.code, message: error.message, ...(error.data !== undefined && { data: error.data }) } : { code: -32603, message: "Internal error" } };

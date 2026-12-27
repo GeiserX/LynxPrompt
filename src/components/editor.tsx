@@ -8,7 +8,7 @@ import { isJunk, pathRule, type FileContent } from "../../packages/core/src/path
 import { api, filesOf, filesOfVersion, Refusal } from "@/lib/api";
 import { NEW, Session, type EditDraft, type OtherDraft } from "@/lib/drafts";
 import { readUpload } from "@/lib/drop";
-import { byPath, editOf, isMarkdown, join, mainFile, problemsOf, sameFile, sameSet, sorted, textsOf, type Clash, type Joined } from "@/lib/files";
+import { byPath, editOf, isMarkdown, isTextToMend, join, mainFile, problemsOf, sameFile, sameSet, sorted, textsOf, type Clash, type Joined } from "@/lib/files";
 import { ago, count } from "@/lib/format";
 import { visible } from "@/lib/hidden";
 import { pathText } from "@/lib/problems";
@@ -274,12 +274,12 @@ export function Editor({ item, accountId }: Props) {
   });
 
   /** What is on this page becomes a draft of the page for new items, in this tab. The person looks at it there and saves it. */
-  const asNew = () => run(async () => {
-    const files = now?.files ?? latest.current;
-    const kept = await new Session<NewDraft>(accountId, NEW).keep({ entries: [{ key: 1, kind: item.kind, files, typed: given.current, open: one, ...(item.repositoryPath ? { repositoryPath: item.repositoryPath } : {}) }], to: "", newPlace: "", lostPlace: null });
+  const asNew = () => run(() => alone(async () => {
+    const files = before?.files ?? latest.current;
+    const kept = await new Session<NewDraft>(accountId, NEW).keep({ entries: [{ key: 1, kind: item.kind, files, ...(one ? { typed: given.current } : { typed: {}, given: given.current }), open: one || isTextToMend(item.kind, files), ...(note.trim() ? { note } : {}), ...(item.repositoryPath ? { repositoryPath: item.repositoryPath } : {}) }], to: null, newPlace: "", lostPlace: null });
     if (kept !== "kept") throw new Refusal("draft_not_kept");
     await draft.leave(() => location.assign("/new"), true);
-  });
+  }));
 
   if (!base) return error ? <Notice tone="error"><p>{error}</p><p><button type="button" onClick={() => run(load)}>Try again</button></p></Notice> : <p role="status">Loading the files…</p>;
   const mark = (path: string) => {

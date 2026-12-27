@@ -61,8 +61,10 @@ function PublishForm({ collection: { id, itemCount }, close }: { collection: Col
           location.assign(`/c/${id}?published=1`);
         } catch (problem) {
           if (!(problem instanceof Refusal) || !OUTDATED.includes(problem.code)) throw problem;
-          // Only now it is known that nothing was published
-          if ((await present(id)).visibility === "public") return goThere();
+          // What was looked at is out of date, also when nobody answers now. Only an answer says that nothing was published
+          setSeen(false);
+          const at = await present(id).catch((lost) => { setState("failed"); throw lost; });
+          if (at.visibility === "public") return goThere();
           readAgain();
           throw new Refusal("review_outdated");
         }

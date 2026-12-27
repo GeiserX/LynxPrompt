@@ -162,6 +162,8 @@ class Pull {
       if (isFilled && !["nothing", "say gone", "say changed"].includes(todo)) throw this.needsValues(await this.version(entry.id), entry.targets);
       switch (todo) {
         case "say gone":
+          // It was there a moment ago, when this pull read it by its name
+          if (found) throw work.notShown(entry.targets[0]);
           if (work.session.token === null) this.hidden.push(entry.targets[0]);
           else work.tell(line`${work.hiddenText([entry.targets[0]])}${local === "missing" ? "" : " The files here stay as they are."}`);
           say("gone");

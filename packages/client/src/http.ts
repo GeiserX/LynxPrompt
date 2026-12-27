@@ -80,7 +80,7 @@ export class Connection {
       const answer = await this.timed(() => this.once(path, ask, body, type));
       if (answer.status < 300) {
         // No call of the API answers with a web page
-        if (/^text\/html\b/.test(answer.headers["content-type"] ?? "")) throw new Problem("answer_refused", line`A web page came back from ${this.origin}. ${BETWEEN}, for example the sign-in page of a network. Open the address in a browser to see it.`);
+        if (/^text\/html\b/.test(answer.headers["content-type"] ?? "")) throw new Problem("answer_refused", line`A web page came back from ${this.origin}. ${BETWEEN}, for example the sign-in page of a network. Open the address in a browser to see it.`, { sent: true });
         return answer;
       }
       if (answer.status === 429) {
@@ -119,7 +119,7 @@ export class Connection {
     if (!code || typeof body.message !== "string") {
       // A page of a proxy in front, which may have given up waiting while the server went on. 520 to 530 are those of Cloudflare
       if ((status >= 502 && status <= 504) || (status >= 520 && status <= 530)) return new Problem("unavailable", line`${this.origin} is not ready (${status}). Try again in a moment.`, { sent: true, status });
-      if (status >= 500) return new Problem("not_lynxprompt", line`${this.origin} failed (${status}), and the answer does not come from LynxPrompt. ${BETWEEN}. Try again later, or tell the operator of the server.`);
+      if (status >= 500) return new Problem("not_lynxprompt", line`${this.origin} failed (${status}), and the answer does not come from LynxPrompt. ${BETWEEN}. Try again later, or tell the operator of the server.`, { sent: true, status });
       return new Problem("not_lynxprompt", line`${this.origin} did not answer like LynxPrompt 5 (${status}). Check the address, and that the server has version 5. A server with version 4 needs the client lynxprompt@4.`);
     }
     // A login changes nothing for a read link, nor for a token that the environment names
@@ -161,13 +161,13 @@ export class Connection {
         let size = 0;
         response.on("data", (part: Buffer) => {
           size += part.length;
-          if (size > max) return stop(line`${this.origin} sent more than ${max} bytes, so the answer was not used.`, "answer_refused");
+          if (size > max) return stop(line`${this.origin} sent more than ${max} bytes, so the answer was not used.`, "answer_refused", { sent: true });
           parts.push(part);
         });
         response.on("error", broken);
         response.on("end", () => {
           clearTimeout(deadline);
-          if (!response.complete) return stop(line`The answer from ${this.origin} is incomplete.`);
+          if (!response.complete) return stop(line`The answer from ${this.origin} is incomplete.`, "network", { sent: true });
           const bytes = Buffer.concat(parts);
           let value: unknown;
           if (/^application\/json\b/.test(response.headers["content-type"] ?? "")) {

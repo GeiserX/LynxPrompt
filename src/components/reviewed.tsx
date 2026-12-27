@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Refusal, textOf } from "@/lib/api";
 import type { Review } from "@/lib/types";
 import type { Sending } from "@/lib/secrets";
-import { Form } from "./controls";
+import { Form, useGoing } from "./controls";
 import { BeforePublic, Looked, NoSecret, ReviewItem } from "./review";
 import { Notice } from "./text";
 
@@ -31,7 +31,9 @@ type Props = {
 export function Reviewed({ act, action, close, href, about = "", given, texts, children }: Props) {
   const [list, setList] = useState<Review[] | null>(given ?? null);
   const [seen, setSeen] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [works, setBusy] = useState(false);
+  const going = useGoing(works);
+  const busy = works || going;
   const [error, setError] = useState<string | null>(null);
   const top = useRef<HTMLElement>(null);
   // It comes in above the button, where the keyboard has been already
@@ -71,7 +73,7 @@ export function Reviewed({ act, action, close, href, about = "", given, texts, c
       )}
       {error && <Notice tone="error">{error}</Notice>}
       <div className="actions">
-        <button type="submit" className="primary" disabled={list !== null && !seen}>{busy ? "One moment…" : action}</button>
+        <button type="submit" className="primary" disabled={list !== null && !seen}>{works ? "One moment…" : action}</button>
         <button type="button" onClick={close}>Cancel</button>
       </div>
     </Form>

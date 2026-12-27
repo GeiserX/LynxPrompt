@@ -196,8 +196,8 @@ export async function login(context: Context, options: LoginOptions = {}): Promi
       fresh = { token: secret, id: token.id, role: token.role, collectionId: isId(token.collectionId) ? token.collectionId : null, expiresAt: token.expiresAt, name: String(token.name) };
       break;
     } catch (error) {
-      // The network of a laptop comes and goes while someone types a code
-      if (isProblem(error, "network", "unavailable")) {
+      // The network of a laptop comes and goes while someone types a code, and something on the way can answer in place of the server
+      if (isProblem(error, "network", "unavailable") || (error instanceof Problem && error.details.sent === true)) {
         isLost ||= error.details.sent !== false;
         continue;
       }

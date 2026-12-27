@@ -16,7 +16,7 @@ export class Problem extends Error {
 export const isProblem = (error: unknown, ...codes: string[]): error is Problem => error instanceof Problem && codes.includes(error.code);
 
 /** For an answer in a form that the contract does not know. */
-export const unreadable = (origin: string) => new Problem("answer_refused", line`${origin} sent an answer that this client does not understand. Check that the client and the server are up to date.`);
+export const unreadable = (origin: string) => new Problem("answer_refused", line`${origin} sent an answer that this client does not understand. Check that the client and the server are up to date.`, { sent: true });
 
 const RULES: Record<string, string> = {
   path_not_utf8: "is not UTF-8", path_empty: "is empty", path_too_long: "is too long", path_control_character: "holds a control character",

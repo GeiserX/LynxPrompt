@@ -6,7 +6,7 @@ import { Empty } from "./text";
 export function Filters({ q, kind, sort }: { q?: string; kind?: Kind; sort?: "updated" | "name" }) {
   return (
     <form className="filters" role="search">
-      <input type="search" name="q" defaultValue={q} placeholder="Search names and descriptions" aria-label="Search names and descriptions" pattern={`.{0,${LIMITS.searchCharacters}}`} title={`At most ${LIMITS.searchCharacters} characters`} />
+      <input type="search" name="q" defaultValue={q} placeholder="Search names and descriptions" aria-label="Search names and descriptions" pattern={`[\\s\\S]{0,${LIMITS.searchCharacters}}`} title={`At most ${LIMITS.searchCharacters} characters`} />
       <select name="kind" defaultValue={kind ?? ""} aria-label="Kind">
         <option value="">All kinds</option>
         {KINDS.map((k) => <option key={k} value={k}>{KIND[k].many}</option>)}

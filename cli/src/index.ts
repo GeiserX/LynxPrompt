@@ -118,7 +118,7 @@ const COMMANDS: Record<string, Command> = {
       for: { type: "string", value: "agent", about: "The agent to install for, such as claude-code, codex or cursor. The item goes where that agent reads it" },
       vars: { type: "string", multiple: true, value: "NAME=value", about: "Fill in [[NAME]] on this machine. Repeat it for more names" },
       replace: { type: "boolean", about: "Replace the files here with the server's" },
-      keep: { type: "boolean", about: "Keep the files that you changed here, and take the others from the server. The next push saves yours on top of them" },
+      keep: { type: "boolean", about: "Keep the files that you changed here, and take the others from the server. Look at yours with diff before you push them" },
       "allow-commands": { type: "boolean", about: "Install someone else's files without asking. Name the exact version: <item>@<version>" },
       yes: { ...YES, about: "Do not ask before deleting files that the new version no longer has, or before following a renamed skill" },
     },
@@ -130,7 +130,7 @@ const COMMANDS: Record<string, Command> = {
       for (const { result, name, kind, version, targets, written, removed } of items) {
         const title = line`${name ?? targets[0]} (${kind}, version ${version})`;
         if (result === "installed" || result === "updated" || result === "kept") {
-          out.say(result === "kept" ? line`Kept your files of ${title}. The next push sends them.` : line`${result === "installed" ? "Installed" : "Updated"} ${title}`);
+          out.say(result === "kept" ? line`Kept your files of ${title}` : line`${result === "installed" ? "Installed" : "Updated"} ${title}`);
           if (result === "kept" && written.length + removed.length) out.say(line`  Taken from the server:`);
           written.forEach((path) => out.say(line`  ${path}`));
           removed.forEach((path) => out.say(line`  ${path} (deleted)`));
