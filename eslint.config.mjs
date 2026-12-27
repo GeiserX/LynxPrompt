@@ -15,7 +15,16 @@ const eslintConfig = [
         { argsIgnorePattern: "^_" },
       ],
       "@typescript-eslint/no-explicit-any": "warn",
+      // Each page is a document of its own, and no picture needs another size
+      "@next/next/no-html-link-for-pages": "off",
+      "@next/next/no-location-assign-relative-destination": "off",
+      "@next/next/no-img-element": "off",
     },
+  },
+  {
+    // A page on the server renders once for each request, so it may read the clock
+    files: ["src/app/**/page.tsx"],
+    rules: { "react-hooks/purity": "off" },
   },
 ];
 

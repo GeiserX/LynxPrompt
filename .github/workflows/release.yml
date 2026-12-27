@@ -7,6 +7,9 @@ name: Release
 # Every push to main runs the tests here (this is main's CI) and never releases.
 # Releases are manual: run this workflow by hand (bump patch, minor or major);
 # dry_run does every step except the tag, the release and the publishes.
+# prerelease tries the whole way out as X.Y.Z-rc.N: the image under that tag only,
+# npm under the dist-tag `next`, and the binaries on a GitHub prerelease. Homebrew,
+# Chocolatey, the Snap Store, the AUR, the chart and the pins stay as they are.
 on:
   push:
     branches: [main]
@@ -27,6 +30,11 @@ on:
           - minor
           - major
         default: patch
+      prerelease:
+        description: 'Release X.Y.Z-rc.N to try it out: npm tag next, not Latest, no other channel moves'
+        required: true
+        type: boolean
+        default: false
       dry_run:
         description: 'Compute and test everything, but create no tag, release or package'
         required: true
@@ -42,7 +50,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   prepare:
@@ -61,7 +69,7 @@ jobs:
 
       - name: Next version
         id: version
-        run: bash .github/scripts/release-version.sh "${{ inputs.bump || 'patch' }}" | tee -a "$GITHUB_OUTPUT"
+        run: bash .github/scripts/release-version.sh "${{ inputs.bump || 'patch' }}" ${{ inputs.prerelease && 'prerelease' || '' }} | tee -a "$GITHUB_OUTPUT"
 
       - name: Decide whether to release
         id: decide
@@ -70,7 +78,7 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run == true }}
         run: |
           if [[ "$DRY_RUN" != true && "$GITHUB_REF" != refs/heads/main ]]; then
-            echo "::error::a real release runs only from main; use dry_run on $GITHUB_REF"
+            echo "::error::a release and a prerelease run only from main; use dry_run on $GITHUB_REF"
             exit 1
           fi
           # Releases are manual: a push to main only runs the tests.
@@ -97,8 +105,6 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/cli-tests.yml
-    with:
-      release: true
 
   # Builds the image for both platforms from the commit about to be tagged, so
   # a Dockerfile that no longer builds stops the release before the tag exists
@@ -130,9 +136,21 @@ jobs:
           context: .
           platforms: ${{ matrix.platform }}
           push: false
-          build-args: |
-            APP_URL=https://lynxprompt.com
+          load: true
+          tags: lynxprompt:smoke
           cache-from: type=gha,scope=${{ matrix.arch }}
+
+      # Both programs of the image, on the processor they will run on. CI tests
+      # the rest on amd64.
+      - name: Start the server and the commands
+        run: |
+          check() {
+            said=$(docker run --rm lynxprompt:smoke node "$@" 2>&1) && status=0 || status=$?
+            echo "$*: exit $status: $said"
+            [ "$status" = 1 ] && grep -q "DATA_ENCRYPTION_KEY is not set" <<< "$said"
+          }
+          check server.js
+          check instance.cjs fresh
 
   # ===========================================
   # Tag, release, and start the publishes
@@ -141,10 +159,14 @@ jobs:
     needs: [prepare, ci, cli-tests, docker-smoke]
     if: ${{ needs.prepare.outputs.release == 'true' }}
     runs-on: ubuntu-latest
+    # The tag, the release and the start of the publishes
+    permissions:
+      contents: write
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
       LAST: ${{ needs.prepare.outputs.last }}
       TAG: v${{ needs.prepare.outputs.version }}
+      PRERELEASE: ${{ contains(needs.prepare.outputs.version, '-') }}
       DRY_RUN: ${{ needs.prepare.outputs.dry_run }}
 
     steps:
@@ -175,10 +197,11 @@ jobs:
       - name: Release notes
         run: |
           # The CHANGELOG.md section of this version, or the commits since the last release.
+          # A prerelease has the section of the release that it tries out.
           {
             echo "## What's Changed"
             echo ""
-            if bash .github/scripts/changelog-section.sh "$VERSION" > notes.md; then
+            if bash .github/scripts/changelog-section.sh "${VERSION%%-*}" > notes.md; then
               cat notes.md
             else
               echo "CHANGELOG.md has no section for $VERSION; listing the commits instead" >&2
@@ -189,10 +212,12 @@ jobs:
             echo ""
             echo "- Docker: \`drumsergio/lynxprompt:$VERSION\` (linux/amd64 and linux/arm64, signed with cosign)"
             echo "- npm: \`npm install -g lynxprompt@$VERSION\`"
-            echo "- Homebrew: \`brew install GeiserX/lynxprompt/lynxprompt\`"
-            echo "- Chocolatey: \`choco install lynxprompt\`"
-            echo "- Snap: \`snap install lynxprompt\`"
-            echo "- AUR: \`lynxprompt\`"
+            if [ "$PRERELEASE" != true ]; then
+              echo "- Homebrew: \`brew install GeiserX/lynxprompt/lynxprompt\`"
+              echo "- Chocolatey: \`choco install lynxprompt\`"
+              echo "- Snap: \`snap install lynxprompt\`"
+              echo "- AUR: \`lynxprompt\`"
+            fi
             echo "- Standalone CLI binaries, no Node.js needed: the \`lynxprompt-$VERSION-<platform>\` assets below (linux-x64, linux-arm64, macos-x64, macos-arm64, win-x64)"
             if [ -n "$LAST" ]; then
               echo ""
@@ -215,8 +240,8 @@ jobs:
           name: LynxPrompt ${{ env.TAG }}
           body_path: release-notes.md
           draft: false
-          prerelease: false
-          make_latest: 'true'
+          prerelease: ${{ env.PRERELEASE }}
+          make_latest: ${{ env.PRERELEASE != 'true' }}
           generate_release_notes: false
 
       # docker-publish.yml publishes the image (then production and the
@@ -242,10 +267,16 @@ jobs:
               echo "Started the publishes of:"
             fi
             echo ""
-            echo "- Tag \`$TAG\` and the GitHub release \`LynxPrompt $TAG\`, marked Latest"
-            echo "- Docker Hub \`drumsergio/lynxprompt:$VERSION\` (docker-publish.yml), then the production check and the self-host pins PR"
-            echo "- npm \`lynxprompt@$VERSION\` and the five standalone binaries on the release (publish-cli.yml)"
-            echo "- Homebrew, Chocolatey, the Snap Store and the AUR (publish-cli.yml)"
+            if [ "$PRERELEASE" = true ]; then
+              echo "- Tag \`$TAG\` and the GitHub prerelease \`LynxPrompt $TAG\`"
+              echo "- Docker Hub \`drumsergio/lynxprompt:$VERSION\` (docker-publish.yml), and nothing after it"
+              echo "- npm \`lynxprompt@$VERSION\` under the dist-tag \`next\`, and the five standalone binaries on the prerelease (publish-cli.yml)"
+            else
+              echo "- Tag \`$TAG\` and the GitHub release \`LynxPrompt $TAG\`, marked Latest"
+              echo "- Docker Hub \`drumsergio/lynxprompt:$VERSION\` (docker-publish.yml), then the production check and the self-host pins PR"
+              echo "- npm \`lynxprompt@$VERSION\` and the five standalone binaries on the release (publish-cli.yml)"
+              echo "- Homebrew, Chocolatey, the Snap Store and the AUR (publish-cli.yml)"
+            fi
             echo ""
             echo "Last release: ${LAST:-none}"
             echo ""

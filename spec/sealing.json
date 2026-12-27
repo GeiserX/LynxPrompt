@@ -1,0 +1,201 @@
+{
+  "about": "Byte layout of a sealed value, and test vectors. The keys here are for tests only: 31 zero bytes and one more. A server refuses to start with either of them.",
+  "algorithm": "AES-256-GCM",
+  "layout": [
+    { "field": "format", "offset": 0, "bytes": 1, "value": "0x01" },
+    {
+      "field": "keyId",
+      "offset": 1,
+      "bytes": 8,
+      "value": "First 8 bytes of HMAC-SHA-256(key, \"lynxprompt key id 1\")"
+    },
+    { "field": "nonce", "offset": 9, "bytes": 12, "value": "Random, new for every write" },
+    { "field": "ciphertext", "offset": 21, "bytes": "as long as the plain bytes" },
+    { "field": "tag", "offset": "the last 16 bytes", "bytes": 16 }
+  ],
+  "overheadBytes": 37,
+  "boundData": "UTF-8 of `<table>:<column>:<row id>`, with the table and column names of `database.json`.",
+  "keyIdLabel": "lynxprompt key id 1",
+  "sealedColumns": [
+    "Version.archive",
+    "Version.manifest",
+    "Version.note",
+    "Item.repositoryPath",
+    "Collection.repositoryRoot",
+    "CliSession.token",
+    "Instance.keyCheck"
+  ],
+  "keyCheck": {
+    "table": "Instance",
+    "column": "keyCheck",
+    "rowId": "instance",
+    "plainText": "lynxprompt key check 1"
+  },
+  "environment": {
+    "current": "DATA_ENCRYPTION_KEY",
+    "previous": "DATA_ENCRYPTION_KEY_PREVIOUS",
+    "form": "64 hex characters (32 bytes), as `openssl rand -hex 32` prints them"
+  },
+  "testKeys": {
+    "one": {
+      "hex": "0000000000000000000000000000000000000000000000000000000000000001",
+      "keyIdHex": "41f98bae1778e908"
+    },
+    "two": {
+      "hex": "0000000000000000000000000000000000000000000000000000000000000002",
+      "keyIdHex": "7733d5ec0e14b096"
+    }
+  },
+  "vectors": [
+    {
+      "name": "a manifest",
+      "key": "one",
+      "nonceHex": "000000000000000000000001",
+      "table": "Version",
+      "column": "manifest",
+      "rowId": "ver0000000000000000000001",
+      "boundData": "Version:manifest:ver0000000000000000000001",
+      "plainText": "{\"format\":1,\"files\":[{\"path\":\"AGENTS.md\",\"size\":10,\"sha256\":\"2d812d6fdf8ecb4d6d131cf2d3f289294aa941e08ff5776bfab097cae4a099ac\",\"executable\":false}]}",
+      "sealedHex": "0141f98bae1778e908000000000000000000000001a2da1a3c6467de86c3210eaef2e82f4ca8f5a1e6a8a20727c69a27bdd95ece22396a7cbc12451bec56a4d1d8c4059445635f2b4b2e3aa15841b19e21f3ccf6dc5c45dcfc611d85ee090452cfff7f9e89365a94298317e3533ff6ed81035ca24f75333efb1246e1cbfb5b63ade208c428dd56c278a37959a20628140135e7d35e08398b23b390a06789c1db2aed83f786b79180d2e969c937c0ddab2143c58a20bb5c6fe6"
+    },
+    {
+      "name": "a note",
+      "key": "one",
+      "nonceHex": "000000000000000000000002",
+      "table": "Version",
+      "column": "note",
+      "rowId": "ver0000000000000000000001",
+      "boundData": "Version:note:ver0000000000000000000001",
+      "plainText": "First version ✓",
+      "sealedHex": "0141f98bae1778e90800000000000000000000000210867122e48efaf9480375d66859a2457962f83dfae5dfec8d0b8c240c8ee15c42"
+    },
+    {
+      "name": "a repository path",
+      "key": "one",
+      "nonceHex": "000000000000000000000003",
+      "table": "Item",
+      "column": "repositoryPath",
+      "rowId": "item000000000000000000001",
+      "boundData": "Item:repositoryPath:item000000000000000000001",
+      "plainText": "packages/api",
+      "sealedHex": "0141f98bae1778e90800000000000000000000000337342e4694a3f31dbd3edc266cd791bb105fe53316b05e24b2706d79"
+    },
+    {
+      "name": "an empty text",
+      "key": "one",
+      "nonceHex": "000000000000000000000004",
+      "table": "Item",
+      "column": "repositoryPath",
+      "rowId": "item000000000000000000002",
+      "boundData": "Item:repositoryPath:item000000000000000000002",
+      "plainText": "",
+      "sealedHex": "0141f98bae1778e908000000000000000000000004ccd93f9f563c80f139de43df1f6d9cff"
+    },
+    {
+      "name": "the note after a rewrap to key two",
+      "key": "two",
+      "nonceHex": "000000000000000000000005",
+      "table": "Version",
+      "column": "note",
+      "rowId": "ver0000000000000000000001",
+      "boundData": "Version:note:ver0000000000000000000001",
+      "plainText": "First version ✓",
+      "sealedHex": "017733d5ec0e14b096000000000000000000000005815d56fcdcb13828058b4bb0efe29ac513d3c96d4ce8ce231c9b1fd5e9f75342b3"
+    },
+    {
+      "name": "the start-up test value",
+      "key": "one",
+      "nonceHex": "000000000000000000000006",
+      "table": "Instance",
+      "column": "keyCheck",
+      "rowId": "instance",
+      "boundData": "Instance:keyCheck:instance",
+      "plainText": "lynxprompt key check 1",
+      "sealedHex": "0141f98bae1778e908000000000000000000000006eec360590d0140d466793ab71e7064b988e268ca3f3e17c20ee74af124074499b9ae93e66bce"
+    }
+  ],
+  "mustNotOpen": [
+    {
+      "name": "another row",
+      "keys": ["one"],
+      "boundData": "Version:note:ver0000000000000000000002",
+      "sealedHex": "0141f98bae1778e90800000000000000000000000210867122e48efaf9480375d66859a2457962f83dfae5dfec8d0b8c240c8ee15c42"
+    },
+    {
+      "name": "another column",
+      "keys": ["one"],
+      "boundData": "Version:manifest:ver0000000000000000000001",
+      "sealedHex": "0141f98bae1778e90800000000000000000000000210867122e48efaf9480375d66859a2457962f83dfae5dfec8d0b8c240c8ee15c42"
+    },
+    {
+      "name": "another table",
+      "keys": ["one"],
+      "boundData": "Item:note:ver0000000000000000000001",
+      "sealedHex": "0141f98bae1778e90800000000000000000000000210867122e48efaf9480375d66859a2457962f83dfae5dfec8d0b8c240c8ee15c42"
+    },
+    {
+      "name": "a key that is not configured",
+      "keys": ["two"],
+      "boundData": "Version:note:ver0000000000000000000001",
+      "sealedHex": "0141f98bae1778e90800000000000000000000000210867122e48efaf9480375d66859a2457962f83dfae5dfec8d0b8c240c8ee15c42"
+    },
+    {
+      "name": "an unknown format",
+      "keys": ["one"],
+      "boundData": "Version:note:ver0000000000000000000001",
+      "sealedHex": "0241f98bae1778e90800000000000000000000000210867122e48efaf9480375d66859a2457962f83dfae5dfec8d0b8c240c8ee15c42"
+    },
+    {
+      "name": "another key id",
+      "keys": ["one"],
+      "boundData": "Version:note:ver0000000000000000000001",
+      "sealedHex": "0140f98bae1778e90800000000000000000000000210867122e48efaf9480375d66859a2457962f83dfae5dfec8d0b8c240c8ee15c42"
+    },
+    {
+      "name": "a changed nonce",
+      "keys": ["one"],
+      "boundData": "Version:note:ver0000000000000000000001",
+      "sealedHex": "0141f98bae1778e90801000000000000000000000210867122e48efaf9480375d66859a2457962f83dfae5dfec8d0b8c240c8ee15c42"
+    },
+    {
+      "name": "changed content",
+      "keys": ["one"],
+      "boundData": "Version:note:ver0000000000000000000001",
+      "sealedHex": "0141f98bae1778e90800000000000000000000000211867122e48efaf9480375d66859a2457962f83dfae5dfec8d0b8c240c8ee15c42"
+    },
+    {
+      "name": "a changed tag",
+      "keys": ["one"],
+      "boundData": "Version:note:ver0000000000000000000001",
+      "sealedHex": "0141f98bae1778e90800000000000000000000000210867122e48efaf9480375d66859a2457962f83dfae5dfec8d0b8c240c8ee15c43"
+    },
+    {
+      "name": "a missing last byte",
+      "keys": ["one"],
+      "boundData": "Version:note:ver0000000000000000000001",
+      "sealedHex": "0141f98bae1778e90800000000000000000000000210867122e48efaf9480375d66859a2457962f83dfae5dfec8d0b8c240c8ee15c"
+    },
+    {
+      "name": "fewer bytes than the overhead",
+      "keys": ["one"],
+      "boundData": "Version:note:ver0000000000000000000001",
+      "sealedHex": "0141f98bae1778e90800000000000000000000000210867122e48efaf9480375d66859a2"
+    },
+    { "name": "nothing", "keys": ["one"], "boundData": "Version:note:ver0000000000000000000001", "sealedHex": "" }
+  ],
+  "cliCode": {
+    "about": "`CliSession.codeHash`: hex of HMAC-SHA-256(key, `lynxprompt cli code 1:<login id>:<code>`), with the code in capitals and without spaces and hyphens.",
+    "key": "one",
+    "loginId": "88888888888888888888888888888888",
+    "typed": ["ABCDEFGH", "abcd-efgh", " ABCD EFGH "],
+    "codeHash": "0493a5406b917a7d3f461612abed7bc9a431c13537d6c26e4012f38dc0acc017"
+  },
+  "rewrap": {
+    "about": "`found` holds the key of each sealed value when step 3 reads them, without the test value. `keyCheck` is the key of the test value after the run. The old key is `two`, the new one `one`.",
+    "cases": [
+      { "found": ["one", "one"], "success": true, "keyCheck": "one" },
+      { "found": ["one", "two"], "success": false, "keyCheck": "two" },
+      { "found": [], "success": true, "keyCheck": "one" }
+    ]
+  }
+}

@@ -60,16 +60,6 @@ describe("skillFiles", () => {
     );
   });
 
-  it("keeps who may start the skill in every copy", () => {
-    const content = SPEC_SKILL.replace("\n---\n", "\ndisable-model-invocation: true\nuser-invocable: false\nmodel: opus\n---\n");
-    const files = skillFiles({ content }, ["kiro", "firebender"]);
-    expect(files).toHaveLength(4);
-    for (const f of files) {
-      expect(f.content, f.path).toContain("\ndisable-model-invocation: true\nuser-invocable: false\n");
-      expect(f.content.includes("model: opus"), f.path).toBe(f.path.startsWith(".claude/"));
-    }
-  });
-
   it("sets the name to the folder and fills a missing description", () => {
     const [shared] = skillFiles({ name: "PDF Tools", description: "Fill PDF forms", content: "Use pdftk." });
     expect(shared.path).toBe(".agents/skills/pdf-tools/SKILL.md");

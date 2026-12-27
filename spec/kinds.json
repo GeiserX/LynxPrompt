@@ -1,0 +1,173 @@
+{
+  "about": "What the files of a version must be, per kind. The server checks new versions and restored ones. An import does not apply these rules to old versions. The first rule that fails is the `rule` in `kind_refused`.",
+  "kinds": {
+    "skill": { "files": "a folder", "rules": ["skill_file_missing", "skill_frontmatter_invalid"] },
+    "instructions": { "files": "one text file", "rules": ["not_one_file", "file_in_folder", "not_text"] },
+    "agent": { "files": "one Markdown file", "rules": ["not_one_file", "file_in_folder", "not_text", "not_markdown"] },
+    "mcp": { "files": "one JSON file", "rules": ["not_one_file", "file_in_folder", "not_text", "not_mcp_json"] }
+  },
+  "rules": {
+    "skill_file_missing": "There is no file `SKILL.md` at the root, spelled exactly like that.",
+    "skill_frontmatter_invalid": "`SKILL.md` is not UTF-8 text with `frontmatter` that holds a `name` that matches `skillName`, of 1 to `skillNameCharacters` characters, and a `description` of 1 to `descriptionCharacters` characters. Both are text for YAML.",
+    "not_one_file": "The version does not have exactly one file.",
+    "file_in_folder": "The path of the one file has a folder in it. The place in a repository belongs in `repositoryPath`.",
+    "not_text": "The file is not valid UTF-8, or it holds a NUL character. An empty file is text.",
+    "not_markdown": "The file name does not end in `.md`.",
+    "not_mcp_json": "The file name does not end in `.json`, or the content is not a JSON object whose only top-level key is `mcpServers` with an object as its value."
+  },
+  "frontmatter": "The first line of the file is exactly `---` and a later line is exactly `---`. Lines end in LF or CRLF. What is between has at most `frontmatterBytes` UTF-8 bytes, line ends included. It is one YAML 1.2 document with the core schema, read by a YAML parser. Every key of every mapping in it is text for YAML and stands there once, however it is quoted. An alias (`*name`) is an error, as a key and as a value.",
+  "frontmatterBytes": 65536,
+  "skillName": "^[a-z0-9]+(-[a-z0-9]+)*$",
+  "skillNameCharacters": 64,
+  "skillNameSource": "https://agentskills.io/specification.md",
+  "examples": [
+    {
+      "kind": "skill",
+      "files": {
+        "SKILL.md": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\nSteps.\n",
+        "scripts/run.sh": "echo ok\n"
+      },
+      "rule": null
+    },
+    {
+      "kind": "skill",
+      "files": { "skill.md": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\n" },
+      "rule": "skill_file_missing"
+    },
+    {
+      "kind": "skill",
+      "files": { "docs/SKILL.md": "---\nname: tidy-notes\ndescription: Tidies notes.\n---\n" },
+      "rule": "skill_file_missing"
+    },
+    { "kind": "skill", "files": { "SKILL.md": "# No frontmatter\n" }, "rule": "skill_frontmatter_invalid" },
+    {
+      "kind": "skill",
+      "files": { "SKILL.md": "---\nname: ../up\ndescription: Bad name.\n---\n" },
+      "rule": "skill_frontmatter_invalid"
+    },
+    {
+      "kind": "skill",
+      "files": { "SKILL.md": "---\nname: tidy--notes\ndescription: Bad name.\n---\n" },
+      "rule": "skill_frontmatter_invalid"
+    },
+    { "kind": "skill", "files": { "SKILL.md": "---\nname: tidy-notes\n---\n" }, "rule": "skill_frontmatter_invalid" },
+    { "kind": "skill", "files": {}, "rule": "skill_file_missing" },
+    { "kind": "instructions", "files": {}, "rule": "not_one_file" },
+    { "kind": "instructions", "files": { "AGENTS.md": "Use tabs.\n" }, "rule": null },
+    { "kind": "instructions", "files": { "legacy.toml": "" }, "rule": null },
+    { "kind": "instructions", "files": { "AGENTS.md": "a", "CLAUDE.md": "b" }, "rule": "not_one_file" },
+    { "kind": "instructions", "files": { "packages/AGENTS.md": "a" }, "rule": "file_in_folder" },
+    { "kind": "instructions", "files": { "AGENTS.md": "a\u0000b" }, "rule": "not_text" },
+    { "kind": "agent", "files": { "reviewer.md": "---\nname: reviewer\n---\nReview.\n" }, "rule": null },
+    { "kind": "agent", "files": { "reviewer.toml": "name = 'reviewer'\n" }, "rule": "not_markdown" },
+    {
+      "kind": "mcp",
+      "files": { "mcp.json": "{\"mcpServers\":{\"docs\":{\"command\":\"docs-server\"}}}" },
+      "rule": null
+    },
+    { "kind": "mcp", "files": { "mcp.json": "{\"mcpServers\":{}, \"theme\":\"dark\"}" }, "rule": "not_mcp_json" },
+    { "kind": "mcp", "files": { "mcp.json": "{ // comment\n \"mcpServers\":{} }" }, "rule": "not_mcp_json" },
+    { "kind": "mcp", "files": { "mcp.toml": "x = 1" }, "rule": "not_mcp_json" },
+    {
+      "kind": "skill",
+      "files": { "SKILL.md": "---\r\nname: tidy-notes\r\ndescription: Tidies notes.\r\n---\r\nSteps.\r\n" },
+      "rule": null
+    },
+    {
+      "kind": "skill",
+      "files": { "SKILL.md": "---\nname: \"tidy-notes\"\ndescription: |\n  Tidies\n  notes.\n---\n" },
+      "rule": null
+    },
+    {
+      "kind": "skill",
+      "files": { "SKILL.md": "---\nname: on\ndescription: A word that YAML 1.2 reads as text.\n---\n" },
+      "rule": null
+    },
+    {
+      "kind": "skill",
+      "files": { "SKILL.md": "---\nname: 2026\ndescription: A number is not text.\n---\n" },
+      "rule": "skill_frontmatter_invalid"
+    },
+    {
+      "kind": "skill",
+      "files": { "SKILL.md": "---\nname: tidy-notes\nname: other\ndescription: Two names.\n---\n" },
+      "rule": "skill_frontmatter_invalid"
+    },
+    {
+      "kind": "skill",
+      "files": { "SKILL.md": "---\nname: tidy-notes\ndescription: Another end line.\n...\nSteps.\n" },
+      "rule": "skill_frontmatter_invalid"
+    },
+    {
+      "kind": "skill",
+      "files": { "SKILL.md": "\n---\nname: tidy-notes\ndescription: Not on the first line.\n---\n" },
+      "rule": "skill_frontmatter_invalid"
+    },
+    {
+      "kind": "skill",
+      "files": {
+        "SKILL.md": "---\nname: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\ndescription: As long as it may be.\n---\n"
+      },
+      "rule": null
+    },
+    {
+      "kind": "skill",
+      "files": {
+        "SKILL.md": "---\nname: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\ndescription: Too long.\n---\n"
+      },
+      "rule": "skill_frontmatter_invalid"
+    },
+    {
+      "kind": "skill",
+      "files": { "SKILL.md": "---\nk: &k name\nname: other\n*k : tidy-notes\ndescription: An alias as a key.\n---\n" },
+      "rule": "skill_frontmatter_invalid"
+    },
+    {
+      "kind": "skill",
+      "files": { "SKILL.md": "---\ndescription: &text An alias as a value.\nname: tidy-notes\nsummary: *text\n---\n" },
+      "rule": "skill_frontmatter_invalid"
+    },
+    {
+      "kind": "skill",
+      "files": { "SKILL.md": "---\nname: tidy-notes\ndescription: A list that holds itself.\na: &a [*a]\n---\n" },
+      "rule": "skill_frontmatter_invalid"
+    },
+    {
+      "kind": "skill",
+      "files": { "SKILL.md": "---\nname: tidy-notes\ndescription: One key as text and as a number.\n1: a\n\"1\": b\n---\n" },
+      "rule": "skill_frontmatter_invalid"
+    },
+    {
+      "kind": "skill",
+      "files": { "SKILL.md": "---\nname: tidy-notes\ndescription: A number as a key.\nmetadata:\n  1: a\n---\n" },
+      "rule": "skill_frontmatter_invalid"
+    },
+    {
+      "kind": "skill",
+      "files": { "SKILL.md": "---\nname: tidy-notes\n\"name\": other\ndescription: One key with and without quotes.\n---\n" },
+      "rule": "skill_frontmatter_invalid"
+    },
+    {
+      "kind": "skill",
+      "files": { "SKILL.md": "---\nname: tidy-notes\ndescription: The same key further down.\nmetadata:\n  a: 1\n  a: 2\n---\n" },
+      "rule": "skill_frontmatter_invalid"
+    },
+    {
+      "kind": "skill",
+      "files": { "SKILL.md": "---\nname: tidy-notes\ndescription: The same key in two mappings.\nmetadata:\n  name: other\n  list: [{ name: a }, { name: b }]\n---\n" },
+      "rule": null
+    },
+    {
+      "kind": "skill",
+      "files": { "SKILL.md": "---\nname: tidy-notes\ndescription: An anchor that nothing uses.\nmetadata: &unused\n  a: 1\n---\n" },
+      "rule": null
+    }
+  ],
+  "generated": {
+    "about": "`SKILL.md` is `before`, then `repeat` so many `times`, then `after`.",
+    "examples": [
+      { "before": "---\nname: tidy-notes\ndescription: As much as it may be.\n#", "repeat": "a", "times": 65482, "after": "\n---\n", "rule": null },
+      { "before": "---\nname: tidy-notes\ndescription: As much as it may be.\n#", "repeat": "a", "times": 65483, "after": "\n---\n", "rule": "skill_frontmatter_invalid" }
+    ]
+  }
+}

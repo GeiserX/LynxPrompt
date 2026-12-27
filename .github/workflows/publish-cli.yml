@@ -14,7 +14,7 @@ on:
         required: false
         type: string
       platforms:
-        description: 'Platforms to publish to'
+        description: 'Channels besides npm and the binaries, which are always published'
         required: true
         type: choice
         options:
@@ -25,7 +25,7 @@ on:
         default: 'all'
 
 permissions:
-  contents: write
+  contents: read
 
 # One publish at a time, in release order. Without this, two releases close
 # together could finish out of order and move snap, AUR or Homebrew back to the
@@ -40,6 +40,8 @@ jobs:
   # Resolve the version and its release tag
   # ===========================================
   check:
+    # A run started by hand takes the workflow file of the branch it names.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -90,8 +92,6 @@ jobs:
     defaults:
       run:
         working-directory: cli
-    outputs:
-      version: ${{ needs.check.outputs.version }}
 
     steps:
       - name: Checkout
@@ -105,21 +105,12 @@ jobs:
           node-version: '22'
           registry-url: 'https://registry.npmjs.org'
 
-      - name: Build shared package
-        working-directory: .
-        run: npx --yes --package typescript tsc -p packages/shared/tsconfig.json
-
       - name: Install dependencies
         run: npm ci
 
-      - name: Ensure version matches
-        run: |
-          CURRENT=$(node -p "require('./package.json').version")
-          TARGET="${{ needs.check.outputs.version }}"
-          if [[ "$CURRENT" != "$TARGET" ]]; then
-            npm version "$TARGET" --no-git-tag-version
-            echo "📦 Updated version from $CURRENT to $TARGET"
-          fi
+      # A version on npm cannot be replaced, so stop before a wrong one goes out
+      - name: Check the version
+        run: test "$(node -p "require('./package.json').version")" = "${{ needs.check.outputs.version }}"
 
       - name: Build
         run: npm run build
@@ -156,6 +147,8 @@ jobs:
   # binary that does not start never reaches the release.
   publish-binaries:
     needs: [check, publish-npm]
+    permissions:
+      contents: write # attaches files to the release
     strategy:
       fail-fast: false
       matrix:
@@ -180,20 +173,8 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Build shared package
-        working-directory: .
-        run: npx --yes --package typescript tsc -p packages/shared/tsconfig.json
-
       - name: Install dependencies
         run: npm ci
-
-      - name: Ensure version matches
-        run: |
-          CURRENT=$(node -p "require('./package.json').version")
-          TARGET="${{ needs.check.outputs.version }}"
-          if [[ "$CURRENT" != "$TARGET" ]]; then
-            npm version "$TARGET" --no-git-tag-version
-          fi
 
       - name: Build standalone binary
         run: |
@@ -236,6 +217,8 @@ jobs:
   # binaries cannot be stapled; Gatekeeper checks the ticket online.
   sign-macos:
     needs: [check, publish-npm]
+    permissions:
+      contents: write # attaches files to the release
     runs-on: macos-latest
     defaults:
       run:
@@ -252,20 +235,8 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Build shared package
-        working-directory: .
-        run: npx --yes --package typescript tsc -p packages/shared/tsconfig.json
-
       - name: Install dependencies
         run: npm ci
-
-      - name: Ensure version matches
-        run: |
-          CURRENT=$(node -p "require('./package.json').version")
-          TARGET="${{ needs.check.outputs.version }}"
-          if [[ "$CURRENT" != "$TARGET" ]]; then
-            npm version "$TARGET" --no-git-tag-version
-          fi
 
       - name: Build macOS binaries
         run: |
@@ -390,7 +361,6 @@ jobs:
         run: |
           $script = Get-Content cli/chocolatey/tools/chocolateyinstall.ps1 -Raw
           $script = $script -replace "\`$version = '[\d.]+'", "`$version = '${{ needs.check.outputs.version }}'"
-          $script = $script -replace "lynxprompt@[\d.]+", "lynxprompt@${{ needs.check.outputs.version }}"
           Set-Content cli/chocolatey/tools/chocolateyinstall.ps1 $script
 
       - name: Pack Chocolatey package
@@ -473,7 +443,7 @@ jobs:
           # frozen_string_literal: true
 
           class Lynxprompt < Formula
-            desc "CLI for LynxPrompt - Generate AI IDE configuration files"
+            desc "Keep, version and share the files that steer coding agents"
             homepage "https://lynxprompt.com"
             url "https://registry.npmjs.org/lynxprompt/-/lynxprompt-${{ needs.check.outputs.version }}.tgz"
             sha256 "${{ steps.sha.outputs.sha256 }}"
@@ -487,7 +457,7 @@ jobs:
             end
 
             test do
-              assert_match "LynxPrompt CLI", shell_output("#{bin}/lynxprompt --help")
+              assert_equal version.to_s, shell_output("#{bin}/lynxprompt --version").strip
             end
           end
           EOF
@@ -510,7 +480,7 @@ jobs:
   # and the release holds every binary.
   verify:
     needs: [check, publish-npm, publish-binaries, sign-macos, update-homebrew]
-    if: ${{ always() && !cancelled() && !contains(needs.*.result, 'failure') }}
+    if: ${{ always() && !cancelled() && needs.check.result == 'success' && !contains(needs.*.result, 'failure') }}
     runs-on: macos-latest
     permissions:
       contents: read

@@ -1,125 +1,53 @@
 # Contributing to LynxPrompt
 
-First off, thank you for considering contributing to LynxPrompt! 🎉
+Thank you for helping with LynxPrompt.
 
-## 🚀 Quick Start
+[Development](docs/development.md) shows how to start the server on your machine, run the tests, change a table and build the docs.
 
-1. Fork the repository
-2. Clone your fork: `git clone https://github.com/YOUR_USERNAME/LynxPrompt.git`
-3. Start PostgreSQL with four databases and fill in `.env`, as in [docs/development.md](docs/development.md)
-4. Install dependencies: `npm install`
-5. Set up the databases: `npm run db:generate && npm run db:push && npm run db:seed`
-6. Start developing: `npm run dev`
+## Send a change
 
-## 📋 Development Workflow
+1. Fork the repository and make a branch from `main`, such as `feat/compare-folders` or `fix/lost-draft`.
+2. Make one change. Keep the style of the files that you edit, and do not format whole files. `npm run lint:fix` repairs what ESLint can repair.
+3. Run the tests as in [Development](docs/development.md#test), then `npm run lint` and `npm run typecheck`. CI runs all of them again.
+4. Open a pull request. Say first what the problem is, then what you changed.
 
-### Branch Naming
+Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/), with one of the types `feat`, `fix`, `docs`, `refactor`, `test`, `build`, `ci` and `chore`:
 
-- `feature/` - New features
-- `fix/` - Bug fixes
-- `docs/` - Documentation updates
-- `refactor/` - Code refactoring
-- `test/` - Test additions/updates
+- `feat(cli): show the changes of one item line by line`
+- `fix(web): keep the draft when a save fails`
 
-### Commit Messages
+When the code and the contract in [`spec/`](spec/README.md) differ, the code is wrong. A change to the contract changes `spec/`, the server and the client together.
 
-We follow [Conventional Commits](https://www.conventionalcommits.org/):
+## Where things are
 
 ```
-type(scope): description
-
-[optional body]
-
-[optional footer]
+src/app/              The pages, and the routes of the API
+src/components/       What the pages show
+src/lib/              Small functions for the pages. The server uses some of them too
+src/server/           The server and the commands of the operator
+src/proxy.ts          The addresses that are served
+cli/                  The CLI, the npm package lynxprompt
+packages/core/        Rules that the server and the clients share
+packages/client/      The client that the CLI, the editor extension and the Action use
+packages/shared/      Tables of 4.x for the tests of the import
+spec/                 The contract of version 5: API, files, places, tracking
+prisma/               The database, and the four schemas of 4.x for the tests of the import
+charts/lynxprompt/    The Helm chart
+docs/                 The pages of the docs site
+tests/                Vitest tests, and the Playwright journeys in tests/web
 ```
 
-Types: `feat`, `fix`, `docs`, `style`, `refactor`, `test`, `chore`
+## Add an agent
 
-Examples:
+1. Add its places to `spec/install-paths.json`, with the page of the vendor that names them in `source`.
+2. Run `npx vitest run tests/spec tests/core tests/client`. `tests/client` needs the built CLI and a database, as in [Development](docs/development.md#test).
 
-- `feat(wizard): add language selection step`
-- `fix(generator): handle empty template variables`
-- `docs(readme): update installation instructions`
+## Report a bug or ask for a feature
 
-### Pull Requests
+[Reporting a bug](docs/troubleshooting.md#reporting-a-bug) lists what helps us to find a bug. For a feature, open an issue that says what you want to do and what stops you today. Report a security problem as in [SECURITY.md](SECURITY.md), never in an issue.
 
-1. Create a feature branch from `main`
-2. Make your changes
-3. Run tests: `npm test`
-4. Run linting: `npm run lint` and the type check: `npm run typecheck`
-5. Submit a PR with a clear description
-
-## 🧪 Testing
-
-```bash
-# Run all tests
-npm test
-
-# Run tests with UI
-npm run test:ui
-
-# Run with coverage
-npm run test:coverage
-```
-
-## 📁 Project Structure
-
-```
-src/
-├── app/              # Next.js App Router pages and API routes (api/v1 is the public API)
-├── components/       # React components
-│   └── ui/           # Base UI components (shadcn/ui)
-├── lib/              # Shared code
-│   ├── db-*.ts       # One Prisma client per database
-│   ├── platforms.ts  # Every supported AI platform
-│   └── file-generator.ts # Wizard downloads (content from packages/shared)
-└── types/            # TypeScript types
-cli/                  # The lynxprompt CLI (npm package)
-packages/shared/      # Code shared by the app and the CLI (platform table, rules generator)
-prisma/               # The four schemas: app, users, blog, support
-tests/                # Vitest tests for the app
-```
-
-## 🎨 Code Style
-
-- We use ESLint and Prettier for code formatting
-- Run `npm run format` to format code
-- Run `npx eslint src --fix` to fix linting issues
-
-## 📝 Adding New AI Platforms
-
-1. Add the platform to the `PLATFORMS` array in `src/lib/platforms.ts` (web wizard) and to `ALL_PLATFORMS` in `cli/src/commands/wizard.ts` (CLI wizard); the CLI keeps its own copy, so update both
-2. Add its generation logic in `packages/shared/src/generator.ts`; the web wizard and the CLI both use it
-3. Update documentation
-
-## 📝 Adding New Templates
-
-1. Add template type to `TemplateType` enum in schema
-2. Create template content with variables
-3. Add generator logic
-4. Update seed data
-
-## 🐛 Reporting Bugs
-
-Please use the GitHub issue tracker with:
-
-- Clear description
-- Steps to reproduce
-- Expected vs actual behavior
-- Screenshots if applicable
-
-## 💡 Feature Requests
-
-Open an issue with:
-
-- Clear use case
-- Proposed solution
-- Alternatives considered
-
-## 📜 Code of Conduct
+## Rules
 
 Be respectful and inclusive. We follow the [Contributor Covenant](https://www.contributor-covenant.org/).
 
-## 📄 License
-
-By contributing, you agree that your contributions will be licensed under the GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later).
+By contributing, you agree that your contributions are licensed under the GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later).

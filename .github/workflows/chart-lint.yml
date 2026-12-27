@@ -8,12 +8,6 @@ on:
       - 'charts/**'
       - '.github/ct.yaml'
       - '.github/workflows/chart-lint.yml'
-  push:
-    branches: [main]
-    paths:
-      - 'charts/**'
-      - '.github/ct.yaml'
-      - '.github/workflows/chart-lint.yml'
   workflow_dispatch:
 
 permissions:

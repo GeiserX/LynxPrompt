@@ -13,5 +13,5 @@ body=$(awk -v heading="## [$version]" '
   found && /^## \[/ { exit }
   found { print }
 ' "$file" | sed -e '/[^[:space:]]/,$!d')
-[ -n "${body//[[:space:]]/}" ] || { echo "$file has no notes for $version" >&2; exit 1; }
+[[ $body == *[![:space:]]* ]] || { echo "$file has no notes for $version" >&2; exit 1; }
 printf '%s\n' "$body"

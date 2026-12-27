@@ -54,7 +54,10 @@ jobs:
             exit 1
           fi
 
+      # A person deploys a new major after a backup, so a release never waits for
+      # one. A run started by hand always waits: it checks that deployment.
       - name: Wait for private GitOps convergence
+        id: converge
         run: |
           # SECURITY-REVIEW: Parse the public health response strictly with jq.
           for i in {1..120}; do
@@ -71,6 +74,21 @@ jobs:
                   "$ACTUAL_VERSION" == "$EXPECTED_VERSION" &&
                   "$ACTUAL_REVISION" == "$EXPECTED_REVISION" ]]; then
               echo "Production converged on LynxPrompt $EXPECTED_VERSION"
+              echo "verified=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+
+            if [[ "$GITHUB_EVENT_NAME" == repository_dispatch &&
+                  "$ACTUAL_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ &&
+                  "${ACTUAL_VERSION%%.*}" != "${EXPECTED_VERSION%%.*}" ]]; then
+              echo "::notice::Production runs $ACTUAL_VERSION. A new major is deployed by hand, so this run does not wait for $EXPECTED_VERSION"
+              {
+                echo "## Not deployed: a new major is deployed by hand"
+                echo ""
+                echo "Production runs $ACTUAL_VERSION. Back up its databases, deploy $EXPECTED_VERSION, then check it:"
+                echo ""
+                echo "\`gh workflow run deploy-production.yml -R $GITHUB_REPOSITORY -f version=$EXPECTED_VERSION -f revision=$EXPECTED_REVISION\`"
+              } >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
 
@@ -82,6 +100,7 @@ jobs:
           exit 1
 
       - name: Record deployment provenance
+        if: ${{ steps.converge.outputs.verified == 'true' }}
         run: |
           {
             echo "## Production deployment verified"

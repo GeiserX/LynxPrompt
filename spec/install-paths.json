@@ -1,0 +1,1040 @@
+{
+  "about": "The only paths a client may write, per kind and agent, in a project and with `-g`. A path that matches nothing here is refused. Every pattern was read in the vendor's public documentation named in `source` on the `checked` date.",
+  "checked": "2026-12-25",
+  "patterns": {
+    "<name>": "Exactly the `name` in the frontmatter of SKILL.md, which must match `skillName` in kinds.json and have at most `skillNameCharacters` characters.",
+    "*": "One or more characters inside one segment.",
+    "**/": "Any number of folders, also none. None of them starts with a dot, and none is `node_modules`, compared by the key of `paths.json`, so in any mix of capitals. `ownFile` has the one exception.",
+    "/**": "At the end: any file below that folder whose path passes `paths.json`.",
+    "~/": "The home folder of the person. In a project a path that starts with `~/` or `%APPDATA%/` is refused. Environment variables that move an agent's folder are not followed.",
+    "%APPDATA%/": "The Windows folder of that name. Patterns in `userOnWindows` count on Windows only. Everywhere else such a path is refused."
+  },
+  "ownFile": {
+    "rule": "A pattern that is `**/` and one fixed name stands for a file that agents read as plain instructions in any folder. Here a folder of `**/` may also start with a dot, but the path is refused when such a folder, or any folder below it, has a name of `notBelow`, compared by the key of `paths.json`. `node_modules` stays refused.",
+    "notBelow": [".agents", "agent", "agents", "command", "commands", "droids", "hooks", "microagents", "output-styles", "prompts", "skills", "workflows"],
+    "why": "In a folder of such a name some tool takes every file for an agent, a command, a skill, a hook, a workflow or a style, whatever the file is called. `.agents` itself is on the list because Junie reads every Markdown file in it, and in the folders directly below, as an agent. A place that has a pattern of its own stays allowed: `.claude/commands/**/*.md` takes `.claude/commands/AGENTS.md`, as a command."
+  },
+  "rules": [
+    "Matching is exact and case-sensitive, on the path relative to the project folder or the home folder.",
+    "The path passes every rule of `paths.json` first, and it holds no junk segment.",
+    "An item without a place here is for download only. The client says so and names the file.",
+    "The kind of the item must be the kind of the group. An `instructions` item may also go to a group marked `command`, or to a Codex agent file, because an import keeps those as `instructions`.",
+    "`-g` writes the groups `skill` and `agent`. It writes `instructions` and `command` only when the person names the item. It never writes `mcp`.",
+    "A client writes whole files that it owns. It never merges into a file that also holds other settings, so settings files are not listed.",
+    "A tool folder below the root of the project has a pattern with `**/` in front only when the documentation says that the agent reads it there. Files of kind `mcp` start programs, so they stay at the root, also where an agent would read them in other folders.",
+    "The skill folder `synced` below `~/.claude/skills` belongs to Claude Code and is refused.",
+    "A command that installs or updates several items works out every path of every item first. It checks the whole set with the set rules of `paths.json`. When two items would share a file, or one needs a folder where the other has a file, it writes nothing and names both ids and the path. See `plans`."
+  ],
+  "defaults": {
+    "skill": { "always": ".agents/skills/<name>/**", "whenPresent": { "claude-code": ".claude/skills/<name>/**" } },
+    "other kinds": "`repositoryPath` and the file name, when the item has a `repositoryPath`. An empty one is the root of the project. When that place is not in this list, the item is for download only.",
+    "unknown": "`repositoryPath` is null: nobody knows the place. The client proposes a place and asks: `.claude/agents/` for `agent`, `.mcp.json` for `mcp`, and for `instructions` the first of the root and the folders in `unknownInstructions` where this list allows the file name. When it allows none of them, the client asks for the path and proposes nothing. Without a terminal the command has to name the path.",
+    "unknownInstructions": {
+      "folders": [".cursor/rules", ".github", ".junie"],
+      "examples": [
+        { "file": "AGENTS.md", "proposes": "AGENTS.md" },
+        { "file": "item-1.mdc", "proposes": ".cursor/rules/item-1.mdc" },
+        { "file": "copilot-instructions.md", "proposes": ".github/copilot-instructions.md" },
+        { "file": "guidelines.md", "proposes": ".junie/guidelines.md" },
+        { "file": "item-1.md", "proposes": null }
+      ]
+    },
+    "user": "With `-g` the person names the agent for every kind but `skill`.",
+    "presence": {
+      "claude-code": [".claude/", "CLAUDE.md", "~/.claude/"],
+      "note": "One of them is enough, in a project and with `-g`. The client does not look for programs."
+    }
+  },
+  "plans": [
+    {
+      "items": [{ "id": "item-1", "paths": ["AGENTS.md"] }, { "id": "item-2", "paths": ["packages/api/AGENTS.md"] }],
+      "clash": []
+    },
+    {
+      "items": [
+        { "id": "item-1", "paths": ["CLAUDE.md"] },
+        { "id": "item-2", "paths": ["CLAUDE.md"] },
+        { "id": "item-3", "paths": ["AGENTS.md"] }
+      ],
+      "clash": ["item-1", "item-2"]
+    },
+    {
+      "items": [{ "id": "item-1", "paths": ["Docs/AGENTS.md"] }, { "id": "item-2", "paths": ["docs/CLAUDE.md"] }],
+      "clash": ["item-1", "item-2"],
+      "why": "One folder on macOS and Windows."
+    },
+    {
+      "items": [
+        { "id": "item-1", "paths": [".claude/rules/a.md"] },
+        { "id": "item-2", "paths": [".claude/rules/a.md/b.md"] }
+      ],
+      "clash": ["item-1", "item-2"]
+    },
+    {
+      "items": [
+        { "id": "item-1", "paths": [".agents/skills/tidy-notes/SKILL.md", ".claude/skills/tidy-notes/SKILL.md"] },
+        { "id": "item-2", "paths": [".claude/skills/tidy-notes/SKILL.md"] }
+      ],
+      "clash": ["item-1", "item-2"],
+      "why": "Two skills with one name."
+    }
+  ],
+  "agents": {
+    "claude-code": {
+      "name": "Claude Code",
+      "groups": [
+        {
+          "kind": "skill",
+          "what": "skill",
+          "project": ["**/.claude/skills/<name>/**"],
+          "user": ["~/.claude/skills/<name>/**"],
+          "source": "https://code.claude.com/docs/en/skills.md"
+        },
+        {
+          "kind": "instructions",
+          "what": "instructions",
+          "project": ["**/CLAUDE.md", ".claude/CLAUDE.md", "**/.claude/rules/**/*.md"],
+          "user": ["~/.claude/CLAUDE.md", "~/.claude/rules/**/*.md"],
+          "source": "https://code.claude.com/docs/en/memory.md"
+        },
+        {
+          "kind": "instructions",
+          "what": "command",
+          "project": [".claude/commands/**/*.md"],
+          "user": ["~/.claude/commands/**/*.md"],
+          "source": "https://code.claude.com/docs/en/claude-directory.md"
+        },
+        {
+          "kind": "agent",
+          "what": "agent",
+          "project": ["**/.claude/agents/**/*.md"],
+          "user": ["~/.claude/agents/**/*.md"],
+          "source": "https://code.claude.com/docs/en/sub-agents.md"
+        },
+        {
+          "kind": "mcp",
+          "what": "mcp",
+          "project": [".mcp.json"],
+          "user": [],
+          "source": "https://code.claude.com/docs/en/mcp.md"
+        }
+      ]
+    },
+    "codex": {
+      "name": "Codex",
+      "groups": [
+        {
+          "kind": "skill",
+          "what": "skill",
+          "project": ["**/.agents/skills/<name>/**"],
+          "user": ["~/.agents/skills/<name>/**"],
+          "source": "https://learn.chatgpt.com/docs/build-skills.md"
+        },
+        {
+          "kind": "instructions",
+          "what": "instructions",
+          "project": ["**/AGENTS.md"],
+          "user": ["~/.codex/AGENTS.md"],
+          "source": "https://learn.chatgpt.com/docs/agent-configuration/agents-md.md"
+        },
+        {
+          "kind": "instructions",
+          "what": "command",
+          "project": [],
+          "user": ["~/.codex/prompts/*.md"],
+          "source": "https://learn.chatgpt.com/docs/custom-prompts.md"
+        },
+        {
+          "kind": "instructions",
+          "what": "agent",
+          "project": [".codex/agents/*.toml"],
+          "user": ["~/.codex/agents/*.toml"],
+          "source": "https://learn.chatgpt.com/docs/agent-configuration/subagents.md"
+        }
+      ]
+    },
+    "cursor": {
+      "name": "Cursor",
+      "groups": [
+        {
+          "kind": "skill",
+          "what": "skill",
+          "project": ["**/.agents/skills/<name>/**", "**/.cursor/skills/<name>/**"],
+          "user": ["~/.agents/skills/<name>/**", "~/.cursor/skills/<name>/**"],
+          "source": "https://docs.grok.com/build/agents-window/skills.md"
+        },
+        {
+          "kind": "instructions",
+          "what": "instructions",
+          "project": ["**/AGENTS.md", ".cursor/rules/**/*.mdc"],
+          "user": [],
+          "source": "https://docs.grok.com/build/agents-window/rules.md"
+        },
+        {
+          "kind": "instructions",
+          "what": "instructions",
+          "project": ["**/.cursor/rules/*.mdc"],
+          "user": [],
+          "source": "https://docs.grok.com/build/features/project-rules.md"
+        },
+        {
+          "kind": "instructions",
+          "what": "command",
+          "project": [".cursor/commands/*.md"],
+          "user": [],
+          "source": "https://docs.grok.com/build/agents-window/reference/deeplinks.md"
+        },
+        {
+          "kind": "instructions",
+          "what": "command",
+          "project": [],
+          "user": ["~/.cursor/commands/*.md"],
+          "source": "https://docs.grok.com/build/agents-window/customize-cursor.md"
+        },
+        {
+          "kind": "agent",
+          "what": "agent",
+          "project": [".cursor/agents/*.md"],
+          "user": ["~/.cursor/agents/*.md"],
+          "source": "https://docs.grok.com/build/agents-window/subagents.md"
+        },
+        {
+          "kind": "mcp",
+          "what": "mcp",
+          "project": [".cursor/mcp.json"],
+          "user": [],
+          "source": "https://docs.grok.com/build/agents-window/mcp.md"
+        }
+      ]
+    },
+    "copilot": {
+      "name": "GitHub Copilot and VS Code",
+      "groups": [
+        {
+          "kind": "skill",
+          "what": "skill",
+          "project": [".github/skills/<name>/**", ".agents/skills/<name>/**"],
+          "user": ["~/.copilot/skills/<name>/**", "~/.agents/skills/<name>/**"],
+          "source": "https://code.visualstudio.com/docs/agents/reference/agent-skills-reference.md"
+        },
+        {
+          "kind": "skill",
+          "what": "skill",
+          "project": ["**/.github/skills/<name>/**"],
+          "user": [],
+          "source": "https://docs.github.com/api/article/body?pathname=/en/copilot/reference/copilot-cli-reference/cli-command-reference"
+        },
+        {
+          "kind": "instructions",
+          "what": "instructions",
+          "project": [".github/copilot-instructions.md", ".github/instructions/**/*.instructions.md", "**/AGENTS.md"],
+          "user": [],
+          "source": "https://code.visualstudio.com/docs/agents/reference/custom-instructions-reference.md"
+        },
+        {
+          "kind": "instructions",
+          "what": "instructions",
+          "project": ["**/.github/copilot-instructions.md", "**/.github/instructions/**/*.instructions.md"],
+          "user": [],
+          "source": "https://docs.github.com/api/article/body?pathname=/en/copilot/how-tos/copilot-cli/customize-copilot/add-custom-instructions"
+        },
+        {
+          "kind": "instructions",
+          "what": "instructions",
+          "project": [],
+          "user": ["~/.copilot/copilot-instructions.md", "~/.copilot/instructions/**/*.instructions.md"],
+          "source": "https://docs.github.com/api/article/body?pathname=/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference"
+        },
+        {
+          "kind": "instructions",
+          "what": "command",
+          "project": [".github/prompts/*.prompt.md"],
+          "user": [],
+          "source": "https://code.visualstudio.com/docs/agent-customization/prompt-files.md"
+        },
+        {
+          "kind": "agent",
+          "what": "agent",
+          "project": [".github/agents/*.agent.md"],
+          "user": ["~/.copilot/agents/*.agent.md"],
+          "source": "https://docs.github.com/api/article/body?pathname=/en/copilot/how-tos/copilot-cli/customize-copilot/create-custom-agents-for-cli"
+        },
+        {
+          "kind": "agent",
+          "what": "agent",
+          "project": ["**/.github/agents/*.agent.md"],
+          "user": [],
+          "source": "https://docs.github.com/api/article/body?pathname=/en/copilot/reference/copilot-cli-reference/cli-command-reference"
+        },
+        {
+          "kind": "mcp",
+          "what": "mcp",
+          "project": [".github/mcp.json", ".mcp.json"],
+          "user": [],
+          "source": "https://docs.github.com/api/article/body?pathname=/en/copilot/how-tos/copilot-cli/customize-copilot/add-mcp-servers"
+        }
+      ]
+    },
+    "antigravity": {
+      "name": "Antigravity",
+      "groups": [
+        {
+          "kind": "skill",
+          "what": "skill",
+          "project": ["**/.agents/skills/<name>/**"],
+          "user": ["~/.gemini/config/skills/<name>/**", "~/.agents/skills/<name>/**"],
+          "source": "https://antigravity.google/docs/skills.md"
+        },
+        {
+          "kind": "instructions",
+          "what": "instructions",
+          "project": ["**/AGENTS.md", "**/GEMINI.md", "**/.agents/rules/*.md"],
+          "user": ["~/.gemini/GEMINI.md", "~/.gemini/AGENTS.md", "~/.gemini/config/rules/*.md"],
+          "source": "https://antigravity.google/docs/rules.md"
+        },
+        {
+          "kind": "agent",
+          "what": "agent",
+          "project": [".agents/agents/*.md"],
+          "user": ["~/.gemini/config/agents/*.md"],
+          "source": "https://antigravity.google/docs/subagents.md"
+        },
+        {
+          "kind": "mcp",
+          "what": "mcp",
+          "project": [".agents/mcp_config.json"],
+          "user": [],
+          "source": "https://antigravity.google/docs/mcp.md"
+        }
+      ]
+    },
+    "gemini-cli": {
+      "name": "Gemini CLI",
+      "groups": [
+        {
+          "kind": "skill",
+          "what": "skill",
+          "project": [".gemini/skills/<name>/**", ".agents/skills/<name>/**"],
+          "user": ["~/.gemini/skills/<name>/**", "~/.agents/skills/<name>/**"],
+          "source": "https://geminicli.com/docs/cli/skills.md"
+        },
+        {
+          "kind": "instructions",
+          "what": "instructions",
+          "project": ["**/GEMINI.md"],
+          "user": ["~/.gemini/GEMINI.md"],
+          "source": "https://geminicli.com/docs/cli/gemini-md.md"
+        },
+        {
+          "kind": "instructions",
+          "what": "command",
+          "project": [".gemini/commands/**/*.toml"],
+          "user": ["~/.gemini/commands/**/*.toml"],
+          "source": "https://geminicli.com/docs/cli/custom-commands.md"
+        },
+        {
+          "kind": "agent",
+          "what": "agent",
+          "project": [".gemini/agents/*.md"],
+          "user": ["~/.gemini/agents/*.md"],
+          "source": "https://geminicli.com/docs/core/subagents.md"
+        }
+      ]
+    },
+    "devin": {
+      "name": "Devin and Windsurf",
+      "groups": [
+        {
+          "kind": "skill",
+          "what": "skill",
+          "project": [".agents/skills/<name>/**", ".devin/skills/<name>/**"],
+          "user": ["~/.agents/skills/<name>/**", "~/.config/devin/skills/<name>/**"],
+          "source": "https://docs.devin.ai/cli/extensibility/skills/overview.md"
+        },
+        {
+          "kind": "instructions",
+          "what": "instructions",
+          "project": ["**/AGENTS.md", "**/.devin/rules/*.md", "**/.windsurf/rules/*.md", "**/.windsurfrules"],
+          "user": ["~/.config/devin/AGENTS.md"],
+          "userOnWindows": ["%APPDATA%/devin/AGENTS.md"],
+          "source": "https://docs.devin.ai/cli/extensibility/rules.md"
+        },
+        {
+          "kind": "instructions",
+          "what": "command",
+          "project": ["**/.devin/workflows/*.md", "**/.windsurf/workflows/*.md"],
+          "user": [],
+          "source": "https://docs.devin.ai/desktop/cascade.md"
+        },
+        {
+          "kind": "agent",
+          "what": "agent",
+          "project": [".devin/agents/*.md", ".agents/agents/*.md"],
+          "user": ["~/.config/devin/agents/*.md"],
+          "source": "https://docs.devin.ai/cli/subagents.md"
+        },
+        {
+          "kind": "mcp",
+          "what": "mcp",
+          "project": [".devin/mcp_config.json"],
+          "user": [],
+          "source": "https://docs.devin.ai/cli/extensibility/mcp/configuration.md"
+        }
+      ]
+    },
+    "opencode": {
+      "name": "opencode",
+      "groups": [
+        {
+          "kind": "skill",
+          "what": "skill",
+          "project": ["**/.opencode/skills/<name>/**", "**/.agents/skills/<name>/**"],
+          "user": ["~/.config/opencode/skills/<name>/**", "~/.agents/skills/<name>/**"],
+          "source": "https://opencode.ai/docs/skills.md"
+        },
+        {
+          "kind": "instructions",
+          "what": "instructions",
+          "project": ["**/AGENTS.md"],
+          "user": ["~/.config/opencode/AGENTS.md"],
+          "source": "https://opencode.ai/docs/instructions.md"
+        },
+        {
+          "kind": "instructions",
+          "what": "command",
+          "project": ["**/.opencode/commands/**/*.md"],
+          "user": ["~/.config/opencode/commands/**/*.md"],
+          "source": "https://opencode.ai/docs/commands.md"
+        },
+        {
+          "kind": "agent",
+          "what": "agent",
+          "project": ["**/.opencode/agents/**/*.md"],
+          "user": ["~/.config/opencode/agents/**/*.md"],
+          "source": "https://opencode.ai/docs/agents.md"
+        }
+      ]
+    },
+    "zed": {
+      "name": "Zed",
+      "groups": [
+        {
+          "kind": "skill",
+          "what": "skill",
+          "project": [".agents/skills/<name>/**"],
+          "user": ["~/.agents/skills/<name>/**"],
+          "source": "https://zed.dev/docs/ai/skills.md"
+        },
+        {
+          "kind": "instructions",
+          "what": "instructions",
+          "project": [".rules", ".cursorrules", ".windsurfrules", "AGENTS.md"],
+          "user": ["~/.config/zed/AGENTS.md"],
+          "userOnWindows": ["%APPDATA%/Zed/AGENTS.md"],
+          "source": "https://zed.dev/docs/ai/instructions.md"
+        }
+      ]
+    },
+    "amp": {
+      "name": "Amp",
+      "groups": [
+        {
+          "kind": "skill",
+          "what": "skill",
+          "project": ["**/.agents/skills/<name>/**"],
+          "user": ["~/.config/agents/skills/<name>/**", "~/.config/amp/skills/<name>/**"],
+          "source": "https://ampcode.com/docs/markdown/customize/skills"
+        },
+        {
+          "kind": "instructions",
+          "what": "instructions",
+          "project": ["**/AGENTS.md"],
+          "user": ["~/.config/amp/AGENTS.md"],
+          "source": "https://ampcode.com/docs/markdown/customize/agents-md"
+        }
+      ]
+    },
+    "kiro": {
+      "name": "Kiro",
+      "groups": [
+        {
+          "kind": "skill",
+          "what": "skill",
+          "project": [".kiro/skills/<name>/**"],
+          "user": ["~/.kiro/skills/<name>/**"],
+          "source": "https://kiro.dev/docs/skills.md"
+        },
+        {
+          "kind": "instructions",
+          "what": "instructions",
+          "project": ["**/AGENTS.md", ".kiro/steering/*.md"],
+          "user": ["~/.kiro/steering/*.md"],
+          "source": "https://kiro.dev/docs/steering.md"
+        },
+        {
+          "kind": "instructions",
+          "what": "command",
+          "project": [".kiro/prompts/*.md"],
+          "user": ["~/.kiro/prompts/*.md"],
+          "source": "https://kiro.dev/docs/cli/chat/manage-prompts.md"
+        },
+        {
+          "kind": "agent",
+          "what": "agent",
+          "project": [".kiro/agents/*.md"],
+          "user": ["~/.kiro/agents/*.md"],
+          "source": "https://kiro.dev/docs/custom-agents/creating.md"
+        },
+        {
+          "kind": "mcp",
+          "what": "mcp",
+          "project": [".kiro/settings/mcp.json"],
+          "user": [],
+          "source": "https://kiro.dev/docs/mcp/configuration.md"
+        }
+      ]
+    },
+    "augment": {
+      "name": "Augment",
+      "groups": [
+        {
+          "kind": "skill",
+          "what": "skill",
+          "project": ["**/.augment/skills/<name>/**", "**/.agents/skills/<name>/**"],
+          "user": ["~/.augment/skills/<name>/**", "~/.agents/skills/<name>/**"],
+          "source": "https://docs.augmentcode.com/cli/skills.md"
+        },
+        {
+          "kind": "instructions",
+          "what": "instructions",
+          "project": [".augment/rules/**/*.md", ".augment/rules/**/*.mdc", ".augment-guidelines"],
+          "user": ["~/.augment/rules/**/*.md"],
+          "source": "https://docs.augmentcode.com/cli/rules.md"
+        },
+        {
+          "kind": "instructions",
+          "what": "command",
+          "project": [".augment/commands/**/*.md", ".agents/commands/**/*.md"],
+          "user": ["~/.augment/commands/**/*.md"],
+          "source": "https://docs.augmentcode.com/cli/custom-commands.md"
+        },
+        {
+          "kind": "agent",
+          "what": "agent",
+          "project": [".augment/agents/*.md"],
+          "user": ["~/.augment/agents/*.md"],
+          "source": "https://docs.augmentcode.com/cli/subagents.md"
+        }
+      ]
+    },
+    "cline": {
+      "name": "Cline",
+      "groups": [
+        {
+          "kind": "skill",
+          "what": "skill",
+          "project": [".cline/skills/<name>/**", ".clinerules/skills/<name>/**"],
+          "user": ["~/.cline/skills/<name>/**"],
+          "source": "https://docs.cline.bot/customization/skills.md"
+        },
+        {
+          "kind": "instructions",
+          "what": "instructions",
+          "project": ["**/AGENTS.md", ".clinerules/*.md", ".cline/rules/*.md"],
+          "user": ["~/.cline/rules/*.md"],
+          "source": "https://docs.cline.bot/customization/cline-rules.md"
+        }
+      ]
+    },
+    "factory": {
+      "name": "Factory",
+      "groups": [
+        {
+          "kind": "skill",
+          "what": "skill",
+          "project": ["**/.factory/skills/<name>/**"],
+          "user": ["~/.factory/skills/<name>/**"],
+          "source": "https://docs.factory.com/harness/skills.md"
+        },
+        {
+          "kind": "instructions",
+          "what": "instructions",
+          "project": ["**/AGENTS.md"],
+          "user": [],
+          "source": "https://docs.factory.com/harness/agents-md.md"
+        },
+        {
+          "kind": "instructions",
+          "what": "command",
+          "project": [".factory/commands/*.md"],
+          "user": ["~/.factory/commands/*.md"],
+          "source": "https://docs.factory.com/harness/custom-slash-commands.md"
+        },
+        {
+          "kind": "agent",
+          "what": "agent",
+          "project": [".factory/droids/*.md"],
+          "user": ["~/.factory/droids/*.md"],
+          "source": "https://docs.factory.com/harness/custom-droids.md"
+        },
+        {
+          "kind": "mcp",
+          "what": "mcp",
+          "project": [".factory/mcp.json"],
+          "user": [],
+          "source": "https://docs.factory.com/harness/mcp.md"
+        }
+      ]
+    },
+    "qwen": {
+      "name": "Qwen Code",
+      "groups": [
+        {
+          "kind": "skill",
+          "what": "skill",
+          "project": [".qwen/skills/<name>/**", ".agents/skills/<name>/**"],
+          "user": ["~/.qwen/skills/<name>/**", "~/.agents/skills/<name>/**"],
+          "source": "https://qwenlm.github.io/qwen-code-docs/en/users/features/skills/"
+        },
+        {
+          "kind": "instructions",
+          "what": "instructions",
+          "project": ["**/QWEN.md"],
+          "user": ["~/.qwen/QWEN.md"],
+          "source": "https://qwenlm.github.io/qwen-code-docs/en/users/features/memory/"
+        },
+        {
+          "kind": "instructions",
+          "what": "command",
+          "project": [".qwen/commands/**/*.md"],
+          "user": ["~/.qwen/commands/**/*.md"],
+          "source": "https://qwenlm.github.io/qwen-code-docs/en/users/features/commands/"
+        },
+        {
+          "kind": "agent",
+          "what": "agent",
+          "project": [".qwen/agents/*.md"],
+          "user": ["~/.qwen/agents/*.md"],
+          "source": "https://qwenlm.github.io/qwen-code-docs/en/users/features/sub-agents/"
+        }
+      ]
+    },
+    "kilo": {
+      "name": "Kilo Code",
+      "groups": [
+        {
+          "kind": "skill",
+          "what": "skill",
+          "project": [".kilo/skills/<name>/**"],
+          "user": ["~/.kilo/skills/<name>/**", "~/.agents/skills/<name>/**"],
+          "source": "https://kilo.ai/docs/llms.txt"
+        },
+        {
+          "kind": "instructions",
+          "what": "instructions",
+          "project": ["**/AGENTS.md", ".kilo/rules/*.md", ".kilocode/rules/*.md"],
+          "user": ["~/.config/kilo/AGENTS.md"],
+          "source": "https://kilo.ai/docs/llms.txt"
+        },
+        {
+          "kind": "instructions",
+          "what": "command",
+          "project": [".kilo/commands/*.md"],
+          "user": ["~/.config/kilo/commands/*.md"],
+          "source": "https://kilo.ai/docs/llms.txt"
+        },
+        {
+          "kind": "agent",
+          "what": "agent",
+          "project": [".kilo/agents/*.md"],
+          "user": ["~/.config/kilo/agents/*.md"],
+          "source": "https://kilo.ai/docs/llms.txt"
+        }
+      ]
+    },
+    "zoo": {
+      "name": "Zoo Code (Roo Code)",
+      "groups": [
+        {
+          "kind": "skill",
+          "what": "skill",
+          "project": [".roo/skills/<name>/**", ".agents/skills/<name>/**"],
+          "user": ["~/.roo/skills/<name>/**"],
+          "source": "https://docs.zoocode.dev/features/skills"
+        },
+        {
+          "kind": "instructions",
+          "what": "instructions",
+          "project": [".roo/rules/**/*.md", ".roo/rules-*/**/*.md"],
+          "user": ["~/.roo/rules/**/*.md"],
+          "source": "https://docs.zoocode.dev/features/custom-instructions"
+        },
+        {
+          "kind": "instructions",
+          "what": "command",
+          "project": [".roo/commands/*.md"],
+          "user": ["~/.roo/commands/*.md"],
+          "source": "https://docs.zoocode.dev/features/slash-commands"
+        },
+        {
+          "kind": "mcp",
+          "what": "mcp",
+          "project": [".roo/mcp.json"],
+          "user": [],
+          "source": "https://docs.zoocode.dev/features/mcp/using-mcp-in-roo"
+        }
+      ]
+    },
+    "junie": {
+      "name": "Junie",
+      "groups": [
+        {
+          "kind": "skill",
+          "what": "skill",
+          "project": [".junie/skills/<name>/**"],
+          "user": ["~/.junie/skills/<name>/**"],
+          "source": "https://junie.jetbrains.com/docs/agent-skills.html"
+        },
+        {
+          "kind": "instructions",
+          "what": "instructions",
+          "project": ["AGENTS.md", ".junie/AGENTS.md", ".junie/rules/*.md", ".junie/guidelines.md"],
+          "user": ["~/.junie/AGENTS.md"],
+          "source": "https://junie.jetbrains.com/docs/guidelines-and-memory.html"
+        },
+        {
+          "kind": "instructions",
+          "what": "command",
+          "project": [".junie/commands/*.md"],
+          "user": ["~/.junie/commands/*.md"],
+          "source": "https://junie.jetbrains.com/docs/custom-slash-commands.html"
+        },
+        {
+          "kind": "agent",
+          "what": "agent",
+          "project": [".junie/agents/*.md"],
+          "user": ["~/.junie/agents/*.md"],
+          "source": "https://junie.jetbrains.com/docs/junie-cli-subagents.html"
+        },
+        {
+          "kind": "mcp",
+          "what": "mcp",
+          "project": [".junie/mcp/mcp.json"],
+          "user": [],
+          "source": "https://junie.jetbrains.com/docs/junie-cli-mcp-configuration.html"
+        }
+      ]
+    },
+    "goose": {
+      "name": "goose",
+      "groups": [
+        {
+          "kind": "skill",
+          "what": "skill",
+          "project": [".agents/skills/<name>/**"],
+          "user": ["~/.agents/skills/<name>/**"],
+          "source": "https://goose-docs.ai/docs/guides/context-engineering/using-skills"
+        },
+        {
+          "kind": "instructions",
+          "what": "instructions",
+          "project": ["**/.goosehints"],
+          "user": ["~/.config/goose/.goosehints"],
+          "source": "https://goose-docs.ai/docs/guides/context-engineering/using-goosehints"
+        },
+        {
+          "kind": "agent",
+          "what": "agent",
+          "project": [".agents/agents/*.md"],
+          "user": ["~/.agents/agents/*.md"],
+          "source": "https://goose-docs.ai/docs/guides/context-engineering/custom-agents"
+        }
+      ]
+    },
+    "warp": {
+      "name": "Warp",
+      "groups": [
+        {
+          "kind": "skill",
+          "what": "skill",
+          "project": ["**/.agents/skills/<name>/**", "**/.warp/skills/<name>/**"],
+          "user": ["~/.agents/skills/<name>/**", "~/.warp/skills/<name>/**"],
+          "source": "https://docs.warp.dev/agents/capabilities/skills/"
+        },
+        {
+          "kind": "instructions",
+          "what": "instructions",
+          "project": ["**/AGENTS.md", "**/WARP.md"],
+          "user": ["~/.agents/AGENTS.md"],
+          "source": "https://docs.warp.dev/agents/capabilities/rules/"
+        },
+        {
+          "kind": "mcp",
+          "what": "mcp",
+          "project": [".warp/.mcp.json"],
+          "user": [],
+          "source": "https://docs.warp.dev/agents/capabilities/mcp/"
+        }
+      ]
+    },
+    "openhands": {
+      "name": "OpenHands",
+      "groups": [
+        {
+          "kind": "skill",
+          "what": "skill",
+          "project": [".agents/skills/<name>/**"],
+          "user": [],
+          "source": "https://docs.openhands.dev/overview/skills.md"
+        },
+        {
+          "kind": "instructions",
+          "what": "instructions",
+          "project": ["AGENTS.md"],
+          "user": [],
+          "source": "https://docs.openhands.dev/overview/skills.md"
+        }
+      ]
+    },
+    "tabnine": {
+      "name": "Tabnine",
+      "groups": [
+        {
+          "kind": "instructions",
+          "what": "instructions",
+          "project": [".tabnine/guidelines/*.md"],
+          "user": [],
+          "source": "https://docs.tabnine.com/main/getting-started/tabnine-agent/guidelines.md"
+        }
+      ]
+    },
+    "pi": {
+      "name": "pi",
+      "groups": [
+        {
+          "kind": "skill",
+          "what": "skill",
+          "project": ["**/.agents/skills/<name>/**"],
+          "user": ["~/.agents/skills/<name>/**"],
+          "source": "https://raw.githubusercontent.com/earendil-works/pi/main/packages/coding-agent/docs/skills.md"
+        },
+        {
+          "kind": "instructions",
+          "what": "command",
+          "project": [],
+          "user": ["~/.pi/agent/prompts/*.md"],
+          "source": "https://raw.githubusercontent.com/earendil-works/pi/main/packages/coding-agent/docs/prompt-templates.md"
+        }
+      ]
+    },
+    "crush": {
+      "name": "Crush",
+      "groups": [
+        {
+          "kind": "skill",
+          "what": "skill",
+          "project": [".agents/skills/<name>/**", ".crush/skills/<name>/**"],
+          "user": [
+            "~/.agents/skills/<name>/**",
+            "~/.config/crush/skills/<name>/**",
+            "~/.config/agents/skills/<name>/**"
+          ],
+          "source": "https://crush.charm.land/integrations/skills"
+        },
+        {
+          "kind": "instructions",
+          "what": "instructions",
+          "project": [],
+          "user": ["~/.config/crush/CRUSH.md"],
+          "source": "https://crush.charm.land/advanced/global-context/"
+        }
+      ]
+    }
+  },
+  "examples": {
+    "project": {
+      "allowed": [
+        { "kind": "skill", "name": "tidy-notes", "path": ".agents/skills/tidy-notes/SKILL.md" },
+        { "kind": "instructions", "path": ".cursor/commands/deploy.md" },
+        { "kind": "instructions", "path": ".github/AGENTS.md" },
+        { "kind": "instructions", "path": ".claude/hooks.d/CLAUDE.md" },
+        { "kind": "instructions", "path": "packages/api/.notes/plans/GEMINI.md" },
+        { "kind": "instructions", "path": ".work/copy/packages/api/AGENTS.md" },
+        { "kind": "instructions", "path": "agents/.notes/AGENTS.md" },
+        { "kind": "instructions", "path": "commands/AGENTS.md" },
+        { "kind": "instructions", "path": ".claude/commands/AGENTS.md" },
+        { "kind": "instructions", "path": ".agents/rules/AGENTS.md" },
+        { "kind": "instructions", "path": "packages/api/.windsurfrules" },
+        { "kind": "instructions", "path": "packages/api/.claude/rules/web/style.md" },
+        { "kind": "instructions", "path": "packages/api/.cursor/rules/style.mdc" },
+        { "kind": "instructions", "path": "packages/api/.agents/rules/style.md" },
+        { "kind": "instructions", "path": "packages/api/.devin/rules/style.md" },
+        { "kind": "instructions", "path": "packages/api/.windsurf/rules/style.md" },
+        { "kind": "instructions", "path": "packages/api/.windsurf/workflows/release.md" },
+        { "kind": "instructions", "path": "packages/api/.opencode/commands/git/tidy.md" },
+        { "kind": "instructions", "path": "packages/api/.github/copilot-instructions.md" },
+        { "kind": "instructions", "path": "packages/api/.github/instructions/web/style.instructions.md" },
+        { "kind": "skill", "name": "tidy-notes", "path": ".agents/skills/tidy-notes/node_modules/pkg/index.js" },
+        { "kind": "skill", "name": "tidy-notes", "path": "packages/api/.agents/skills/tidy-notes/SKILL.md" },
+        { "kind": "skill", "name": "tidy-notes", "path": "packages/api/.claude/skills/tidy-notes/SKILL.md" },
+        { "kind": "skill", "name": "tidy-notes", "path": "packages/api/.cursor/skills/tidy-notes/SKILL.md" },
+        { "kind": "skill", "name": "tidy-notes", "path": "packages/api/.github/skills/tidy-notes/SKILL.md" },
+        { "kind": "skill", "name": "tidy-notes", "path": "packages/api/.opencode/skills/tidy-notes/SKILL.md" },
+        { "kind": "skill", "name": "tidy-notes", "path": "packages/api/.augment/skills/tidy-notes/SKILL.md" },
+        { "kind": "skill", "name": "tidy-notes", "path": "packages/api/.factory/skills/tidy-notes/SKILL.md" },
+        { "kind": "skill", "name": "tidy-notes", "path": "packages/api/.warp/skills/tidy-notes/SKILL.md" },
+        { "kind": "agent", "path": "packages/api/.claude/agents/review/reviewer.md" },
+        { "kind": "agent", "path": "packages/api/.opencode/agents/reviewer.md" },
+        { "kind": "agent", "path": "packages/api/.github/agents/reviewer.agent.md" },
+        { "kind": "skill", "name": "tidy-notes", "path": ".claude/skills/tidy-notes/scripts/run.sh" },
+        { "kind": "instructions", "path": "AGENTS.md" },
+        { "kind": "instructions", "path": "packages/api/AGENTS.md" },
+        { "kind": "instructions", "path": "CLAUDE.md" },
+        { "kind": "instructions", "path": ".cursor/rules/web/style.mdc" },
+        { "kind": "instructions", "path": ".claude/commands/deploy.md" },
+        { "kind": "instructions", "path": ".claude/commands/git/tidy.md" },
+        { "kind": "instructions", "path": ".gemini/commands/plan.toml" },
+        { "kind": "instructions", "path": ".codex/agents/reviewer.toml" },
+        { "kind": "agent", "path": ".claude/agents/reviewer.md" },
+        { "kind": "agent", "path": ".github/agents/reviewer.agent.md" },
+        { "kind": "mcp", "path": ".mcp.json" },
+        { "kind": "mcp", "path": ".cursor/mcp.json" }
+      ],
+      "refused": [
+        { "kind": "instructions", "path": ".github/workflows/AGENTS.md" },
+        { "kind": "instructions", "path": ".GitHub/Workflows/CLAUDE.md" },
+        { "kind": "instructions", "path": ".git/info/AGENTS.md" },
+        { "kind": "instructions", "path": ".cache/node_modules/pkg/AGENTS.md" },
+        { "kind": "instructions", "path": "node_modules/.cache/AGENTS.md" },
+        { "kind": "instructions", "path": ".agents/AGENTS.md" },
+        { "kind": "instructions", "path": ".agents/team/AGENTS.md" },
+        { "kind": "instructions", "path": ".claude/agents/CLAUDE.md" },
+        { "kind": "instructions", "path": "packages/api/.claude/agents/team/AGENTS.md" },
+        { "kind": "instructions", "path": ".claude/skills/tidy-notes/AGENTS.md" },
+        { "kind": "instructions", "path": ".claude/output-styles/CLAUDE.md" },
+        { "kind": "instructions", "path": ".claude/hooks/CLAUDE.md" },
+        { "kind": "instructions", "path": ".factory/droids/AGENTS.md" },
+        { "kind": "instructions", "path": ".kilo/agent/AGENTS.md" },
+        { "kind": "instructions", "path": ".kilo/command/AGENTS.md" },
+        { "kind": "instructions", "path": ".pi/prompts/AGENTS.md" },
+        { "kind": "instructions", "path": ".openhands/microagents/AGENTS.md" },
+        { "kind": "instructions", "path": ".work/copy/.claude/commands/CLAUDE.md" },
+        { "kind": "instructions", "path": ".github/README.md" },
+        { "kind": "instructions", "path": ".notes/agents.md" },
+        { "kind": "instructions", "path": ".notes/plan.md" },
+        { "kind": "instructions", "path": "packages/api/.claude/commands/deploy.md" },
+        { "kind": "instructions", "path": "packages/api/.cursor/commands/deploy.md" },
+        { "kind": "instructions", "path": ".cursor/commands/git/deploy.md" },
+        { "kind": "instructions", "path": "packages/api/.cursor/rules/web/style.mdc" },
+        { "kind": "instructions", "path": "packages/api/.cursor/rules/style.md" },
+        { "kind": "instructions", "path": "packages/api/.github/prompts/plan.prompt.md" },
+        { "kind": "instructions", "path": "packages/api/.github/workflows/build.yml" },
+        { "kind": "instructions", "path": "packages/api/.augment/rules/style.md" },
+        { "kind": "instructions", "path": "packages/api/.kiro/steering/style.md" },
+        { "kind": "instructions", "path": "packages/api/.claude/settings.json" },
+        { "kind": "instructions", "path": ".work/copy/.claude/rules/style.md" },
+        { "kind": "instructions", "path": "node_modules/pkg/.claude/rules/style.md" },
+        { "kind": "instructions", "path": "Node_Modules/pkg/.cursor/rules/style.mdc" },
+        { "kind": "skill", "name": "tidy-notes", "path": "packages/api/.agents/skills/other/SKILL.md" },
+        { "kind": "skill", "name": "tidy-notes", "path": "packages/api/.gemini/skills/tidy-notes/SKILL.md" },
+        { "kind": "skill", "name": "tidy-notes", "path": ".work/copy/.agents/skills/tidy-notes/SKILL.md" },
+        { "kind": "skill", "name": "tidy-notes", "path": "node_modules/pkg/.agents/skills/tidy-notes/SKILL.md" },
+        { "kind": "skill", "name": "tidy-notes", "path": "packages/api/skills/tidy-notes/SKILL.md" },
+        { "kind": "agent", "path": "packages/api/.cursor/agents/reviewer.md" },
+        { "kind": "agent", "path": "packages/api/.github/agents/reviewer.md" },
+        { "kind": "agent", "path": "node_modules/pkg/.claude/agents/reviewer.md" },
+        { "kind": "mcp", "path": "packages/api/.mcp.json" },
+        { "kind": "mcp", "path": "packages/api/.cursor/mcp.json" },
+        { "kind": "mcp", "path": "packages/api/.github/mcp.json" },
+        { "kind": "skill", "name": "tidy-notes", "path": ".agents/skills/other/SKILL.md" },
+        { "kind": "skill", "name": "tidy-notes", "path": ".agents/skills/tidy-notes" },
+        { "kind": "skill", "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "path": ".agents/skills/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/SKILL.md" },
+        { "kind": "skill", "name": "Tidy", "path": ".agents/skills/Tidy/SKILL.md" },
+        { "kind": "skill", "name": "tidy--notes", "path": ".agents/skills/tidy--notes/SKILL.md" },
+        { "kind": "skill", "name": "tidy-notes", "path": ".agents/skills/tidy-notes/../../../run.sh" },
+        { "kind": "skill", "name": "tidy-notes", "path": ".agents/skills/tidy-notes/.git/hooks/pre-commit" },
+        { "kind": "skill", "name": "tidy-notes", "path": "tidy-notes/SKILL.md" },
+        { "kind": "instructions", "path": "~/AGENTS.md" },
+        { "kind": "instructions", "path": "%APPDATA%/AGENTS.md" },
+        { "kind": "instructions", "path": ".github/workflows/build.yml" },
+        { "kind": "instructions", "path": ".git/hooks/pre-commit" },
+        { "kind": "instructions", "path": ".git/AGENTS.md" },
+        { "kind": "instructions", "path": "node_modules/pkg/AGENTS.md" },
+        { "kind": "instructions", "path": "package.json" },
+        { "kind": "instructions", "path": "Makefile" },
+        { "kind": "instructions", "path": "README.md" },
+        { "kind": "instructions", "path": "agents.md" },
+        { "kind": "instructions", "path": ".claude/settings.json" },
+        { "kind": "instructions", "path": ".vscode/tasks.json" },
+        { "kind": "instructions", "path": ".cursor/rules/style.md" },
+        { "kind": "instructions", "path": "../AGENTS.md" },
+        { "kind": "instructions", "path": ".mcp.json" },
+        { "kind": "instructions", "path": ".claude/agents/reviewer.md" },
+        { "kind": "agent", "path": ".claude/commands/deploy.md" },
+        { "kind": "agent", "path": "reviewer.md" },
+        { "kind": "mcp", "path": ".vscode/mcp.json" },
+        { "kind": "mcp", "path": "opencode.json" },
+        { "kind": "instructions", "path": "NODE_MODULES/pkg/AGENTS.md" },
+        { "kind": "instructions", "path": "packages/Node_Modules/pkg/CLAUDE.md" }
+      ]
+    },
+    "user": {
+      "allowed": [
+        { "kind": "skill", "name": "tidy-notes", "path": "~/.claude/skills/tidy-notes/SKILL.md" },
+        { "kind": "instructions", "path": "~/.claude/CLAUDE.md" },
+        { "kind": "instructions", "path": "~/.claude/commands/deploy.md" },
+        { "kind": "agent", "path": "~/.claude/agents/reviewer.md" },
+        { "kind": "instructions", "path": "%APPDATA%/Zed/AGENTS.md", "windows": true }
+      ],
+      "refused": [
+        { "kind": "skill", "name": "synced", "path": "~/.claude/skills/synced/SKILL.md" },
+        { "kind": "instructions", "path": "~/.bashrc" },
+        { "kind": "instructions", "path": "~/.ssh/config" },
+        { "kind": "instructions", "path": "~/AGENTS.md" },
+        { "kind": "instructions", "path": "~/.claude/settings.json" },
+        { "kind": "mcp", "path": "~/.claude.json" },
+        { "kind": "mcp", "path": "~/.cursor/mcp.json" },
+        { "kind": "instructions", "path": "%APPDATA%/Zed/AGENTS.md", "why": "Not on Windows." },
+        { "kind": "instructions", "path": "%APPDATA%/other/AGENTS.md", "windows": true }
+      ]
+    }
+  },
+  "notVerified": [
+    {
+      "agent": "cursor",
+      "what": "Commands in `.cursor/commands/` below the root of the project",
+      "why": "The documentation names the folder and says nothing about others below the root."
+    },
+    {
+      "agent": "trae",
+      "what": "Every path",
+      "why": "The public pages have no text without running their scripts, and no path was readable."
+    },
+    { "agent": "continue", "what": "Rules and prompts", "why": "The public documentation answers 404." },
+    { "agent": "firebender", "what": "Every path", "why": "The service has shut down." },
+    { "agent": "cline", "what": "Workflows in `.clinerules/workflows/`", "why": "No longer in the documentation." },
+    {
+      "agent": "crush",
+      "what": "Command folders and the project instructions file",
+      "why": "Seen only in the source code or in passing."
+    },
+    {
+      "agent": "pi",
+      "what": "Project prompts in `.pi/prompts/`",
+      "why": "The page says that a project can hold prompts and does not give the folder."
+    },
+    { "agent": "antigravity", "what": "Workflows", "why": "The documentation calls them deprecated." },
+    { "agent": "copilot", "what": "`.vscode/mcp.json`", "why": "Deprecated, and it uses another top-level key." },
+    {
+      "agent": "aider",
+      "what": "`CONVENTIONS.md`",
+      "why": "A name that a person passes by hand, not a path that the tool reads."
+    },
+    { "agent": "junie", "what": "`.aiassistant/rules/`", "why": "Belongs to another product and was not read." },
+    {
+      "agent": "other",
+      "what": "`.idx/airules.md`, `.amazonq/rules/`, `.voidrules`, `.zed/instructions.md`, Cody",
+      "why": "No current public documentation that names the path was found."
+    }
+  ]
+}

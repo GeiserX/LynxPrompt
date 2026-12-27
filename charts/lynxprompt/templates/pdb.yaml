@@ -7,10 +7,11 @@ metadata:
     {{- include "lynxprompt.labels" . | nindent 4 }}
     app.kubernetes.io/component: web
 spec:
-  {{- if .Values.podDisruptionBudget.minAvailable }}
-  minAvailable: {{ .Values.podDisruptionBudget.minAvailable }}
-  {{- else if .Values.podDisruptionBudget.maxUnavailable }}
+  {{- /* 0 counts as a number, and an empty value as none */}}
+  {{- if not (has (toString .Values.podDisruptionBudget.maxUnavailable) (list "" "<nil>")) }}
   maxUnavailable: {{ .Values.podDisruptionBudget.maxUnavailable }}
+  {{- else if not (has (toString .Values.podDisruptionBudget.minAvailable) (list "" "<nil>")) }}
+  minAvailable: {{ .Values.podDisruptionBudget.minAvailable }}
   {{- end }}
   selector:
     matchLabels:
