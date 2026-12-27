@@ -4,6 +4,38 @@ entries:
   - annotations:
       artifacthub.io/changes: |
         - kind: changed
+          description: New contact address for the chart. The app and the templates are the same as in 1.0.0
+      category: AI
+    apiVersion: v2
+    appVersion: 5.0.0
+    created: "2026-12-27T17:33:27.618592433Z"
+    description: LynxPrompt, a self-hosted home for the skills, instructions, agents
+      and MCP files of AI coding tools
+    digest: 5dccede06edb188ff8d0ae3f7b964a46d87949eb62b9ecf6dc4225cd5adf3168
+    home: https://lynxprompt.com
+    keywords:
+    - lynxprompt
+    - ai
+    - ide
+    - configuration
+    - cursor
+    - claude
+    - copilot
+    - self-hosted
+    kubeVersion: '>=1.21.0-0'
+    maintainers:
+    - email: support@lynxprompt.com
+      name: GeiserX
+    name: lynxprompt
+    sources:
+    - https://github.com/GeiserX/LynxPrompt
+    type: application
+    urls:
+    - https://github.com/GeiserX/LynxPrompt/releases/download/lynxprompt-1.0.1/lynxprompt-1.0.1.tgz
+    version: 1.0.1
+  - annotations:
+      artifacthub.io/changes: |
+        - kind: changed
           description: Run app 5.0.0. It installs next to a release of chart 0.x and refuses to replace one
       category: AI
     apiVersion: v2
@@ -528,4 +560,4 @@ entries:
     urls:
     - https://github.com/GeiserX/LynxPrompt/releases/download/lynxprompt-0.1.1/lynxprompt-0.1.1.tgz
     version: 0.1.1
-generated: "2026-12-27T05:44:26.723707706Z"
+generated: "2026-12-27T17:33:27.618669358Z"
