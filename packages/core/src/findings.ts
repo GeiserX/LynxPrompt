@@ -37,8 +37,7 @@ export const holdsSecret = (text: string): boolean => linesOf(text).some((line) 
 
 const has = (value: unknown, key: string) => typeof value === "object" && value !== null && Object.hasOwn(value, key);
 
-/** For valid JSON only, where a backslash stands in strings alone. */
-const quotes = (json: string) => json.replace(/\\./g, "").split('"').length;
+const strings = (json: string) => json.match(/"(?:[^"\\]+|\\.)*"/g)?.length ?? 0;
 
 /** Also when another program may read more in the file than this one: no JSON, no list of servers, or a key that stands twice, of which `JSON.parse` keeps one. */
 function runsServer(kind: Kind, text: string): boolean {
@@ -46,7 +45,7 @@ function runsServer(kind: Kind, text: string): boolean {
   try {
     const value = JSON.parse(text);
     const servers = value.mcpServers;
-    if (typeof servers !== "object" || servers === null || Array.isArray(servers) || quotes(text) !== quotes(JSON.stringify(value))) return true;
+    if (typeof servers !== "object" || servers === null || Array.isArray(servers) || strings(text) !== strings(JSON.stringify(value))) return true;
     return Object.values(servers).some((server) => has(server, "command"));
   } catch {
     return true;

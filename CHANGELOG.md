@@ -9,7 +9,7 @@ From 3.0.0 the web app and the CLI share one version and one release: the `vX.Y.
 
 ## [Unreleased]
 
-## [5.0.0] - 2026-12-27
+## [5.0.0] - 2026-12-26
 
 Version 5 is a private home for the files that steer coding agents: skills, instructions such as `AGENTS.md`, agents and MCP configurations. It keeps whole folders with every version, and encrypts them in the database. The website, the API and `lynxp` are new. The wizard and the blueprint pages of 4.x are gone.
 
