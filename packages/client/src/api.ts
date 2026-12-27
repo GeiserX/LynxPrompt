@@ -13,7 +13,7 @@ export type Item = Summary & { files: FileEntry[]; repositoryPath: string | null
 export type Collection = { id: string; name: string; public: boolean; personal: boolean; mine: boolean };
 export type PublicSummary = Omit<Summary, "mine"> & { collectionName: string };
 export type Me =
-  | { actor: "token"; name: string | null; role: "read" | "write"; collectionId: string | null; expiresAt: string }
+  | { actor: "token"; accountId: string; name: string | null; role: "read" | "write"; collectionId: string | null; expiresAt: string }
   | { actor: "read_link"; collectionId: string; expiresAt: string };
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -59,6 +59,9 @@ const collection = (account: boolean) => (v: any): Collection => ({
   id: must(v.id, isId), name: named(v.name), personal: must(v.personal, flag), public: must(v.visibility, text) === "public", mine: (v.mine === undefined || must(v.mine, flag)) && account,
 });
 
+/** Whether the server may have done what it was asked for, although no answer of it says so. A refusal of LynxPrompt itself says that it did not. */
+const mayBeDone = ({ code, details }: Problem) => (code === "network" ? details.sent !== false : details.sent === true);
+
 const PAGES = 30;
 /** `nextCursor` gives the next page with the same filter, and is null on the last one. */
 export type Page<T> = { data: T[]; nextCursor: string | null };
@@ -102,7 +105,7 @@ export class Api {
 
   me(): Promise<Me> {
     return this.get("/me", (v): Me => v.actor === "token"
-      ? { actor: "token", name: must(v.account.name, textOrNull), role: must(v.token.role, role), collectionId: must(v.token.collectionId, idOrNull), expiresAt: must(v.token.expiresAt, time) }
+      ? { actor: "token", accountId: must(v.account.id, isId), name: must(v.account.name, textOrNull), role: must(v.token.role, role), collectionId: must(v.token.collectionId, idOrNull), expiresAt: must(v.token.expiresAt, time) }
       : { actor: must(v.actor, (x): x is "read_link" => x === "read_link"), collectionId: must(v.readLink.collectionId, isId), expiresAt: must(v.readLink.expiresAt, time) });
   }
   async item(id: string): Promise<Item> {
@@ -151,9 +154,9 @@ export class Api {
     try {
       return await this.write("/items", { method: "POST", form: this.form(meta, files) }, this.item_);
     } catch (error) {
-      if (!(error instanceof Problem) || !(error.code === "network" ? error.details.sent !== false : error.code === "unavailable" && error.details.sent)) throw error;
+      if (!(error instanceof Problem) || !mayBeDone(error)) throw error;
       const { origin } = this.connection;
-      const why = error.code === "network" ? error.line : line`A proxy answered in place of ${origin} (${String(error.details.status)}).`;
+      const why = error.details.status === undefined ? error.line : line`A proxy or something else on the way answered in place of ${origin} (${String(error.details.status)}).`;
       throw new Problem(error.code, line`${why} Nobody knows whether the item was saved. Look at ${origin}/library before you try again.`, { ...error.details, unknown: true });
     }
   }
@@ -174,8 +177,9 @@ export class Api {
         break;
       } catch (error) {
         if (!(error instanceof Problem)) throw error;
-        isLost ||= error.code === "network" && error.details.sent !== false;
-        if (error.code === "network" && tries < 2) continue;
+        const isOpen = mayBeDone(error);
+        isLost ||= isOpen;
+        if ((isOpen || error.code === "network") && tries < 2) continue;
         if (!isLost && error.code !== "version_conflict") throw error;
         const now = await this.item(id).catch((e) => { if (isLost) return null; throw e; });
         if (now && same(now)) {

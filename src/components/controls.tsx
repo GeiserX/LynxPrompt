@@ -130,7 +130,7 @@ export function onStay(stay: () => void): () => void {
 
 type Way = Event & { hashChange: boolean; downloadRequest: string | null; destination: { sameDocument: boolean } };
 /** True from the moment when an action has called up another page until that page is there. The action is done by then, so nobody should start it again. */
-function useGoing(busy: boolean): boolean {
+export function useGoing(busy: boolean): boolean {
   const [going, setGoing] = useState(false);
   useEffect(() => {
     const way = ways();
@@ -200,10 +200,8 @@ type FormProps = {
   texts?: Sending["texts"];
 };
 
-/** A form with one action. While it runs, and while the page after it loads, nothing in it can change, and a dialog around it stays open. */
-export function Form({ busy: works, className, onSubmit, texts, children }: FormProps) {
-  const going = useGoing(works);
-  const busy = works || going;
+/** A form with one action. `busy` comes from `useWork`, or from `useGoing` with a state of one's own. While it runs, and while the page after it loads, nothing in it can change, and a dialog around it stays open. */
+export function Form({ busy, className, onSubmit, texts, children }: FormProps) {
   const box = useRef<HTMLFieldSetElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const started = useStarted();

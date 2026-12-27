@@ -128,6 +128,8 @@ export async function readBody(request: Request, limit: "jsonRequestBytes" | "re
 export async function readRest(request: Request): Promise<boolean> {
   if (!request.body) return true;
   if (request.body.locked) return false;
+  // It would never come to its end below
+  if (Number(request.headers.get("content-length")) > LIMITS.requestBytes + REST.bytes) return false;
   const reader = request.body.getReader();
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<null>((done) => (timer = setTimeout(() => done(null), REST.seconds * 1000)));

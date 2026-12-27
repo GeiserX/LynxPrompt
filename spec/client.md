@@ -5,7 +5,7 @@ These rules hold for every client: the CLI, the editor extension, GitHub Action 
 ## One server
 
 - A command reads the server address once, from the settings of the person or the machine. It uses that origin for every request, for the token and for the sign-in page.
-- The MCP server runs for long, so it does the same for its whole run. Only when the server refuses the login, it reads the saved login of the same origin once more, and goes on with it if it is a new one.
+- The MCP server runs for long, so it does the same for its whole run. Only when the server refuses the login, it reads the saved login of the same origin once more, and goes on with it if it is a new one. Then the server says which account and which collections it is for. If that is not known to be the same as before, the first save after it saves nothing and says so.
 - The person can also name the server in the command itself, with the address of an item, a collection or a read link. Such an address chooses the server for this one command and is not saved. The token is the one that belongs to exactly that origin, or none. When the environment names another server, or two addresses name two servers, the client refuses before it sends anything.
 - A client never takes a server or a token from a file of the repository or from workspace settings.
 - The address is `https`. Plain `http` is allowed for this computer, and for a private network after the person confirmed that server on this machine. The cases are under `server`.
@@ -68,7 +68,7 @@ A person who removes the tracking file, or copies such a file to a place that no
 - A line, a note or a file name that looks like a secret needs a yes. `secret_like_text` and `secret_file_name` in [findings.json](findings.json) say which ones. Without a terminal, only an option that the person gave counts as a yes. The MCP server refuses them, because no person sees the question there.
 - The secret of a token or of a read link goes into the `Authorization` header and nowhere else. A client refuses an argument that holds one and is not the whole address of a read link. It never puts one into an address, a search or a message.
 
-When the answer to a save got lost, the client asks again. When it still does not know, it reads the item: with the files that it sent, the save counts. In every other case it says that nobody knows whether they were saved.
+The answer to a save is lost when none comes, and also when something else answers in place of the server: a web page, a failure without the form of an error of the API, or an answer that the client cannot read. For a new version, the client asks again, twice at most. When it still does not know, it reads the item: with the files that it sent, the save counts. In every other case it says that nobody knows whether they were saved. It never sends a new item again by itself, because two items may have the same name.
 
 ## Writing and reading files
 
@@ -90,7 +90,7 @@ Names, descriptions, notes, paths, machine names and messages from the server or
 | 1 | `check` and `status` found differences, or `check` found a problem or nothing to check |
 | 2 | The command failed, or stopped at a choice that nobody made |
 
-Without a login, a client cannot tell a private item from one that is gone. So it says that a login may be missing, and names the command. A `pull` of links that gets no item for this reason has failed. One that gets some of them has not: as with a login, it names the others and ends with 0. `status` ends with 1 as long as the server does not show one of them. That includes an entry of 4.x with the outcome `gone`, unless a newer link has its place. With a login such an entry is settled, and `status` only names it.
+Without a login, a client cannot tell a private item from one that is gone. So it says that a login may be missing, and names the command. A `pull` of links that gets no item for this reason has failed. One that gets some of them has not: as with a login, it names the others and ends with 0. An item that the person named has to be there, with a login or without, or the `pull` fails. `status` ends with 1 as long as the server does not show one of them. That includes an entry of 4.x with the outcome `gone`, unless a newer link has its place. With a login such an entry is settled, and `status` only names it.
 
 `check` tells a broken file from an edited one. `problems` of a place says what an agent or the server would not take. `changes` has the files that differ from the linked version, or is `null`. Both give exit code 1.
 

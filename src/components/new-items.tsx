@@ -40,6 +40,10 @@ type Kept = {
   from?: string;
   /** Its text can be written here: it began here, or it has to be mended before a save. It stays so. */
   open?: boolean;
+  /** What a skill was called in the library, when it comes from an editor and that was not what its SKILL.md says. */
+  given?: Typed;
+  /** What the person wrote about the change, when the item comes from an editor. */
+  note?: string;
   /** The collection that may hold it already: the answer to its save got lost. */
   unclear?: string;
   /** Left out by the person, who can bring it back. */
@@ -50,7 +54,8 @@ type Kept = {
 type Entry = Kept & { name: string; description: string; error?: string; saved?: ItemDetail };
 /** A collection that may have been made: the answer got lost. `known` are the ids that there were before. */
 type Lost = { name: string; known: string[] };
-export type NewDraft = { entries: Kept[]; to: string; newPlace: string; lostPlace: Lost | null; left?: Left };
+/** `to` is empty when the person has to choose again, and null when nobody has chosen yet. */
+export type NewDraft = { entries: Kept[]; to: string | null; newPlace: string; lostPlace: Lost | null; left?: Left };
 type Props = {
   /** Whose page this is. Nobody can save without an account. */
   accountId: string | null;
@@ -72,16 +77,18 @@ const NO_FILES: FileContent[] = [];
 const findingsOf = once((kind, files) => reviewOf(kind, files, {}).findings);
 const problemsIn = (e: Entry) => [...problemsOf(e.kind, e.files), ...(e.kind !== "skill" && !e.name.trim() ? [{ text: "The name is missing." }] : [])];
 
-/** A name or a description follows the files until the person types another one. A skill always has those of its SKILL.md. */
+/** A name or a description follows the files until the person types another one. A skill has those of its SKILL.md, or the ones that it was given before. */
 function filled(kept: Kept): Entry {
   const texts = textsOf(kept.kind, kept.files);
-  return { ...kept, ...texts, ...(kept.kind === "skill" ? {} : kept.typed) };
+  return { ...kept, ...texts, ...(kept.kind === "skill" ? kept.given : kept.typed) };
 }
-const keptOf = ({ key, kind, files, repositoryPath, from, typed, open, unclear, out, there }: Entry): Kept => ({ key, kind, files, repositoryPath, from, typed, open, unclear, out, there });
+const keptOf = ({ key, kind, files, repositoryPath, from, typed, given, open, note, unclear, out, there }: Entry): Kept => ({ key, kind, files, repositoryPath, from, typed, given, open, note, unclear, out, there });
 /** The id of the place where the reason stands why this item was not saved. */
 const whyOf = (e: Entry) => `why${e.key}`;
+/** The server takes the name of a skill from its SKILL.md. */
+const isNamedByFile = (e: Kept) => e.kind === "skill" && e.given?.name === undefined;
 /** What is sent for one item. */
-const sendingOf = (e: Entry): Sending => ({ kind: e.kind, files: e.files, texts: { "A name": e.kind === "skill" ? "" : e.name, "A description": e.description } });
+const sendingOf = (e: Entry): Sending => ({ kind: e.kind, files: e.files, texts: { "A name": isNamedByFile(e) ? "" : e.name, "A description": e.description, ...(e.note === undefined ? {} : { "A note": e.note }) } });
 
 /** From a drop to saved items: sorted, named, checked, and only then sent. */
 export function NewItems({ accountId, places: first, place, ready, home, title }: Props) {
@@ -162,7 +169,7 @@ export function NewItems({ accountId, places: first, place, ready, home, title }
         return setOver(came);
       }
       const mine = new Session<NewDraft>(accountId, NEW, NEW + address.search);
-      const taken = await mine.adopt((items, unused) => ({ entries: items.map((item, key) => ({ ...item, key: key + 1, typed: item.typed ?? {} })), to: "", newPlace: "", lostPlace: null, left: unused }));
+      const taken = await mine.adopt((items, unused) => ({ entries: items.map((item, key) => ({ ...item, key: key + 1, typed: item.typed ?? {} })), to: null, newPlace: "", lostPlace: null, left: unused }));
       const found = await mine.read();
       setOthers(await mine.others());
       setToday(Date.now());
@@ -175,7 +182,7 @@ export function NewItems({ accountId, places: first, place, ready, home, title }
         const wanted = made?.is === "saved" ? made.place : found.draft.to;
         const known = wanted === NEW_PLACE || first.some((p) => p.id === wanted);
         const lost = made?.is === "sent" ? { name: found.draft.newPlace, known: made.place.split(" ") } : found.draft.lostPlace;
-        const target = lost ? "" : known ? wanted : wanted ? "" : (place ?? first[0]?.id ?? "");
+        const target = lost ? "" : wanted === null ? (place ?? first[0]?.id ?? "") : known ? wanted : "";
         // Somebody can have been faster than the browser
         setEntries((old) => (old === untouched ? all : [...all, ...old]));
         setLeft((old) => both(found.draft.left, old));
@@ -237,7 +244,7 @@ export function NewItems({ accountId, places: first, place, ready, home, title }
     setState(null);
   };
 
-  // The list comes before the save, so nobody makes a second item without knowing it. After a save it is asked for again
+  // The list comes before the save, so nobody makes a second item without knowing it
   const looks = signedIn && read && waiting.length > 0 && target !== undefined;
   useEffect(() => {
     if (!looks) return;
@@ -248,8 +255,8 @@ export function NewItems({ accountId, places: first, place, ready, home, title }
   }, [looks, to]);
   const here = held?.in === to ? held : null;
   const checking = looks && !here;
-  // The newest one stands first in the list, so it is written last
-  const twins = useMemo(() => new Map([...(here?.items ?? [])].reverse().map((item) => [`${item.kind} ${item.name}`, item])), [here]);
+  // The newest one stands first in the list, so it is written last. What was saved on this page is newer than the list
+  const twins = useMemo(() => new Map([...[...(here?.items ?? [])].reverse(), ...entries.flatMap((e) => (e.saved?.collectionId === to ? [e.saved] : []))].map((item) => [`${item.kind} ${item.name}`, item])), [here, entries, to]);
 
   const secrets = useSecrets();
   const sending: Sending[] = [...waiting.map(sendingOf), ...(to === NEW_PLACE ? [{ kind: "instructions" as const, files: NO_FILES, texts: { "The name of the collection": newPlace } }] : [])];
@@ -308,8 +315,8 @@ export function NewItems({ accountId, places: first, place, ready, home, title }
       setState(`Saving ${i + 1} of ${batch.length}. Nothing can be changed until it is done.`);
       const { kind, files, repositoryPath } = entry;
       const meta = {
-        collectionId, kind, description: entry.description.trim() || null, publicReviewed,
-        ...(kind === "skill" ? {} : { name: entry.name.trim() }), ...(kind !== "skill" && repositoryPath ? { repositoryPath } : {}),
+        collectionId, kind, description: entry.description.trim() || null, publicReviewed, ...(entry.note?.trim() ? { note: entry.note.trim() } : {}),
+        ...(isNamedByFile(entry) ? {} : { name: entry.name.trim() }), ...(kind !== "skill" && repositoryPath ? { repositoryPath } : {}),
       };
       sent[entry.key] = { is: "sent", place: collectionId };
       await session?.mark(sent);
@@ -350,8 +357,8 @@ export function NewItems({ accountId, places: first, place, ready, home, title }
         change(entry.key, { error: textOf(problem) });
       }
     }
-    // One item: its page starts with how to install it
-    if (last && !failed && !saved.length && batch.length === 1) {
+    // One item: its page starts with how to install it. This page stays when a file of the drop still has to be added
+    if (last && !failed && !saved.length && batch.length === 1 && !left.rest.length) {
       const { collectionId: where, id, version } = last;
       await draft.leave(() => location.assign(`/c/${where}/${id}?saved=${version}`), true);
     }
@@ -567,7 +574,7 @@ const Card = memo(function Card({ entry, checked, asPublic, disabled, change, tw
                   {KINDS.map((k) => <option key={k} value={k}>{KIND[k].name}</option>)}
                 </select>
               </div>
-              {(kind !== "skill" || first !== "SKILL.md") && (
+              {(kind !== "skill" || first !== "SKILL.md" || only.path !== "SKILL.md") && (
                 <div className="grow">
                   <label htmlFor={`${id}file`}>File name</label>
                   <input id={`${id}file`} className="mono" value={only.path} onChange={(e) => onChange({ files: [{ ...only, path: e.target.value }] })} onBlur={() => { const path = tidy(only.path); if (path !== only.path) onChange({ files: [{ ...only, path }] }); }} spellCheck={false} />
@@ -592,6 +599,13 @@ const Card = memo(function Card({ entry, checked, asPublic, disabled, change, tw
             <label htmlFor={`${id}about`}>Description <span className="hint">optional</span></label>
             <input id={`${id}about`} value={entry.description} onChange={(e) => type({ description: e.target.value })} />
             <Limit of={entry.description} max={LIMITS.descriptionCharacters} />
+          </div>
+        )}
+        {entry.note !== undefined && (
+          <div>
+            <label htmlFor={`${id}note`}>What did you change? <span className="hint">optional</span></label>
+            <input id={`${id}note`} value={entry.note} onChange={(e) => onChange({ note: e.target.value })} />
+            <Limit of={entry.note} max={LIMITS.noteCharacters} />
           </div>
         )}
         {text !== null && (

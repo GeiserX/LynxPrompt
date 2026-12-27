@@ -170,7 +170,10 @@ function kindProblems(kind: Kind, files: FileContent[]): string[] {
     const [name, form] = [visible(main.path), formOf(main.data)];
     if (form === "utf16") return [`${name} is saved as UTF-16. Save it as UTF-8, then add it again.`];
     if (form === "mark") {
-      const rest = files.map((f) => (f === main ? { ...f, data: f.data.subarray(3) } : f));
+      // All of them at once: a file can start with thousands
+      let start = 0;
+      while (formOf(main.data.subarray(start)) === "mark") start += 3;
+      const rest = files.map((f) => (f === main ? { ...f, data: f.data.subarray(start) } : f));
       return [`${name} starts with a byte order mark (BOM), which nobody sees. Save it as UTF-8 without BOM, then add it again.`, ...kindProblems(kind, rest)];
     }
   }
@@ -259,6 +262,6 @@ export function asSkill(path: string, original: string, name = nameOf(path)): Fi
   const body = bodyOf(text).trimStart();
   const first = body.split("\n").find((line) => line.trim())?.replace(/^[#>*\-\s]+/, "").trim();
   const description = cut(head.description || first || "Say here when an agent should use this skill.", LIMITS.descriptionCharacters);
-  const skill = `---\nname: ${slug || "my-skill"}\ndescription: ${JSON.stringify(description)}\n---\n\n${body}`;
+  const skill = `---\nname: ${JSON.stringify(slug || "my-skill")}\ndescription: ${JSON.stringify(description)}\n---\n\n${body}`;
   return [{ path: "SKILL.md", data: new TextEncoder().encode(skill), executable: false }];
 }

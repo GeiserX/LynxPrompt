@@ -135,7 +135,7 @@ class Push {
     // The one copy with changes is the one to send. A copy that is gone is no change, and one that may hold an older version has to be named
     const odd = named === null && only && localState([only.states], true) !== "missing" ? only : null;
     const sent = odd && work.noted(entry).includes(odd.target) ? odd : null;
-    const copy = copies.find((c) => named !== null && samePlace(c.target, named)) ?? sent ?? copies[0];
+    let copy = copies.find((c) => named !== null && samePlace(c.target, named)) ?? sent ?? copies[0];
     const where = entry.targets[0];
     const stays = (next: Item) => lossesAt(work.ws.root, entry, next.files).stays;
     const todo = decide("push", sent ? "changed" : local, serverState(entry, now), named !== null);
@@ -146,9 +146,15 @@ class Push {
         return;
       case "refuse gone": throw new Problem("not_found", line`${where}: ${work.session.origin} does not show this item to you. It may be deleted, or it belongs to another account.`);
       case "refuse missing": throw new Problem("missing", line`${where}: every file is gone. That is not taken as a deletion. Get them back with ${work.ws.command("pull", { what: [entry.id], to: entry.targets })}, or remove the entry ${entry.id} from ${work.ws.tracking}.`);
-      case "refuse copies":
+      case "refuse copies": {
+        const done = serverState(entry, now) === "newer" && (await this.alreadySaved(entry, copies));
+        if (done) {
+          copy = done;
+          break;
+        }
         if (odd) throw new Problem("copies_differ", line`${now!.name}: ${mayBeOldText(work.ws, entry, odd)} To send it as it is, run ${this.command(odd.target, entry.id)}.`);
         throw new Problem("copies_differ", line`${now!.name}: the copies ${listed(entry.targets)} differ. Name the one that is right: ${this.command(changedCopy(copies), entry.id)}.`);
+      }
       case "refuse older": throw new Problem("conflict", olderText(work.ws, now!, entry, stays(await work.api.item(entry.id))));
       case "refuse": {
         // An earlier push may have ended after the server had saved: then the server has these files, and the rest here is still to do
@@ -158,6 +164,15 @@ class Push {
       }
     }
     await this.save(entry, copy, copies, { byHand: named !== null && options.item === entry.id, base: null });
+  }
+
+  /** The copy that an earlier push has saved, when that push ended before all other copies were written. Null when a copy here has something of its own. */
+  private async alreadySaved(entry: Entry, copies: Copy[]): Promise<Copy | null> {
+    const { files } = await this.work.api.item(entry.id);
+    const { replaces, stays } = lossesAt(this.work.ws.root, entry, files);
+    const isGone = copies.some((c) => c.states.some((s) => s.state === "missing" && files.some((f) => f.path === s.path)));
+    if (replaces.length || stays.length || isGone) return null;
+    return copies.find((c) => c.states.some((s) => s.state !== "unchanged") && sameFiles(this.wanted(entry, c), files)) ?? null;
   }
 
   /** The command that a person types to go on with a place. A note that looks like a secret is not repeated. */
