@@ -71,7 +71,7 @@
   "overrides": {
     "nodemailer": "$nodemailer",
     "postcss": "^8.5.35",
-    "@hono/node-server": "^1.19.13",
+    "@hono/node-server": "^2.1.3",
     "mysql2": "^3.25.0",
     "deepmerge-ts": "^8.0.0",
     "minimatch": "^11.0.1"
