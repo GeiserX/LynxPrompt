@@ -370,7 +370,9 @@ describe.skipIf(!base)("lynxp mcp", () => {
     server.before = (request) => { if (request.method === "POST") posts++; return false; };
     try {
       const all = await Promise.all([save("twice.md"), save("twice.md"), save("twice.md"), save("other.md")]);
-      expect(all.map((a) => a.value.error ?? a.value.result)).toEqual(["created", "name_taken", "name_taken", "created"]);
+      const said = all.map((a) => a.value.error ?? a.value.result);
+      // Any of the three may be first: each asks the server about the collection before it waits for its turn
+      expect([said.slice(0, 3).sort(), said[3]]).toEqual([["created", "name_taken", "name_taken"], "created"]);
       expect(posts).toBe(2);
       // One that fails holds nobody up
       server.before = (request, response) => { if (request.method !== "POST" || ++posts !== 3) return false; request.resume(); response.writeHead(403, { "content-type": "application/json" }).end('{"error":"forbidden","message":"No."}'); return true; };
