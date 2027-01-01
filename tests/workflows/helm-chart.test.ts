@@ -6,8 +6,11 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { parse, parseAllDocuments } from "yaml";
+
+// The first start of Helm on a busy runner can take longer than the 5 seconds of Vitest
+vi.setConfig({ testTimeout: 60_000 });
 
 const CHART = resolve(process.cwd(), "charts/lynxprompt");
 const GOOD = ["-f", `${CHART}/ci/test-values.yaml`];
