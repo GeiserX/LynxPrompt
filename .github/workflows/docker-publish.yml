@@ -236,7 +236,7 @@ jobs:
       # Production, the self-host pins and the chart never follow a prerelease
       - name: Trigger production convergence verification
         if: ${{ !contains(needs.prepare.outputs.version, '-') }}
-        uses: peter-evans/repository-dispatch@28959ce8df70de7be546dd1250a005dd32156697 # v4.0.1
+        uses: peter-evans/repository-dispatch@3f40440ec41d4ddbb8d5547227de8c83cd0ca85d # v4.0.2
         with:
           event-type: app-image-published
           client-payload: >-
